@@ -2,6 +2,8 @@
 
 This pack is the local acceptance suite for Microsoft Entra ID token facade, Azure Managed Identity metadata, and Azure RBAC request-shape behavior before the capability moves closer to Azure parity. It does not replace live Azure capture for full OAuth flows, token claims, role assignment success, custom role creation, deny assignments, conditional access, Microsoft Graph, managed identity endpoint behavior, propagation delays, or exact authorization decisions.
 
+Every built-in role can be assigned. Only roles listed in `arm-authorization.mjs` or the relevant service authorization checks grant local permissions.
+
 ## What It Tests
 
 Run:
