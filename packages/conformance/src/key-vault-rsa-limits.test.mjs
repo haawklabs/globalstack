@@ -59,6 +59,8 @@ test('RSA key sizes Azure Key Vault does not offer, and key creation off the eve
   const [first, second] = await Promise.all([read(), read()]);
   assert.equal(bits(first.json.key), 3072);
   assert.equal(first.json.key.n, second.json.key.n);
+  assert.equal((await armKey('fromarm', 3072)).status, 200);
+  assert.equal((await read()).json.key.n, first.json.key.n);
 });
 
 test('a key made through the management API gets one RSA pair, on first use', async () => {
