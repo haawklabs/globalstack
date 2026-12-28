@@ -31,6 +31,13 @@ async function fixture(t, { trusted = true } = {}) {
   const planId = `${group}/providers/Microsoft.Web/serverfarms/plan`;
   await put(planId, { location: 'westus2', sku: { name: 'Y1', tier: 'Dynamic' }, properties: {} });
   const site = await put(siteId, { location: 'westus2', kind: 'functionapp', identity: { type: 'SystemAssigned' }, properties: { serverFarmId: planId } });
+  let clientId = approvalApp;
+  if (!trusted) {
+    const id = `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/approval`;
+    clientId = (await put(id, { location: 'westus2' }, '2023-01-31')).properties.clientId;
+    await put(id + '/federatedIdentityCredentials/site', { properties: { issuer: 'https://identity.globalstack.test/',
+      subject: site.identity.principalId, audiences: ['api://AzureADTokenExchange'] } }, '2023-01-31');
+  }
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const userKeys = { keys: [{ ...await exportJWK(publicKey), kid: 'user', alg: 'RS256', use: 'sig' }] };
   const service = await createManagedIdentityService({ store, tenantId: tenant, subscriptionIds: [sub], audiences: ['api://AzureADTokenExchange'],
@@ -45,7 +52,7 @@ async function fixture(t, { trusted = true } = {}) {
     .setIssuer(entraIssuer).setAudience(approvalApp).setIssuedAt().setExpirationTime('10m').sign(privateKey);
   const exchange = async (fields) => {
     const response = await fetch(`${entra}/${tenant}/oauth2/v2.0/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', requested_token_use: 'on_behalf_of', client_id: approvalApp,
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', requested_token_use: 'on_behalf_of', client_id: clientId,
         client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: await assertion(), assertion: await userToken(), scope: `${ordersApi}/.default`, ...fields }) });
     return { status: response.status, body: await response.json() };
   };

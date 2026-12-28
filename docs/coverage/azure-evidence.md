@@ -74,7 +74,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | event-grid | 23 | 6 | 18 | 23 of 23 | 3 of 3 | local expectations |
 | event-hubs-streams | 31 | 4 | 17 | 20 of 20 | 6 of 6 | local expectations |
 | front-door-cdn | 41 | 4 | 32 | 41 of 41 | 6 of 6 | local expectations |
-| identity-rbac | 39 | 8 | 14 | 19 of 19 | 3 of 3 | local expectations |
+| identity-rbac | 39 | 8 | 14 | 19 of 19 | 4 of 4 | local expectations |
 | iot-hub-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | key-vault-keys | 19 | 3 | 16 | 19 of 19 | 2 of 2 | local expectations |
 | key-vault-secrets | 20 | 3 | 17 | 20 of 20 | 2 of 2 | local expectations |
@@ -82,12 +82,12 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | logic-workflows | 20 | 4 | 14 | 20 of 20 | 2 of 2 | local expectations |
 | monitor-logs | 27 | 5 | 14 | 27 of 27 | 3 of 3 | local expectations |
 | monitor-metrics-alerts | 31 | 4 | 19 | 31 of 31 | 3 of 3 | local expectations |
-| mysql-flexible-server | 17 | 2 | 16 | 17 of 17 | 1 of 2 | local expectations |
+| mysql-flexible-server | 17 | 2 | 16 | 17 of 17 | 1 of 3 | local expectations |
 | network-security-groups | 0 | 0 | 0 | 0 of 0 | 1 of 2 | none |
 | postgresql-flexible-server | 31 | 3 | 18 | 20 of 20 | 1 of 4 | local expectations |
 | public-ip-prefixes | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | queue-storage | 16 | 0 | 13 | 15 of 15 | 2 of 3 | local expectations |
-| redis-cache | 25 | 3 | 18 | 24 of 24 | 2 of 2 | local expectations |
+| redis-cache | 25 | 3 | 18 | 24 of 24 | 2 of 3 | local expectations |
 | route-tables | 0 | 0 | 0 | 0 of 0 | 2 of 3 | none |
 | service-bus-topics | 33 | 4 | 15 | 18 of 18 | 4 of 4 | local expectations |
 | service-discovery | 37 | 5 | 11 | 11 of 11 | 4 of 5 | local expectations |
