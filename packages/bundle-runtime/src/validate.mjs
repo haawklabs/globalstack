@@ -2147,7 +2147,7 @@ if (!loadBalancingParityText) {
     'load balancer list includes created resource',
     'application gateway backend health route fails closed',
     'application gateway private endpoint connection route fails closed',
-    'load balancer backend pool child route fails closed',
+    'load balancer backend pool create succeeds',
     'load balancer health action route fails closed',
     'ARM template deployment can create load balancing resources',
     'load balancer get after delete is not found',
