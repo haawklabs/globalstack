@@ -67,3 +67,30 @@ test('namespace PATCH changes capacity and retains the SKU name', async () => {
   assert.equal((await call('PATCH', path, { sku: { name: 'Premium' }, tags: { changed: 'yes' } })).status, 501);
   assert.deepEqual((await call('GET', path)).body, before);
 });
+
+test('event hub rules retain rights and return keys scoped to the hub', async () => {
+  const send = createReplayTransport(), location = 'northeurope';
+  const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/hubs';
+  await send('PUT', group + '?api-version=2022-09-01', { location });
+  const namespace = group + '/providers/Microsoft.EventHub/namespaces/ingest01';
+  const call = (method, path, body) => send(method, namespace + path + '?api-version=2024-01-01', body);
+  const hub = '/eventhubs/readings', rules = hub + '/authorizationRules', rule = rules + '/integration';
+  const put = rights => call('PUT', rule, { properties: { rights } });
+  await call('PUT', '', { location, sku: { name: 'Standard', tier: 'Standard' } });
+  await call('PUT', hub, { properties: { partitionCount: 4 } });
+  await put(['Send']);
+  assert.deepEqual((await call('GET', rule)).body.properties.rights, ['Send']);
+  await put(['Send', 'Listen']);
+  for (const rights of [['Manage'], ['Read'], [], 'Send']) assert.equal((await put(rights)).status, 400);
+  const [listed] = (await call('GET', rules)).body.value;
+  assert.equal(listed.name, 'integration');
+  assert.deepEqual(listed.properties.rights, ['Send', 'Listen']);
+  const keys = (await call('POST', rule + '/listKeys')).body;
+  assert.notEqual(keys.primaryKey, keys.secondaryKey);
+  assert.equal(keys.primaryConnectionString, `Endpoint=sb://ingest01.servicebus.windows.net/;SharedAccessKeyName=integration;SharedAccessKey=${keys.primaryKey};EntityPath=readings`);
+  assert.equal((await put(['Manage', 'Listen', 'Send'])).status, 200);
+  await call('DELETE', rule);
+  assert.equal((await call('GET', rule)).status, 404);
+  assert.equal((await call('POST', rule + '/listKeys')).status, 404);
+  await call('DELETE', '');
+});

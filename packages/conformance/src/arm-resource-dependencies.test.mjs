@@ -311,3 +311,67 @@ test('serial resource copies require a positive integer when batchSize is suppli
   assert.equal((await deploy()).status, 201);
   for (const name of template.variables.databaseNames) assert.equal((await read(name)).status, 200);
 });
+
+test('database copies share a pool on their server and keep it in use', async () => {
+  const send = createReplayTransport(), location = 'northeurope', apiVersion = '2023-08-01';
+  await send('PUT', group + '?api-version=2021-04-01', { location });
+  const server = group + '/providers/Microsoft.Sql/servers/tenant', other = server + '2';
+  const call = (method, path, body) => send(method, path + '?api-version=' + apiVersion, body);
+  const pool = '/elasticPools/tenant-pool', poolId = "[resourceId('Microsoft.Sql/servers/elasticPools', 'tenant', 'tenant-pool')]";
+  const sku = { name: 'StandardPool', tier: 'Standard', capacity: 50 };
+  const perDatabaseSettings = { minCapacity: 0, maxCapacity: 50 };
+  const database = elasticPoolId => ({ location, sku: { name: 'ElasticPool', tier: 'Standard' },
+    properties: { elasticPoolId, collation: 'SQL_Latin1_General_CP1_CI_AS' } });
+  const template = { variables: { databaseNames: ['first', 'second'] }, resources: [
+    { type: 'Microsoft.Sql/servers', apiVersion, location, name: 'tenant', properties: {} },
+    { type: 'Microsoft.Sql/servers/elasticPools', apiVersion, location, name: 'tenant/tenant-pool',
+      dependsOn: ["[resourceId('Microsoft.Sql/servers', 'tenant')]"], sku, properties: { perDatabaseSettings } },
+    { type: 'Microsoft.Sql/servers/databases', apiVersion, name: "[format('tenant/{0}', variables('databaseNames')[copyIndex()])]",
+      copy: { name: 'databases', count: "[length(variables('databaseNames'))]" }, dependsOn: [poolId], ...database(poolId) },
+  ], outputs: {
+    databaseCount: { type: 'int', value: "[length(variables('databaseNames'))]" },
+    poolCapacity: { type: 'int', value: "[reference(resourceId('Microsoft.Sql/servers/elasticPools', 'tenant', 'tenant-pool'), '2023-08-01', 'Full').sku.capacity]" },
+    serverName: { type: 'string', value: 'tenant' },
+  } };
+  const result = await send('PUT', deployment, { properties: { mode: 'Incremental', template } });
+  assert.equal(result.body.properties.outputs.poolCapacity.value, 50);
+  assert.deepEqual((await call('GET', server + '/elasticPools')).body.value[0].sku, sku);
+  const before = (await call('GET', server + pool)).body;
+  for (const [poolSku, settings] of [
+    ['bad', perDatabaseSettings], [sku, 'bad'], [{ ...sku, name: [] }, perDatabaseSettings], [{ ...sku, tier: 42 }, perDatabaseSettings], [null, perDatabaseSettings], [sku, []],
+    [{ ...sku, capacity: 'bad' }, perDatabaseSettings], [sku, { minCapacity: 'bad' }], [sku, { maxCapacity: false }],
+  ]) {
+    const update = { location, sku: poolSku, properties: { perDatabaseSettings: settings } };
+    assert.equal((await call('PUT', server + pool, update)).status, 400);
+    assert.deepEqual((await call('GET', server + pool)).body, before);
+  }
+  assert.equal((await call('PUT', server + pool, [])).status, 400);
+  assert.deepEqual((await call('GET', server + pool)).body, before);
+  const unlinked = server + '/databases/unlinked';
+  assert.equal((await call('PUT', unlinked, { location, sku: database().sku, properties: {} })).status, 400);
+  assert.equal((await call('GET', unlinked)).status, 404);
+  await call('PUT', other, { location, properties: {} });
+  assert.ok((await call('PUT', other + pool, { location, sku, properties: { perDatabaseSettings } })).status < 300);
+  for (const id of [server + pool + 'missing', other + pool]) {
+    assert.equal((await call('PUT', server + '/databases/first', database(id))).status, 400);
+  }
+  const first = server + '/databases/first';
+  assert.ok((await call('PUT', first, { location, properties: {} })).status < 300);
+  assert.equal((await call('DELETE', server + '/elasticPools')).status, 405);
+  for (const name of template.variables.databaseNames) {
+    assert.equal((await call('GET', server + '/databases/' + name)).body.properties.elasticPoolId, server + pool);
+  }
+  assert.equal((await call('DELETE', server + pool)).status, 409);
+  const standalone = { name: 'S0', tier: 'Standard' };
+  const moved = await call('PUT', first, { location, sku: standalone, properties: { elasticPoolId: null } });
+  for (const { body } of [moved, await call('GET', first)]) {
+    assert.deepEqual(body.sku, standalone);
+    assert.deepEqual(body.properties.currentSku, standalone);
+    assert.equal(body.properties.elasticPoolId, null);
+  }
+  assert.deepEqual((await call('GET', server + pool)).body.properties.perDatabaseSettings, perDatabaseSettings);
+  await call('DELETE', other + pool);
+  assert.equal((await call('GET', other + pool)).status, 404);
+  await call('DELETE', server);
+  assert.equal((await call('GET', server + pool)).status, 404);
+});

@@ -223,16 +223,18 @@ export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) 
   if (namespace === 'microsoft.storage' && types === 'storageaccounts') {
     return { keys: ['key1', 'key2'].map(keyName => ({ keyName, permissions: 'FULL', value: storageAccountKey(id, keyName), creationTime: at })) };
   }
-  if (namespace === 'microsoft.servicebus' && types === 'namespaces/authorizationrules') {
-    const namespaceId = id.slice(0, id.length - parts.slice(2).join('/').length - 1);
-    const keyName = parts[3];
+  const hubRule = namespace === 'microsoft.eventhub' && types === 'namespaces/eventhubs/authorizationrules';
+  if (hubRule || (namespace === 'microsoft.servicebus' && types === 'namespaces/authorizationrules')) {
+    const namespaceId = id.split('/').slice(0, -2).join('/');
+    const keyName = parts.at(-1);
+    const entity = hubRule ? `;EntityPath=${parts[3]}` : '';
     const endpoint = `sb://${parts[1]}.servicebus.windows.net/`;
     const primaryKey = serviceBusNamespacePrimaryKey(namespaceId, keyName);
     const secondaryKey = serviceBusNamespaceSecondaryKey(namespaceId, keyName);
     return {
       keyName, primaryKey, secondaryKey,
-      primaryConnectionString: `Endpoint=${endpoint};SharedAccessKeyName=${keyName};SharedAccessKey=${primaryKey}`,
-      secondaryConnectionString: `Endpoint=${endpoint};SharedAccessKeyName=${keyName};SharedAccessKey=${secondaryKey}`,
+      primaryConnectionString: `Endpoint=${endpoint};SharedAccessKeyName=${keyName};SharedAccessKey=${primaryKey}${entity}`,
+      secondaryConnectionString: `Endpoint=${endpoint};SharedAccessKeyName=${keyName};SharedAccessKey=${secondaryKey}${entity}`,
       aliasPrimaryConnectionString: '', aliasSecondaryConnectionString: '',
     };
   }
