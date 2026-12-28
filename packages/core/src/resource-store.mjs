@@ -591,6 +591,17 @@ const storageReuse = new Map([
   ['microsoft.storage/storageaccounts/fileservices/shares', { delay: 30000, code: 'ShareBeingDeleted' }],
 ]);
 
+export const balancerCollections = ['frontendIPConfigurations', 'backendAddressPools', 'loadBalancingRules',
+  'probes', 'inboundNatRules', 'inboundNatPools', 'outboundRules'];
+
+export function loadBalancerEntry(parentId, collection, entry) {
+  if (typeof entry?.name !== 'string' || !entry.name) return entry;
+  const id = parentId + '/' + collection + '/' + entry.name;
+  if (collection !== 'backendAddressPools') return { ...entry, id };
+  return { ...entry, id, type: 'Microsoft.Network/loadBalancers/backendAddressPools',
+    properties: { ...entry.properties, provisioningState: 'Succeeded' } };
+}
+
 export class ResourceStore {
   #webGenerations = new Map();
 
@@ -1462,41 +1473,10 @@ export class ResourceStore {
           : {}),
         ...(type === 'Microsoft.Network/loadBalancers'
           ? {
-              frontendIPConfigurations:
-                body.properties?.frontendIPConfigurations
-                ?? body.frontendIPConfigurations
-                ?? existing?.properties?.frontendIPConfigurations
-                ?? [],
-              backendAddressPools:
-                body.properties?.backendAddressPools
-                ?? body.backendAddressPools
-                ?? existing?.properties?.backendAddressPools
-                ?? [],
-              loadBalancingRules:
-                body.properties?.loadBalancingRules
-                ?? body.loadBalancingRules
-                ?? existing?.properties?.loadBalancingRules
-                ?? [],
-              probes:
-                body.properties?.probes
-                ?? body.probes
-                ?? existing?.properties?.probes
-                ?? [],
-              inboundNatRules:
-                body.properties?.inboundNatRules
-                ?? body.inboundNatRules
-                ?? existing?.properties?.inboundNatRules
-                ?? [],
-              inboundNatPools:
-                body.properties?.inboundNatPools
-                ?? body.inboundNatPools
-                ?? existing?.properties?.inboundNatPools
-                ?? [],
-              outboundRules:
-                body.properties?.outboundRules
-                ?? body.outboundRules
-                ?? existing?.properties?.outboundRules
-                ?? [],
+              ...Object.fromEntries(balancerCollections.map(key => {
+                const entries = body.properties?.[key] ?? body[key] ?? [];
+                return [key, entries.map(entry => loadBalancerEntry(id, key, entry))];
+              })),
               provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
               resourceGuid: existing?.properties?.resourceGuid ?? createHash('sha256').update(`globalstack:lb:${id}`).digest('hex').slice(0, 32),
             }

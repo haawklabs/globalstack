@@ -1,3 +1,4 @@
+import { balancerCollections } from '../../core/src/resource-store.mjs';
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
@@ -1922,12 +1923,25 @@ function validateLoadBalancerPayload(resourceType, body) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
 
+  for (const key of balancerCollections) {
+    let entries = body.properties?.[key];
+    if (key === 'frontendIPConfigurations') entries ??= body[key] ?? [];
+    if (entries === undefined) entries = body[key];
+    if (entries !== undefined && !Array.isArray(entries)) {
+      return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    }
+  }
+
   const frontendIpConfigurations = arrayProp(body, 'frontendIPConfigurations');
   if (frontendIpConfigurations.some(item => !refId(item.properties?.publicIPAddress) && !refId(item.properties?.subnet))) {
     return envelopedError(400, 'LoadBalancerFrontendIpConfigurationInvalid', 'Load Balancer frontend IP configurations require publicIPAddress.id or subnet.id.');
   }
 
   const backendPools = arrayProp(body, 'backendAddressPools');
+  if (backendPools.some(pool => !isNonEmptyString(pool?.name))
+    || new Set(backendPools.map(pool => pool.name.toLowerCase())).size !== backendPools.length) {
+    return envelopedError(400, 'InvalidRequestFormat', 'Backend pools require distinct names.');
+  }
 
   const probes = arrayProp(body, 'probes');
   if (probes.some(item => !['Tcp', 'Http', 'Https'].includes(item.properties?.protocol) || !isPort(item.properties?.port))) {

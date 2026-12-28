@@ -890,6 +890,10 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (resourceType === 'Microsoft.Network/loadBalancers') {
+      const error = networkSecurityPlane.validatePools(store.getResource(providerRoute), body);
+      if (error) return error;
+    }
     // Name availability is advisory. Recheck on the shared direct and template write path.
     if (resourceType === 'Microsoft.Storage/storageAccounts' || resourceType === 'Microsoft.KeyVault/vaults') {
       const name = providerRoute.typePath.split('/')[1];

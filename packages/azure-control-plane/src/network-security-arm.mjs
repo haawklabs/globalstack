@@ -1,5 +1,7 @@
 import { validateHeaderValue } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import { isIPv4 } from 'node:net';
+import { loadBalancerEntry } from '../../core/src/resource-store.mjs';
 import { checkTags } from '../../core/src/stored-records.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
@@ -28,6 +30,8 @@ const locationConflict = (name, existing, group, requested) => armError(409, 'In
 const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses|privateDnsZones)\/([^/]+)/gi,
   (_, key, value) => `/${key}/${value.toUpperCase()}`);
 
+const balancerType = 'Microsoft.Network/loadBalancers';
+const poolType = balancerType + '/backendAddressPools';
 const nsgType = 'Microsoft.Network/networkSecurityGroups';
 const prefixType = 'Microsoft.Network/publicIPPrefixes';
 const tableType = 'Microsoft.Network/routeTables';
@@ -610,9 +614,49 @@ export function createNetworkSecurityPlane({ store }) {
     return { status: existing ? 200 : 201, body: prefixView(resource, existing ? 'Succeeded' : 'Updating'), operation: true, retryAfter: !existing };
   }
 
+  function validatePools(top, body) {
+    const pools = body.properties?.backendAddressPools ?? body.backendAddressPools ?? [];
+    const kept = new Set(pools.map(pool => lower(pool?.name)));
+    const removed = new Set((top?.properties.backendAddressPools ?? []).filter(pool => !kept.has(lower(pool.name)))
+      .map(pool => lower(pool.id ?? loadBalancerEntry(top.id, 'backendAddressPools', pool).id)));
+    for (const key of ['loadBalancingRules', 'outboundRules']) {
+      const rules = body.properties?.[key] ?? body[key] ?? [];
+      for (const rule of rules) {
+        const backendAddressPools = rule?.properties?.backendAddressPools ?? [];
+        if (!Array.isArray(backendAddressPools)) return fail(400, 'InvalidRequestFormat', 'Expected a pool collection.');
+        for (const ref of [rule?.properties?.backendAddressPool, ...backendAddressPools]) {
+          if (ref == null) continue;
+          if (typeof ref.id !== 'string') return fail(400, 'InvalidRequestFormat', 'Expected a backend pool ID.');
+          if (removed.has(lower(ref.id))) return fail(400, 'BackendAddressPoolInUse', 'A rule references this backend pool.');
+        }
+      }
+    }
+  }
+
+  function putPool(route, parent, name, body) {
+    const top = stored(resourceId(route, 'loadBalancers/' + parent));
+    if (!top) return resourceNotFound(balancerType, parent, route.resourceGroupName);
+    if (!plain(body) || !namePattern.test(name) || body.properties !== undefined && !plain(body.properties)) {
+      return fail(400, 'InvalidRequestFormat', 'Invalid backend pool.');
+    }
+    if (body.name !== undefined && (typeof body.name !== 'string' || lower(body.name) !== lower(name))) {
+      return armError(400, 'MismatchingResourceName', 'The pool name must match the request path.');
+    }
+    const pools = (top.properties.backendAddressPools ?? []).slice();
+    const index = pools.findIndex(pool => lower(pool?.name) === lower(name));
+    const current = loadBalancerEntry(top.id, 'backendAddressPools', pools[index]);
+    const pool = loadBalancerEntry(top.id, 'backendAddressPools', { ...body, name: current?.name ?? name });
+    const changed = !isDeepStrictEqual(current, pool);
+    pools[index < 0 ? pools.length : index] = pool;
+    store.change(top, { properties: { ...top.properties, backendAddressPools: pools } });
+    const view = clone(pool);
+    if (changed) view.properties.provisioningState = 'Updating';
+    return { status: index < 0 ? 201 : 200, operation: true, retryAfter: changed, body: view };
+  }
+
   function owns(resourceType) {
     const type = lower(resourceType);
-    return types.some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
+    return type === lower(poolType) || types.some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
   }
   const unsupported = route => gap(`The route ${route.typePath} is unsupported.`);
 
@@ -621,6 +665,7 @@ export function createNetworkSecurityPlane({ store }) {
     const parts = providerRoute.typePath.split('/');
     const kind = parts.filter((_, index) => index % 2 === 0).map(lower).join('/');
     if (['routetables', 'applicationsecuritygroups'].includes(lower(parts[0]))) return putNetwork(route, body);
+    if (kind === 'loadbalancers/backendaddresspools' && parts.length === 4) return putPool(route, parts[1], parts[3], body);
     if (kind === 'networksecuritygroups' && parts.length === 2) return putGroup(route, parts[1], body);
     if (kind === 'networksecuritygroups/securityrules' && parts.length === 4) return putRule(route, parts[1], parts[3], body);
     if (kind === 'publicipprefixes' && parts.length === 2) return putPrefix(route, parts[1], body);
@@ -679,6 +724,9 @@ export function createNetworkSecurityPlane({ store }) {
     const parts = providerRoute.typePath.split('/');
     const kind = lower(parts[0]);
     const type = types.find(item => lower(item) === 'microsoft.network/' + kind);
+    if (kind === 'loadbalancers' && method !== 'GET' && !(parts[3] && ['PUT', 'DELETE'].includes(method))) {
+      return send(armError(501, 'GlobalStackResourceTypeNotEmulated', 'Unsupported backend pool operation.'));
+    }
     const supportsTags = type === tableType || type === asgType;
     const group = providerRoute.resourceGroupName;
     if (!store.getResourceGroup(providerRoute.subscriptionId, group)) {
@@ -713,6 +761,21 @@ export function createNetworkSecurityPlane({ store }) {
       if (supportsTags) return sendJson(res, 200, { value: networkList(store.listResourcesByType(providerRoute)) });
       return sendJson(res, 200, { value: [...store.resources.values()].filter(item => lower(item.type) === lower(type)
         && lower(item.id).startsWith(lower(resourceId(providerRoute, `${parts[0]}/`)))).map(item => view(item)) });
+    }
+    if (kind === 'loadbalancers') {
+      const name = parts[3];
+      if (!top) return send(resourceNotFound(balancerType, parts[1], group));
+      const backendAddressPools = top.properties.backendAddressPools ?? [];
+      if (!name) return sendJson(res, 200, { value: backendAddressPools });
+      const pool = backendAddressPools.find(entry => lower(entry?.name) === lower(name));
+      if (method === 'GET') return pool ? sendJson(res, 200, pool) : send(resourceNotFound(poolType, name, group));
+      if (!pool) { res.writeHead(204); return res.end(); }
+      const properties = { ...top.properties, backendAddressPools: backendAddressPools.filter(entry => entry !== pool) };
+      const error = validatePools(top, { properties });
+      if (error) return send(error);
+      store.change(top, { properties });
+      res.writeHead(202, { ...operationHeaders(req, providerRoute, location, apiVersion, { result: true }), 'content-length': 0 });
+      return res.end();
     }
     if (routes && ['GET', 'DELETE'].includes(method)) {
       if (!top) return send(resourceNotFound(type, parts[1], group));
@@ -786,7 +849,7 @@ export function createNetworkSecurityPlane({ store }) {
     return putGroup(route, route.typePath.split('/')[1], body, true);
   }
 
-  return { owns, put, handle, handleSubscriptionRoute, networkList, validateGroup, operationHeaders };
+  return { owns, put, handle, handleSubscriptionRoute, networkList, validateGroup, validatePools, operationHeaders };
 }
 
 /**
