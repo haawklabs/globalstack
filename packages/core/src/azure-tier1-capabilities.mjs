@@ -1486,7 +1486,7 @@ export const extendedCapabilities = [
       'Kudu supports zipdeploy and OneDeploy zip and jar packages with publishing basic auth or the local bearer token; war, static and other OneDeploy types, incremental deployment, build automation (SCM_DO_BUILD_DURING_DEPLOYMENT), the ARM deploymentStatus API, run-from-package and FTP are not implemented. ZIP64 packages are rejected.',
       'Deployment history and content are kept in memory and lost when the emulator restarts.',
       'Slot swap moves content and non-sticky settings in one step; swap with preview, auto swap and the warm-up phase are not emulated, and long slot hostnames are not truncated as Azure does.',
-      'The plan is single-instance metadata: scale out, autoscale, Always On idle unloading and per-plan density are not emulated; every running site gets its own container.',
+      'Dedicated plans store capacity from 1 to 30. Each running site keeps one local worker in its own container. Autoscale, Always On idle unloading and plan density are not emulated.',
       'httpsOnly redirects plain-HTTP requests; the local listener is plain HTTP, so set GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0 or front it with TLS. Custom domains, certificates and client certificates are not emulated.',
       'Easy Auth reuses the Functions authsettingsV2 model: the Entra provider in bearer-token mode only. Login redirects, token store and other providers answer 501.',
       'App settings whose names are not valid Linux variable names are not passed to the container.',

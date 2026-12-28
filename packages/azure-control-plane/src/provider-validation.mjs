@@ -2680,7 +2680,7 @@ function isFunctionAppKind(kind) {
 
 function validateFunctionAppPayload(resourceType, body, options = {}) {
   if (resourceType === 'Microsoft.Web/serverfarms') {
-    if (body.sku?.name !== 'Y1') return validateWebPlan(body);
+    if (body.sku?.name !== 'Y1') return validateWebPlan(body, options.providerRoute?.typePath?.split('/').at(-1));
     const reserved = body.properties?.reserved ?? body.reserved;
     const localSupportedConsumptionPlan =
       body.sku?.name === 'Y1'
@@ -3043,7 +3043,7 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   const aksPayloadValidation = validateAksPayload(resourceType, body);
   if (aksPayloadValidation) return aksPayloadValidation;
 
-  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm });
+  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm, providerRoute });
   if (functionAppPayloadValidation) return functionAppPayloadValidation;
 
   const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body);
