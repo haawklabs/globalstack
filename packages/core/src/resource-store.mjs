@@ -1562,6 +1562,16 @@ export class ResourceStore {
     if (type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups' && resource.properties.userMetadata === '') {
       delete resource.properties.userMetadata;
     }
+    if (type === 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings') {
+      const network = id => id.slice(0, id.lastIndexOf('/virtualnetworkpeerings/'));
+      const target = ({ properties }) => typeof properties?.remoteVirtualNetwork?.id === 'string' ? properties.remoteVirtualNetwork.id.toLowerCase() : null;
+      const remote = target(resource);
+      if (this.resources.get(remote)?.type === 'Microsoft.Network/virtualNetworks') {
+        const back = this.resources.ofType(type).filter(peer => peer.id.toLowerCase() !== key && target(peer) === network(key) && network(peer.id.toLowerCase()) === remote);
+        resource.properties.peeringState = back.length ? 'Connected' : 'Initiated';
+        for (const peer of back) if (peer.properties.peeringState !== 'Connected') this.change(peer, { properties: { ...peer.properties, peeringState: 'Connected' } });
+      }
+    }
     withoutLinkedProperties(resource);
     storeOwnedResource(this.resources, key, resource);
     if (tableCorsWrite && type.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices' && key.endsWith('/default')) {

@@ -533,7 +533,7 @@ test('virtual network peering supports create, get, list, and delete', async () 
     assert.equal(peering.status, 201);
     assert.equal(peering.body.type, 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings');
     assert.equal(peering.body.properties.remoteVirtualNetwork.id, westVnet.body.id);
-    assert.equal(peering.body.properties.peeringState, 'Connected');
+    assert.equal(peering.body.properties.peeringState, 'Initiated');
     assert.equal(peering.body.properties.provisioningState, 'Succeeded');
 
     const get = await httpJson(

@@ -671,7 +671,7 @@ async function runControlPlaneMatrix() {
       });
       assert.equal(result.status, 201);
       assert.equal(result.body.type, 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings');
-      assert.equal(result.body.properties.peeringState, 'Connected');
+      assert.equal(result.body.properties.peeringState, 'Initiated');
       return { status: result.status, resourceId: result.body.id };
     });
 
