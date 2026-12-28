@@ -1025,9 +1025,10 @@ export class ResourceStore {
               developerPortalUrl: existing?.properties?.developerPortalUrl ?? `${apiManagementGatewayUrl(name)}/developer`,
             }
           : {}),
-        ...(type === 'Microsoft.Web/serverfarms' && ['P0v3', 'EP1'].includes(body.sku?.name)
-          ? { name, reserved: true, numberOfWorkers: 1, currentNumberOfWorkers: 1,
-              perSiteScaling: false, elasticScaleEnabled: body.sku.name === 'EP1', maximumElasticWorkerCount: 1,
+        ...(type === 'Microsoft.Web/serverfarms' && ['P0v3', 'EP1', 'EP2', 'EP3'].includes(body.sku?.name)
+          ? { name, reserved: body.properties?.reserved === true, numberOfWorkers: 1, currentNumberOfWorkers: 1,
+              perSiteScaling: false, elasticScaleEnabled: body.sku.name !== 'P0v3',
+              maximumElasticWorkerCount: body.properties?.maximumElasticWorkerCount ?? 1,
               zoneRedundant: false, provisioningState: lifecycleSequence ? 'Creating' : 'Succeeded' }
           : {}),
         // Dedicated plans store an elastic worker limit of 1 whatever the request asked for.

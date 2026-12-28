@@ -4,6 +4,7 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { capabilityById, capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { validateWebPlan } from '../../azure-control-plane/src/web-plan-validation.mjs';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { close, listen, subscriptionId, token } from './app-service-fixture.mjs';
 
 const group = 'web-arm';
@@ -31,7 +32,7 @@ async function fixture(t, { appServiceRouter = null } = {}) {
 const linuxApp = (fx, extra = {}) => ({ location: 'swedencentral', kind: 'app,linux',
   properties: { serverFarmId: `${base}/serverfarms/plan`, httpsOnly: true, siteConfig: { linuxFxVersion: fx, ...extra } } });
 
-test('Linux and Windows web plans are accepted as single-instance metadata, other shapes stay explicit gaps', () => {
+test('Linux and Windows web plans are accepted as metadata, other shapes stay explicit gaps', () => {
   for (const [name, tier] of [['B1', 'Basic'], ['S1', 'Standard'], ['P1v3', 'PremiumV3'], ['P0v3', undefined], ['F1', 'Free'], ['P1mv3', 'PremiumMV3']]) {
     assert.equal(validateWebPlan({ kind: 'linux', sku: { name, ...(tier ? { tier } : {}) }, properties: { reserved: true } }), null, name);
   }
@@ -42,9 +43,81 @@ test('Linux and Windows web plans are accepted as single-instance metadata, othe
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', tier: 'Standard' }, properties: { reserved: true, maximumElasticWorkerCount: 20 } }), null);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', tier: 'Standard' }, properties: { reserved: true, maximumElasticWorkerCount: 0 } }).status, 501);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'B1', tier: 'Standard' }, properties: { reserved: true } }).status, 501);
-  assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', capacity: 3 }, properties: { reserved: true } }).status, 501);
+  assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'S1', capacity: 31 }, properties: { reserved: true } }).status, 501);
   assert.equal(validateWebPlan({ sku: { name: 'P0v3', tier: 'PremiumV3' }, properties: {} }).status, 501);
   assert.equal(validateWebPlan({ kind: 'linux', sku: { name: 'Z9' }, properties: { reserved: true } }).status, 400);
+});
+
+function planReplay() {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, group, { location: 'eastus' });
+  return createReplayTransport({ store });
+}
+
+test('dedicated plan capacity survives updates and refused writes', async () => {
+  const send = planReplay();
+  for (const [name, reserved] of [['B1', true], ['S1', false], ['P0v3', false]]) {
+    const path = `${base}/serverfarms/${name}${api}`;
+    const plan = { location: 'eastus', kind: reserved ? 'linux' : 'app', sku: { name, capacity: 30 }, properties: { reserved } };
+    assert.equal((await send('PUT', path, plan)).body.sku.capacity, 30);
+    const current = (await send('GET', path)).body;
+    current.sku.capacity = 2;
+    assert.equal((await send('PUT', path, current)).body.sku.capacity, 2);
+    assert.equal((await send('PUT', path, { ...plan, sku: { name, capacity: 31 } })).status, 501);
+    for (const properties of [{ zoneRedundant: true }, { perSiteScaling: true }]) {
+      assert.equal((await send('PUT', path, { ...plan, properties: { reserved, ...properties } })).status, 501);
+    }
+    assert.equal((await send('GET', path)).body.sku.capacity, 2);
+  }
+});
+
+test('B1 refuses fields generated only for P0v3 among dedicated plans', async () => {
+  const send = planReplay(), path = `${base}/serverfarms/worker${api}`;
+  for (const properties of [{ name: 'worker' }, { numberOfWorkers: 1 }, { currentNumberOfWorkers: 1 }]) {
+    const plan = { location: 'eastus', kind: 'app', sku: { name: 'B1', capacity: 2 }, properties };
+    assert.equal((await send('PUT', path, plan)).status, 501);
+  }
+  assert.equal((await send('GET', path)).status, 404);
+});
+
+test('Elastic Premium plans retain platform and worker limits', async () => {
+  const send = planReplay();
+  for (const [name, reserved] of [['EP1', true], ['EP1', false], ['EP2', false], ['EP3', false]]) {
+    const path = `${base}/serverfarms/${name}${reserved}${api}`;
+    const plan = { location: 'eastus', kind: 'elastic', sku: { name, tier: 'ElasticPremium', capacity: 20 },
+      properties: { reserved, maximumElasticWorkerCount: 100 } };
+    assert.equal((await send('PUT', path, plan)).body.sku.capacity, 20);
+    assert.equal((await send('PUT', path, { ...plan, sku: { ...plan.sku, capacity: 21 } })).status, 501);
+    plan.properties.maximumElasticWorkerCount = 101;
+    assert.equal((await send('PUT', path, plan)).status, 501);
+    const read = (await send('GET', path)).body;
+    assert.deepEqual([read.sku.capacity, read.properties.reserved, read.properties.maximumElasticWorkerCount], [20, reserved, 100]);
+  }
+});
+
+test('Windows Elastic Premium function app validates and deploys', async () => {
+  const send = planReplay(), location = 'eastus', apiVersion = '2023-12-01';
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/reconcile`;
+  const plan = "[resourceId('Microsoft.Web/serverfarms', 'reconcile-plan-test')]";
+  const insights = "resourceId('Microsoft.Insights/components', 'monitor')";
+  const appSettings = Object.entries({ AzureWebJobsStorage: 'storage', WEBSITE_CONTENTAZUREFILECONNECTIONSTRING: 'storage',
+    WEBSITE_CONTENTSHARE: 'reconcile', FUNCTIONS_EXTENSION_VERSION: '~4', FUNCTIONS_WORKER_RUNTIME: 'dotnet-isolated',
+    APPLICATIONINSIGHTS_CONNECTION_STRING: `[reference(${insights}, '2020-02-02').ConnectionString]` }).map(([name, value]) => ({ name, value }));
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
+    { type: 'Microsoft.Insights/components', apiVersion: '2020-02-02', name: 'monitor', location, kind: 'web', properties: { Application_Type: 'web' } },
+    { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'reconcilehost', location, kind: 'StorageV2', sku: { name: 'Standard_LRS' } },
+    { type: 'Microsoft.Web/serverfarms', apiVersion, name: 'reconcile-plan-test', location, kind: 'elastic',
+      sku: { name: 'EP1', tier: 'ElasticPremium', capacity: 2 }, properties: { maximumElasticWorkerCount: 10 } },
+    { type: 'Microsoft.Web/sites', apiVersion, name: 'reconcile', location, kind: 'functionapp', dependsOn: [plan, `[${insights}]`],
+      properties: { serverFarmId: plan, httpsOnly: true, siteConfig: { netFrameworkVersion: 'v8.0', minimumElasticInstanceCount: 2, ftpsState: 'Disabled', appSettings } } },
+  ], outputs: { functionName: { type: 'string', value: 'reconcile' }, hostStorage: { type: 'string', value: 'reconcilehost' },
+    hostingTier: { type: 'string', value: "[reference(resourceId('Microsoft.Web/serverfarms', 'reconcile-plan-test'), '2023-12-01', 'Full').sku.tier]" } } };
+  const body = { properties: { mode: 'Incremental', template } };
+  assert.equal((await send('POST', path + '/validate?api-version=2025-04-01', body)).status, 200);
+  const deployed = await send('PUT', path + '?api-version=2025-04-01', body);
+  assert.equal(deployed.body.properties.outputs.hostingTier.value, 'ElasticPremium');
+  assert.equal((await send('GET', `${base}/serverfarms/reconcile-plan-test${api}`)).body.properties.reserved, false);
+  assert.equal((await send('GET', `${base}/sites/reconcile${api}`)).body.properties.siteConfig.minimumElasticInstanceCount, 2);
 });
 
 test('web app CRUD validates the plan, kind and site configuration', async t => {
