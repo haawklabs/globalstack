@@ -2858,6 +2858,13 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
 
   if (method !== 'PUT') return null;
 
+  if (resourceType === 'Microsoft.Storage/storageAccounts/managementPolicies') {
+    const rules = body.properties?.policy?.rules;
+    if (!Array.isArray(rules) || rules.some(rule => typeof rule?.name !== 'string' || !rule.name.trim())) {
+      return envelopedError(400, 'InvalidRequestPropertyValue', 'policy.rules must be an array of objects with a name.');
+    }
+  }
+
   const storageSettingsError = validateStorageServiceSettings(resourceType, body.properties);
   if (storageSettingsError) return storageSettingsError;
 

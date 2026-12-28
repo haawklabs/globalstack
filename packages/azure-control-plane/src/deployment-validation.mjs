@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
-  parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
+  parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
@@ -165,14 +165,18 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
   }
   // An output that reads a resource through reference() has no value before the deployment runs; Azure accepts it at validation.
   for (const output of Object.values(template.outputs ?? {})) {
-    try { evaluateArmValue(output, context); }
+    try {
+      if (output?.copy !== undefined) {
+        for (const iteration of copyContexts(output.copy, context)) evaluateArmValue(output.copy.input, iteration);
+      } else evaluateArmValue(output, context);
+    }
     catch (error) { if (error.message !== deferredReferenceMessage && !(depth === 0 && scope.__resourceGroupName && error.evaluationFailed)) throw error; }
   }
 }
 
 function copyIterations(copy, context, path) {
   try {
-    return copyContexts(copy, context, true);
+    return copyContexts(resourceCopy(copy), context, 'resource');
   } catch (error) {
     if (error.code === 'GlobalStackCopyNotImplemented') unsupported(error.message, path);
     if (error.code === 'InvalidTemplate') invalid(error.message, path);
@@ -665,6 +669,11 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
+          recordResource(id, type, operation);
+          continue;
+        }
+        // The deployment checks the policy, once its references have a value.
+        if (type === 'Microsoft.Storage/storageAccounts/managementPolicies') {
           recordResource(id, type, operation);
           continue;
         }

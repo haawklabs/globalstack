@@ -1686,19 +1686,25 @@ export function deploymentResourceId(subscriptionId, resourceGroupName, name) {
     : `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/${name}`;
 }
 
+export function resourceCopy(copy) {
+  return Array.isArray(copy) && copy.length === 1 ? copy[0] : copy;
+}
+
 // A property loop sets only its named index: copyIndex() without a loop name keeps the resource iteration.
-export function copyContexts(copy, context, requireName = false, propertyLoop = false) {
+export function copyContexts(copy, context, kind = 'output') {
   const fail = message => { const error = new Error(message); error.code = 'InvalidTemplate'; error.status = 400; throw error; };
   if (!copy || typeof copy !== 'object' || Array.isArray(copy)) fail('A copy loop requires an object.');
-  if (requireName && (typeof copy.name !== 'string' || !copy.name)) fail('A resource copy loop requires a name.');
-  if (copy.mode !== undefined && copy.mode !== 'parallel') {
-    const error = new Error('Serial resource copy execution is not implemented.');
+  if (kind !== 'output' && (typeof copy.name !== 'string' || !copy.name)) fail('A resource copy loop requires a name.');
+  if (kind === 'resource' && copy.mode === 'serial') {
+    if (copy.batchSize !== undefined && (!Number.isInteger(copy.batchSize) || copy.batchSize < 1)) fail('Copy batchSize must be a positive integer.');
+  } else if (copy.mode !== undefined && copy.mode !== 'parallel') {
+    const error = new Error('Unsupported copy mode for this loop.');
     error.code = 'GlobalStackCopyNotImplemented'; error.status = 501; throw error;
   }
   const count = evaluateArmValue(copy.count, context);
   if (!Number.isInteger(count) || count < 0 || count > 800) fail('Copy count must be an integer between 0 and 800.');
   step(count * (4 + Object.keys(context).length / 4));
-  return Array.from({ length: count }, (_, index) => ({ ...context, ...(propertyLoop ? {} : { __copyIndex: index }),
+  return Array.from({ length: count }, (_, index) => ({ ...context, ...(kind === 'property' ? {} : { __copyIndex: index }),
     __copyIndices: { ...context.__copyIndices, ...(copy.name ? { [copy.name]: index } : {}) } }));
 }
 
@@ -2657,7 +2663,7 @@ function escapeArmLiterals(value) {
 }
 
 // Property and variable iteration: "copy": [{ "name", "count", "input" }] produces one array per named loop.
-// A resource-level copy is a single object and is expanded by the deployment, not here.
+// The deployment expands resource copies separately.
 function isCopyLoopList(value) {
   return Array.isArray(value) && value.length > 0 && value.every(loop => loop && typeof loop === 'object' && !Array.isArray(loop)
     && typeof loop.name === 'string' && loop.name && Object.hasOwn(loop, 'count') && Object.hasOwn(loop, 'input'));
@@ -2668,7 +2674,7 @@ export function hasDeferredExpression(value) {
   return Boolean(value) && typeof value === 'object' && Object.entries(value).some(([key, item]) => (isBracketed(key) && hasDeferredExpression(key)) || hasDeferredExpression(item));
 }
 function expandCopyLoops(loops, parameters, propertyLoop = true) {
-  return Object.fromEntries(loops.map(loop => [loop.name, evaluateLoop(loop, copyContexts(loop, parameters, true, propertyLoop))]));
+  return Object.fromEntries(loops.map(loop => [loop.name, evaluateLoop(loop, copyContexts(loop, parameters, propertyLoop ? 'property' : 'variable'))]));
 }
 
 export function evaluateArmValue(value, parameters, expandCopies = true, originalKeys) {
@@ -3075,8 +3081,9 @@ function expandMeteredTemplate({
     if (!isPlainObject(rawResource)) throw templateError('A template resource must be an object.');
     const named = { symbolicName, copyName, index: context.__copyIndex };
     if (rawResource.copy !== undefined) {
-      const { copy, ...resource } = rawResource;
-      const iterations = copyContexts(copy, context, true);
+      const { copy: rawCopy, ...resource } = rawResource;
+      const copy = resourceCopy(rawCopy);
+      const iterations = copyContexts(copy, context, 'resource');
       if (!iterations.length) {
         declared.declare({ symbolic: [symbolicName], exact: [copy.name] }, null);
         declared.incomplete();
@@ -3412,7 +3419,7 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
     }
   }
 
-  if (method === 'GET') {
+  if (method === 'GET' || (method === 'DELETE' && resourceType === 'Microsoft.Storage/storageAccounts/managementPolicies')) {
     return {
       status: 404,
       code: 'ResourceNotFound',
