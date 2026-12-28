@@ -427,3 +427,24 @@ test('security rules omit empty prefixes supplied alongside lists', async () => 
   assert.equal((await call('PUT', path, { name, properties })).status, 501);
   assert.deepEqual((await call('GET', path)).body, before);
 });
+
+test('a rule can use a group opposite a prefix in either direction', async () => {
+  const call = createReplayTransport(), location = captures.location, version = '?api-version=' + captures.apiVersion;
+  const id = network + '/applicationSecurityGroups/servers', nsg = network + '/networkSecurityGroups/intranet';
+  const path = nsg + '/securityRules/clients' + version;
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  for (const resource of [id, nsg]) await call('PUT', resource + version, { location });
+  for (const [side, opposite] of [['destination', 'source'], ['source', 'destination']]) {
+    const properties = { protocol: 'Tcp', access: 'Allow', priority: 230, direction: 'Inbound', sourcePortRange: '*',
+      [side + 'AddressPrefix']: '', [side + 'ApplicationSecurityGroups']: [{ id }], [opposite + 'AddressPrefix']: '10.53.0.0/16' };
+    for (const destinationPortRange of ['80', '443']) {
+      const result = await call('PUT', path, { properties: { ...properties, destinationPortRange } });
+      assert.equal(result.body.properties.destinationPortRange, destinationPortRange);
+    }
+    const saved = (await call('GET', path)).body;
+    assert.deepEqual(saved.properties[side + 'ApplicationSecurityGroups'], [{ id }]);
+    assert.equal(saved.properties[opposite + 'AddressPrefix'], '10.53.0.0/16');
+    assert.equal((await call('PUT', path, { properties: { ...properties, destinationPortRange: '80', [side + 'AddressPrefix']: '*' } })).status, 501);
+    assert.deepEqual((await call('GET', path)).body, saved);
+  }
+});
