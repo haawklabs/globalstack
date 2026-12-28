@@ -1640,11 +1640,29 @@ export const extendedCapabilities = [
       'subscription-scoped listing', 'API versions other than 2023-09-01'],
     knownGaps: [
       'Network security groups model Azure-shaped metadata only: rules are stored, validated and read back, but no traffic is filtered and effective security rules are not computed.',
-      'Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.',
+      'The recorded security rule cases use API version 2023-09-01 in westus2. Application security group references have no recorded rule responses.',
       'Address prefixes are limited to IPv4 addresses and CIDR blocks, * and the Internet, VirtualNetwork and AzureLoadBalancer service tags.',
-      'Application security groups, flushConnection, PATCH, single default rule reads, network interface association and flow logs are not implemented.',
+      'Rules can reference application security groups. The emulator does not support flushConnection, PATCH, single default rule reads, network interface association or flow logs.',
       'Read-only fields echoed from a GET response are ignored on PUT, as Azure does; the body etag is not a precondition.',
       'A subnet may reference a security group in the same subscription and location, alone or together with a NAT gateway; SQL egress admission still rejects a subnet that has a security group.',
+    ],
+  },
+  {
+    id: 'route-tables',
+    tier: null,
+    awsAnalogue: 'VPC route tables and security groups',
+    azureEquivalent: 'Azure Route Tables and Application Security Groups',
+    resourceTypes: ['Microsoft.Network/routeTables', 'Microsoft.Network/routeTables/routes', 'Microsoft.Network/applicationSecurityGroups'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: [],
+    implementedOperations: ['RouteTables', 'Routes', 'ApplicationSecurityGroups'].flatMap(type =>
+      ['CreateOrUpdate', 'Get', 'List', 'UpdateTags', 'Delete'].map(operation => type + '.' + operation)),
+    contractTested: false,
+    cloudValidated: false,
+    realAzureCaptureRequired: ['updates', 'tag changes', 'reference errors', 'deletion conflicts', 'subscription lists'],
+    knownGaps: [
+      'Routes are stored and validated, not applied to traffic. Effective routes are unavailable.',
+      'Routes accept IPv4 network prefixes. Application security group references are metadata only.',
     ],
   },
   {

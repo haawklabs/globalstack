@@ -14,8 +14,8 @@ This page answers one question for each capability: how much of what the emulato
 
 ## Totals
 
-- 47 capabilities, 932 Azure captures, 110 accepted by Azure, 489 in the original expectation manifest.
-- Capabilities by evidence: 30 with local expectations, 1 with captures outside that manifest only, 16 with neither.
+- 48 capabilities, 932 Azure captures, 110 accepted by Azure, 489 in the original expectation manifest.
+- Capabilities by evidence: 30 with local expectations, 1 with captures outside that manifest only, 17 with neither.
 - Provider metadata: 1539 resource types in 36 namespaces.
 - Other capture sets: 16 multi-step scenario captures, 2 resource lifecycle captures and 1 storage data-plane capture.
 
@@ -88,6 +88,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | public-ip-prefixes | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | queue-storage | 16 | 0 | 13 | 15 of 15 | 1 of 2 | local expectations |
 | redis-cache | 25 | 3 | 18 | 24 of 24 | 2 of 2 | local expectations |
+| route-tables | 0 | 0 | 0 | 0 of 0 | 2 of 3 | none |
 | service-bus-topics | 33 | 4 | 15 | 18 of 18 | 3 of 3 | local expectations |
 | service-discovery | 37 | 5 | 11 | 11 of 11 | 4 of 5 | local expectations |
 | static-web-apps | 0 | 0 | 0 | 0 of 0 | 6 of 9 | none |

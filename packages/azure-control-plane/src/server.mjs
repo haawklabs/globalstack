@@ -1243,7 +1243,8 @@ export function createArmRequestHandler({
       for (const operation of operations) {
         if (operation.kind !== 'resource' || operation.providerRoute.scopeId) continue;
         const route = operation.providerRoute;
-        const network = route.providerNamespace === 'Microsoft.Network' && /^networkSecurityGroups\/[^/]+$/i.test(route.typePath);
+        const network = route.providerNamespace === 'Microsoft.Network'
+          && /^(?:(?:networkSecurityGroups|applicationSecurityGroups)\/[^/]+|routeTables\/[^/]+(?:\/routes\/[^/]+)?)$/i.test(route.typePath);
         if (!network && !(route.providerNamespace === 'Microsoft.Storage' && /^storageAccounts\/[^/]*$/i.test(route.typePath))) continue;
         // Check the entire sibling set before the first write. A body that reads a
         // resource the deployment has yet to create is checked when it is written.
@@ -3730,6 +3731,9 @@ export function createArmRequestHandler({
           return sendRoleAssignments(res, `/subscriptions/${rawSegments[1]}`, url);
         }
         const resources = store.listSubscriptionResourcesByType(rawSegments[1], `${namespace.namespace}/${type.resourceType}`);
+        if (namespace.namespace === 'Microsoft.Network' && ['routeTables', 'applicationSecurityGroups'].includes(type.resourceType)) {
+          return sendJson(res, 200, { value: networkSecurityPlane.networkList(resources) });
+        }
         return sendJson(res, 200, { value: resources.map(item => withNatGatewaySubnets(store, item)) });
       }
 
