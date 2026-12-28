@@ -511,6 +511,15 @@ export function createArmRequestHandler({
     return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const patchableAccounts = {
+    'Microsoft.EventHub/namespaces': { label: 'Event Hubs namespace', identity: true, properties: {
+      disableLocalAuth: value => typeof value === 'boolean',
+      isAutoInflateEnabled: value => typeof value === 'boolean',
+      maximumThroughputUnits: value => Number.isInteger(value) && value >= 0,
+      minimumTlsVersion: value => ['1.0', '1.1', '1.2'].includes(value),
+      publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
+      kafkaEnabled: value => typeof value === 'boolean',
+      zoneRedundant: value => typeof value === 'boolean',
+    } },
     'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
       adminUserEnabled: value => typeof value === 'boolean',
       publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
@@ -553,8 +562,11 @@ export function createArmRequestHandler({
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH tags must be an object of string values.`);
     }
     if (body.location !== undefined && body.location !== existing.location) return gap(`Changing the ${label} location by PATCH is not implemented.`);
-    if (body.sku !== undefined && !(plain(body.sku) && 'name' in body.sku && Object.keys(body.sku).every(key => key === 'name' || skus && key === 'tier' && body.sku.tier === body.sku.name)
-      && (skus ? skus.includes(body.sku.name) : body.sku.name === existing.sku?.name))) {
+    const namespace = resourceType === 'Microsoft.EventHub/namespaces';
+    const sku = namespace && plain(body.sku) ? { name: existing.sku?.name, ...body.sku } : body.sku;
+    if (sku !== undefined && !(plain(sku) && 'name' in sku && Object.keys(sku).every(key =>
+      key === 'name' || namespace && key === 'capacity' || (skus || namespace) && key === 'tier' && sku.tier === sku.name)
+      && (skus ? skus.includes(sku.name) : sku.name === existing.sku?.name))) {
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
@@ -566,7 +578,8 @@ export function createArmRequestHandler({
     // an update cannot clear them. Data-plane state is keyed by account and kept.
     const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
       location: existing.location, tags: body.tags ?? existing.tags, kind: existing.kind, properties,
-      sku: skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
+      sku: namespace && body.sku ? { ...existing.sku, ...body.sku }
+        : skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
     if (result.status >= 400) return result;
@@ -1056,6 +1069,7 @@ export function createArmRequestHandler({
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
       // Not recorded. A client accepts only 200 here.
       'microsoft.insights/components',
+      'microsoft.insights/metricalerts',
     ]);
     const createdStatus = serviceSettings || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([

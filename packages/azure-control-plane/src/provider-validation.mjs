@@ -1618,7 +1618,7 @@ function validateRecordArray({ properties, arrayNames, code, message, predicate 
 }
 
 function validateDnsRecordSet(resourceType, body, providerRoute, publicZone) {
-  const properties = body.properties ?? {};
+  let properties = body.properties ?? {};
   if (emptyObject(body) || emptyObject(properties)) {
     return envelopedError(400, 'BadRequest', 'DNS record set properties are required.');
   }
@@ -1632,6 +1632,19 @@ function validateDnsRecordSet(resourceType, body, providerRoute, publicZone) {
   const recordName = parts.at(-1);
   if (!isValidRelativeRecordName(recordName)) {
     return envelopedError(400, 'InvalidRecordSetName', `The DNS record set name '${recordName}' is invalid.`);
+  }
+
+  if (resourceType.startsWith('Microsoft.Network/privateDnsZones/') && ['A', 'AAAA', 'MX', 'PTR', 'SRV', 'TXT'].includes(recordType)) {
+    const upper = recordType + 'Records', lower = recordType.toLowerCase() + 'Records';
+    const other = Object.keys(properties).some(key => /records?$/i.test(key) && key !== upper && key !== lower);
+    if (!other && Array.isArray(properties[upper]) && !properties[upper].length && Object.hasOwn(properties, lower)) {
+      properties = { ...properties, [upper]: properties[lower] };
+    }
+    const records = dnsProperty(properties, upper, lower);
+    if (!other && (records === undefined || (Array.isArray(records) && !records.length))) {
+      properties[lower] ??= [];
+      return null;
+    }
   }
 
   switch (recordType) {

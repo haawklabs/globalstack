@@ -124,6 +124,12 @@ export class DnsRegistry {
     const normalizedRecordType = String(recordType ?? '').toUpperCase();
     const normalizedRecordName = normalizeRecordName(recordName);
     const fqdn = recordFqdn(normalizedZoneName, normalizedRecordName);
+    if (privateZone && ['A', 'AAAA', 'MX', 'PTR', 'SRV', 'TXT'].includes(normalizedRecordType)) {
+      const upper = normalizedRecordType + 'Records', lower = normalizedRecordType.toLowerCase() + 'Records';
+      if (Array.isArray(properties[upper]) && !properties[upper].length && Array.isArray(properties[lower])) {
+        properties = { ...properties, [upper]: properties[lower] };
+      }
+    }
     this.records.set(recordKey({
       privateZone,
       zoneName: normalizedZoneName,

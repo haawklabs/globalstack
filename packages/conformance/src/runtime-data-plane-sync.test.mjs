@@ -588,7 +588,7 @@ test('metric store follows alert lifecycle and evaluates bounded alert transitio
         },
       },
     );
-    assert.equal(alert.status, 201);
+    assert.equal(alert.status, 200);
 
     runtime.metricStore.ingestMetric({
       scope: `${subscriptionPath}/resourceGroups/rg-metrics-sync`,

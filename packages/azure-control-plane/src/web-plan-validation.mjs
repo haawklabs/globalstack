@@ -3,15 +3,14 @@ import { appServiceError, envelopedError } from './provider-validation-support.m
 const webAppTiers = [[/^F1$/, 'Free'], [/^B[1-3]$/, 'Basic'], [/^S[1-3]$/, 'Standard'], [/^P[1-3]v2$/, 'PremiumV2'],
   [/^P[0-3]v3$/, 'PremiumV3'], [/^P[1-5]mv3$/, 'PremiumMV3'], [/^P[0-5]m?v4$/, 'PremiumV4']];
 
-// Single-instance dedicated plans for web apps: Linux (reserved true; kind linux, app,linux or omitted) runs workers, and an explicit
-// Windows plan (kind app or windows) is stored as a record for Windows web app records.
+// Dedicated Linux plans run workers. Windows plans store metadata only.
 function webAppPlan(body) {
   const sku = body.sku ?? {}, p = body.properties ?? {};
   // Azure reads SKU names and tiers without regard to case; the Azure CLI sends them in upper case.
   const tier = webAppTiers.find(([pattern]) => new RegExp(pattern.source, 'i').test(String(sku.name ?? '')))?.[1];
   const given = sku.tier === undefined ? undefined : String(sku.tier).toLowerCase();
   if (!tier || (given !== undefined && given !== tier.toLowerCase() && !(tier === 'PremiumV3' && given === 'premium0v3'))) return false;
-  const kind = String(body.kind ?? '').toLowerCase();
+  const kind = body.kind === undefined && p.reserved === false ? 'app' : String(body.kind ?? '').toLowerCase();
   const platform = p.reserved === true && ['', 'linux', 'app,linux'].includes(kind) ? 'linux'
     : [undefined, false].includes(p.reserved) && ['app', 'windows'].includes(kind) ? 'windows' : null;
   return Boolean(platform) && [undefined, 1].includes(sku.capacity)
