@@ -134,3 +134,21 @@ test('listCredentials is refused while the registry admin user is disabled', asy
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error.code, 'UnAuthorizedForCredentialOperations');
 });
+
+test('Premium registry retention survives refused updates', async () => {
+  const call = createReplayTransport(), group = `/subscriptions/${subscription}/resourceGroups/build`;
+  const path = group + '/providers/Microsoft.ContainerRegistry/registries/crbuild1234?api-version=2023-07-01';
+  const location = 'northeurope', sku = { name: 'Premium' };
+  const properties = (days, status = 'enabled') => ({ policies: { retentionPolicy: { days, status } } });
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  const initial = properties(0, 'disabled');
+  initial.policies.retentionPolicy.type = 'UntaggedManifests';
+  const created = await call('PUT', path, { location, sku, properties: initial });
+  assert.deepEqual(created.body.properties.policies, initial.policies);
+  assert.equal((await call('PATCH', path, { properties: properties(14) })).status, 200);
+  const saved = (await call('GET', path)).body;
+  assert.deepEqual(saved.properties.policies, properties(14).policies);
+  assert.equal((await call('PATCH', path, { properties: properties(366) })).status, 400);
+  assert.equal((await call('PUT', path, { location, sku: { name: 'Basic' }, properties: properties(14) })).status, 400);
+  assert.deepEqual((await call('GET', path)).body, saved);
+});

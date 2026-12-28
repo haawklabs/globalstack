@@ -145,7 +145,7 @@ function ruleError(ruleId, properties) {
       if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) {
         return gap(`${side}${kind} lists must be arrays of strings.`);
       }
-      if (kind === 'AddressPrefix' && single === '' && given(list)) {
+      if (kind === 'AddressPrefix' && single === '' && (given(list) || given(properties[`${side}ApplicationSecurityGroups`]))) {
         delete properties[`${side}AddressPrefix`];
         continue;
       }
@@ -281,8 +281,9 @@ function routeError(name, body, includeName = false) {
   if (body.tags !== undefined && (!plain(body.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) return gap('Tags must be an object of strings.');
   checkTags(tableType + '/routes', body.tags);
   const { addressPrefix, nextHopType, nextHopIpAddress, hasBgpOverride = false } = body.properties;
-  if (typeof addressPrefix !== 'string' || !addressPrefix.includes('/') || !isIPv4(addressPrefix.split('/')[0]) || !validIpv4(addressPrefix)) {
-    return fail(400, 'InvalidAddressPrefix', 'A route requires an IPv4 network prefix.');
+  if (typeof addressPrefix !== 'string' || (!/^[a-z][a-z0-9.]*$/i.test(addressPrefix)
+    && (!addressPrefix.includes('/') || !isIPv4(addressPrefix.split('/')[0]) || !validIpv4(addressPrefix)))) {
+    return fail(400, 'InvalidAddressPrefix', 'A route requires an IPv4 network prefix or service tag.');
   }
   if (!['VirtualNetworkGateway', 'VnetLocal', 'Internet', 'VirtualAppliance', 'None'].includes(nextHopType)) {
     return fail(400, 'InvalidNextHopType', 'Invalid next hop type.');

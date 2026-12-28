@@ -6,7 +6,7 @@ This pack is the current local evidence boundary for the Tier 1 `container-regis
 
 - ARM resource type: `Microsoft.ContainerRegistry/registries`.
 - Captured provider validation preserved for missing `location`, invalid `location`, missing `api-version`, and missing `sku`.
-- Local ARM supports registry creation and template deployment with `sku.name`, plus get, list and delete. PATCH accepts tags, `sku.name` (Basic, Standard or Premium), `adminUserEnabled` and `publicNetworkAccess`.
+- Local ARM supports registry creation and template deployment with `sku.name`, plus get, list and delete. PATCH accepts tags, `sku.name` (Basic, Standard or Premium), `adminUserEnabled` and `publicNetworkAccess`. Premium PUT and PATCH store `policies.retentionPolicy`. Retention never removes manifests.
 - Local data-plane smoke for ACR/Docker Registry host routing, bearer challenge, token issuance, `/v2/`, `/acr/v1/_catalog`, `/acr/v1/<repository>/_tags`, manifest push/get/delete, Docker tag listing, and post-delete rejection.
 - All platform runner lifecycles execute through the GlobalStack provider path during the full parity run.
 

@@ -522,6 +522,7 @@ export function createArmRequestHandler({
     } },
     'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
       adminUserEnabled: value => typeof value === 'boolean',
+      policies: value => value != null && Object.hasOwn(value, 'retentionPolicy') && Object.keys(value).length === 1,
       publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
     } },
     'Microsoft.ManagedIdentity/userAssignedIdentities': { label: 'user-assigned identity', properties: {} },
@@ -927,6 +928,19 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (resourceType === 'Microsoft.ContainerRegistry/registries') {
+      const previous = store.getResource(providerRoute)?.properties.policies;
+      const policies = body.properties?.policies === undefined ? previous : body.properties.policies;
+      const retention = policies?.retentionPolicy;
+      if (retention !== undefined && (body.sku.name !== 'Premium' || !Number.isInteger(retention?.days)
+        || retention.days < 0 || retention.days > 365 || !['enabled', 'disabled'].includes(retention.status)
+        || (retention.type !== undefined && retention.type !== 'UntaggedManifests')
+        || Object.keys(retention).some(key => !['days', 'status', 'type'].includes(key)))) {
+        return { status: 400, body: { error: { code: 'InvalidRequestBody',
+          message: 'Retention requires Premium, 0 to 365 whole days, enabled or disabled status and optional type UntaggedManifests.' } } };
+      }
+      if (policyBase && body.properties?.policies) body.properties.policies = { ...previous, ...policies };
+    }
     if (resourceType === 'Microsoft.Network/loadBalancers') {
       const error = networkSecurityPlane.validatePools(store.getResource(providerRoute), body);
       if (error) return error;
