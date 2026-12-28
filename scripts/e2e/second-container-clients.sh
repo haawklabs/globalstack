@@ -43,13 +43,14 @@ record() { rows+=("$1|$2|$3|$4"); [ "$2" = FAIL ] && failed=1; printf '%s: %s (%
 
 # client <row name> <container suffix> <docker run arguments...>: PASS when the container exits 0.
 client() {
-  local name="$1" suffix="$2" begin=$SECONDS; shift 2
-  if timeout 900 docker run --rm --pull never --name "$run-$suffix" --network "$network" --env-file "$work/client.env" "$@" >"$work/$suffix.log" 2>&1; then
-    record "$name" PASS $((SECONDS - begin)) ""
-  else
+  local name="$1" suffix="$2" begin=$SECONDS result=PASS versions; shift 2
+  timeout 900 docker run --rm --pull never --name "$run-$suffix" --network "$network" --env-file "$work/client.env" "$@" >"$work/$suffix.log" 2>&1 || result=FAIL
+  versions="$(sed -n 's/^version: //p' "$work/$suffix.log" | paste -sd, | sed 's/,/, /g')"
+  if [ "$result" = FAIL ]; then
     sed 's/^/    /' "$work/$suffix.log" | tail -40
-    record "$name" FAIL $((SECONDS - begin)) "see the output above"
+    versions="${versions:+$versions, }see the output above"
   fi
+  record "$name" "$result" $((SECONDS - begin)) "$versions"
 }
 fetch_certificate='curl -fsS "$GLOBALSTACK_ENDPOINT/_globalstack/tls/certificate" -o "$SSL_CERT_FILE"'
 
@@ -109,7 +110,11 @@ else
   mkdir -p "$work/compiled"
   if docker run --rm --pull never --name "$run-bicep-build" --network none -v "$fixtures:/w:ro" "$bicep_image" build /w/main.bicep --stdout >"$work/compiled/main.json" 2>"$work/bicep-build.log"; then
     chmod -R a+rX "$work/compiled"
-    client "Bicep CLI" bicep -v "$fixtures:/fixtures:ro" -v "$work/compiled:/compiled:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/bicep.sh"
+    if ! bicep_version="$(timeout 60 docker run --rm --pull never --name "$run-bicep-version" --network none "$bicep_image" --version)" || [ -z "$bicep_version" ]; then
+      record "Bicep CLI" FAIL 0 "no Bicep version"
+    else
+      client "Bicep CLI" bicep --env "GSC_BICEP_VERSION=$bicep_version" -v "$fixtures:/fixtures:ro" -v "$work/compiled:/compiled:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/bicep.sh"
+    fi
   else
     cat "$work/bicep-build.log"; record "Bicep CLI" FAIL 0 "bicep build failed"
   fi
