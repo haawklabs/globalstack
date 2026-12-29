@@ -1685,8 +1685,8 @@ export const extendedCapabilities = [
       'prefix lengths 28 to 30 success bodies', 'NAT gateways with both addresses and prefixes', 'PATCH tag updates', 'API versions other than 2023-09-01'],
     knownGaps: [
       'Public IP prefixes model Azure-shaped metadata only: ipPrefix is a deterministic local range and provides no internet reachability.',
-      'Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.',
-      'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted; IPv6, zones, the Global tier, ipTags, custom IP prefixes, extended locations and PATCH are rejected.',
+      'PATCH tag updates are supported locally. Other requests outside the westus2 captures for API version 2023-09-01 return 501 GlobalStackNetworkShapeNotCaptured.',
+      'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted. PATCH replaces tags only. IPv6, zones, the Global tier, ipTags, custom IP prefixes and extended locations are rejected.',
       'Public IP addresses cannot be allocated from a prefix.',
       'Read-only fields echoed from a GET response (ipPrefix, natGateway, resourceGuid, provisioningState, etag) are ignored on PUT, as Azure does.',
       'A Standard NAT gateway can store no address, one public IP prefix or one static public IPv4 address. SQL egress requires the address.',

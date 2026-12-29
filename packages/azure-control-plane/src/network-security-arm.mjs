@@ -742,11 +742,12 @@ export function createNetworkSecurityPlane({ store }) {
     const view = supportsTags ? networkView : type === prefixType ? prefixView : groupView;
     const routes = type === tableType && lower(parts[2]) === 'routes' && parts.length <= 4;
     const item = routes && top?.properties.routes.find(entry => lower(entry.name) === lower(parts[3]));
-    if (method === 'PATCH' && supportsTags && (parts.length === 2 || routes && parts.length === 4)) {
+    if (method === 'PATCH' && (supportsTags || type === prefixType) && (parts.length === 2 || routes && parts.length === 4)) {
       if (!top) return send(resourceNotFound(type, parts[1], group));
       if (routes && !item) return send(notFound(resourceId(providerRoute, providerRoute.typePath)));
       if (!plain(body) || !plain(body.tags) || Object.keys(body).some(key => key !== 'tags')) return send(gap('Only tag updates are supported.'));
       body = { tags: body.tags, properties: (item || top).properties, ...(item ? {} : { location: top.location }) };
+      if (type === prefixType) body.sku = top.sku;
       method = 'PUT';
     }
     const location = top?.location ?? (typeof body?.location === 'string' ? body.location : '');
