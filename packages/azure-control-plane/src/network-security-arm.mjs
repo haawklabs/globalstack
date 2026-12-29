@@ -202,6 +202,8 @@ function ruleError(ruleId, properties) {
     for (const address of [properties[`${side}AddressPrefix`], ...(properties[`${side}AddressPrefixes`] ?? [])]) {
       if (address === undefined || address === '*' || capturedServiceTags.includes(address) || validIpv4(address)) continue;
       const family = address.split('.', 1)[0].toLowerCase();
+      if (address === properties[`${side}AddressPrefix`] && serviceTagFamilies.has(family)
+        && /^[a-z0-9]+(?:\.[a-z0-9]+)?$/i.test(address)) continue;
       if (address.includes(':') || serviceTagFamilies.has(family) || capturedServiceTags.some(tag => lower(tag) === family)) {
         return gap(`The address prefix '${address}' is outside the captured set (IPv4, *, ${capturedServiceTags.join(', ')}).`);
       }

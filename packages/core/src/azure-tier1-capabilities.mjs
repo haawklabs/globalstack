@@ -1665,7 +1665,7 @@ export const extendedCapabilities = [
     knownGaps: [
       'Network security groups model Azure-shaped metadata only: rules are stored, validated and read back, but no traffic is filtered and effective security rules are not computed.',
       'The recorded security rule cases use API version 2023-09-01 in westus2. Application security group references have no recorded rule responses.',
-      'Address prefixes are limited to IPv4 addresses and CIDR blocks, * and the Internet, VirtualNetwork and AzureLoadBalancer service tags.',
+      'Address prefixes support IPv4 addresses, CIDR blocks, *, Internet, VirtualNetwork and AzureLoadBalancer. Single prefixes also accept known service tag families with one optional alphanumeric region suffix (for example, Storage.NorthEurope). The emulator stores tags as sent without resolving addresses or filtering traffic.',
       'Rules can reference application security groups. The emulator does not support flushConnection, PATCH, single default rule reads, network interface association or flow logs.',
       'Read-only fields echoed from a GET response are ignored on PUT, as Azure does; the body etag is not a precondition.',
       'A subnet may reference a security group in the same subscription and location, alone or together with a NAT gateway; SQL egress admission still rejects a subnet that has a security group.',

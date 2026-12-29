@@ -235,7 +235,7 @@ test('request shapes outside the Azure captures fail closed', async t => {
   const gapCode = 'GlobalStackNetworkShapeNotCaptured';
   for (const [label, properties] of Object.entries({
     'application security group with address prefix': { ...rule, sourceApplicationSecurityGroups: [{ id: `${network}/applicationSecurityGroups/asg` }] },
-    'uncaptured service tag': { ...rule, sourceAddressPrefix: 'Storage' },
+    'service tag in list': { ...rule, sourceAddressPrefix: undefined, sourceAddressPrefixes: ['Storage'] },
     'IPv6 prefix': { ...rule, sourceAddressPrefix: '2001:db8::/32' },
     'AlwaysAllow access': { ...rule, access: 'AlwaysAllow' },
     'unsupported direction': { ...rule, direction: 'Both' },
@@ -305,11 +305,33 @@ test('ARM template deployments create security groups, rules, prefixes and refer
   assert.match((await f.call('GET', `${network}/publicIPPrefixes/egress`)).body.properties.ipPrefix, /^20\.\d+\.\d+\.\d+\/30$/);
 });
 
-test('reject unknown address names without claiming support for known service tags', async t => {
+test('inline and child rules preserve single service tags', async t => {
+  const { call } = await fixture(t);
+  const id = network + '/networkSecurityGroups/tags';
+  const child = id + '/securityRules/test';
+  const properties = { ...rule, sourceAddressPrefix: 'azurecloud', destinationAddressPrefix: 'Storage.NorthEurope' };
+  const group = await call('PUT', id, { location: 'westus2', properties: { securityRules: [{ name: 'test', properties }] } });
+  assert.equal(group.status, 201);
+  const saved = (await call('GET', child)).body.properties;
+  assert.equal(saved.sourceAddressPrefix, 'azurecloud');
+  assert.equal(saved.destinationAddressPrefix, 'Storage.NorthEurope');
+  for (const tag of ['Storage.NorthEurope', 'Storage', 'AzureActiveDirectory', 'Sql', 'AzureMonitor', 'Storage.EastUS2']) {
+    const result = await call('PUT', child, { properties: { ...rule, sourceAddressPrefix: tag, destinationAddressPrefix: tag } });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.properties.sourceAddressPrefix, tag);
+    assert.equal((await call('GET', child)).body.properties.destinationAddressPrefix, tag);
+  }
+  const before = (await call('GET', child)).body;
+  const refused = await call('PUT', child, { properties: { ...rule, destinationAddressPrefix: undefined, destinationAddressPrefixes: ['Sql'] } });
+  assert.equal(refused.status, 501);
+  assert.deepEqual((await call('GET', child)).body, before);
+});
+
+test('reject unknown families and malformed suffixes', async t => {
   const f = await fixture(t);
   const id = network + '/networkSecurityGroups/prefixes';
   for (const key of ['sourceAddressPrefix', 'destinationAddressPrefix']) {
-    for (const [name, status] of [['NotAnAzureTag', 400], ['Storage.EastUS', 501], ['azurecloud', 501], ['Internet', 201]]) {
+    for (const [name, status] of [['NotAnAzureTag', 400], ['Storage.East.US', 501], ['Storage.East-US', 501], ['Storage.', 501], ['Internet', 201]]) {
       const properties = { ...rule, [key]: name };
       const path = id + key;
       const result = await f.call('PUT', path, {
