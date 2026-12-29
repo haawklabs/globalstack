@@ -33,7 +33,7 @@ Generated: 2026-12-10T12:26:11.165Z
 | cosmos-nosql-table | 1 | in-progress | 2 | 6 | 2 | 16 | 41 | 366 |
 | service-bus-topics | 1 | in-progress | 2 | 7 | 1 | 12 | 33 | 116 |
 | event-grid | 1 | in-progress | 9 | 1 | 0 | 12 | 23 | 35 |
-| container-registry | 1 | in-progress | 2 | 7 | 1 | 4 | 12 | 118 |
+| container-registry | 1 | in-progress | 2 | 7 | 1 | 8 | 12 | 118 |
 | aks-metadata | 1 | in-progress | 2 | 6 | 2 | 8 | 13 | 453 |
 | monitor-logs | 1 | in-progress | 3 | 5 | 2 | 12 | 27 | 1013 |
 | monitor-metrics-alerts | 1 | in-progress | 3 | 5 | 2 | 12 | 31 | 12 |
@@ -271,11 +271,11 @@ Generated: 2026-12-10T12:26:11.165Z
 - AWS analogue: ECR
 - Azure equivalent: Azure Container Registry
 - Current status: in-progress
-- Resource types: Microsoft.ContainerRegistry/registries
+- Resource types: Microsoft.ContainerRegistry/registries, Microsoft.ContainerRegistry/registries/scopeMaps
 
 | Dimension | Status | Evidence | Remaining Gaps |
 |---|---|---|---|
-| Complete live Azure API surface inventory | partial | 4 candidate catalog calls<br>118 provider operations matched | Reconcile provider operations with ARM REST specs and SDK/IaC provider call traces.<br>Add data-plane surface inventory where the service has data-plane APIs. |
+| Complete live Azure API surface inventory | partial | 8 candidate catalog calls<br>118 provider operations matched | Reconcile provider operations with ARM REST specs and SDK/IaC provider call traces.<br>Add data-plane surface inventory where the service has data-plane APIs. |
 | Parameter variance captures | complete | 12 live ARM captures<br>variance cases: empty-body=1, invalid-location=1, invalid-registry-name=1, invalid-tags-shape=1, missing-api-version=1, missing-location=1, null-properties=1, unsupported-api-version=1, valid-minimal=1, not-found=2, empty-list=1<br>service-specific negative variance ids: invalid-registry-name |  |
 | State transition captures | partial | create captured<br>get captured<br>list captured<br>delete captured | Capture update, async provisioning, failed provisioning, parent readiness, delete polling, and post-delete behavior for this specific service. |
 | Error-shape fidelity | complete | validation depths: provider-validation=7, arm-surface=1, subscription-or-provider-readiness=1, provider-accepted=2, provider-routing-or-parent-validation=1<br>e2e:container-registry-parity asserts 43 status checks, 22 error-code checks, 1 header checks |  |

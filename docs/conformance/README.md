@@ -9,8 +9,8 @@ No call in this file is considered Azure-correct until the exact request shape, 
 - Capabilities: 31
 - Tier 1 capabilities: 15
 - Tier 2 capabilities: 16
-- Candidate calls: 404
-- Create/update calls with parameter variance cases: 101
+- Candidate calls: 408
+- Create/update calls with parameter variance cases: 102
 
 ## Validation Policy
 
@@ -156,6 +156,10 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | container-registry | ECR | Microsoft.ContainerRegistry/registries | Get | GET | 2023-07-01 | 0 |
 | container-registry | ECR | Microsoft.ContainerRegistry/registries | ListByResourceGroup | GET | 2023-07-01 | 0 |
 | container-registry | ECR | Microsoft.ContainerRegistry/registries | Delete | DELETE | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/scopeMaps | CreateOrUpdate | PUT | 2023-07-01 | 7 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/scopeMaps | Get | GET | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/scopeMaps | ListByResourceGroup | GET | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/scopeMaps | Delete | DELETE | 2023-07-01 | 0 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | CreateOrUpdate | PUT | 2024-02-01 | 9 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | Get | GET | 2024-02-01 | 0 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | ListByResourceGroup | GET | 2024-02-01 | 0 |

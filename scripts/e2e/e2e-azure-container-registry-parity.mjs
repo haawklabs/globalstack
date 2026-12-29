@@ -734,7 +734,7 @@ function markdown(report) {
   lines.push('');
   lines.push('## Claim Boundary');
   lines.push('');
-  lines.push('This run proves local GlobalStack handling for the listed Azure Container Registry ARM registry lifecycle, captured missing-SKU validation, local Docker Registry/ACR token, catalog, tag, manifest push/get/delete smoke paths, ARM-template deployment, and all-platform runner deployment paths. It does not mark Container Registry as 99%-complete or cloudValidated for ACR Tasks, webhooks, geo-replication, private endpoints, content trust, full Docker blob upload/download flows, repository attributes, RBAC scope maps, throttling, quarantine, signing, OCI referrers, or every live Azure validation edge.');
+  lines.push('This run proves local GlobalStack handling for the listed Azure Container Registry ARM registry lifecycle, captured missing-SKU validation, local Docker Registry/ACR token, catalog, tag, manifest push/get/delete smoke paths, ARM-template deployment, and all-platform runner deployment paths. It does not mark Container Registry as 99%-complete or cloudValidated for ACR Tasks, webhooks, geo-replication, private endpoints, content trust, full Docker blob upload/download flows, repository attributes, scope map enforcement, throttling, quarantine, signing, OCI referrers, or every live Azure validation edge.');
   lines.push('');
   return `${lines.join('\n')}\n`;
 }

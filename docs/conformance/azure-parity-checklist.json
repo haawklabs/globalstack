@@ -1391,11 +1391,12 @@
       "awsAnalogue": "ECR",
       "azureEquivalent": "Azure Container Registry",
       "resourceTypes": [
-        "Microsoft.ContainerRegistry/registries"
+        "Microsoft.ContainerRegistry/registries",
+        "Microsoft.ContainerRegistry/registries/scopeMaps"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 4,
+        "candidateCallCount": 8,
         "providerOperationCount": 118,
         "liveCaptureCount": 12,
         "validationDepthCounts": {
@@ -1415,7 +1416,7 @@
         "liveApiSurfaceInventory": {
           "status": "partial",
           "evidence": [
-            "4 candidate catalog calls",
+            "8 candidate catalog calls",
             "118 provider operations matched"
           ],
           "gaps": [

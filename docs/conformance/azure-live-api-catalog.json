@@ -3,8 +3,8 @@
     "generatedAt": "2026-11-25T18:40:39.432Z",
     "source": "globalstack-tier-capability-registry",
     "intent": "Filter candidate live Azure management-plane API calls for Tier 1 and Tier 2 AWS-equivalent capabilities.",
-    "callCount": 404,
-    "createOrUpdateCallCount": 101,
+    "callCount": 408,
+    "createOrUpdateCallCount": 102,
     "capabilityCount": 31,
     "tier1CapabilityCount": 15,
     "tier2CapabilityCount": 16,
@@ -6081,6 +6081,162 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registriesName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "container-registry",
+      "tier": 1,
+      "awsAnalogue": "ECR",
+      "azureEquivalent": "Azure Container Registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries/scopeMaps",
+      "apiVersion": "2023-07-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "container-registry.microsoft-containerregistry-registries-scopemaps.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registriesName}/scopeMaps/{scopeMapsName}",
+      "requestBodyTemplate": {
+        "properties": {
+          "actions": [
+            "repositories/releases/content/read"
+          ]
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "properties": {
+              "actions": [
+                "repositories/releases/content/read"
+              ]
+            }
+          },
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "properties": {
+              "actions": [
+                "repositories/releases/content/read"
+              ]
+            }
+          },
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "properties": {
+              "actions": [
+                "repositories/releases/content/read"
+              ]
+            }
+          },
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "properties": {
+              "actions": [
+                "repositories/releases/content/read"
+              ]
+            },
+            "location": "globalstack-invalid-location"
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "properties": null
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "properties": {
+              "actions": [
+                "repositories/releases/content/read"
+              ]
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "container-registry",
+      "tier": 1,
+      "awsAnalogue": "ECR",
+      "azureEquivalent": "Azure Container Registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries/scopeMaps",
+      "apiVersion": "2023-07-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "container-registry.microsoft-containerregistry-registries-scopemaps.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registriesName}/scopeMaps/{scopeMapsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "container-registry",
+      "tier": 1,
+      "awsAnalogue": "ECR",
+      "azureEquivalent": "Azure Container Registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries/scopeMaps",
+      "apiVersion": "2023-07-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "container-registry.microsoft-containerregistry-registries-scopemaps.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registriesName}/scopeMaps",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "container-registry",
+      "tier": 1,
+      "awsAnalogue": "ECR",
+      "azureEquivalent": "Azure Container Registry",
+      "resourceType": "Microsoft.ContainerRegistry/registries/scopeMaps",
+      "apiVersion": "2023-07-01",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "container-registry.microsoft-containerregistry-registries-scopemaps.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registriesName}/scopeMaps/{scopeMapsName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },
