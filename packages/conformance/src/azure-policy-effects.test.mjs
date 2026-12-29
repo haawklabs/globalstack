@@ -370,11 +370,14 @@ test('denied SQL setting writes preserve stored properties', async t => {
   assert.deepEqual((await sql('GET', short)).body.properties, { retentionDays: 14 });
 });
 
-test('policies on a stored SQL audit setting and references do not see its key', async t => {
+for (const database of [false, true]) test(`policies and references omit the SQL ${database ? 'database' : 'server'} audit key`, async t => {
   const f = await policyFixture(t), group = f.group('policy-rg'), api = '2023-08-01';
-  const server = group + '/providers/Microsoft.Sql/servers/sql1', id = server + '/auditingSettings/default';
-  const type = 'Microsoft.Sql/servers/auditingSettings';
+  const server = group + '/providers/Microsoft.Sql/servers/sql1';
+  const parent = database ? server + '/databases/orders' : server;
+  const id = parent + '/auditingSettings/default';
+  const type = database ? 'Microsoft.Sql/servers/databases/auditingSettings' : 'Microsoft.Sql/servers/auditingSettings';
   await f.call('PUT', server, { location: 'westus2', properties: {} }, api);
+  if (database) await f.call('PUT', parent, { location: 'westus2', properties: {} }, api);
   assert.equal((await f.call('PUT', id, { properties: { state: 'Enabled', storageAccountAccessKey: 'private' } }, api)).status, 200);
   await f.definition('key', { mode: 'All', policyRule: {
     if: { allOf: [{ field: 'type', equals: type }, { field: type + '/storageAccountAccessKey', exists: 'true' }] }, then: { effect: 'audit' } } });
