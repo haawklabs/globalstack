@@ -1230,7 +1230,8 @@ export const extendedCapabilities = [
     awsAnalogue: 'RDS for SQL Server / Aurora Serverless',
     azureEquivalent: 'Azure SQL Database',
     resourceTypes: ['Microsoft.Sql/servers', 'Microsoft.Sql/servers/databases', 'Microsoft.Sql/servers/elasticPools', 'Microsoft.Sql/servers/firewallRules',
-      'Microsoft.Sql/servers/administrators', 'Microsoft.Sql/servers/azureADOnlyAuthentications', 'Microsoft.Sql/servers/connectionPolicies', 'Microsoft.Sql/servers/sqlVulnerabilityAssessments'],
+      'Microsoft.Sql/servers/administrators', 'Microsoft.Sql/servers/azureADOnlyAuthentications', 'Microsoft.Sql/servers/connectionPolicies', 'Microsoft.Sql/servers/sqlVulnerabilityAssessments',
+      'Microsoft.Sql/servers/auditingSettings', 'Microsoft.Sql/servers/extendedAuditingSettings'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['local-sql-server'],
     implementedOperations: [
@@ -1240,6 +1241,8 @@ export const extendedCapabilities = [
       'FirewallRules.CreateOrUpdate', 'FirewallRules.Get', 'FirewallRules.Delete',
       'ServerAzureADAdministrators.CreateOrUpdate', 'ServerAzureADOnlyAuthentications.CreateOrUpdate',
       'SqlVulnerabilityAssessments.Get', 'SqlVulnerabilityAssessments.CreateOrUpdate', 'SqlVulnerabilityAssessments.Delete',
+      'ServerBlobAuditingPolicies.Get', 'ServerBlobAuditingPolicies.CreateOrUpdate', 'ServerBlobAuditingPolicies.ListByServer',
+      'ExtendedServerBlobAuditingPolicies.Get', 'ExtendedServerBlobAuditingPolicies.CreateOrUpdate', 'ExtendedServerBlobAuditingPolicies.ListByServer',
       'ConnectionPolicies.Get', 'ConnectionPolicies.CreateOrUpdate',
       'Tds.EntraAccessTokenLogin',
     ],
@@ -1249,6 +1252,7 @@ export const extendedCapabilities = [
     knownGaps: [
       'The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.',
       'Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan. Database PATCH accepts tags, SKU and properties. Database encryption, backup retention, geo backup and security alert settings are stored without local effects.',
+      'Server auditingSettings and extendedAuditingSettings are stored separately. No events are audited or written to storage. The storage account need not exist.',
       'Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.',
       'CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.',
     ],

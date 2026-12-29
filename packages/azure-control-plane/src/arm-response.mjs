@@ -6,6 +6,8 @@ import { localStorageEndpoints } from '../../core/src/storage-endpoints.mjs';
 const writeOnlyProperties = new Map([
   ['microsoft.dbforpostgresql/flexibleservers', 'administratorLoginPassword'],
   ['microsoft.dbformysql/flexibleservers', 'administratorLoginPassword'],
+  ['microsoft.sql/servers/auditingsettings', 'storageAccountAccessKey'],
+  ['microsoft.sql/servers/extendedauditingsettings', 'storageAccountAccessKey'],
   ['microsoft.sql/servers', 'administratorLoginPassword'],
   ['microsoft.keyvault/vaults/secrets', 'value'],
 ]);
@@ -87,6 +89,11 @@ export function withoutClusterCredentials(resource) {
     }
   }
   return { ...resource, properties };
+}
+
+/** A stored resource as reads, references and policies see it. */
+export function withoutStoredSecrets(value) {
+  return withoutClusterCredentials(/^microsoft\.sql\/servers\/(extended)?auditingsettings$/i.test(value.type) ? withoutWriteOnly(value) : value);
 }
 
 function withoutWriteOnly(value) {

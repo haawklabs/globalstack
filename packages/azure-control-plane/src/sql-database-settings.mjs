@@ -3,6 +3,23 @@ const integer = (min, max) => value => Number.isInteger(value) && value >= min &
 const retention = value => typeof value === 'string' && value.trim().length > 0;
 const strings = value => Array.isArray(value) && value.every(item => typeof item === 'string');
 
+const text = value => typeof value === 'string';
+const flag = value => typeof value === 'boolean';
+const auditChecks = { state, storageEndpoint: text, storageAccountAccessKey: text, storageAccountSubscriptionId: text,
+  isStorageSecondaryKeyInUse: flag, isAzureMonitorTargetEnabled: flag, isManagedIdentityInUse: flag,
+  retentionDays: integer(0, 3285), auditActionsAndGroups: strings, queueDelayMs: Number.isInteger };
+export const serverAudit = {
+  'Microsoft.Sql/servers/auditingSettings': auditChecks,
+  'Microsoft.Sql/servers/extendedAuditingSettings': { ...auditChecks, predicateExpression: text },
+};
+
+export function validAudit(type, name, body, defer) {
+  const values = body?.properties, checks = serverAudit[type];
+  return name === 'default' && Object.keys(body ?? {}).every(key => key === 'properties')
+    && (defer?.(values) || (values && Object.hasOwn(values, 'state') && Object.keys(values).every(key =>
+      Object.hasOwn(checks, key) && (defer?.(values[key]) || checks[key](values[key])))));
+}
+
 export const databaseSettings = {
   transparentDataEncryption: { name: 'current', defaults: { state: 'Enabled' }, checks: { state } },
   backupShortTermRetentionPolicies: {
