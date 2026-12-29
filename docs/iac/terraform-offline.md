@@ -2,7 +2,7 @@
 
 Terraform with the `azurerm` provider runs against GlobalStack from a container on a network without egress. `terraform init` installs the provider from a directory on disk, and `plan`, `apply` and `destroy` reach the emulator by Azure host names through its [HTTPS proxy for Azure hostnames](../evaluation/container-networking.md). No request leaves the network, and the configuration holds no endpoint.
 
-Verified on 2026-12-16 with Terraform 1.17.1 and azurerm 4.81.0 on Linux x64: `init`, `plan`, `apply`, a `plan` with no changes and `destroy` of an `azurerm_resource_group`, an `azurerm_storage_account` and an `azurerm_storage_container`. `scripts/e2e/second-container-clients.sh` repeats it; see [Verified clients in a second container](../evaluation/second-container-clients.md). Other azurerm resources were not run this way; the list that works on one machine is in [Terraform](terraform.md#azurerm-early-support).
+Verified on 2026-12-16 with Terraform 1.17.1 and azurerm 4.81.0 on Linux x64: `init`, `plan`, `apply`, a `plan` with no changes and `destroy` of an `azurerm_resource_group`, an `azurerm_storage_account` and an `azurerm_storage_container`. `scripts/e2e/second-container-clients.sh` repeats it; see [Verified clients in a second container](../evaluation/second-container-clients.md). Other azurerm resources were not run this way; the list that works on one machine is in [Terraform](terraform.md#azurerm).
 
 This needs GlobalStack 0.1.5 or later. In earlier versions an `azurerm_storage_container` fails through the proxy with `parsing Account ID: expected the account "<name>.blob.localhost" to use a domain suffix of "core.windows.net"`.
 
@@ -69,7 +69,7 @@ provider "azurerm" {
 
 Do not set `metadata_host`, `environment`, `ARM_METADATA_HOSTNAME` or `ARM_ENDPOINT`. The provider keeps its built-in public cloud: it signs in at `login.microsoftonline.com`, sends management requests to `management.azure.com` and storage requests to `<account>.blob.core.windows.net`, and the proxy answers all three. A caller that addresses `management.azure.com` gets Azure host names in the endpoints a storage account or vault reports, so the provider's follow-up requests go through the proxy as well.
 
-This differs from azurerm on one machine without the proxy, where `ARM_METADATA_HOSTNAME` points at the HTTPS listener and endpoints are reported under `.localhost`; see [Terraform](terraform.md#azurerm-early-support).
+This differs from azurerm on one machine without the proxy, where `ARM_METADATA_HOSTNAME` points at the HTTPS listener and endpoints are reported under `.localhost`; see [Terraform](terraform.md#azurerm).
 
 ## Run
 

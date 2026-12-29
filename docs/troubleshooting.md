@@ -118,14 +118,14 @@ The template or request uses a resource type GlobalStack does not emulate. It re
 
 ## Terraform or OpenTofu: provider errors
 
-- **`azurerm` resources fail.** Only the AzAPI provider is supported. Rewrite the resources as `azapi_resource`.
+- **`azurerm` resources fail.** Check the HTTPS listener, `ARM_METADATA_HOSTNAME` and certificate trust against the [Terraform setup](iac/terraform.md#azurerm). Terraform works with both providers. OpenTofu has been tested with AzAPI. OpenTofu with `azurerm` remains untested.
 - **TLS or "https required" errors on the host.** AzAPI needs an HTTPS management endpoint. Use the runner, which provides a TLS proxy. See [Terraform](iac/terraform.md).
 - **Undeclared variable error in the runner.** Declare `subscription_id`, `location`, `resource_group_name` and `storage_account_name` in `lib/variables.tf`.
 - **`fmt -check` fails in the `build` stage.** Run `terraform fmt` or `tofu fmt` on your files.
 
 ## Azure CLI asks you to log in
 
-Commands other than `az rest` are not supported. With `az rest`, pass the token yourself and add `--skip-authorization-header`. See [Azure CLI](iac/azure-cli.md).
+For ordinary commands, start GlobalStack with `--tls`. Run `eval "$(npx globalstack env --tool az)"` in the shell where you use the [Azure CLI](iac/azure-cli.md). This registers the local cloud and signs you in. For `az rest` without login, pass the local token and `--skip-authorization-header`.
 
 ## Runner prints tool versions and exits without deploying
 

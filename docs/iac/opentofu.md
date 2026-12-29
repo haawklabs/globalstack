@@ -1,8 +1,6 @@
 # OpenTofu
 
-OpenTofu works with GlobalStack through the **AzAPI provider** (`azure/azapi`) only. The `azurerm` provider is not supported and has not been tested.
-
-AzAPI sends plain ARM REST requests with the resource type and API version you write in the configuration, which is the surface GlobalStack emulates. `azurerm` makes many extra calls per resource that GlobalStack does not claim to answer.
+OpenTofu has been tested with the AzAPI provider (`azure/azapi`). The `azurerm` provider has not been tested with OpenTofu.
 
 The setup is the same as for [Terraform](terraform.md), with the `tofu` binary. The `terraform {}` block name in `provider.tf` stays as it is; OpenTofu reads it.
 
@@ -107,7 +105,7 @@ State is kept in the runner's work directory for the length of the run. The runn
 
 ## Without the runner
 
-Running `tofu` on your host against `npx globalstack start` is not yet verified. AzAPI refuses a plain HTTP management endpoint, so you would need your own TLS proxy in front of port 4770, a certificate your system trusts, and a credential source that returns the local token. The runner's `templates/runner/stages/arm-contract/common.sh` shows how it does this.
+Running `tofu` on your host is not yet verified. For AzAPI, start GlobalStack with `--tls` and use a trusted certificate and a credential source that returns the local token. See the runner file `templates/runner/stages/arm-contract/common.sh` for an example.
 
 ## Verified
 
