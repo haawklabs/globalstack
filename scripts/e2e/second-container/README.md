@@ -25,8 +25,8 @@ use the image strings in powershell.sh and ../client-rehearsal.sh with docker pu
 | net | .NET 8 SDK image | Worker reads after overwrite, deletion and recovery |
 | java | Maven with Java 21 | ARM provisioning, Blob reads and missing-object handling |
 | go | Go 1.26.11 and python:3.12-bookworm as the runtime image | Polling, byte comparison and deferred cleanup |
-| terraform | Terraform 1.17.1 and AzAPI 2.7.0 | Version rejection, repair, drift and destroy |
-| tofu | OpenTofu 1.11.5 and AzAPI 2.7.0 | Same scenario with the OpenTofu registry mirror |
+| terraform | Terraform 1.17.1 and AzAPI 2.14.0 | Version rejection, repair, drift and destroy |
+| tofu | OpenTofu 1.11.5 and AzAPI 2.14.0 | Same scenario with the OpenTofu registry mirror |
 | pulumi | Pulumi 3.281.0, YAML 1.39.2, Azure Native 3.18.0 | Stack output, refresh, repair and clean preview |
 | ans | Ansible Core 2.21.6 and azure.azcollection 4.3.0 | Repeat without changes, update, independent read and removal |
 | azd | Place the executable Bicep 0.29.47 at $k/bin/bicep | Project outputs, invalid template, changed parameter and teardown |
