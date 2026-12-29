@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { activityRequests, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
-import { evaluationLimits, templateLimits, templateValueSize, textBytes, withTemplateMeter } from '../../azure-control-plane/src/arm-expression-meter.mjs';
+import { evaluationLimits, rememberingLookup, templateLimits, templateValueSize, textBytes, withTemplateMeter } from '../../azure-control-plane/src/arm-expression-meter.mjs';
 import { textIndexOf, textReplace, textSplit } from '../../azure-control-plane/src/arm-text-search.mjs';
 import { evaluateArmExpression, evaluateArmValue, expandDeploymentTemplate, formatArmDateTime } from '../../azure-control-plane/src/server-support.mjs';
 import { answerWithin, group, nested, networkGroup, start, template, times } from './arm-limits-fixture.mjs';
+
+test('cluster references reuse the filtered properties for one lookup', () => {
+  const cluster = { type: 'Microsoft.ContainerService/managedClusters', properties: { servicePrincipalProfile: { secret: 'private' } } };
+  const context = { __resourceLookup: rememberingLookup(() => cluster) };
+  const read = () => evaluateArmExpression("reference('orders', '2024-02-01')", context);
+  const properties = read();
+  assert.deepEqual(properties.servicePrincipalProfile, {});
+  assert.strictEqual(read(), properties);
+  assert.equal(cluster.properties.servicePrincipalProfile.secret, 'private');
+});
 
 /** Variables v0 to v`count`, each made from the one before it. */
 const chain = (first, count, next) => ({ v0: first, ...times(count, i => [`v${i + 1}`, `[${next(`variables('v${i}')`)}]`]) });

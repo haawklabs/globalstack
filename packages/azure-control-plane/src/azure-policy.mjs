@@ -1,3 +1,4 @@
+import { withoutClusterCredentials } from './arm-response.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { localIdentity, readBody, segments, sendJson } from './server-support.mjs';
@@ -460,7 +461,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       charged.set(lower(view.id), store.charge());
       return;
     }
-    remediate(view);
+    remediate(withoutClusterCredentials(view));
   }
 
   /** Remediates queued resources that have finished provisioning. */
@@ -524,7 +525,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
 
   function viewOf(resource, linked = store.linked()) {
     const type = lower(resource.type) === 'microsoft.resources/resourcegroups' ? resourceGroupType : resource.type;
-    const { globalstack: _diagnostics, ...rest } = linked({ ...resource });
+    const { globalstack: _diagnostics, ...rest } = linked(withoutClusterCredentials({ ...resource }));
     return policyResourceView({ ...rest, type, properties: rest.properties ?? {} });
   }
 

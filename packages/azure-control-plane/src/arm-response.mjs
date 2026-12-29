@@ -69,6 +69,26 @@ function resourceBody(value) {
   return value;
 }
 
+export function withoutClusterCredentials(resource) {
+  if (String(resource.type).toLowerCase() !== 'microsoft.containerservice/managedclusters' || !resource.properties) return resource;
+  const properties = { ...resource.properties };
+  const credentials = { serviceprincipalprofile: 'secret', windowsprofile: 'adminpassword', aadprofile: 'serverappsecret' };
+  for (const [name, original] of Object.entries(properties)) {
+    const field = name.toLowerCase();
+    if (!Object.hasOwn(credentials, field) && field !== 'httpproxyconfig') continue;
+    if (!original || typeof original !== 'object' || Array.isArray(original)) continue;
+    const profile = { ...original };
+    properties[name] = profile;
+    for (const [key, value] of Object.entries(profile)) {
+      if (credentials[field] === key.toLowerCase()) delete profile[key];
+      if (field === 'httpproxyconfig' && /^https?proxy$/i.test(key) && typeof value === 'string') {
+        profile[key] = value.replace(/^(\s*(?:(?:[a-z][a-z0-9+.-]*:)?\/\/)?)[^/?#]*@/i, '$1');
+      }
+    }
+  }
+  return { ...resource, properties };
+}
+
 function withoutWriteOnly(value) {
   if (!value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
   const field = writeOnlyProperties.get(String(value.type).toLowerCase());
@@ -107,7 +127,7 @@ export function createArmResponseReplacer({ storage = null, keyVault = null, dia
     if (!diagnostics && process.env.GLOBALSTACK_ARM_DIAGNOSTICS !== 'include' && (key === 'globalstack' || key === 'globalstackDeploymentSteps')) return undefined;
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
-    input = withoutBillingFeatures(input);
+    input = withoutClusterCredentials(withoutBillingFeatures(input));
     return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(preview && key === 'after' ? input : withoutStoreFields(input))), storage), keyVault);
   };
 }

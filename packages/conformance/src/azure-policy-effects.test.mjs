@@ -115,6 +115,27 @@ test('SQL connection policies keep tags added by modify', async t => {
   assert.deepEqual((await f.call('GET', path, undefined, api)).body.tags, { env: 'dev' });
 });
 
+test('a managed cluster PUT evaluates submitted credentials and records the denial', async t => {
+  const f = await policyFixture(t);
+  const type = 'Microsoft.ContainerService/managedClusters', path = `${f.group('policy-rg')}/providers/${type}/orders`;
+  const properties = { servicePrincipalProfile: { clientId: 'orders', secret: 'synthetic' },
+    windowsProfile: { adminPassword: 'synthetic-password' }, aadProfile: { serverAppSecret: 'synthetic-secret' },
+    httpProxyConfig: { httpProxy: 'http://user:pass@proxy.example', httpsProxy: 'https://user:pass@proxy.example' } };
+  const fields = ['servicePrincipalProfile.secret', 'windowsProfile.adminPassword', 'aadProfile.serverAppSecret',
+    'httpProxyConfig.httpProxy', 'httpProxyConfig.httpsProxy'];
+  const allOf = fields.map(field => ({ field: `${type}/${field}`, exists: true }));
+  await f.definition('credentials', { mode: 'All', policyRule: { if: { allOf }, then: { effect: 'deny' } } });
+  const assignment = await f.assign(subscriptionScope, 'credentials', { policyDefinitionId: definitionId('credentials') });
+  const denied = await f.call('PUT', path, { location: 'eastus', properties }, '2024-02-01');
+  assert.equal(denied.status, 403);
+  const { evaluatedExpressions } = denied.body.error.additionalInfo[0].info.evaluationDetails;
+  const { servicePrincipalProfile, windowsProfile, aadProfile, httpProxyConfig } = properties;
+  assert.deepEqual(evaluatedExpressions.map(item => item.expressionValue), [servicePrincipalProfile.secret,
+    windowsProfile.adminPassword, aadProfile.serverAppSecret, httpProxyConfig.httpProxy, httpProxyConfig.httpsProxy]);
+  const [event] = (await f.call('GET', '/_globalstack/policy/events')).body.value;
+  assert.deepEqual([event.kind, event.resourceId, event.policyAssignmentId], ['deny', path, assignment.body.id]);
+});
+
 test('a managed cluster tag PATCH refuses a policy change outside the tags', async t => {
   const f = await policyFixture(t);
   const type = 'Microsoft.ContainerService/managedClusters', api = '2024-02-01';

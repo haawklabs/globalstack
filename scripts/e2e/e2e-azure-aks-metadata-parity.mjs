@@ -886,9 +886,11 @@ async function runControlPlaneMatrix() {
       assert.equal(result.status, 202);
       assert.ok(result.headers.location);
       assert.equal(result.body.properties.servicePrincipalProfile.clientId, 'sp-reset-client');
+      assert.equal(result.body.properties.servicePrincipalProfile.secret, undefined);
       const readback = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerService', clusterPath));
       assert.equal(readback.status, 200);
       assert.equal(readback.body.properties.servicePrincipalProfile.clientId, 'sp-reset-client');
+      assert.equal(readback.body.properties.servicePrincipalProfile.secret, undefined);
       return { status: result.status, clientId: readback.body.properties.servicePrincipalProfile.clientId };
     });
 
