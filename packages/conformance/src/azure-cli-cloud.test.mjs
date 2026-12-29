@@ -142,6 +142,27 @@ test('the HTTPS listener serves the management API, the routes Azure CLI sign-in
   const named = await list(`$filter=${encodeURIComponent("resourceType eq 'Microsoft.KeyVault/vaults' and name eq 'kv-cli-cloud01'")}`);
   assert.deepEqual(named.body.value.map(item => item.id.split('/')[4]), ['cli-two']);
   assert.equal('createdTime' in named.body.value[0], false);
+  const filtered = filter => list(`$filter=${encodeURIComponent(filter)}`);
+  const storage = "(resourceType eq 'Microsoft.Storage/storageAccounts' or resourceType eq 'Microsoft.ClassicStorage/storageAccounts')";
+  assert.deepEqual((await filtered("name eq 'a and b'")).body, { value: [] });
+  for (const filter of ["name eq 'a and b'", storage]) {
+    const path = `${base}/resourceGroups/cli-one/resources?$filter=${encodeURIComponent(filter)}&api-version=2024-11-01`;
+    assert.equal((await secure({ port, ca, path })).status, 501, filter);
+  }
+  assert.deepEqual((await filtered(`${storage} and (resourceType eq 'a' or resourceType eq 'b')`)).body, { value: [] });
+  assert.deepEqual((await filtered(storage)).body.value.map(item => item.name), ['clicloud01']);
+  assert.deepEqual((await filtered(`name eq 'x' and ${storage}`)).body, { value: [] });
+  assert.deepEqual((await filtered(`name eq 'clicloud01' and ${storage}`)).body.value.map(item => item.name), ['clicloud01']);
+  const types = "(resourceType eq 'a and (b or c)' or resourceType eq 'Microsoft.KeyVault/vaults' or resourceType eq 'Microsoft.Storage%2FstorageAccounts')";
+  assert.deepEqual((await filtered(`${storage} and ${types}`)).body.value.map(item => item.name), ['clicloud01']);
+  assert.deepEqual((await filtered(`${types} and resourceGroup eq 'cli-two'`)).body.value.map(item => item.name), ['kv-cli-cloud01']);
+  assert.deepEqual((await filtered(`name eq 'clicloud01' and ${storage} and resourceGroup eq 'cli-two'`)).body, { value: [] });
+  const before = (await list('')).body;
+  for (const filter of [storage.slice(1, -1), "(resourceType eq 'a' or name eq 'b')", "(resourceType eq 'a')",
+    `(${storage})`, `resourceType eq 'a' and ${storage}`, `${storage} and resourceType eq 'a'`]) {
+    assert.equal((await filtered(filter)).status, 501, filter);
+  }
+  assert.deepEqual((await list('')).body, before);
   assert.equal((await list(`$filter=${encodeURIComponent("location eq 'eastus'")}`)).status, 501);
   assert.equal((await list('$expand=zones')).status, 501);
 

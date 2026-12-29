@@ -4261,14 +4261,15 @@ export function createArmRequestHandler({
         const unknownExpand = expand.find(item => !['createdtime', 'changedtime', 'provisioningstate'].includes(item));
         if (unknownExpand) return sendError(res, 501, 'NotImplemented', `The $expand value '${unknownExpand}' is not implemented for subscription resources.`);
         const filter = url.searchParams.get('$filter');
-        const wanted = inventoryFilter(filter);
+        const wanted = inventoryFilter(filter, true);
         if (!wanted) {
-          return sendError(res, 501, 'NotImplemented', "Only $filter clauses of the form resourceType, resourceGroup or name eq '<value>', joined by 'and', are implemented for subscription resources.");
+          return sendError(res, 501, 'NotImplemented', "Join resourceType, resourceGroup or name eq '<value>' clauses with 'and'. Use resourceType alone or in groups, never both. Enclose each group of two or more resourceType clauses joined by 'or' in parentheses.");
         }
         // Azure lists tracked top-level resources here, without their properties.
         const value = store.listSubscriptionResources(rawSegments[1])
           .filter(resource => resource.type.split('/').length === 2
             && (wanted.resourcetype === undefined || resource.type.toLowerCase() === wanted.resourcetype)
+            && (!wanted.types || wanted.types.has(resource.type.toLowerCase()))
             && (wanted.resourcegroup === undefined || resource.id.split('/')[4]?.toLowerCase() === wanted.resourcegroup)
             && (wanted.name === undefined || resource.name.toLowerCase() === wanted.name))
           .map(({ id, name, type, kind, location, sku, identity, managedBy, tags, properties }) => {
@@ -4372,15 +4373,39 @@ function subscriptionLocations(subscriptionId) {
 
 const inventoryFilterLength = 2048;
 
-/** Clauses of an inventory $filter as { resourcetype, resourcegroup, name }, or null when the filter has anything else or is longer than the bound. */
-function inventoryFilter(filter) {
+function inventoryFilter(filter, subscriptionScope = false) {
   if (filter === null) return {};
-  // The patterns below take time that grows with the square of a run of spaces, so the text they see is bounded.
   if (filter.length > inventoryFilterLength) return null;
-  const clauses = filter.split(/\s+and\s+/i).map(clause => /^\s*(resourceType|resourceGroup|name)\s+eq\s+'([^']*)'\s*$/i.exec(clause));
-  if (clauses.some(clause => !clause)) return null;
-  // Azure PowerShell sends the slash of a resource type percent-encoded inside the value.
-  return Object.fromEntries(clauses.map(clause => [clause[1].toLowerCase(), clause[2].replace(/%2f/gi, '/').toLowerCase()]));
+  const wanted = {};
+  const normalize = value => value.replace(/%2f/gi, '/').toLowerCase();
+  let rest = filter.trim();
+  function take(pattern) {
+    const match = pattern.exec(rest);
+    if (match) rest = rest.slice(match[0].length);
+    return match;
+  }
+  do {
+    if (subscriptionScope && take(/^\(\s*/)) {
+      if (wanted.resourcetype !== undefined) return null;
+      const types = new Set();
+      let clauses = 0;
+      do {
+        const type = take(/^resourceType\s+eq\s+'([^']*)'/i);
+        if (!type) return null;
+        types.add(normalize(type[1]));
+        clauses++;
+      } while (take(/^\s+or\s+/i));
+      if (clauses < 2 || !take(/^\s*\)/)) return null;
+      wanted.types = wanted.types ? wanted.types.intersection(types) : types;
+    } else {
+      const clause = take(/^(resourceType|resourceGroup|name)\s+eq\s+'([^']*)'/i);
+      if (!clause || (!subscriptionScope && /\s+and\s+/i.test(clause[2]))) return null;
+      const field = clause[1].toLowerCase();
+      if (field === 'resourcetype' && wanted.types) return null;
+      wanted[field] = normalize(clause[2]);
+    }
+  } while (take(/^\s+and\s+/i));
+  return rest ? null : wanted;
 }
 
 function webStackCatalog(kind) {
