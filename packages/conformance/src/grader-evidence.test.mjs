@@ -587,6 +587,16 @@ test('step bodies are bounded, and nothing is kept unless the grader asks for it
     assert.ok((await request('PUT', deployment('off', 'd'), '2022-09-01', { properties: { mode: 'Incremental', template: template([storage('offstore01')]) } })).status < 300);
     const [step] = graderResources(own, {}).find(item => item.name === 'd').properties.globalstackDeploymentSteps;
     assert.equal('body' in step, Boolean(recordDeploymentBodies));
+    const sql = 'Microsoft.Sql/servers', apiVersion = '2023-08-01', location = 'eastus', key = secret();
+    const id = `${group('off')}/providers/${sql}/sql1`;
+    const alerts = state => ({ type: `${sql}/databases/securityAlertPolicies`, name: 'sql1/orders/default', apiVersion,
+      dependsOn: [`${id}/databases/orders`], properties: { state, storageAccountAccessKey: key } });
+    for (const [name, state, expected] of [['alerts', 'Enabled', 'Succeeded'], ['refused', "[concat('Bo', 'gus')]", 'Failed']]) {
+      const { json } = await request('PUT', deployment('off', name), '2022-09-01', { properties: { mode: 'Incremental', template: template([
+        { type: sql, name: 'sql1', apiVersion, location }, { type: `${sql}/databases`, name: 'sql1/orders', apiVersion, location, dependsOn: [id] }, alerts(state)]) } });
+      assert.equal(json.properties?.provisioningState, expected);
+      assert.ok(!JSON.stringify([json, graderResources(own, {})]).includes(key));
+    }
     assert.equal(Object.hasOwn(own.resources, 'set'), false);
   }
 });

@@ -1,4 +1,4 @@
-import { databaseSettings, databaseSettingProperties } from './sql-database-settings.mjs';
+import { databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
@@ -69,7 +69,7 @@ import {
   facadeOrigin,
   isCollectionRoute,
   lowerSegments,
-  nearestCapabilityParentRoute,
+  nearestCapabilityParentRoute, parentRoute,
   normalizeProviderRoute,
   openIdConfiguration,
   parseProviderRoute,
@@ -685,6 +685,34 @@ export function createArmRequestHandler({
     return { ...body, properties: { ...fields, secrets } };
   }
 
+  function databaseSettingRequest(providerRoute, setting, method, body, apiVersion) {
+    const parts = providerRoute.typePath.split('/');
+    const resourceType = `Microsoft.Sql/servers/databases/${setting}`;
+    const { name, patch } = databaseSettings[setting];
+    const write = method === 'PUT' || (patch && method === 'PATCH');
+    const db = store.resources.get(operationId({ kind: 'resource', providerRoute: parentRoute(providerRoute) }).toLowerCase());
+    if (!db || isCollectionRoute(providerRoute) || !validDatabaseSettingName(setting, parts.at(-1))) {
+      return envelopedError(404, 'ResourceNotFound', 'The database setting was not found.');
+    }
+    const settings = db.globalstack.databaseSettings ?? {};
+    const id = `${db.id}/${setting}/${name}`;
+    if (method !== 'GET' && !write) {
+      return envelopedError(405, 'MethodNotAllowed', 'Unsupported database setting operation.');
+    }
+    let properties = databaseSettingProperties(setting, method, body?.properties, settings[setting]);
+    if (method !== 'GET') {
+      const invalid = () => envelopedError(400, 'BadRequest', 'Invalid database setting properties.');
+      if (!properties || Object.keys(body).length !== 1) return invalid();
+      const gate = policyGate({ id, type: resourceType, apiVersion, body: { properties },
+        name: parts.filter((_, index) => index % 2 === 1).join('/') });
+      if (gate.error) return gate.error;
+      if (gate.changed) properties = databaseSettingProperties(setting, 'PUT', gate.view.properties);
+      if (!properties) return invalid();
+      store.change(db, { globalstack: { ...db.globalstack, databaseSettings: { ...settings, [setting]: properties } } });
+    }
+    return { status: 200, body: { id, name, type: resourceType, properties } };
+  }
+
   function putProviderResource(request) {
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
@@ -702,6 +730,11 @@ export function createArmRequestHandler({
     }
     const blocked = lockedOperation(store, 'PUT', scope + '/providers/' + providerRoute.providerNamespace + '/' + providerRoute.typePath);
     if (blocked) return blocked;
+    const setting = databaseSetting(providerRoute);
+    if (setting) {
+      if (typeof apiVersion !== 'string' || !apiVersion) return envelopedError(400, 'InvalidTemplate', 'A resource requires its apiVersion.');
+      return databaseSettingRequest(providerRoute, setting, 'PUT', body, apiVersion);
+    }
     const capability = capabilityForResourceType(resourceType);
     // A child type is stored only when it is registered or listed; a known parent does not vouch for an unknown child.
     if (capability && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
@@ -1117,11 +1150,9 @@ export function createArmRequestHandler({
     if (validation) return validation;
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       const previous = store.getResource(providerRoute)?.properties.policies;
-      const inherited = body.properties?.policies === undefined;
-      const policies = inherited ? previous : body.properties.policies;
-      const retention = policyBase && body.sku.name === 'Basic' && emptyObject(policies?.retentionPolicy)
-        ? previous?.retentionPolicy : policies?.retentionPolicy;
-      if (retention !== undefined && !((inherited || body.sku.name === 'Basic') && emptyObject(retention))
+      const policies = body.properties?.policies === undefined ? previous : body.properties.policies;
+      const retention = policies?.retentionPolicy;
+      if (retention !== undefined && !emptyObject(retention)
         && (body.sku.name !== 'Premium' || !Number.isInteger(retention?.days)
         || retention.days < 0 || retention.days > 365 || !['enabled', 'disabled'].includes(retention.status)
         || (retention.type !== undefined && retention.type !== 'UntaggedManifests')
@@ -1586,6 +1617,8 @@ export function createArmRequestHandler({
           try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
             __resourceLookup: rememberingLookup(storedResource) })); }
           catch { continue; }
+          const setting = databaseSetting(route);
+          if (setting) evaluated.properties = normalizedSettingProperties(setting, evaluated.properties);
           target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
             type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
         } else continue;
@@ -1606,7 +1639,14 @@ export function createArmRequestHandler({
       return limit ? { status: limit.status, body: { error: { code: limit.code, message: limit.message, details: [] } } } : null;
     }
     const written = outermost ? writtenPart : evaluate => evaluate();
-    const resourceLookup = id => { const route = providerRouteFromResourceId(id); return route ? store.getResource(route) : null; };
+    const resourceLookup = id => {
+      const route = providerRouteFromResourceId(id);
+      if (!route) return null;
+      const setting = databaseSetting(route);
+      if (!setting) return store.getResource(route);
+      const result = databaseSettingRequest(route, setting, 'GET');
+      return result.status === 200 ? result.body : null;
+    };
     // list*() template functions served by an emulated POST action; null leaves the expression unimplemented.
     const listAction = (id, action, apiVersion) => {
       const route = typeof id === 'string' ? providerRouteFromResourceId(id) : null;
@@ -1650,6 +1690,8 @@ export function createArmRequestHandler({
       try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
       catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
       const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+      const setting = databaseSetting(operation.providerRoute);
+      if (setting) evaluatedBody.properties = normalizedSettingProperties(setting, evaluatedBody.properties);
       evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
         ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, evaluatedBody));
       if (isPolicyResourceType(operationType)) {
@@ -1737,9 +1779,8 @@ export function createArmRequestHandler({
     try {
       outputs = written(() => finishArmValue(expanded.outputs, expanded.evaluationContext, {
         __resourceLookup: rememberingLookup(id => {
-          const route = providerRouteFromResourceId(id);
-          const value = route ? store.getResource(route) : null;
-          if (recovery && route && !value) missingOutput = id;
+          const value = resourceLookup(id);
+          if (recovery && !value && providerRouteFromResourceId(id)) missingOutput = id;
           return value;
         }), __listAction: listAction }, outputKeys));
     } catch (error) {
@@ -2407,32 +2448,11 @@ export function createArmRequestHandler({
           store.change(component, { globalstack: { ...component.globalstack, billingFeatures } });
           return sendJson(res, 200, billingFeatures);
         }
-        const setting = resourceType.split('/').at(-1);
-        if (resourceType === `Microsoft.Sql/servers/databases/${setting}` && Object.hasOwn(databaseSettings, setting)) {
-          const { name, patch } = databaseSettings[setting];
-          const write = method === 'PUT' || (patch && method === 'PATCH');
-          const body = write ? await readBody(req) : undefined;
-          const db = store.resources.get('/' + rawSegments.slice(0, -2).join('/').toLowerCase());
-          if (!db || isCollectionRoute(providerRoute) || providerRoute.typePath.split('/').at(-1).toLowerCase() !== name.toLowerCase()) {
-            return sendError(res, 404, 'ResourceNotFound', 'The database setting was not found.');
-          }
-          const settings = db.globalstack.databaseSettings ?? {};
-          const id = `${db.id}/${setting}/${name}`;
-          if (method !== 'GET' && !write) {
-            return sendError(res, 405, 'MethodNotAllowed', 'Unsupported database setting operation.');
-          }
-          let properties = databaseSettingProperties(setting, method, body?.properties, settings[setting]);
-          if (method !== 'GET') {
-            const invalid = () => sendError(res, 400, 'BadRequest', 'Invalid database setting properties.');
-            if (!properties || Object.keys(body).length !== 1) return invalid();
-            const gate = policyGate({ id, type: resourceType, apiVersion, body: { properties },
-              name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/') });
-            if (gate.error) return sendJson(res, gate.error.status, gate.error.body);
-            if (gate.changed) properties = databaseSettingProperties(setting, 'PUT', gate.view.properties);
-            if (!properties) return invalid();
-            store.change(db, { globalstack: { ...db.globalstack, databaseSettings: { ...settings, [setting]: properties } } });
-          }
-          return sendJson(res, 200, { id, name, type: resourceType, properties });
+        const setting = databaseSetting(providerRoute);
+        if (setting) {
+          const body = method === 'PUT' || (method === 'PATCH' && databaseSettings[setting].patch) ? await readBody(req) : undefined;
+          const result = databaseSettingRequest(providerRoute, setting, method, body, apiVersion);
+          return sendJson(res, result.status, result.body);
         }
         if (resourceType === 'Microsoft.Sql/servers/connectionPolicies' && !['GET', 'PUT'].includes(method)) {
           return sendError(res, 405, 'MethodNotAllowed', 'Connection policies support GET and PUT.');

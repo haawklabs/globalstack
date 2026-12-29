@@ -103,13 +103,13 @@ function isIso8601Duration(value) {
 function validateServiceBusPayload(resourceType, body) {
   if (resourceType === 'Microsoft.ServiceBus/namespaces/topics') {
     const maxSizeInMegabytes = body.properties?.maxSizeInMegabytes;
-    if (Object.hasOwn(body.properties ?? {}, 'maxSizeInMegabytes')
+    if (maxSizeInMegabytes != null
       // Zero asks for the default size; azurerm sends it when the size is not set.
       && (!Number.isInteger(maxSizeInMegabytes) || maxSizeInMegabytes < 0)) {
       return envelopedError(400, 'BadRequest', 'Service Bus topic properties.maxSizeInMegabytes must be a positive integer.');
     }
     const defaultMessageTimeToLive = body.properties?.defaultMessageTimeToLive;
-    if (Object.hasOwn(body.properties ?? {}, 'defaultMessageTimeToLive') && !isIso8601Duration(defaultMessageTimeToLive)) {
+    if (defaultMessageTimeToLive != null && !isIso8601Duration(defaultMessageTimeToLive)) {
       return envelopedError(400, 'BadRequest', 'Service Bus topic properties.defaultMessageTimeToLive must be an ISO 8601 duration.');
     }
   }
@@ -117,7 +117,7 @@ function validateServiceBusPayload(resourceType, body) {
   if (resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions'
     || resourceType === 'Microsoft.ServiceBus/namespaces/queues') {
     const maxDeliveryCount = body.properties?.maxDeliveryCount;
-    if (Object.hasOwn(body.properties ?? {}, 'maxDeliveryCount')
+    if (maxDeliveryCount != null
       && (!Number.isInteger(maxDeliveryCount) || maxDeliveryCount < 1)) {
       return envelopedError(400, 'BadRequest', 'Service Bus subscription and queue properties.maxDeliveryCount must be an integer greater than 0.');
     }

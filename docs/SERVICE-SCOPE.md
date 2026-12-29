@@ -260,7 +260,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### azure-sql-database
 
 - The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.
-- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan. Database PATCH accepts tags, SKU and properties. Database encryption, backup retention, geo backup and security alert settings are stored without local effects.
+- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan. Database PATCH accepts tags, SKU and properties. Direct requests and top level template resources with full types and names store database encryption, short and long term backup retention, geo backup and security alert settings without local effects.
 - Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.
 - CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.
 

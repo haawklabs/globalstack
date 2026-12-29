@@ -1,3 +1,4 @@
+import { databaseSetting } from './sql-database-settings.mjs';
 import { azureErrorText } from './arm-error-text.mjs';
 import { armResponseReplacer, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
 import { within } from './management-locks.mjs';
@@ -3253,6 +3254,9 @@ function expandMeteredTemplate({
       throw templateError(`The template resource '${resource.name}' for type '${resource.type}' has incorrect segment lengths. A nested resource type must have identical number of segments as its resource name. A root resource type must have segment length one greater than its resource name. Please see https://aka.ms/arm-syntax-resources for usage details.`);
     }
     const typePath = types.flatMap((type, index) => [type, names[index]]).join('/');
+    if ((parentResource || rawResource.parent) && databaseSetting({ providerNamespace, typePath })) {
+      throw templateError('Database settings require a top level resource with the full type and name.');
+    }
     const ownId = `${deploymentScope}/providers/${providerNamespace}/${typePath}`;
     const target = { ...named, type: resource.type, name: resource.name, ids: [ownId] };
     const dependsOn = dependsOnOf(resource.dependsOn);

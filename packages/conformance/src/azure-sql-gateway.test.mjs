@@ -289,3 +289,60 @@ test('SQL settings follow the database lifetime', async t => {
   await create();
   assert.equal((await call('GET', '/transparentDataEncryption/current')).body.properties.state, 'Enabled');
 });
+
+test('database settings deploy as dependent resources', async () => {
+  const call = createReplayTransport(), group = `/subscriptions/${subscription}/resourceGroups/g`;
+  const location = 'swedencentral', apiVersion = '2023-08-01', version = '?api-version=2022-09-01';
+  const server = group + '/providers/Microsoft.Sql/servers/sql1', db = server + '/databases/orders';
+  await call('PUT', group + version, { location });
+  const parent = { type: 'Microsoft.Sql/servers', name: 'sql1', location, apiVersion };
+  const database = { type: 'Microsoft.Sql/servers/databases', name: 'sql1/orders', apiVersion, location, dependsOn: [server] };
+  const settings = [
+    ['backupShortTermRetentionPolicies', 'default', { retentionDays: 14 }],
+    ['transparentDataEncryption', 'current', { state: 'Disabled' }],
+    ['geoBackupPolicies', 'Default', { state: 'Disabled' }],
+    ['backupLongTermRetentionPolicies', 'default', { weeklyRetention: 'P2W' }],
+    ['securityAlertPolicies', 'default', { state: 'Enabled' }],
+  ].map(([type, name, properties]) => ({ type: database.type + '/' + type, name: database.name + '/' + name,
+    apiVersion, dependsOn: [db], properties }));
+  const [retention] = settings;
+  const id = db + '/backupShortTermRetentionPolicies/default';
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0', resources: [...settings, database, parent], outputs: {
+      days: { type: 'int', value: `[reference('${id}', '${apiVersion}', 'Full').properties.retentionDays]` } } };
+  const path = group + '/providers/Microsoft.Resources/deployments/settings';
+  const body = { properties: { mode: 'Incremental', template } };
+  const validate = async () => (await call('POST', path + '/validate' + version, body)).status;
+  assert.equal(await validate(), 200);
+  const result = await call('PUT', path + version, body);
+  assert.equal(result.body.properties.outputs.days.value, 14);
+  for (const { type, name, properties } of settings) {
+    const path = db + '/' + type.split('/').at(-1) + '/' + name.split('/').at(-1);
+    assert.deepEqual((await call('GET', path + '?api-version=' + apiVersion)).body.properties, properties);
+  }
+  template.resources = [{ ...database, dependsOn: [], resources: [{ ...retention, type: 'backupShortTermRetentionPolicies', name: 'default' }] }];
+  assert.equal(await validate(), 501);
+  assert.equal((await call('PUT', path + version, body)).status, 400);
+  template.resources = [retention];
+  delete retention.dependsOn;
+  retention.properties.retentionDays = `[reference('${db}', '${apiVersion}').days]`;
+  assert.equal(await validate(), 200);
+  retention.properties.diffBackupIntervalInHours = 13;
+  assert.equal(await validate(), 400);
+  delete retention.properties.diffBackupIntervalInHours;
+  retention.name = 'sql1/orders/wrong';
+  assert.equal(await validate(), 400);
+  retention.name = 'sql1/orders/default';
+  retention.properties.retentionDays = '[[literal]';
+  assert.equal(await validate(), 200);
+  assert.equal((await call('PUT', path + version, body)).body.properties.provisioningState, 'Failed');
+  retention.properties = { retentionDays: 36, diffBackupIntervalInHours: '[[literal]' };
+  assert.equal(await validate(), 400);
+  template.resources = [{ ...settings[4], dependsOn: [], properties: { state: 'Bogus', storageAccountAccessKey: '[[literal]' } }];
+  assert.equal(await validate(), 400);
+  template.resources = [retention];
+  retention.properties = { retentionDays: 36 };
+  assert.equal(await validate(), 400);
+  assert.equal((await call('PUT', path + version, body)).body.properties.provisioningState, 'Failed');
+  assert.equal((await call('GET', id + '?api-version=' + apiVersion)).body.properties.retentionDays, 14);
+});
