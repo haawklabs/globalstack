@@ -133,6 +133,74 @@ test('with a suffix every storage endpoint in an ARM body points back at the ori
   assert.equal((await arm('GET', '/metadata/endpoints?api-version=2022-09-01', forwarded)).body.suffixes.storage, `emulator.test:${port}`);
 });
 
+test('refused storage account PUTs leave provisioning pending', async () => {
+  const store = new ResourceStore(), arm = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  const put = name => arm('PUT', accountPath + '?' + api, { location: 'eastus', kind: 'StorageV2', sku: { name } });
+  await put('Standard_LRS');
+  const account = () => store.resources.get(accountPath.toLowerCase());
+  const before = structuredClone(account());
+  assert.equal(before.properties.provisioningState, 'Creating');
+  for (let i = 0; i < 2; i++) assert.equal((await put('Standard_ZRS')).status, 501);
+  assert.deepEqual(account(), before);
+});
+
+test('storage account PUT and PATCH keep redundancy changes within the group supported by the kind', async () => {
+  const store = new ResourceStore(), arm = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  for (const kind of ['StorageV2', 'Storage']) {
+    const path = accountPath.replace(accountName, kind.toLowerCase()) + '?' + api;
+    const put = name => arm('PUT', path, { location: 'eastus', kind, sku: { name } });
+    await put('Standard_ZRS');
+    for (let i = 0; i < 4; i++) await arm('GET', path);
+    assert.deepEqual((await arm('GET', path)).body.sku, { name: 'Standard_ZRS', tier: 'Standard' });
+    const patch = await arm('PATCH', path, { sku: { name: 'Standard_GZRS' } });
+    assert.equal(patch.status, kind === 'StorageV2' ? 200 : 501);
+    if (kind === 'StorageV2') {
+      assert.deepEqual(patch.body.sku, { name: 'Standard_GZRS', tier: 'Standard' });
+      assert.deepEqual((await put('Standard_RAGZRS')).body.sku, { name: 'Standard_RAGZRS', tier: 'Standard' });
+      assert.equal((await arm('PUT', path, { location: 'eastus', kind, properties: { sku: { name: 'Premium_LRS' } } })).status, 501);
+      const read = (await arm('GET', path)).body;
+      assert.deepEqual((await arm('PATCH', path, { sku: read.sku, tags: { team: 'ops' } })).body.sku, read.sku);
+      assert.deepEqual((await arm('PATCH', path, { sku: { name: 'Standard_ZRS', tier: 'Standard' } })).body.sku, { name: 'Standard_ZRS', tier: 'Standard' });
+      assert.equal((await arm('PATCH', path, { sku: { name: 'Standard_GZRS', tier: 'Premium' } })).status, 501);
+      assert.equal((await arm('PATCH', path, { sku: { name: { toString: 1 }, tier: 'Standard' } })).status, 501);
+      assert.equal((await arm('PUT', path, { location: 'eastus', kind, sku: {}, properties: {} })).status, 501);
+      const kept = (await arm('PUT', path, { location: 'eastus', properties: {} })).body;
+      assert.deepEqual([kept.sku, kept.kind], [{ name: 'Standard_ZRS', tier: 'Standard' }, kind]);
+      const nested = await arm('PUT', path, { location: 'eastus', kind, properties: { sku: { name: 'Standard_RAGZRS' } } });
+      assert.deepEqual([nested.body.sku, nested.body.properties.sku], [{ name: 'Standard_RAGZRS', tier: 'Standard' }, undefined]);
+    }
+    assert.equal((await put('Standard_LRS')).status, 501);
+    assert.equal((await arm('GET', path)).body.sku.name, kind === 'StorageV2' ? 'Standard_RAGZRS' : 'Standard_ZRS');
+    const stored = store.resources.get(path.split('?')[0].toLowerCase());
+    stored.sku.family = 'kept';
+    assert.equal((await arm('PATCH', path, { sku: { name: stored.sku.name } })).body.sku.family, 'kept');
+    delete store.resources.get(path.split('?')[0].toLowerCase()).sku;
+    const tagged = await arm('PATCH', path, { tags: { team: 'web' } });
+    assert.deepEqual([tagged.status, tagged.body.sku], [200, undefined]);
+  }
+});
+
+test('storage SKU changes ignore kind casing and refuse nonstring kinds', async () => {
+  const store = new ResourceStore(), arm = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  for (const kind of ['storagev2', ['StorageV2']]) {
+    const path = accountPath + (Array.isArray(kind) ? 'array' : '') + '?' + api;
+    const put = (kind, name) => arm('PUT', path, { location: 'eastus', kind, sku: { name } });
+    await put(kind, 'Standard_LRS');
+    for (let i = 0; i < 4; i++) await arm('GET', path);
+    const patch = await arm('PATCH', path, { sku: { name: 'Standard_GRS' } });
+    if (Array.isArray(kind)) {
+      assert.equal(patch.status, 501);
+      assert.equal((await arm('GET', path)).body.sku.name, 'Standard_LRS');
+    } else {
+      assert.equal(patch.status, 200);
+      assert.equal((await put('StorageV2', 'Standard_RAGRS')).body.sku.name, 'Standard_RAGRS');
+    }
+  }
+});
+
 test('migration reads preserve pending provisioning and report a missing SKU as null', async () => {
   const store = new ResourceStore(), arm = createReplayTransport({ store });
   store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
@@ -189,6 +257,17 @@ test('the default blob and file services of an account answer before anything co
     properties: { cors: { corsRules: [] } } });
   const missing = accountPath.replace(accountName, 'stazurermabsent01');
   assert.equal((await arm('GET', `${missing}/fileServices/default?${api}`)).status, 404);
+});
+
+test('file service PUT clears empty SMB fields', async t => {
+  const { arm } = await fixture(t);
+  const path = `${accountPath}/fileServices/default?${api}`;
+  const empty = { versions: '', authenticationMethods: '', kerberosTicketEncryption: '', channelEncryption: '' };
+  for (const smb of [{ versions: 'SMB3.1.1' }, {}]) {
+    const body = { properties: { protocolSettings: { smb: { ...empty, ...smb } } } };
+    assert.deepEqual((await arm('PUT', path, { body })).body.properties.protocolSettings, { smb });
+    assert.deepEqual((await arm('GET', path)).body.properties.protocolSettings, { smb });
+  }
 });
 
 test('blob service properties written through ARM replace the default document', async t => {

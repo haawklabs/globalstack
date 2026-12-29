@@ -84,7 +84,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - GET accountMigrations/default reports the current SKU or null if omitted, with no migration status. The provider accepts 200 for migration reads and deleted workspace lists and 204 for account purge. No capture confirms these response bodies.
 - The default process serves Blob REST from GlobalStack's own storage router. Azurite is not used; the hybrid Compose file can run it beside GlobalStack for comparison.
 - No full Azure Storage RBAC parity in MVP.
-- No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.
+- Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Data replication, lifecycle, immutability, legal hold and private endpoints are unsupported.
 - Azurite covers data-plane behavior only; GlobalStack models ARM resources around it.
 
 ### azure-functions

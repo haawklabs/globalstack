@@ -386,3 +386,19 @@ test('policies on a stored SQL audit setting and references do not see its key',
   assert.doesNotMatch(JSON.stringify(deployment.body), /private/);
   assert.equal(f.store.resources.get(id.toLowerCase()).properties.storageAccountAccessKey, 'private');
 });
+
+test('a policy can not make a storage account update to a refused SKU', async t => {
+  const f = await policyFixture(t), group = f.group('policy-rg'), api = '2023-05-01';
+  const account = group + '/providers/Microsoft.Storage/storageAccounts/policysku', sku = 'Microsoft.Storage/storageAccounts/sku.name';
+  await f.call('PUT', account, { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} }, api);
+  for (let i = 0; i < 4; i++) await f.call('GET', account, undefined, api);
+  await f.definition('premium', { mode: 'All', policyRule: { if: { field: sku, equals: 'Standard_GRS' }, then: { effect: 'modify',
+    details: { roleDefinitionIds: [contributor], operations: [{ operation: 'addOrReplace', field: sku, value: 'Premium_LRS' }] } } } });
+  await f.assign(group, 'premium', { policyDefinitionId: definitionId('premium') }, managedIdentity);
+  assert.equal((await f.call('PATCH', account, { sku: { name: 'Standard_GRS' } }, api)).status, 501);
+  assert.deepEqual((await f.call('GET', account, undefined, api)).body.sku, { name: 'Standard_LRS', tier: 'Standard' });
+  await f.definition('tier', { mode: 'All', policyRule: { if: { field: 'Microsoft.Storage/storageAccounts/sku.tier', notEquals: 'Standard' }, then: { effect: 'deny' } } });
+  await f.assign(group, 'tier', { policyDefinitionId: definitionId('tier') });
+  delete f.store.resources.get(account.toLowerCase()).sku.tier;
+  assert.equal((await f.call('PATCH', account, { sku: { name: 'Standard_RAGRS' } }, api)).status, 200);
+});
