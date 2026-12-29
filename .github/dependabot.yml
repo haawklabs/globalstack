@@ -54,9 +54,10 @@ updates:
     labels: [dependencies]
     ignore:
       # The runner images install packages that Ubuntu 26.04 does not ship (libicu74 for the Azure CLI
-      # runner), so a release change is made by hand together with the package list.
+      # runner), so a release change is made by hand together with the package list. A minor update leads from
+      # 24.04, which has long term support, to 24.10, which has none.
       - dependency-name: ubuntu
-        update-types: [version-update:semver-major]
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       container-images:
         patterns: ['*']
