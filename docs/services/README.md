@@ -6,7 +6,7 @@ This page lists the Azure services GlobalStack emulates and how deep the emulati
 
 **Management API** means you can create, read, update and delete the service's resources through ARM requests on port 4770, directly or from a template. Every service with a resource provider in the tables has this for a bounded set of operations.
 
-The emulator stores API version sets, Dapr components, cluster maintenance configurations and workspace saved searches. Dapr secret values are included in saved state and returned by `POST listSecrets`. It does not route by version, start components, perform maintenance or run saved queries.
+The emulator stores API version sets, Dapr components, cluster maintenance configurations and workspace saved searches. Secret values for Dapr components, container apps and jobs are included in saved state and returned by `POST listSecrets`. It does not route by version, start components, perform maintenance or run saved queries.
 
 **Local data plane** says whether an application can also use the resource:
 

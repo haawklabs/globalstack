@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { URL } from 'node:url';
 import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
-import { ResourceStore, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
+import { ResourceStore, appSecretMetadata, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
@@ -589,6 +589,14 @@ export function createArmRequestHandler({
 
   const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
 
+  function mergeAppPatch(current, patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+    if (!current || typeof current !== 'object' || Array.isArray(current)) return patch;
+    const merged = { ...current, ...patch };
+    for (const key of Object.keys(patch)) merged[key] = mergeAppPatch(current[key], patch[key]);
+    return merged;
+  }
+
   function componentSecretNames(body) {
     const fields = body?.properties;
     if (fields?.secrets == null) return body;
@@ -1113,7 +1121,7 @@ export function createArmRequestHandler({
         store,
         providerRoute,
         resourceType,
-        body,
+        body: appSecretMetadata(resourceType, body),
         apiVersion,
         capability,
         resource: result.resource,
@@ -1501,7 +1509,7 @@ export function createArmRequestHandler({
       catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
       const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
-        ? componentSecretNames(evaluatedBody) : evaluatedBody);
+        ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, evaluatedBody));
       if (isPolicyResourceType(operationType)) {
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -2277,6 +2285,13 @@ export function createArmRequestHandler({
           const dictionary = webApplicationSettingsDictionary(site);
           if (!dictionary) return sendError(res, 501, 'GlobalStackApplicationSettingsNotImplemented', 'Stored application settings are outside the supported string dictionary shape.');
           return sendJson(res, 200, dictionary);
+        }
+
+        if (method === 'POST' && providerRoute.providerNamespace === 'Microsoft.App'
+          && /^(containerApps|jobs)\/[^/]+\/listSecrets$/i.test(providerRoute.typePath)) {
+          const app = store.getResource({ ...providerRoute, typePath: providerRoute.typePath.replace(/\/listSecrets$/i, '') });
+          if (!app) return sendError(res, 404, 'ResourceNotFound', 'The app or job was not found.');
+          return sendJson(res, 200, { value: store.appSecrets.get(app.id.toLowerCase()) ?? [] });
         }
 
         if (method === 'POST' && providerRoute.providerNamespace === 'Microsoft.App'
@@ -3588,6 +3603,17 @@ export function createArmRequestHandler({
               message: 'Unsupported Azure Database Migration Service child and action routes must fail closed until captured and implemented.',
             },
           ]);
+        }
+
+        if (method === 'PATCH' && ['Microsoft.App/containerApps', 'Microsoft.App/jobs'].includes(resourceType) && !isCollectionRoute(providerRoute)) {
+          const patch = await readBody(req);
+          if (patch?.properties?.configuration?.secrets !== undefined) {
+            const existing = store.getResource(providerRoute);
+            if (!existing) return sendError(res, 404, 'ResourceNotFound', 'The app or job was not found.');
+            const body = mergeAppPatch(existing, patch);
+            const result = putProviderResource({ providerRoute, apiVersion, body, caller: req.armCaller });
+            return sendJson(res, result.status, result.body);
+          }
         }
 
         if (method === 'PATCH' && Object.hasOwn(patchableAccounts, resourceType) && !isCollectionRoute(providerRoute)) {

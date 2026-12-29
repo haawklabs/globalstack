@@ -1,3 +1,4 @@
+import { appSecretMetadata } from './resource-store.mjs';
 import { storeOwnedResource } from './group-inventory.mjs';
 import { canonicalResourceId, canonicalResourceType } from './resource-type-names.mjs';
 import { withoutLinkedProperties } from './linked-properties.mjs';
@@ -5,7 +6,8 @@ import { withoutLinkedProperties } from './linked-properties.mjs';
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
+// Load appSecrets before resources so older inline values can be moved into the same map.
+const sections = ['resourceGroups', 'appSecrets', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
 const recordSections = new Set(['resourceGroups', 'resources', 'deployments']);
 
@@ -34,6 +36,8 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   if (!document.storageDeletions.length) delete document.storageDeletions;
   document.pendingTableCors = document.pendingTableCors.filter(({ key, value }) => store.resources.has(key) && value.until > now);
   if (!document.pendingTableCors.length) delete document.pendingTableCors;
+  document.appSecrets = document.appSecrets.filter(({ key }) => !store.isDeleting(key));
+  if (!document.appSecrets.length) delete document.appSecrets;
   if (!document.daprSecrets.length) delete document.daprSecrets;
   if (!document.managementLocks.length) delete document.managementLocks;
   if (dataPlanes) document.dataPlanes = dataPlanes;
@@ -101,8 +105,11 @@ export function restoreState(store, input) {
       store[section].clear();
       for (const { key, value } of document[section] ?? []) {
         const copy = structuredClone(value);
-        if (section === 'resources') storeOwnedResource(store.resources, key, withoutLinkedProperties(withListedType(copy)));
-        else store[section].set(key, copy);
+        if (section === 'resources') {
+          const resource = withoutLinkedProperties(withListedType(copy));
+          storeOwnedResource(store.resources, key, store.appSecrets.has(key)
+            ? resource : appSecretMetadata(resource.type, resource, store.appSecrets, key));
+        } else store[section].set(key, copy);
       }
     }
   });

@@ -615,6 +615,29 @@ export function loadBalancerEntry(parentId, collection, entry) {
     properties: { ...entry.properties, provisioningState: 'Succeeded' } };
 }
 
+export function appSecretMetadata(type, body, values, key) {
+  if (!/^Microsoft[.]App\/(containerApps|jobs)$/i.test(type)) return body;
+  const configuration = body?.properties?.configuration;
+  const entries = Array.isArray(configuration?.secrets) ? configuration.secrets : [];
+  const secrets = entries.map(item => ({
+    name: item?.name,
+    ...(item?.keyVaultUrl != null && { keyVaultUrl: item.keyVaultUrl }),
+    ...(item?.identity != null && { identity: item.identity }),
+  }));
+  if (values) {
+    // Match repeated literals in order, even when an earlier value is replaced.
+    const previous = Map.groupBy((values.get(key) ?? []).filter(item => !item.keyVaultUrl).reverse(), item => item.name);
+    if (entries.length) values.set(key, secrets.map((secret, index) => {
+      if (secret.keyVaultUrl) return secret;
+      const prior = previous.get(secret.name)?.pop();
+      return { name: secret.name, value: entries[index]?.value ?? prior?.value };
+    }));
+    else values.delete(key);
+  }
+  if (configuration?.secrets == null) return body;
+  return { ...body, properties: { ...body.properties, configuration: { ...configuration, secrets } } };
+}
+
 export class ResourceStore {
   #webGenerations = new Map();
 
@@ -649,6 +672,7 @@ export class ResourceStore {
     this.heldProvisioning = new Map();
     this.searchKeys = new Map();
     this.daprSecrets = new Map();
+    this.appSecrets = new Map();
     this.deletedVaults = new Map();
     this.storageDeletions = new Map();
     this.pendingTableCors = new Map();
@@ -657,7 +681,7 @@ export class ResourceStore {
     this.calls = [];
     this.records = maxRecordBytes === null ? null
       : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations], maxRecordBytes);
-    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.daprSecrets, this.deletedVaults, this.storageDeletions,
+    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.daprSecrets, this.appSecrets, this.deletedVaults, this.storageDeletions,
       this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
   }
 
@@ -738,7 +762,7 @@ export class ResourceStore {
 
   /** Drops a record with what is kept beside it under the same key. */
   #removeResource(key) {
-    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.daprSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
+    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.daprSecrets, this.appSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
   }
 
   deleteResourceGroup(subscriptionId, name) {
@@ -838,7 +862,7 @@ export class ResourceStore {
       : !existing
         ? (createSequence === undefined ? asyncLifecycleSequence(type) : createSequence)
         : null;
-    const resource = {
+    let resource = {
       id,
       name,
       type,
@@ -1582,6 +1606,9 @@ export class ResourceStore {
         for (const peer of back) if (peer.properties.peeringState !== 'Connected') this.change(peer, { properties: { ...peer.properties, peeringState: 'Connected' } });
       }
     }
+    const retainsSecrets = !Array.isArray(body.properties?.configuration?.secrets)
+      && Array.isArray(resource.properties?.configuration?.secrets);
+    resource = appSecretMetadata(type, resource, retainsSecrets ? undefined : this.appSecrets, key);
     withoutLinkedProperties(resource);
     storeOwnedResource(this.resources, key, resource);
     if (tableCorsWrite && type.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices' && key.endsWith('/default')) {
