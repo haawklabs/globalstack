@@ -1112,7 +1112,7 @@ export const tier2Capabilities = [
     backingEngines: ['globalstack-app-configuration-router', 'globalstack-secret-store'],
     comparisonEmulators: ['app-configuration-emulator'],
     implementedOperations: [
-      'ConfigurationStores.CreateOrUpdate',
+      'ConfigurationStores.CreateOrUpdate', 'ConfigurationStores.Update',
       'ConfigurationStores.Get', 'DeletedConfigurationStores.Get',
       'ConfigurationStores.List',
       'ConfigurationStores.ListKeys', 'Replicas.List',
@@ -1125,7 +1125,7 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['feature flag schema', 'label filtering', 'Key Vault reference errors'],
     knownGaps: [
-      "The local router serves App Configuration REST. Deleted stores are not retained.",
+      "The local router serves App Configuration REST. Stores support PATCH and return an empty replica list. Deleted stores are not retained.",
       'App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.',
       'No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.',
     ],
@@ -1223,7 +1223,7 @@ export const extendedCapabilities = [
     backingEngines: ['local-sql-server'],
     implementedOperations: [
       'Servers.CreateOrUpdate', 'Servers.Get', 'Servers.Delete',
-      'Databases.CreateOrUpdate', 'Databases.Get', 'Databases.Delete',
+      'Databases.CreateOrUpdate', 'Databases.Update', 'Databases.Get', 'Databases.Delete',
       'ElasticPools.CreateOrUpdate', 'ElasticPools.Get', 'ElasticPools.List', 'ElasticPools.Delete',
       'FirewallRules.CreateOrUpdate', 'FirewallRules.Get', 'FirewallRules.Delete',
       'ServerAzureADAdministrators.CreateOrUpdate', 'ServerAzureADOnlyAuthentications.CreateOrUpdate',
@@ -1236,7 +1236,7 @@ export const extendedCapabilities = [
     realAzureCaptureRequired: ['TDS login error states', 'serverless auto-pause and resume', 'ARM validation errors'],
     knownGaps: [
       'The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.',
-      'Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan.',
+      'Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan. Database PATCH accepts tags, SKU and properties. Database encryption, backup retention, geo backup and security alert settings are stored without local effects.',
       'Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.',
       'CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.',
     ],

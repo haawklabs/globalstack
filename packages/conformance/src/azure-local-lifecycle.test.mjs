@@ -1551,6 +1551,39 @@ test('service keys survive a saved state and stay out of resource reads', async 
     restoreState(restored, JSON.stringify(serializeState(store)));
     assert.deepEqual((await createReplayTransport({ store: restored })('POST', action)).body, keys);
     if (type.includes('configurationStores')) {
+      const get = async () => (await call('GET', path + version)).body;
+      assert.equal((await get()).properties.publicNetworkAccess, null);
+      const ready = await get();
+      assert.equal(ready.properties.provisioningState, 'Succeeded');
+      assert.equal(ready.properties.encryption.keyVaultProperties, null);
+      const patch = body => call('PATCH', path + version, body);
+      assert.equal((await patch({ properties: { encryption: { keyVaultProperties: {} } }, tags: { team: 'core' } })).status, 200);
+      const updated = await get();
+      assert.equal(updated.tags.team, 'core');
+      assert.equal(updated.properties.encryption.keyVaultProperties, null);
+      assert.deepEqual((await call('POST', action)).body, keys);
+      assert.equal((await patch({ tags: {}, properties: { publicNetworkAccess: 'Other' } })).status, 400);
+      const unchanged = await get();
+      assert.deepEqual(unchanged.tags, updated.tags);
+      assert.deepEqual(unchanged.properties, updated.properties);
+      const sku = { name: 'standard', tier: 'Standard' };
+      assert.equal((await patch({ sku })).status, 200);
+      assert.deepEqual((await get()).sku, sku);
+      const properties = { publicNetworkAccess: 'Enabled', authenticationMethods: { local: false }, encryption: { keyVaultProperties: { keyIdentifier: 'key' } } };
+      assert.equal((await patch({ sku: { name: 'Free' }, identity: { type: 'SystemAssigned' }, properties })).status, 200);
+      const saved = await get();
+      assert.equal(saved.sku.name, 'Free');
+      assert.equal(saved.identity.type, 'SystemAssigned');
+      assert.equal(saved.properties.publicNetworkAccess, 'Enabled');
+      assert.deepEqual(saved.properties.authenticationMethods, properties.authenticationMethods);
+      assert.deepEqual(saved.properties.encryption, properties.encryption);
+      assert.equal((await patch({ properties: { encryption: { keyVaultProperties: {} } }, tags: { team: 'core' } })).status, 200);
+      assert.deepEqual((await get()).properties.encryption, properties.encryption);
+      const put = properties => call('PUT', path + version, { location, sku: saved.sku, properties });
+      assert.equal((await put({})).status, 200);
+      assert.deepEqual((await get()).properties.encryption, properties.encryption);
+      assert.equal((await put({ encryption: null })).status, 200);
+      assert.equal((await get()).properties.encryption.keyVaultProperties, null);
       const replicas = path + '/replicas';
       assert.equal((await call('GET', replicas.replace('keystore', 'missing') + version)).status, 404);
       assert.equal((await call('PUT', replicas + '/west' + version, { location })).status, 501);
@@ -1702,4 +1735,18 @@ test('flexible server and API service PATCH retain omitted settings', async () =
     assert.deepEqual(stored.tags, tags);
     assert.deepEqual(stored.properties, updated.body.properties);
   }
+});
+
+test('concurrent SQL setting writes preserve both changes', async () => {
+  const call = createReplayTransport(), group = subscriptionPath + '/resourceGroups/settings';
+  const server = group + '/providers/Microsoft.Sql/servers/sql1', version = '?api-version=2023-08-01';
+  const body = { location: 'eastus', properties: {} };
+  await call('PUT', group + '?api-version=2021-04-01', { location: body.location });
+  await call('PUT', server + version, body);
+  const db = server + '/databases/orders';
+  await call('PUT', db + version, body);
+  const settings = [['/geoBackupPolicies/Default', 'Disabled'], ['/securityAlertPolicies/default', 'Enabled']];
+  const writes = await Promise.all(settings.map(([path, state]) => call('PUT', db + path + version, { properties: { state } })));
+  for (const write of writes) assert.equal(write.status, 200);
+  for (const [path, state] of settings) assert.equal((await call('GET', db + path + version)).body.properties.state, state);
 });

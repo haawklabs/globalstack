@@ -242,3 +242,38 @@ test('a PATCH is evaluated on the resulting resource, not only the fields it sen
   assert.equal(downgraded.status, 403);
   assert.equal((await f.call('GET', path, undefined, storageApi)).body.properties.minimumTlsVersion, 'TLS1_2');
 });
+
+test('denied SQL setting writes preserve stored properties', async t => {
+  const f = await policyFixture(t);
+  const group = f.group('policy-rg');
+  const server = group + '/providers/Microsoft.Sql/servers/sql1';
+  const db = server + '/databases/orders';
+  const sql = (method, path, properties) => f.call(method, path, properties && { properties }, '2023-08-01');
+  for (const path of [server, db]) assert.ok((await f.call('PUT', path, { location: 'westus2', properties: {} }, '2023-08-01')).status < 300);
+  const geo = db + '/geoBackupPolicies/Default';
+  const short = db + '/backupShortTermRetentionPolicies/default';
+  assert.equal((await sql('PUT', geo, { state: 'Disabled' })).status, 200);
+  assert.equal((await sql('PUT', short, { retentionDays: 14 })).status, 200);
+  const type = 'Microsoft.Sql/servers/databases/geoBackupPolicies';
+  assert.equal((await f.definition('remove-state', { mode: 'All', policyRule: {
+    if: { field: 'type', equals: type }, then: { effect: 'modify', details: {
+      roleDefinitionIds: [contributor], operations: [{ operation: 'remove', field: type + '/state' }],
+    } },
+  } })).status, 201);
+  const removal = await f.assign(group, 'remove-state', { policyDefinitionId: definitionId('remove-state') }, managedIdentity);
+  assert.equal(removal.status, 201);
+  assert.equal((await sql('PUT', geo, { state: 'Enabled' })).status, 400);
+  assert.deepEqual((await sql('GET', geo)).body.properties, { state: 'Disabled' });
+  assert.ok((await f.call('DELETE', removal.body.id)).status < 300);
+  assert.equal((await f.definition('deny-sql', { mode: 'All', policyRule: {
+    if: { field: 'type', like: 'Microsoft.Sql/servers/*' }, then: { effect: 'deny' },
+  } })).status, 201);
+  assert.equal((await f.assign(group, 'deny-sql', { policyDefinitionId: definitionId('deny-sql') })).status, 201);
+  for (const [method, path, change] of [['PUT', geo, { state: 'Enabled' }], ['PATCH', short, { retentionDays: 7 }]]) {
+    const denied = await sql(method, path, change);
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.error.code, 'RequestDisallowedByPolicy');
+  }
+  assert.deepEqual((await sql('GET', geo)).body.properties, { state: 'Disabled' });
+  assert.deepEqual((await sql('GET', short)).body.properties, { retentionDays: 14 });
+});

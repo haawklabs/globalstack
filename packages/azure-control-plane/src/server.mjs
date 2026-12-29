@@ -1,3 +1,4 @@
+import { databaseSettings, databaseSettingProperties } from './sql-database-settings.mjs';
 import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
@@ -524,6 +525,8 @@ export function createArmRequestHandler({
   }
   const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
   const patchableAccounts = {
+    'Microsoft.Sql/servers/databases': { label: 'SQL database', fields: '*', keys: ['tags', 'properties', 'sku'] },
+    'Microsoft.AppConfiguration/configurationStores': { label: 'configuration store', fields: '*', keys: ['tags', 'properties', 'sku', 'identity'] },
     'Microsoft.Cache/redis': { label: 'Redis cache', fields: [
       'sku', 'disableAccessKeyAuthentication', 'enableNonSslPort', 'minimumTlsVersion', 'publicNetworkAccess',
       'redisConfiguration', 'redisVersion', 'replicasPerMaster', 'replicasPerPrimary', 'shardCount', 'tenantSettings', 'updateChannel',
@@ -578,7 +581,8 @@ export function createArmRequestHandler({
     } },
   };
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
-    const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
+    const entry = patchableAccounts[resourceType];
+    const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = entry;
     const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackRouteNotImplemented', message, details: [{
       code: 'ExplicitGap', message: fields ? `Unsupported local ${label} PATCH request.` : `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
     // Reuse the PUT path's API-version error; it returns before any mutation.
@@ -590,9 +594,11 @@ export function createArmRequestHandler({
     }
     if (store.resourceProvisioningState(providerRoute) !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
     const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    const keys = fields ? ['tags', 'properties'] : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])];
+    const configurationStore = resourceType === 'Microsoft.AppConfiguration/configurationStores';
+    const keys = entry.keys ?? (fields ? ['tags', 'properties']
+      : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])]);
     if (!plain(body) || !Object.keys(body).every(key => keys.includes(key))) {
-      return gap(fields ? `Local ${label} PATCH supports only tags and properties.`
+      return gap(fields && !entry.keys ? `Local ${label} PATCH supports only tags and properties.`
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
     if (fields && body.properties !== undefined && !plain(body.properties)) return gap('PATCH properties must be an object.');
@@ -600,7 +606,7 @@ export function createArmRequestHandler({
     const allowLogin = (postgres && !existing.properties.administratorLogin)
       || ((postgres || resourceType === 'Microsoft.DBforMySQL/flexibleServers')
         && body.properties?.administratorLogin === existing.properties.administratorLogin);
-    if (fields && Object.keys(body.properties ?? {}).some(key =>
+    if (fields && fields !== '*' && Object.keys(body.properties ?? {}).some(key =>
       !fields.includes(key) && !(allowLogin && key === 'administratorLogin'))) {
       return gap(`Local ${label} PATCH supports only ${fields.join(', ')}.`);
     }
@@ -612,13 +618,20 @@ export function createArmRequestHandler({
     if (body.location !== undefined && body.location !== existing.location) return gap(`Changing the ${label} location by PATCH is not implemented.`);
     const namespace = resourceType === 'Microsoft.EventHub/namespaces';
     const sku = namespace && plain(body.sku) ? { name: existing.sku?.name, ...body.sku } : body.sku;
-    if (sku !== undefined && !(plain(sku) && 'name' in sku && Object.keys(sku).every(key =>
+    if (entry.keys && sku !== undefined && !(plain(sku) && Object.entries(sku).every(([key, value]) =>
+      key === 'capacity' ? Number.isInteger(value) && value >= 0 : ['name', 'tier', 'family', 'size'].includes(key) && typeof value === 'string'))) {
+      return gap(`Invalid ${label} SKU.`);
+    }
+    if (!entry.keys && sku !== undefined && !(plain(sku) && 'name' in sku && Object.keys(sku).every(key =>
       key === 'name' || namespace && key === 'capacity' || (skus || namespace) && key === 'tier' && sku.tier === sku.name)
       && (skus ? skus.includes(sku.name) : sku.name === existing.sku?.name))) {
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
     const properties = fields ? { ...existing.properties, ...body.properties } : body.properties ?? {};
+    if (configurationStore && body.properties?.encryption !== undefined) {
+      properties.encryption = mergeAppPatch(existing.properties.encryption, body.properties.encryption);
+    }
     if (postgres && plain(body.properties?.authConfig)) properties.authConfig = { ...existing.properties.authConfig, ...body.properties.authConfig };
     if (resourceType === 'Microsoft.KeyVault/vaults') {
       const conflict = deletedVaultConflict(store, resourceType, existing.name, body);
@@ -632,6 +645,7 @@ export function createArmRequestHandler({
     const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
       location: existing.location, tags: body.tags ?? existing.tags, kind: existing.kind, properties,
       sku: resourceType === 'Microsoft.KeyVault/vaults' ? properties.sku
+        : entry.keys && sku ? { ...(sku.name === undefined || sku.name === existing.sku?.name ? existing.sku : {}), ...sku }
         : namespace && body.sku ? { ...existing.sku, ...body.sku }
         : skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
@@ -2379,6 +2393,33 @@ export function createArmRequestHandler({
               || typeof cap.StopSendNotificationWhenHitThreshold !== 'boolean' || typeof cap.StopSendNotificationWhenHitCap !== 'boolean') return invalid();
           store.change(component, { globalstack: { ...component.globalstack, billingFeatures } });
           return sendJson(res, 200, billingFeatures);
+        }
+        const setting = resourceType.split('/').at(-1);
+        if (resourceType === `Microsoft.Sql/servers/databases/${setting}` && Object.hasOwn(databaseSettings, setting)) {
+          const { name, patch } = databaseSettings[setting];
+          const write = method === 'PUT' || (patch && method === 'PATCH');
+          const body = write ? await readBody(req) : undefined;
+          const db = store.resources.get('/' + rawSegments.slice(0, -2).join('/').toLowerCase());
+          if (!db || isCollectionRoute(providerRoute) || providerRoute.typePath.split('/').at(-1).toLowerCase() !== name.toLowerCase()) {
+            return sendError(res, 404, 'ResourceNotFound', 'The database setting was not found.');
+          }
+          const settings = db.globalstack.databaseSettings ?? {};
+          const id = `${db.id}/${setting}/${name}`;
+          if (method !== 'GET' && !write) {
+            return sendError(res, 405, 'MethodNotAllowed', 'Unsupported database setting operation.');
+          }
+          let properties = databaseSettingProperties(setting, method, body?.properties, settings[setting]);
+          if (method !== 'GET') {
+            const invalid = () => sendError(res, 400, 'BadRequest', 'Invalid database setting properties.');
+            if (!properties || Object.keys(body).length !== 1) return invalid();
+            const gate = policyGate({ id, type: resourceType, apiVersion, body: { properties },
+              name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/') });
+            if (gate.error) return sendJson(res, gate.error.status, gate.error.body);
+            if (gate.changed) properties = databaseSettingProperties(setting, 'PUT', gate.view.properties);
+            if (!properties) return invalid();
+            store.change(db, { globalstack: { ...db.globalstack, databaseSettings: { ...settings, [setting]: properties } } });
+          }
+          return sendJson(res, 200, { id, name, type: resourceType, properties });
         }
         if (resourceType === 'Microsoft.Sql/servers/connectionPolicies' && !['GET', 'PUT'].includes(method)) {
           return sendError(res, 405, 'MethodNotAllowed', 'Connection policies support GET and PUT.');

@@ -1752,6 +1752,13 @@ for (const [type, version, body, contents] of [
       { location: 'eastus', properties: {}, ...body });
     assert.equal((await put('first')).status, 201);
     contents(runtime).set('sample', { value: 'private' });
+    if (type.includes('configurationStores')) {
+      const path = `${group('first')}/providers/${type}/syncstore?api-version=${version}`;
+      await send('GET', path);
+      assert.equal((await send('PATCH', path,
+        { properties: { encryption: { keyVaultProperties: {} } }, tags: { team: 'core' } })).status, 200);
+      assert.equal(contents(runtime).get('sample').value, 'private');
+    }
     assert.equal((await put('first')).status, 200);
     assert.equal(contents(runtime).get('sample').value, 'private');
     assert.equal((await put('second')).status, 201);

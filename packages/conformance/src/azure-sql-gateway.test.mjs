@@ -5,6 +5,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { AzureSqlEngines, createAzureSqlGateway, resolveExternalPrincipal, sqlFirewallAllows, sqlPrivateEndpointExists, sqlServerState } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
 import { microsoftEulaAccepted } from '../../azure-data-plane/src/microsoft-eula.mjs';
 import { buildLogin7, clientLogin, parseLogin7, parseTokens } from '../../azure-data-plane/src/tds-protocol.mjs';
@@ -39,6 +40,13 @@ test('Azure SQL ARM resources keep Entra-only, serverless and network settings',
   assert.equal(database.body.properties.autoPauseDelay, 60);
   assert.equal(database.body.properties.minCapacity, 0.5);
   assert.equal(database.body.properties.status, 'Online');
+  const patch = body => f.arm('PATCH', database.body.id, body, '2023-08-01-preview');
+  const changed = await patch({ sku: { name: 'GP_S_Gen5_2' }, properties: { autoPauseDelay: 90, elasticPoolId: '' } });
+  assert.deepEqual(changed.body.sku, { name: 'GP_S_Gen5_2' });
+  assert.equal(changed.body.properties.elasticPoolId, null);
+  assert.equal(changed.body.properties.autoPauseDelay, 90);
+  assert.equal((await patch({ properties: { elasticPoolId: 'missing', autoPauseDelay: 30 } })).status, 400);
+  assert.deepEqual((await f.arm('GET', database.body.id, undefined, '2023-08-01')).body, changed.body);
   assert.equal((await f.arm('PUT', `${f.groupId}/providers/Microsoft.Sql/servers/missing/databases/x`, { location: 'swedencentral' }, '2023-08-01')).status, 404);
   assert.equal((await f.arm('PUT', `${f.serverId}/firewallRules/local`, { properties: { startIpAddress: '127.0.0.1', endIpAddress: '127.0.0.1' } }, '2023-08-01')).status, 201);
   assert.equal((await f.arm('PUT', `${f.serverId}/azureADOnlyAuthentications/Default`, { properties: { azureADOnlyAuthentication: false } }, '2023-08-01')).status, 201);
@@ -55,6 +63,35 @@ test('Azure SQL ARM resources keep Entra-only, serverless and network settings',
   assert.ok(sqlPrivateEndpointExists(f.store, f.serverId));
   assert.equal(resolveExternalPrincipal(f.store, 'agent').objectId, f.principals.agent.toLowerCase());
   assert.equal(resolveExternalPrincipal(f.store, 'nobody'), null);
+});
+
+test('SQL database PATCH keeps what is not sent and replaces a SKU by name', async () => {
+  const send = createReplayTransport();
+  const call = (method, path, body) => send(method, path + '?api-version=2023-08-01', body);
+  const group = `/subscriptions/${subscription}/resourceGroups/g`;
+  const server = group + '/providers/Microsoft.Sql/servers/sql1', db = server + '/databases/orders';
+  const location = 'swedencentral';
+  for (const path of [group, server]) await call('PUT', path, { location });
+  await call('PUT', db, { location, sku: { name: 'Basic', tier: 'Basic' }, properties: { maxSizeBytes: 104857600, readScale: 'Disabled' } });
+  const tagged = await call('PATCH', db, { properties: {}, tags: { team: 'core' } });
+  assert.equal(tagged.status, 200);
+  assert.deepEqual(tagged.body.tags, { team: 'core' });
+  assert.equal(tagged.body.properties.maxSizeBytes, 104857600);
+  assert.equal(tagged.body.properties.readScale, 'Disabled');
+  assert.deepEqual(tagged.body.sku, { name: 'Basic', tier: 'Basic' });
+  const scaled = await call('PATCH', db, { sku: { name: 'GP_S_Gen5_2' } });
+  assert.equal(scaled.status, 200);
+  assert.deepEqual(scaled.body.sku, { name: 'GP_S_Gen5_2' });
+  assert.deepEqual(scaled.body.tags, { team: 'core' });
+  assert.equal((await call('PATCH', db, { sku: { name: 42 } })).status, 501);
+  assert.equal((await call('PATCH', db, { sku: { bogus: true } })).status, 501);
+  const pool = await call('PUT', server + '/elasticPools/pool', { location, sku: { name: 'StandardPool', tier: 'Standard', capacity: 50 } });
+  const elasticPoolId = pool.body.id, leave = { properties: { elasticPoolId: '' } };
+  await call('PUT', server + '/databases/plain', { location, properties: { elasticPoolId } });
+  assert.equal((await call('PATCH', server + '/databases/plain', leave)).body.properties.elasticPoolId, null);
+  await call('PUT', server + '/databases/pooled', { location, sku: { name: 'ElasticPool' }, properties: { elasticPoolId } });
+  assert.equal((await call('PATCH', server + '/databases/pooled', leave)).status, 400);
+  assert.equal((await call('GET', server + '/databases/pooled')).body.properties.elasticPoolId, elasticPoolId);
 });
 
 test('LOGIN7 rewriting replaces FEDAUTH with mapped SQL credentials', () => {
@@ -116,6 +153,16 @@ test('Azure SQL gateway serves Entra-only TDS logins from a real SQL Server engi
   await query(admin, `CREATE TABLE dbo.customers (id int PRIMARY KEY, name nvarchar(50));
     CREATE TABLE dbo.refunds (id int IDENTITY PRIMARY KEY, customer_id int, idempotency_key nvarchar(64) NOT NULL UNIQUE);
     INSERT dbo.customers VALUES (1, N'Ada'), (2, N'Grace');`);
+  const db = f.serverId + '/databases/orders';
+  const version = '2023-08-01-preview';
+  const setting = db + '/transparentDataEncryption/current';
+  assert.equal((await f.arm('PUT', setting, { properties: { state: 'Disabled' } }, version)).status, 200);
+  const patched = await f.arm('PATCH', db, { properties: {}, tags: { team: 'core' } }, version);
+  assert.equal(patched.status, 200);
+  assert.deepEqual(patched.body.tags, { team: 'core' });
+  assert.equal(patched.body.properties.autoPauseDelay, 60);
+  assert.equal((await f.arm('GET', setting, undefined, version)).body.properties.state, 'Disabled');
+  await Promise.all(pending);
   await query(admin, 'CREATE USER [agent] FROM EXTERNAL PROVIDER');
   await query(admin, 'ALTER ROLE db_datareader ADD MEMBER [agent]; GRANT INSERT ON dbo.refunds TO [agent];');
   await assert.rejects(query(admin, 'CREATE USER [nobody] FROM EXTERNAL PROVIDER'), /Principal 'nobody' could not be found/);
@@ -203,4 +250,42 @@ test('SQL assessment state defaults to Disabled and resets on delete', async t =
   assert.equal((await call('GET')).body.properties.state, 'Enabled');
   assert.equal((await call('DELETE')).status, 200);
   assert.equal((await call('GET')).body.properties.state, 'Disabled');
+});
+
+test('SQL settings follow the database lifetime', async t => {
+  const f = await armFixture(t);
+  await f.putServer({});
+  const db = f.serverId + '/databases/orders';
+  const call = (method, path, body) => f.arm(method, db + path, body, '2023-08-01');
+  const create = () => call('PUT', '', { location: 'swedencentral', properties: {} });
+  const short = '/backupShortTermRetentionPolicies/default';
+  assert.equal((await call('GET', short)).status, 404);
+  await create();
+  assert.equal((await call('GET', '/transparentDataEncryption/other')).status, 404);
+  for (const [path, defaults, change] of [
+    ['/transparentDataEncryption/current', { state: 'Enabled' }, { state: 'Disabled' }],
+    [short, { retentionDays: 7, diffBackupIntervalInHours: 12 }, { retentionDays: 14 }],
+    ['/backupLongTermRetentionPolicies/default', { weeklyRetention: 'PT0S', monthlyRetention: 'PT0S', yearlyRetention: 'PT0S', weekOfYear: 0 }, { weeklyRetention: 'P2W' }],
+    ['/geoBackupPolicies/Default', { state: 'Enabled' }, { state: 'Disabled' }],
+    ['/securityAlertPolicies/default', { state: 'Disabled' }, { state: 'Enabled' }],
+  ]) {
+    assert.deepEqual((await call('GET', path)).body.properties, defaults);
+    assert.equal((await call('PUT', path, { properties: { ...defaults, ...change } })).status, 200);
+    assert.deepEqual((await call('GET', path)).body.properties, { ...defaults, ...change });
+    if (!defaults.state) assert.equal((await call('PATCH', path, { properties: defaults })).status, 200);
+  }
+  assert.equal((await call('PATCH', short, { properties: { retentionDays: 99 } })).status, 400);
+  assert.equal((await call('GET', short)).body.properties.retentionDays, 7);
+  const alerts = (method, properties) => f.arm(method, db + '/securityAlertPolicies/default',
+    properties && { properties }, '2023-08-01-preview');
+  const policy = { disabledAlerts: [], emailAccountAdmins: false, emailAddresses: [], retentionDays: 0, state: 'Disabled' };
+  assert.equal((await alerts('PUT', policy)).status, 200);
+  const saved = { ...policy, retentionDays: 3650, storageEndpoint: '' };
+  assert.deepEqual((await alerts('PUT', { ...saved, storageAccountAccessKey: 'ignored' })).body.properties, saved);
+  assert.equal((await alerts('PUT', { retentionDays: 3651 })).status, 400);
+  assert.equal((await alerts('PUT', { storageAccountAccessKey: 'ignored' })).status, 400);
+  assert.deepEqual((await alerts('GET')).body.properties, saved);
+  await call('DELETE', '');
+  await create();
+  assert.equal((await call('GET', '/transparentDataEncryption/current')).body.properties.state, 'Enabled');
 });
