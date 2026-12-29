@@ -7,7 +7,7 @@ import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createDigitalTwinsRouterServer } from '../../azure-data-plane/src/digital-twins-router.mjs';
 import { createEdgeRouterServer } from '../../azure-data-plane/src/edge-router.mjs';
-import { createIotHubRouterServer } from '../../azure-data-plane/src/iot-hub-router.mjs';
+import { createIotHubRouterServer, createSasToken } from '../../azure-data-plane/src/iot-hub-router.mjs';
 import { createKubernetesRouterServer } from '../../azure-data-plane/src/kubernetes-router.mjs';
 import { createSearchRouterServer } from '../../azure-data-plane/src/search-router.mjs';
 
@@ -372,6 +372,25 @@ test('azure ai search data-plane follows ARM search service lifecycle', async ()
       await new Promise(resolve => server.close(resolve));
     }
   });
+});
+
+test('IoT Hub authenticates a device with a named policy from the sync store', async t => {
+  const runtime = createEmulatorRuntime({ store: new ResourceStore() });
+  t.after(() => runtime.dispose());
+  const send = createReplayTransport({ store: new ResourceStore(), onResourcePut: runtime.syncResource });
+  const group = `${subscriptionPath}/resourceGroups/rg-iot-sync`;
+  const path = `${group}/providers/Microsoft.Devices/IotHubs/iot-sync`;
+  await send('PUT', `${group}?api-version=2021-04-01`, { location: 'eastus' });
+  await send('PUT', `${path}?api-version=2023-06-30`, {
+    location: 'eastus', sku: { name: 'S1', tier: 'Standard', capacity: 1 },
+    properties: { authorizationPolicies: [{ keyName: 'sensors', rights: 'DeviceConnect' }] },
+  });
+  const { body } = await send('POST', `${path}/listkeys?api-version=2023-06-30`);
+  const hub = runtime.iotHubRouter.hub('iot-sync');
+  hub.devices.set('sensor', { status: 'enabled' });
+  const sasToken = createSasToken({ resourceUri: hub.hostName, keyName: 'sensors', key: body.value[0].primaryKey });
+  const result = runtime.iotHubRouter.authenticateDevice({ clientId: 'sensor', username: `${hub.hostName}/sensor/`, sasToken });
+  assert.equal(result.deviceId, 'sensor');
 });
 
 test('iot hub data-plane follows ARM hub lifecycle', async () => {

@@ -56,7 +56,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | azure-files | 17 | 1 | 17 | 17 of 17 | 1 of 2 | local expectations |
 | azure-functions | 19 | 6 | 15 | 19 of 19 | 2 of 3 | local expectations |
 | azure-policy | 0 | 0 | 0 | 0 of 0 | 5 of 5 | none |
-| azure-sql-database | 0 | 0 | 0 | 0 of 0 | 5 of 7 | none |
+| azure-sql-database | 0 | 0 | 0 | 0 of 0 | 6 of 8 | none |
 | blob-storage | 22 | 4 | 17 | 22 of 22 | 1 of 2 | local expectations |
 | cognitive-services-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | compute-virtual-machines | 0 | 0 | 0 | 0 of 0 | 4 of 4 | none |

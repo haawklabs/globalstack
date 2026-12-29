@@ -59,7 +59,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 | Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
 |---|---|---|---|---|---|---|---|---|
-| azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/elasticPools<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications<br>Microsoft.Sql/servers/connectionPolicies | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
+| azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/elasticPools<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications<br>Microsoft.Sql/servers/connectionPolicies<br>Microsoft.Sql/servers/sqlVulnerabilityAssessments | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
 | iot-hub-extension | IoT Core | Azure IoT Hub | Microsoft.Devices/IotHubs | facade-plus-local-runtime | globalstack-iot-hub-device-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 | digital-twins-extension | IoT SiteWise / graph digital twin composition | Azure Digital Twins | Microsoft.DigitalTwins/digitalTwinsInstances | facade-plus-local-runtime | globalstack-digital-twins-graph-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
 | ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
@@ -259,14 +259,14 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### azure-sql-database
 
 - The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.
-- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections.
+- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan.
 - Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.
 - CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.
 
 ### iot-hub-extension
 
 - Local runtime covers service REST identity registry, device twin, SELECT * query, HTTP and MQTT 3.1.1 telemetry, MQTT over WebSockets, twin GET, reported patches and desired notifications over MQTT, direct methods, C2D queues with HTTP and MQTT receive, feedback, and message routing.
-- Devices authenticate only with device symmetric key SAS tokens or hub policies carrying keys in the resource; X.509 authentication, module identities and IoT Edge are not emulated.
+- Devices authenticate only with device symmetric key SAS tokens or hub policies with DeviceConnect rights. X.509 authentication, module identities and IoT Edge are not emulated.
 - C2D messages are sent through a local REST call (POST /devices/{id}/messages/devicebound) and feedback is read over HTTP; the service AMQP send and feedback links are not emulated.
 - Routing evaluates DeviceMessages routes with a subset of the query language (comparisons, logic, arithmetic, common type and string functions, $body for JSON with UTF encodings, $twin) and enrichments; twin change, lifecycle and connection state sources are not routed.
 - Event Hubs and Storage endpoints deliver into the local Event Hubs router and Storage emulation; blobs are JSON lines rewritten per time window regardless of the Avro encoding setting. Service Bus queue and topic endpoints and Cosmos DB endpoints are recorded as explicit gaps.
@@ -377,7 +377,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 - Pipelines run in a local engine supporting Copy, Lookup, GetMetadata, ForEach, If Condition, Switch, Until, Wait, Set Variable, Append Variable, Filter, Execute Pipeline, Web and Fail activities; other activity types are rejected.
 - No Mapping Data Flows, wrangling data flows, Spark, Databricks, HDInsight, stored procedure, script, Azure Function or custom activities.
-- Only the managed AutoResolve integration runtime is emulated; self-hosted, Azure-SSIS and managed virtual network runtimes are rejected.
+- Only the managed AutoResolve integration runtime is emulated. Self-hosted, Azure-SSIS and managed virtual network runtimes are rejected. The managed virtual network list is empty and creation is unsupported.
 - Connectors are limited to Azure Blob Storage, Azure Data Lake Storage Gen2 (through the local Blob router), Azure SQL Database, Azure Database for PostgreSQL, HTTP and Azure Key Vault secret references.
 - DelimitedText, Json and Binary are read and written; Parquet, ORC and Avro datasets are stored as metadata only and fail at run time. Compressed files are not supported.
 - Azure SQL and PostgreSQL copy and lookup need a configured relational client; the emulator does not wire one by default.

@@ -7,7 +7,7 @@ export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
 // Load appSecrets before resources so older inline values can be moved into the same map.
-const sections = ['resourceGroups', 'appSecrets', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'deletedVaults', 'deletedServices', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
+const sections = ['resourceGroups', 'appSecrets', 'serviceKeys', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'deletedVaults', 'deletedServices', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
 const recordSections = new Set(['resourceGroups', 'resources', 'deployments']);
 
@@ -39,6 +39,7 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   document.appSecrets = document.appSecrets.filter(({ key }) => !store.isDeleting(key));
   if (!document.appSecrets.length) delete document.appSecrets;
   if (!document.deletedServices.length) delete document.deletedServices;
+  if (!document.serviceKeys.length) delete document.serviceKeys;
   if (!document.daprSecrets.length) delete document.daprSecrets;
   if (!document.managementLocks.length) delete document.managementLocks;
   if (dataPlanes) document.dataPlanes = dataPlanes;
@@ -115,6 +116,7 @@ export function restoreState(store, input) {
               resource.globalstack.syntheticIngress = true;
             }
           }
+          if (resource.type === 'Microsoft.Devices/IotHubs' && !store.serviceKeys.has(key)) store.storeHubPolicies(resource);
           storeOwnedResource(store.resources, key, store.appSecrets.has(key)
             ? resource : appSecretMetadata(resource.type, resource, store.appSecrets, key));
         } else store[section].set(key, copy);

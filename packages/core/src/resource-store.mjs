@@ -670,6 +670,7 @@ export class ResourceStore {
     this.deploymentEvidence = null;
     this.asyncOperations = new Map();
     this.heldProvisioning = new Map();
+    this.serviceKeys = new Map();
     this.searchKeys = new Map();
     this.daprSecrets = new Map();
     this.appSecrets = new Map();
@@ -682,7 +683,7 @@ export class ResourceStore {
     this.calls = [];
     this.records = maxRecordBytes === null ? null
       : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations], maxRecordBytes);
-    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.daprSecrets, this.appSecrets, this.deletedVaults, this.deletedServices, this.storageDeletions,
+    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.serviceKeys, this.daprSecrets, this.appSecrets, this.deletedVaults, this.deletedServices, this.storageDeletions,
       this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
   }
 
@@ -763,7 +764,7 @@ export class ResourceStore {
 
   /** Drops a record with what is kept beside it under the same key. */
   #removeResource(key) {
-    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.daprSecrets, this.appSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
+    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.serviceKeys, this.daprSecrets, this.appSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
   }
 
   deleteResourceGroup(subscriptionId, name) {
@@ -1622,6 +1623,7 @@ export class ResourceStore {
         for (const peer of back) if (peer.properties.peeringState !== 'Connected') this.change(peer, { properties: { ...peer.properties, peeringState: 'Connected' } });
       }
     }
+    if (type === 'Microsoft.Devices/IotHubs' && body.properties?.authorizationPolicies !== undefined) this.storeHubPolicies(resource, existing);
     const retainsSecrets = !Array.isArray(body.properties?.configuration?.secrets)
       && Array.isArray(resource.properties?.configuration?.secrets);
     resource = appSecretMetadata(type, resource, retainsSecrets ? undefined : this.appSecrets, key);
@@ -2129,6 +2131,52 @@ export class ResourceStore {
           && resource.type.toLowerCase() === resourceType.toLowerCase();
       })
       .map(resource => linked(deepClone(resource)));
+  }
+
+  storeHubPolicies(resource, existing) {
+    const policies = resource.properties.authorizationPolicies;
+    const key = resource.id.toLowerCase();
+    if (!policies?.length) {
+      if (existing?.properties.authorizationPolicies?.length) this.serviceKeys.delete(key);
+      return;
+    }
+    const prior = new Map(this.serviceKeys.get(key)?.value.map(policy => [policy.keyName, policy]));
+    const value = policies.map(({ keyName, rights, primaryKey, secondaryKey }) => {
+      const old = prior.get(keyName);
+      return { keyName, rights, primaryKey: primaryKey ?? old?.primaryKey, secondaryKey: secondaryKey ?? old?.secondaryKey };
+    });
+    this.serviceKeys.set(key, { value });
+    resource.properties.authorizationPolicies = policies.map(({ keyName, rights }) => ({ keyName, rights }));
+  }
+
+  listServiceKeys(resource) {
+    const key = resource.id.toLowerCase();
+    const secret = () => this.random.bytes(32).toString('base64');
+    if (!this.serviceKeys.has(key)) {
+      if (resource.type === 'Microsoft.Cache/redis') this.serviceKeys.set(key, { primaryKey: secret(), secondaryKey: secret() });
+      if (resource.type === 'Microsoft.AppConfiguration/configurationStores') {
+        const lastModified = this.nowIso();
+        const value = [false, true].flatMap(readOnly => ['Primary', 'Secondary'].map(name => {
+          const id = this.random.uuid(), value = secret();
+          return { id, name, value, lastModified, readOnly,
+            connectionString: `Endpoint=${resource.properties.endpoint};Id=${id};Secret=${value}` };
+        }));
+        this.serviceKeys.set(key, { value });
+      }
+      if (resource.type === 'Microsoft.Devices/IotHubs') {
+        const defaults = { iothubowner: 'RegistryRead, RegistryWrite, ServiceConnect, DeviceConnect',
+          service: 'ServiceConnect', device: 'DeviceConnect', registryRead: 'RegistryRead', registryReadWrite: 'RegistryRead, RegistryWrite' };
+        this.serviceKeys.set(key, { value: Object.entries(defaults).map(([keyName, rights]) => ({ keyName, rights })) });
+      }
+    }
+    const keys = this.serviceKeys.get(key);
+    if (resource.type === 'Microsoft.Devices/IotHubs') {
+      for (const policy of keys.value) {
+        policy.primaryKey ??= secret();
+        policy.secondaryKey ??= secret();
+      }
+    }
+    return keys;
   }
 
   listEventGridTopicKeys(route) {

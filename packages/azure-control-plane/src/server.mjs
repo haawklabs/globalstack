@@ -522,7 +522,19 @@ export function createArmRequestHandler({
       && (rule.action === undefined || rule.action === 'Allow')));
     return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
+  const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
   const patchableAccounts = {
+    'Microsoft.Cache/redis': { label: 'Redis cache', fields: [
+      'sku', 'disableAccessKeyAuthentication', 'enableNonSslPort', 'minimumTlsVersion', 'publicNetworkAccess',
+      'redisConfiguration', 'redisVersion', 'replicasPerMaster', 'replicasPerPrimary', 'shardCount', 'tenantSettings', 'updateChannel',
+    ] },
+    'Microsoft.DBforMySQL/flexibleServers': { label: 'MySQL server', fields: serverFields },
+    'Microsoft.DBforPostgreSQL/flexibleServers': { label: 'PostgreSQL server', fields: [...serverFields, 'authConfig', 'replica'] },
+    'Microsoft.ApiManagement/service': { label: 'API Management service', fields: [
+      'publisherName', 'publisherEmail', 'notificationSenderEmail', 'apiVersionConstraint', 'certificates',
+      'hostnameConfigurations', 'customProperties', 'publicNetworkAccess', 'virtualNetworkType', 'virtualNetworkConfiguration',
+      'additionalLocations', 'developerPortalStatus', 'legacyPortalStatus', 'disableGateway', 'enableClientCertificate', 'natGatewayState', 'publicIpAddressId',
+    ] },
     'Microsoft.Cdn/profiles/afdEndpoints': { label: 'endpoint', fields: ['enabledState'] },
     'Microsoft.EventGrid/topics': { label: 'topic', fields: [
       'inputSchema', 'inputSchemaMapping', 'publicNetworkAccess', 'inboundIpRules', 'disableLocalAuth',
@@ -583,7 +595,13 @@ export function createArmRequestHandler({
       return gap(fields ? `Local ${label} PATCH supports only tags and properties.`
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
-    if (fields && body.properties !== undefined && (!plain(body.properties) || Object.keys(body.properties).some(key => !fields.includes(key)))) {
+    if (fields && body.properties !== undefined && !plain(body.properties)) return gap('PATCH properties must be an object.');
+    const postgres = resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers';
+    const allowLogin = (postgres && !existing.properties.administratorLogin)
+      || ((postgres || resourceType === 'Microsoft.DBforMySQL/flexibleServers')
+        && body.properties?.administratorLogin === existing.properties.administratorLogin);
+    if (fields && Object.keys(body.properties ?? {}).some(key =>
+      !fields.includes(key) && !(allowLogin && key === 'administratorLogin'))) {
       return gap(`Local ${label} PATCH supports only ${fields.join(', ')}.`);
     }
     if (resourceType === 'Microsoft.Cdn/profiles/afdEndpoints' && body.properties?.enabledState !== undefined
@@ -601,6 +619,7 @@ export function createArmRequestHandler({
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
     const properties = fields ? { ...existing.properties, ...body.properties } : body.properties ?? {};
+    if (postgres && plain(body.properties?.authConfig)) properties.authConfig = { ...existing.properties.authConfig, ...body.properties.authConfig };
     if (resourceType === 'Microsoft.KeyVault/vaults') {
       const conflict = deletedVaultConflict(store, resourceType, existing.name, body);
       if (conflict) return conflict;
@@ -618,7 +637,20 @@ export function createArmRequestHandler({
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
     if (result.status >= 400) return result;
-    return { status: 200, body: store.getResource(providerRoute) };
+    const updated = store.getResource(providerRoute);
+    if (resourceType === 'Microsoft.Cache/redis') {
+      const config = updated.properties.redisConfiguration;
+      for (const key of Object.keys(config ?? {})) if (/storage-connection-string/i.test(key)) delete config[key];
+    }
+    if (resourceType === 'Microsoft.ApiManagement/service') {
+      for (const list of [updated.properties.certificates, updated.properties.hostnameConfigurations]) {
+        if (Array.isArray(list)) for (const item of list) {
+          delete item?.certificatePassword;
+          delete item?.encodedCertificate;
+        }
+      }
+    }
+    return { status: 200, body: updated };
   }
 
   const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
@@ -884,6 +916,14 @@ export function createArmRequestHandler({
     const requiredParent = !putMissingParent || !parent ? null
       : existenceOnly ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
+    if (resourceType === 'Microsoft.Sql/servers/sqlVulnerabilityAssessments') {
+      if (!/\/sqlVulnerabilityAssessments\/default$/i.test(providerRoute.typePath)) {
+        return { status: 404, body: { error: { code: 'ResourceNotFound', message: 'Only the default assessment exists.' } } };
+      }
+      if (!['Enabled', 'Disabled'].includes(body?.properties?.state)) {
+        return { status: 400, body: { error: { code: 'BadRequest', message: 'state must be Enabled or Disabled.' } } };
+      }
+    }
     if (resourceType === 'Microsoft.Sql/servers/connectionPolicies') {
       if (!/\/connectionPolicies\/default$/i.test(providerRoute.typePath)) {
         return { status: 404, body: { error: { code: 'ResourceNotFound', message: 'Only the default connection policy exists.' } } };
@@ -895,6 +935,15 @@ export function createArmRequestHandler({
     }
     const fields = body?.properties ?? {};
     const hasText = key => typeof fields[key] === 'string' && fields[key].trim();
+    if (resourceType === 'Microsoft.Devices/IotHubs' && fields.authorizationPolicies != null) {
+      const policies = fields.authorizationPolicies;
+      if (!Array.isArray(policies) || policies.some(p => typeof p?.keyName !== 'string' || !p.keyName.trim()
+        || typeof p.rights !== 'string' || !p.rights.trim()
+        || [p.primaryKey, p.secondaryKey].some(k => k != null && (typeof k !== 'string' || !k.trim())))
+        || new Set(policies.map(p => p.keyName)).size !== policies.length) {
+        return { status: 400, body: { error: { code: 'BadRequest', message: 'Invalid authorizationPolicies.' } } };
+      }
+    }
     if (resourceType === 'Microsoft.ApiManagement/service/apiVersionSets'
       && (!hasText('displayName') || !['Segment', 'Query', 'Header'].includes(fields.versioningScheme))) {
       return { status: 400, body: { error: { code: 'ValidationError', message: 'A version set requires displayName and a versioningScheme of Segment, Query or Header.' } } };
@@ -942,6 +991,7 @@ export function createArmRequestHandler({
     }
     if (resourceType === 'Microsoft.Sql/servers/databases') {
       const existing = store.getResource(providerRoute);
+      if (body.properties?.elasticPoolId === '') body = { ...body, properties: { ...body.properties, elasticPoolId: null } };
       const { elasticPoolId: id = existing?.properties.elasticPoolId } = body.properties ?? {};
       if (id != null || body.sku?.name === 'ElasticPool') {
         const pool = typeof id === 'string' && store.resources.get(id.toLowerCase());
@@ -1211,6 +1261,7 @@ export function createArmRequestHandler({
     }
     // The emulator returns 200 on creation for these types.
     const createdOkTypes = new Set([
+      'microsoft.sql/servers/sqlvulnerabilityassessments',
       'microsoft.sql/servers/connectionpolicies',
       'microsoft.apimanagement/service/apiversionsets',
       'microsoft.app/managedenvironments/daprcomponents',
@@ -2459,6 +2510,12 @@ export function createArmRequestHandler({
           res.writeHead(200, { 'content-length': 0 }); return res.end();
         }
 
+        if (method === 'POST' && ['microsoft.cache/redis/listkeys', 'microsoft.appconfiguration/configurationstores/listkeys',
+          'microsoft.devices/iothubs/listkeys'].includes(resourceType.toLowerCase()) && isCollectionRoute(providerRoute)) {
+          const resource = store.getResource({ ...providerRoute, typePath: providerRoute.typePath.slice(0, -'/listKeys'.length) });
+          if (!resource) return sendError(res, 404, 'ResourceNotFound', 'The resource was not found.');
+          return sendJson(res, 200, store.listServiceKeys(resource));
+        }
         const eventGridListKeysRoute = eventGridTopicListKeysRoute(providerRoute);
         if (eventGridListKeysRoute && method === 'POST') {
           if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
@@ -3582,6 +3639,10 @@ export function createArmRequestHandler({
           && resourceType.startsWith('Microsoft.AppConfiguration/configurationStores/')
           && !exactCapabilityForResourceType(resourceType)
         ) {
+          if (method === 'GET' && resourceType === 'Microsoft.AppConfiguration/configurationStores/replicas' && isCollectionRoute(providerRoute)) {
+            if (!store.getResource(nearestCapabilityParentRoute(providerRoute))) return sendError(res, 404, 'ResourceNotFound', 'The store was not found.');
+            return sendJson(res, 200, { value: [] });
+          }
           return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated', `GlobalStack does not emulate Azure resource type ${resourceType}.`, [
             {
               code: 'ExplicitGap',
@@ -3714,6 +3775,13 @@ export function createArmRequestHandler({
 
         if (method === 'PATCH' && Object.hasOwn(patchableAccounts, resourceType) && !isCollectionRoute(providerRoute)) {
           const result = patchAccount({ providerRoute, apiVersion, body: await readBody(req), resourceType });
+          if (resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers' && result.status === 200) {
+            const origin = facadeOrigin(req);
+            return sendJson(res, 202, result.body, {
+              'azure-asyncoperation': `${origin}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/completed-${randomUUID()}?api-version=2022-09-01`,
+              location: `${origin}${pathname}?api-version=${encodeURIComponent(apiVersion)}`, 'retry-after': '0',
+            });
+          }
           return sendJson(res, result.status, result.body);
         }
 
@@ -3773,6 +3841,15 @@ export function createArmRequestHandler({
         }
 
         if (method === 'GET') {
+          if (resourceType === 'Microsoft.Sql/servers/sqlVulnerabilityAssessments' && !isCollectionRoute(providerRoute)) {
+            const server = store.getResource(nearestCapabilityParentRoute(providerRoute));
+            if (!server || !/\/sqlVulnerabilityAssessments\/default$/i.test(providerRoute.typePath)) {
+              return sendError(res, 404, 'ResourceNotFound', 'The assessment was not found.');
+            }
+            return sendJson(res, 200, store.getResource(providerRoute) ?? {
+              id: server.id + '/sqlVulnerabilityAssessments/default', name: 'default', type: resourceType, properties: { state: 'Disabled' },
+            });
+          }
           if (resourceType === 'Microsoft.Sql/servers/connectionPolicies' && !isCollectionRoute(providerRoute)) {
             const server = store.getResource(nearestCapabilityParentRoute(providerRoute));
             if (!server || !/\/connectionPolicies\/default$/i.test(providerRoute.typePath)) {
@@ -3998,6 +4075,7 @@ export function createArmRequestHandler({
             ]);
             return sendJson(res, storageDeleteNoContentTypes.has(resourceType) ? 204 : 200);
           }
+          if (resourceType === 'Microsoft.EventGrid/topics') return sendJson(res, 202);
           if (resourceType === 'Microsoft.ContainerService/managedClusters' || postgresTypes.has(resourceType)) return sendJson(res, 202);
           // Azure accepts these deletes with 202 and no body; they are complete at once here.
           if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers)?)?$/i.test(resourceType)) return sendJson(res, 204);

@@ -2578,7 +2578,7 @@ if (!appConfigurationParityText) {
     'configuration store list includes created resource',
     'unsupported key-values route fails closed',
     'unsupported feature flags route fails closed',
-    'unsupported list keys action fails closed',
+    'configuration store lists four keys',
     'ARM template deployment can create configuration store',
     'configuration store get after delete is not found',
     'configuration store delete after delete returns no content',
