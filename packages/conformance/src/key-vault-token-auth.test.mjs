@@ -301,3 +301,15 @@ test('a slow secret PATCH rechecks authorization after role revocation', async t
   assert.equal(secret.attributes.enabled, true);
   assert.equal(secret.versions.get(secret.version).attributes.enabled, true);
 });
+
+test('a custom group reader cannot read secrets', async t => {
+  const { management, role, send, token } = await fixture(t);
+  const guid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const definition = `/providers/Microsoft.Authorization/roleDefinitions/${guid}`;
+  const action = 'Microsoft.Resources/subscriptions/resourceGroups/read';
+  await management('PUT', group + definition, { properties: { roleName: 'Group reader',
+    permissions: [{ actions: [action] }], assignableScopes: [group] } }, '2022-04-01');
+  await role(group, { roleDefinitionId: `/subscriptions/${sub}${definition}` });
+  await role(vaultId, { roleDefinitionId: `/subscriptions/${sub}${definition}` });
+  assert.equal((await send('/secrets/database-password?api-version=7.4', await token())).status, 403);
+});

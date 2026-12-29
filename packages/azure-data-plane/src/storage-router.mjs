@@ -1,3 +1,4 @@
+import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
@@ -98,6 +99,31 @@ function signSharedKeyLite({ url, headers, accountKey, accountName }) {
       .digest('base64'),
     stringToSign,
   };
+}
+
+function parseTableAcl(body) {
+  if (!body.length) return [];
+  const parser = new XMLParser({ parseTagValue: false, trimValues: false, htmlEntities: true,
+    tagValueProcessor: (name, text) => ['Id', 'Start', 'Expiry', 'Permission'].includes(name) ? text : text.trim() });
+  try {
+    const xml = new TextDecoder('utf-8', { fatal: true }).decode(body);
+    if (xml.includes('<!DOCTYPE')) return null;
+    const doc = parser.parse(xml, true);
+    if (Object.keys(doc).some(key => key !== '?xml' && key !== 'SignedIdentifiers')) return null;
+    const list = doc.SignedIdentifiers;
+    if (list === '') return [];
+    if (!list?.SignedIdentifier || Object.keys(list).length !== 1) return null;
+    const entries = [].concat(list.SignedIdentifier);
+    for (const entry of entries) {
+      if (typeof entry.Id !== 'string' || !entry.Id ||
+          Object.keys(entry).some(key => key !== 'Id' && key !== 'AccessPolicy')) return null;
+      const policy = entry.AccessPolicy;
+      if (policy === undefined || policy === '') continue;
+      if (Object.entries(policy).some(([key, value]) =>
+        !['Start', 'Expiry', 'Permission'].includes(key) || typeof value !== 'string')) return null;
+    }
+    return entries;
+  } catch { return null; }
 }
 
 function validateTableKey(req, url, account) {
@@ -1111,13 +1137,19 @@ export class StorageDataPlaneRouter {
           message: { lang: 'en-US', value: `The requested URI is invalid.\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
           { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
       }
+      const acl = url.searchParams.get('comp') === 'acl';
+      if (acl && /^Bearer(?:\s|$)/i.test(req.headers.authorization ?? '')) {
+        return sendXmlError(res, 403, 'AuthorizationPermissionMismatch', 'Bearer access to table access lists is unsupported.', requestId);
+      }
       const accountName = storageAccountFromHost(req.headers.host, 'table', this.endpointSuffix);
+      const account = accountName && this.account(accountName);
+      if (acl && !account) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account was not found.', requestId);
       if (!accountName) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: 'The storage account host was not found.' } }), { 'content-type': 'application/json' });
-      const account = this.account(accountName);
       if (!account) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: `The storage account '${accountName}' was not found.` } }), { 'content-type': 'application/json' });
       const format = url.searchParams.get('$format') ?? req.headers.accept ?? 'application/atom+xml';
       const common = { ...tableResponseHeaders(format), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
-      const failure = (status, code, message) => send(res, status, JSON.stringify({ 'odata.error': { code,
+      const failure = (status, code, message) => acl ? sendXmlError(res, status, code, message, requestId)
+        : send(res, status, JSON.stringify({ 'odata.error': { code,
         message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }), common);
       if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return failure(403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.');
@@ -1128,8 +1160,26 @@ export class StorageDataPlaneRouter {
       const entityBody = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !format.includes('odata=nometadata') || !key.startsWith('odata.')));
       // The table collection is addressed as Tables or Tables(), depending on the client.
       const path = url.pathname.replace(/^\/+/, '').replace(/^Tables\(\)$/, 'Tables');
-      // Table and entity names are decoded from this path further down.
-      try { decodeURIComponent(path); } catch { return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.'); }
+      let decodedPath;
+      try { decodedPath = decodeURIComponent(path); } catch { return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.'); }
+      if (acl) {
+        const name = lower(decodedPath);
+        const table = account.tables.get(name);
+        if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        const headers = { ...common, 'content-type': 'application/xml' };
+        if (req.method === 'GET') {
+          const xml = table.acl?.length ? new XMLBuilder().build({ SignedIdentifiers: { SignedIdentifier: table.acl } }) : '<SignedIdentifiers/>';
+          return send(res, 200, xml, headers);
+        }
+        if (req.method !== 'PUT') return failure(405, 'MethodNotAllowed', 'Table access lists support GET and PUT.');
+        const body = await readLimitedBody(req, this.limits.servicePropertiesBytes);
+        if (!body) return failure(413, 'RequestBodyTooLarge', 'The request body is too large.');
+        const entries = parseTableAcl(body);
+        if (!entries) return failure(400, 'InvalidXmlDocument', 'Invalid table access list.');
+        if (this.account(accountName)?.tables.get(name) !== table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        table.acl = entries;
+        return send(res, 204, '', headers);
+      }
       if (req.method === 'POST' && path === '$batch') {
         const chunks = []; let bytes = 0;
         for await (const chunk of req) { bytes += chunk.length; if (bytes <= 4 * 1024 ** 2) chunks.push(chunk); }

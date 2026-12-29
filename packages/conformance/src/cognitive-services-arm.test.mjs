@@ -3,8 +3,7 @@ import test from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
-// Expected shapes and error bodies follow the Azure capture of 2026-11-18.
-test('Cognitive Services accounts and deployments follow captured Azure contracts', async t => {
+async function setup(t) {
   const subscription = '00000000-0000-0000-0000-000000000000';
   const store = new ResourceStore();
   store.putResourceGroup(subscription, 'ai-group', { location: 'swedencentral' });
@@ -21,6 +20,12 @@ test('Cognitive Services accounts and deployments follow captured Azure contract
   const accounts = `/subscriptions/${subscription}/resourceGroups/ai-group/providers/Microsoft.CognitiveServices/accounts`;
   const openai = await request('PUT', `${accounts}/aoai1`, { location: 'swedencentral', kind: 'OpenAI', sku: { name: 'S0' }, properties: { customSubDomainName: 'aoai1' } });
   assert.ok([200, 201].includes(openai.status));
+  return { request, accounts };
+}
+
+// Expected shapes and error bodies follow the Azure capture of 2026-11-18.
+test('Cognitive Services accounts and deployments follow captured Azure contracts', async t => {
+  const { request, accounts } = await setup(t);
   const read = await request('GET', `${accounts}/aoai1`);
   assert.equal(read.body.kind, 'OpenAI');
   assert.equal(read.body.properties.endpoint, 'https://aoai1.openai.azure.com/');
@@ -50,4 +55,16 @@ test('Cognitive Services accounts and deployments follow captured Azure contract
   const refused = await request('POST', `${accounts}/aoai2/listKeys`);
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error.code, 'BadRequest');
+});
+
+test('local deployments infer the only supported version and preserve it after a refused update', async t => {
+  const { request, accounts } = await setup(t);
+  const model = { format: 'OpenAI', name: 'text-embedding-3-small', version: '1' };
+  const path = `${accounts}/aoai1/deployments/implicit`;
+  const put = name => request('PUT', path, { sku: { name: 'GlobalStandard', capacity: 10 }, properties: { model: { format: 'OpenAI', name } } });
+  assert.ok([200, 201].includes((await put(model.name)).status));
+  const unknown = await put('no-such-model');
+  assert.equal(unknown.status, 400);
+  assert.doesNotMatch(unknown.body.error.message, /undefined/);
+  assert.deepEqual((await request('GET', path)).body.properties.model, model);
 });

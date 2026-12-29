@@ -5,7 +5,7 @@ import { exceededTemplateLimit, passing, rememberingLookup, startTemplateWrites,
 import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
-import { cognitiveAccountKinds, cognitiveModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
+import { cognitiveAccountKinds, cognitiveModel, deploymentModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
 import { webApplicationSettingsListRoute, webApplicationSettingsDictionary } from './web-application-settings.mjs';
 import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgressReferences, withNatGatewaySubnets } from './nat-gateway-validation.mjs';
 import { validateContainerEnvironment } from './container-environment-validation.mjs';
@@ -869,8 +869,10 @@ export function createArmRequestHandler({
     if (resourceType === 'Microsoft.CognitiveServices/accounts' && !cognitiveAccountKinds.has(String(body.kind ?? '').toLowerCase())) {
       return { status: 400, body: { error: { code: 'InvalidResourceProperties', message: `The account kind '${body.kind}' is not supported by this local Cognitive Services surface.` } } };
     }
-    if (resourceType === 'Microsoft.CognitiveServices/accounts/deployments' && !cognitiveModel(body.properties?.model)) {
-      return { status: 400, body: { error: deploymentModelNotSupported(body.properties?.model) } };
+    if (resourceType === 'Microsoft.CognitiveServices/accounts/deployments') {
+      const model = deploymentModel(body.properties?.model);
+      if (!cognitiveModel(model)) return { status: 400, body: { error: deploymentModelNotSupported(model) } };
+      body.properties.model = model;
     }
     if (resourceType === 'Microsoft.Search/searchServices') {
       const error = validateSearchServiceName(providerRoute.typePath.split('/').at(-1));
@@ -1076,7 +1078,7 @@ export function createArmRequestHandler({
         if (record.serialNumber === undefined) record.serialNumber = prior.serialNumber;
       }
     }
-    const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, apiVersion,
+    const validation = capturedProviderValidation({ store, method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
           .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
@@ -1133,10 +1135,12 @@ export function createArmRequestHandler({
         return { status: 409, body: { error: { code: 'RoleDefinitionAlreadyExists', message: 'Role definition ID in use.' } } };
       }
       const { roleName, description, permissions, assignableScopes } = body.properties;
+      const updatedOn = store.nowIso();
       const resource = { id, name, type: resourceType, properties: { roleName, description, type: 'CustomRole', assignableScopes,
+        createdOn: existing?.properties.createdOn ?? updatedOn, updatedOn,
         permissions: permissions.map(({ actions }) => ({ actions, notActions: [], dataActions: [], notDataActions: [] })) } };
       store.resources.set(key, structuredClone(resource));
-      return { status: existing ? 200 : 201, body: resource };
+      return { status: 201, body: resource };
     }
     if (resourceType === 'Microsoft.EventGrid/systemTopics') {
       const topicValidation = validateSystemTopic(store, `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.EventGrid/${providerRoute.typePath}`, body);
@@ -1970,7 +1974,12 @@ export function createArmRequestHandler({
           const key = `/subscriptions/${groupRole[2]}/providers/Microsoft.Authorization/roleDefinitions/${groupRole[3]}`.toLowerCase();
           const role = store.resources.get(key);
           if (role?.properties?.assignableScopes?.some(scope => scope.toLowerCase() === groupRole[1].toLowerCase())) {
-            if (method === 'DELETE') store.resources.delete(key);
+            if (method === 'DELETE') {
+              if (store.resources.ofType('Microsoft.Authorization/roleAssignments').some(item => item.properties.roleDefinitionId.toLowerCase() === key)) {
+                return sendError(res, 400, 'RoleDefinitionHasAssignments', 'Remove assignments before deleting this role definition.');
+              }
+              store.resources.delete(key);
+            }
             return sendJson(res, 200, role);
           }
         }
@@ -1985,10 +1994,12 @@ export function createArmRequestHandler({
           return sendJson(res, 200, { value });
         }
         const [, subscriptionId, id] = roleDefinitionPath;
-        if (!custom.some(item => item.name.toLowerCase() === id.toLowerCase())) {
+        const definition = custom.find(item => item.name.toLowerCase() === id.toLowerCase());
+        if (definition && rawSegments.length === 6) return sendJson(res, 200, definition);
+        if (!definition) {
           const builtin = builtinRoleDefinition(id, subscriptionId, apiVersion);
           if (builtin) return sendJson(res, 200, builtin);
-          if (rawSegments.length === 6 && apiVersion === '2022-04-01') {
+          if (rawSegments.length === 6) {
             if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
               return sendError(res, 400, 'InvalidRoleDefinitionId', 'The role definition ID must be a GUID.');
             }

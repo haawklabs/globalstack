@@ -625,6 +625,11 @@ async function runControlAndTokenMatrix() {
       const path = roleDefinitionPath(resourceGroup, roleDefinitionName);
       const read = await httpJson(armPort, 'GET', path);
       assert.deepEqual(read.body, result.body);
+      const assignment = roleAssignmentPath(resourceGroup, roleAssignmentName);
+      assert.equal((await httpJson(armPort, 'PUT', assignment, { properties: {
+        principalId: '33333333-3333-4333-8333-333333333333', roleDefinitionId: result.body.id } })).status, 201);
+      assert.equal((await httpJson(armPort, 'DELETE', path)).status, 400);
+      assert.equal((await httpJson(armPort, 'DELETE', assignment)).status, 200);
       assert.equal((await httpJson(armPort, 'DELETE', path)).status, 200);
       assert.equal((await httpJson(armPort, 'GET', path)).status, 404);
       return { status: result.status };

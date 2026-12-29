@@ -1,4 +1,4 @@
-import { isBuiltinRole } from './builtin-role-definitions.mjs';
+import { customRoleAtScope, isBuiltinRole } from './builtin-role-definitions.mjs';
 import { balancerCollections } from '../../core/src/resource-store.mjs';
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
@@ -2843,7 +2843,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+export function capturedProviderValidation({ store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -2937,7 +2937,11 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
         `The specified role definition with ID '${scoped[1].replaceAll('-', '')}' does not exist.`);
     }
     const role = body.properties.roleDefinitionId.match(/^\/subscriptions\/[a-f0-9-]{36}\/providers\/Microsoft\.Authorization\/roleDefinitions\/([a-f0-9-]{36})$/i)?.[1]?.toLowerCase();
-    if (role && isBuiltinRole(role)) {
+    const builtin = role && isBuiltinRole(role);
+    if (builtin || (role && customRoleAtScope(store, body.properties.roleDefinitionId, body.properties.scope))) {
+      if (!builtin && body.properties.condition != null) {
+        return envelopedError(501, 'GlobalStackRoleNotSupported', 'Custom role assignments do not support conditions.');
+      }
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.properties.principalId)) return invalidRequestContent('principalId');
       return null;
     }
