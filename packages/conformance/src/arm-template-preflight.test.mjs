@@ -354,3 +354,39 @@ test('a write while a failure is still pending does not cancel it', () => {
   assert.equal(store.resourceProvisioningState(storeRoute), 'Failed');
   assert.deepEqual(store.resources.get(`${accounts}/preflightstore01`.toLowerCase()).properties.error, failure);
 });
+
+for (const mode of ['PUT', 'deployment']) test(`vault contents survive a repeated ${mode}`, async t => {
+  const { request, deploy, runtime } = await fixture(t);
+  const vaultName = 'repeat-vault', router = runtime.keyVaultRouter;
+  const path = `${group}/providers/Microsoft.KeyVault/vaults/${vaultName}?api-version=2023-07-01`;
+  const body = { location: 'westus2', properties: { tenantId: subscription, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
+  const plan = template([{ type: 'Microsoft.KeyVault/vaults', name: vaultName, apiVersion: '2023-07-01', ...body }]);
+  const put = async () => {
+    if (mode === 'PUT') assert.equal((await request('PUT', path, body)).status, 200);
+    else assert.equal((await deploy('repeat', plan)).body.properties.provisioningState, 'Succeeded');
+  };
+  await put();
+  const vault = router.vaults.get(vaultName);
+  for (const secretName of ['live', 'gone']) router.setSecret({ vaultName, secretName, value: secretName });
+  await router.handler()({ method: 'DELETE', url: '/secrets/gone?api-version=7.4',
+    headers: { host: `${vaultName}.vault.azure.net`, authorization: 'Bearer globalstack-local-token' } },
+    { writeHead(status) { assert.equal(status, 200); }, end() {} });
+  router.createKey({ vaultName, keyName: 'saved' });
+  const kid = vault.keys.get('saved').kid;
+  await put();
+  assert.equal(router.vaults.get(vaultName), vault);
+  assert.equal(vault.secrets.get('live').value, 'live');
+  assert.ok(vault.deletedSecrets.has('gone'));
+  assert.equal(vault.keys.get('saved').kid, kid);
+  if (mode === 'deployment') return;
+
+  assert.equal((await request('DELETE', path)).status, 200);
+  assert.equal((await request('PUT', path, body)).status, 409);
+  assert.equal(router.vaults.has(vaultName), false);
+  const purge = `/subscriptions/${subscription}/providers/Microsoft.KeyVault/locations/westus2/deletedVaults/${vaultName}/purge?api-version=2023-07-01`;
+  assert.equal((await request('POST', purge)).status, 202);
+  await put();
+  const fresh = router.vaults.get(vaultName);
+  assert.notEqual(fresh, vault);
+  assert.deepEqual([fresh.secrets.size, fresh.deletedSecrets.size, fresh.keys.size], [0, 0, 0]);
+});

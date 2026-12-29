@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -50,5 +51,22 @@ test('asynchronous scaling rejects implicit and explicit elastic scaling without
   for (const value of [undefined, false]) {
     implicit.properties.asyncScalingEnabled = value;
     assert.equal(validateWebPlan(implicit), null);
+  }
+});
+
+test('Linux consumption plans retain false scaling flags', async () => {
+  const call = createReplayTransport(), base = `/subscriptions/${subscription}/resourceGroups/${group}`;
+  const location = 'northeurope';
+  await call('PUT', base + '?api-version=2022-09-01', { location });
+  for (const [name, tier] of [['Y1', 'Dynamic'], ['FC1', 'FlexConsumption']]) {
+    const path = `${base}/providers/Microsoft.Web/serverFarms/${name}?api-version=2024-11-01`;
+    const properties = { elasticScaleEnabled: false, hyperV: false, perSiteScaling: false, reserved: true, zoneRedundant: false };
+    const put = flags => call('PUT', path, { location, properties: flags, sku: { name }, tags: null });
+    assert.ok((await put(properties)).status < 300);
+    assert.equal((await put({ ...properties, hyperV: true })).status, 501);
+    const saved = (await call('GET', path)).body;
+    assert.equal(saved.sku.tier, tier);
+    assert.equal(saved.kind, 'linux');
+    for (const [key, value] of Object.entries(properties)) assert.equal(saved.properties[key], value);
   }
 });

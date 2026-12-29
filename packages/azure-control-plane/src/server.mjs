@@ -33,7 +33,7 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
-import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
+import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
@@ -485,15 +485,15 @@ export function createArmRequestHandler({
     return sendJson(res, 202, undefined, { 'azure-asyncoperation': operationUrl,
       location: deletionLocation(req, providerRoute.subscriptionId, apiVersion, 204, operationId), 'retry-after': String(linkDeletionSeconds) });
   }
-  const postgresFirewallType = 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
-  const postgresFirewallBody = resource => ({
+  const serverFirewallTypes = ['Microsoft.DBforPostgreSQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/firewallRules'];
+  const serverFirewallBody = resource => ({
     properties: {
       startIpAddress: resource.properties.startIpAddress,
       endIpAddress: resource.properties.endIpAddress,
     },
     id: resource.id,
     name: resource.name.split('/').at(-1),
-    type: postgresFirewallType,
+    type: resource.type,
   });
 
   // Account PATCH (storage and Cognitive Services) changes only the fields it
@@ -511,6 +511,16 @@ export function createArmRequestHandler({
     return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const patchableAccounts = {
+    'Microsoft.Cdn/profiles/afdEndpoints': { label: 'endpoint', fields: ['enabledState'] },
+    'Microsoft.EventGrid/topics': { label: 'topic', fields: [
+      'inputSchema', 'inputSchemaMapping', 'publicNetworkAccess', 'inboundIpRules', 'disableLocalAuth',
+      'dataResidencyBoundary', 'minimumTlsVersionAllowed', 'eventTypeInfo',
+    ] },
+    'Microsoft.KeyVault/vaults': { label: 'vault', fields: [
+      'tenantId', 'sku', 'accessPolicies', 'enableRbacAuthorization', 'enabledForDeployment',
+      'enabledForDiskEncryption', 'enabledForTemplateDeployment', 'enableSoftDelete', 'softDeleteRetentionInDays',
+      'enablePurgeProtection', 'networkAcls', 'publicNetworkAccess',
+    ] },
     'Microsoft.EventHub/namespaces': { label: 'Event Hubs namespace', identity: true, properties: {
       disableLocalAuth: value => typeof value === 'boolean',
       isAutoInflateEnabled: value => typeof value === 'boolean',
@@ -544,9 +554,9 @@ export function createArmRequestHandler({
     } },
   };
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
-    const { label, skus, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
+    const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
     const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackRouteNotImplemented', message, details: [{
-      code: 'ExplicitGap', message: `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
+      code: 'ExplicitGap', message: fields ? `Unsupported local ${label} PATCH request.` : `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
     // Reuse the PUT path's API-version error; it returns before any mutation.
     if (!apiVersion) return putProviderResource({ providerRoute, apiVersion, body: {} });
     const existing = store.getResource(providerRoute);
@@ -556,9 +566,16 @@ export function createArmRequestHandler({
     }
     if (store.resourceProvisioningState(providerRoute) !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
     const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    if (!plain(body) || !Object.keys(body).every(key => ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])].includes(key))) {
-      return gap(`Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
+    const keys = fields ? ['tags', 'properties'] : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])];
+    if (!plain(body) || !Object.keys(body).every(key => keys.includes(key))) {
+      return gap(fields ? `Local ${label} PATCH supports only tags and properties.`
+        : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
+    if (fields && body.properties !== undefined && (!plain(body.properties) || Object.keys(body.properties).some(key => !fields.includes(key)))) {
+      return gap(`Local ${label} PATCH supports only ${fields.join(', ')}.`);
+    }
+    if (resourceType === 'Microsoft.Cdn/profiles/afdEndpoints' && body.properties?.enabledState !== undefined
+      && !['Enabled', 'Disabled'].includes(body.properties.enabledState)) return gap('Endpoint enabledState must be Enabled or Disabled.');
     if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH tags must be an object of string values.`);
     }
@@ -571,15 +588,20 @@ export function createArmRequestHandler({
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
-    const properties = body.properties ?? {};
-    if (!plain(properties) || !Object.entries(properties).every(([key, value]) => Object.hasOwn(allowed, key) && allowed[key](value))) {
+    const properties = fields ? { ...existing.properties, ...body.properties } : body.properties ?? {};
+    if (resourceType === 'Microsoft.KeyVault/vaults') {
+      const conflict = deletedVaultConflict(store, resourceType, existing.name, body);
+      if (conflict) return conflict;
+    }
+    if (!fields && (!plain(properties) || !Object.entries(properties).every(([key, value]) => Object.hasOwn(allowed, key) && allowed[key](value)))) {
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH supports only ${Object.keys(allowed).join(', ')} with valid values.`);
     }
     // The store keeps omitted properties, but resend location, SKU and kind so
     // an update cannot clear them. Data-plane state is keyed by account and kept.
     const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
       location: existing.location, tags: body.tags ?? existing.tags, kind: existing.kind, properties,
-      sku: namespace && body.sku ? { ...existing.sku, ...body.sku }
+      sku: resourceType === 'Microsoft.KeyVault/vaults' ? properties.sku
+        : namespace && body.sku ? { ...existing.sku, ...body.sku }
         : skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
@@ -588,6 +610,13 @@ export function createArmRequestHandler({
   }
 
   const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
+
+  function componentSecretNames(body) {
+    const fields = body?.properties;
+    if (fields?.secrets == null) return body;
+    const secrets = Array.isArray(fields.secrets) ? fields.secrets.map(secret => ({ name: secret?.name })) : [];
+    return { ...body, properties: { ...fields, secrets } };
+  }
 
   function putProviderResource(request) {
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
@@ -824,9 +853,16 @@ export function createArmRequestHandler({
     }
     const parent = nearestCapabilityParentRoute(providerRoute);
     const putMissingParent = capturedPutMissingParent(resourceType, parent);
-    // A network is not read here, that would build all its subnets for each new one.
+    // Reading a parent can advance provisioning or build all its subnets.
+    const existenceOnly = [
+      'Microsoft.Network/virtualNetworks/subnets',
+      'Microsoft.ApiManagement/service/apiVersionSets',
+      'Microsoft.App/managedEnvironments/daprComponents',
+      'Microsoft.ContainerService/managedClusters/maintenanceConfigurations',
+      'Microsoft.OperationalInsights/workspaces/savedSearches',
+    ].includes(resourceType);
     const requiredParent = !putMissingParent || !parent ? null
-      : resourceType === 'Microsoft.Network/virtualNetworks/subnets' ? store.hasResource(parent) : store.getResource(parent);
+      : existenceOnly ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
     if (resourceType === 'Microsoft.Sql/servers/connectionPolicies') {
       if (!/\/connectionPolicies\/default$/i.test(providerRoute.typePath)) {
@@ -835,6 +871,39 @@ export function createArmRequestHandler({
       const connectionType = body?.properties?.connectionType;
       if (!['Default', 'Proxy', 'Redirect'].includes(connectionType)) {
         return { status: 400, body: { error: { code: 'BadRequest', message: 'connectionType must be Default, Proxy or Redirect.' } } };
+      }
+    }
+    const fields = body?.properties ?? {};
+    const hasText = key => typeof fields[key] === 'string' && fields[key].trim();
+    if (resourceType === 'Microsoft.ApiManagement/service/apiVersionSets'
+      && (!hasText('displayName') || !['Segment', 'Query', 'Header'].includes(fields.versioningScheme))) {
+      return { status: 400, body: { error: { code: 'ValidationError', message: 'A version set requires displayName and a versioningScheme of Segment, Query or Header.' } } };
+    }
+    if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents') {
+      if (!hasText('componentType') || !hasText('version')) {
+        return { status: 400, body: { error: { code: 'ValidationError', message: 'A component requires componentType and version.' } } };
+      }
+      body = componentSecretNames(body);
+    }
+    if (resourceType === 'Microsoft.ContainerService/managedClusters/maintenanceConfigurations'
+      && fields.maintenanceWindow == null && fields.timeInWeek == null) {
+      return { status: 400, body: { error: { code: 'ValidationError', message: 'A maintenance configuration requires maintenanceWindow or timeInWeek.' } } };
+    }
+    if (resourceType === 'Microsoft.OperationalInsights/workspaces/savedSearches'
+      && !['category', 'displayName', 'query'].every(hasText)) {
+      return { status: 400, body: { error: { code: 'ValidationError', message: 'A saved search requires category, displayName and query.' } } };
+    }
+    if (resourceType === 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials') {
+      const { issuer, subject, audiences } = body.properties ?? {};
+      if (typeof issuer !== 'string' || !/^https:\/\/[^/]/.test(issuer.toLowerCase()) || /[\\\s\p{Cc}]/u.test(issuer)
+        || typeof subject !== 'string' || !subject.trim()
+        || !Array.isArray(audiences) || !audiences.length || !audiences.every(value => typeof value === 'string')) {
+        return envelopedError(400, 'InvalidParameterValue', 'Expected an HTTPS issuer, a subject and one or more audience strings.');
+      }
+      const prefix = requiredParent.id.toLowerCase() + '/';
+      if (store.resources.ofType(resourceType).some(item => item.id.toLowerCase().startsWith(prefix) && item.id.toLowerCase() !== resourceId.toLowerCase()
+        && item.properties.issuer === issuer && item.properties.subject === subject)) {
+        return envelopedError(409, 'Conflict', 'This identity already has a credential with that issuer and subject.');
       }
     }
     if (resourceType === 'Microsoft.Sql/servers/elasticPools') {
@@ -927,6 +996,16 @@ export function createArmRequestHandler({
         body = write.body;
       }
     }
+    if (['Microsoft.Network/privateDnsZones/SOA', 'Microsoft.Network/dnsZones/SOA'].includes(resourceType)
+      && providerRoute.typePath.endsWith('/@')) {
+      const stored = store.getResource(providerRoute) ?? publicDnsRead(store, providerRoute)?.body;
+      const prior = stored?.properties?.SOARecord ?? stored?.properties?.soaRecord;
+      const record = body.properties?.SOARecord ?? body.properties?.soaRecord;
+      if (prior && record && typeof record === 'object' && !Array.isArray(record)) {
+        if (record.host === undefined) record.host = prior.host;
+        if (record.serialNumber === undefined) record.serialNumber = prior.serialNumber;
+      }
+    }
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
@@ -939,9 +1018,12 @@ export function createArmRequestHandler({
     if (validation) return validation;
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       const previous = store.getResource(providerRoute)?.properties.policies;
-      const policies = body.properties?.policies === undefined ? previous : body.properties.policies;
-      const retention = policies?.retentionPolicy;
-      if (retention !== undefined && (body.sku.name !== 'Premium' || !Number.isInteger(retention?.days)
+      const inherited = body.properties?.policies === undefined;
+      const policies = inherited ? previous : body.properties.policies;
+      const retention = policyBase && body.sku.name === 'Basic' && emptyObject(policies?.retentionPolicy)
+        ? previous?.retentionPolicy : policies?.retentionPolicy;
+      if (retention !== undefined && !((inherited || body.sku.name === 'Basic') && emptyObject(retention))
+        && (body.sku.name !== 'Premium' || !Number.isInteger(retention?.days)
         || retention.days < 0 || retention.days > 365 || !['enabled', 'disabled'].includes(retention.status)
         || (retention.type !== undefined && retention.type !== 'UntaggedManifests')
         || Object.keys(retention).some(key => !['days', 'status', 'type'].includes(key)))) {
@@ -1051,6 +1133,15 @@ export function createArmRequestHandler({
       } : null,
       recoverFailedProvisioning: true,
     });
+    if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents' && Object.hasOwn(fields, 'secrets')) {
+      const key = result.resource.id.toLowerCase();
+      const previous = new Map(store.daprSecrets.get(key)?.map(({ name, value }) => [name, value]));
+      const secrets = Array.isArray(fields.secrets) ? fields.secrets.map(secret => ({
+        name: secret?.name, value: secret?.value ?? previous.get(secret?.name) ?? '',
+      })) : [];
+      if (secrets.length) store.daprSecrets.set(key, secrets);
+      else store.daprSecrets.delete(key);
+    }
     if (databricksManagedGroup) claimDatabricksManagedResourceGroup(store, databricksManagedGroup);
     // Asked only once the write has passed validation and is stored, so a rejected write uses up no fault.
     const fault = provisioningFault?.({ resourceId, resourceType, created: result.created }) ?? null;
@@ -1080,7 +1171,7 @@ export function createArmRequestHandler({
         result.resource = task.body;
       }
     }
-    if (resourceType === postgresFirewallType) {
+    if (serverFirewallTypes.includes(resourceType)) {
       return {
         status: 202,
         body: { operation: 'UpsertServerFirewallRulesManagementOperation', startTime: new Date().toISOString() },
@@ -1101,6 +1192,10 @@ export function createArmRequestHandler({
     // The emulator returns 200 on creation for these types.
     const createdOkTypes = new Set([
       'microsoft.sql/servers/connectionpolicies',
+      'microsoft.apimanagement/service/apiversionsets',
+      'microsoft.app/managedenvironments/daprcomponents',
+      'microsoft.containerservice/managedclusters/maintenanceconfigurations',
+      'microsoft.operationalinsights/workspaces/savedsearches',
       'microsoft.storage/storageaccounts/queueservices/queues',
       'microsoft.storage/storageaccounts/tableservices/tables',
       'microsoft.web/serverfarms',
@@ -1120,6 +1215,8 @@ export function createArmRequestHandler({
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
       // Not recorded. A client accepts only 200 here.
+      'microsoft.managedidentity/userassignedidentities/federatedidentitycredentials',
+      'microsoft.cache/redis/firewallrules',
       'microsoft.insights/components',
       'microsoft.insights/metricalerts',
     ]);
@@ -1448,7 +1545,8 @@ export function createArmRequestHandler({
       try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
       catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
       const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
-      evidence?.resolved(steps.length, evaluatedBody);
+      evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
+        ? componentSecretNames(evaluatedBody) : evaluatedBody);
       if (isPolicyResourceType(operationType)) {
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -2248,6 +2346,13 @@ export function createArmRequestHandler({
           const dictionary = webApplicationSettingsDictionary(site);
           if (!dictionary) return sendError(res, 501, 'GlobalStackApplicationSettingsNotImplemented', 'Stored application settings are outside the supported string dictionary shape.');
           return sendJson(res, 200, dictionary);
+        }
+
+        if (method === 'POST' && providerRoute.providerNamespace === 'Microsoft.App'
+          && /^managedEnvironments\/[^/]+\/daprComponents\/[^/]+\/listSecrets$/i.test(providerRoute.typePath)) {
+          const component = store.getResource({ ...providerRoute, typePath: providerRoute.typePath.replace(/\/listSecrets$/i, '') });
+          if (!component) return sendError(res, 404, 'ResourceNotFound', 'The Dapr component was not found.');
+          return sendJson(res, 200, { value: store.daprSecrets.get(component.id.toLowerCase()) ?? [] });
         }
 
         const apimSecrets = providerRoute.providerNamespace === 'Microsoft.ApiManagement'
@@ -3659,8 +3764,8 @@ export function createArmRequestHandler({
                 if (resource.properties) delete resource.properties.metadata;
               }
             }
-            return sendJson(res, 200, { value: resourceType === postgresFirewallType
-              ? resources.map(postgresFirewallBody) : resources.map(item => withNatGatewaySubnets(store, item)) });
+            return sendJson(res, 200, { value: serverFirewallTypes.includes(resourceType)
+              ? resources.map(serverFirewallBody) : resources.map(item => withNatGatewaySubnets(store, item)) });
           }
           const resource = store.getResource(providerRoute);
           if (!resource) {
@@ -3699,7 +3804,7 @@ export function createArmRequestHandler({
           if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
             return sendJson(res, 200, store.tableServiceRead(resource, apiVersion));
           }
-          if (resourceType === postgresFirewallType) return sendJson(res, 200, postgresFirewallBody(resource));
+          if (serverFirewallTypes.includes(resourceType)) return sendJson(res, 200, serverFirewallBody(resource));
           return sendJson(res, 200, withNatGatewaySubnets(store, resource));
         }
 
@@ -3745,10 +3850,22 @@ export function createArmRequestHandler({
           if (linked) {
             return sendError(res, 409, 'CannotDeleteResource', `Cannot delete resource while nested resources exist. Some existing nested resource IDs include: '${linked.id.split('/providers/').at(-1)}'. Please delete all nested resources before deleting this resource.`);
           }
+          if (resourceType === 'Microsoft.ApiManagement/service/apiVersionSets' && isCollectionRoute(providerRoute)) {
+            return sendError(res, 405, 'MethodNotAllowed', 'Specify a version set to delete.');
+          }
           if (resourceType === 'Microsoft.Sql/servers/elasticPools' && isCollectionRoute(providerRoute)) {
             return sendError(res, 405, 'MethodNotAllowed', 'Specify an elastic pool to delete.');
           }
           const deletedResource = store.getResource(providerRoute);
+          if (deletedResource?.type === 'Microsoft.ApiManagement/service/apiVersionSets') {
+            const id = deletedResource.id.toLowerCase();
+            const service = id.slice(0, id.lastIndexOf('/apiversionsets/'));
+            if (store.resources.ofType('Microsoft.ApiManagement/service/apis').some(api =>
+              api.id.toLowerCase().startsWith(service + '/apis/') &&
+              typeof api.properties.apiVersionSetId === 'string' && api.properties.apiVersionSetId.toLowerCase() === id)) {
+              return sendError(res, 409, 'ApiVersionSetInUse', 'An API still references this version set.');
+            }
+          }
           if (deletedResource?.type === 'Microsoft.Sql/servers/elasticPools' && store.resources.ofType('Microsoft.Sql/servers/databases')
             .some(db => db.properties.elasticPoolId?.toLowerCase() === deletedResource.id.toLowerCase())) {
             return sendError(res, 409, 'ElasticPoolInUse', 'A database still references this elastic pool.');
@@ -3791,7 +3908,7 @@ export function createArmRequestHandler({
             return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, 'global', apiVersion, { result: true }));
           }
           if (resourceType === 'Microsoft.KeyVault/vaults') return sendJson(res, 200);
-          if (resourceType === postgresFirewallType) {
+          if (serverFirewallTypes.includes(resourceType)) {
             const operationId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
             const operationUrl = `${facadeOrigin(req)}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/${operationId}?api-version=2022-09-01`;
             return sendJson(res, 202, { operation: 'DropServerFirewallRulesManagementOperation', startTime: new Date().toISOString() }, {

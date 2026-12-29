@@ -226,7 +226,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'API Gateway',
     azureEquivalent: 'Azure API Management',
-    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apis', 'Microsoft.ApiManagement/service/apis/operations',
+    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apiVersionSets', 'Microsoft.ApiManagement/service/apis', 'Microsoft.ApiManagement/service/apis/operations',
       'Microsoft.ApiManagement/service/apis/policies', 'Microsoft.ApiManagement/service/policies'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-http-router'],
@@ -260,7 +260,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'IAM/STS',
     azureEquivalent: 'Microsoft Entra ID, Azure RBAC, Managed Identity',
-    resourceTypes: ['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Authorization/roleDefinitions'],
+    resourceTypes: ['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Authorization/roleDefinitions'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-local-token-service'],
     implementedOperations: [
@@ -283,7 +283,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['RBAC deny matrix', 'managed identity token resource validation', 'role definition validation'],
     knownGaps: [
-      'MVP uses permissive local tokens and records authorization decisions.',
+      'MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.',
       'No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.',
       'ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.',
     ],
@@ -485,7 +485,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'EKS',
     azureEquivalent: 'Azure Kubernetes Service',
-    resourceTypes: ['Microsoft.ContainerService/managedClusters', 'Microsoft.ContainerService/managedClusters/agentPools'],
+    resourceTypes: ['Microsoft.ContainerService/managedClusters', 'Microsoft.ContainerService/managedClusters/maintenanceConfigurations', 'Microsoft.ContainerService/managedClusters/agentPools'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-aks-runtime', 'rancher-k3s-cluster'],
     implementedOperations: [
@@ -539,7 +539,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'CloudWatch Logs',
     azureEquivalent: 'Log Analytics / Application Insights / Azure Monitor Logs',
-    resourceTypes: ['Microsoft.OperationalInsights/workspaces', 'Microsoft.Insights/components', 'Microsoft.Insights/diagnosticSettings'],
+    resourceTypes: ['Microsoft.OperationalInsights/workspaces', 'Microsoft.OperationalInsights/workspaces/savedSearches', 'Microsoft.Insights/components', 'Microsoft.Insights/diagnosticSettings'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['globalstack-log-store'],
     implementedOperations: [
@@ -673,7 +673,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'RDS MySQL',
     azureEquivalent: 'Azure Database for MySQL Flexible Server',
-    resourceTypes: ['Microsoft.DBforMySQL/flexibleServers', 'Microsoft.DBforMySQL/flexibleServers/databases'],
+    resourceTypes: ['Microsoft.DBforMySQL/flexibleServers', 'Microsoft.DBforMySQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/databases'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-mysql'],
     implementedOperations: [
@@ -727,7 +727,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'ElastiCache Redis',
     azureEquivalent: 'Azure Cache for Redis',
-    resourceTypes: ['Microsoft.Cache/redis', 'Microsoft.Cache/redisEnterprise'],
+    resourceTypes: ['Microsoft.Cache/redis', 'Microsoft.Cache/redis/firewallRules', 'Microsoft.Cache/redisEnterprise'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-redis'],
     implementedOperations: [
@@ -1166,7 +1166,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'Service Discovery / Cloud Map',
     azureEquivalent: 'Azure Private DNS / Container Apps service discovery',
-    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
+    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/managedEnvironments/daprComponents', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-service-registry', 'globalstack-dns-registry'],
     implementedOperations: [
@@ -1687,11 +1687,11 @@ export const extendedCapabilities = [
       'prefix lengths 28 to 30 success bodies', 'NAT gateways with both addresses and prefixes', 'PATCH tag updates', 'API versions other than 2023-09-01'],
     knownGaps: [
       'Public IP prefixes model Azure-shaped metadata only: ipPrefix is a deterministic local range and provides no internet reachability.',
-      'Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.',
-      'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted; IPv6, zones, the Global tier, ipTags, custom IP prefixes, extended locations and PATCH are rejected.',
+      'PATCH tag updates are supported locally. Other requests outside the westus2 captures for API version 2023-09-01 return 501 GlobalStackNetworkShapeNotCaptured.',
+      'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted. PATCH replaces tags only. IPv6, zones, the Global tier, ipTags, custom IP prefixes and extended locations are rejected.',
       'Public IP addresses cannot be allocated from a prefix.',
       'Read-only fields echoed from a GET response (ipPrefix, natGateway, resourceGuid, provisioningState, etag) are ignored on PUT, as Azure does.',
-      'A NAT gateway may reference exactly one prefix and no public IP addresses, as metadata only; SQL egress admission still requires a single static public IP address.',
+      'A Standard NAT gateway can store no address, one public IP prefix or one static public IPv4 address. SQL egress requires the address.',
     ],
   },
   {
@@ -1714,7 +1714,7 @@ export const extendedCapabilities = [
       'container exec and attach', 'API versions other than 2023-05-01'],
     knownGaps: [
       'Responses, defaults and validation errors follow Azure captures taken in westus2 with API version 2023-05-01. A property outside those captures, or one that is not implemented, is rejected with 501 GlobalStackContainerGroupShapeNotSupported naming the property; Azure ignores unknown property names instead.',
-      'A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. More containers, init containers, volumes, probes, subnets, diagnostics, zones, GPUs and other skus answer 501.',
+      'A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. Empty lists for init containers, volumes and zones are accepted. Additional containers, populated lists for those features, probes, subnets, diagnostics, GPUs and other SKUs return 501.',
       'Without GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a group is a record only: provisioningState is Succeeded, the instance view state stays Pending (Stopped after stop) and names the reason under globalstack.runtime, and the logs action answers 501.',
       'With Docker workloads enabled the container runs on its own Docker network with the requested CPU and memory limits and restart policy. State, exit code, start and finish times and logs come from Docker.',
       'The image is pulled by the local Docker daemon with its own credentials. imageRegistryCredentials are validated and stored without the password but are not used, and an image that does not exist fails after the PUT is accepted, as provisioningState Failed, instead of 400 InaccessibleImage.',

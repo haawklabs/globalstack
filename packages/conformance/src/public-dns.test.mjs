@@ -96,3 +96,14 @@ test('public DNS reports missing resource groups and handles case-insensitive re
   assert.equal((await call('GET', '/ns/@')).status, 200);
   assert.equal((await call('GET', '/RECORDSETS')).body.value.length, 2);
 });
+
+test('public SOA updates retain the implicit host and last serial number', async t => {
+  const { call } = await fixture(t);
+  await call('PUT', '', zone);
+  const read = async () => (await call('GET', '/SOA/@')).body.properties.SOARecord;
+  const { host, serialNumber, ...record } = await read();
+  const write = SOARecord => call('PUT', '/SOA/@', { properties: { TTL: 3600, SOARecord } });
+  await write({ ...record, serialNumber: serialNumber + 1 });
+  await write({ ...record, minimumTTL: 10 });
+  assert.deepEqual(await read(), { ...record, host, serialNumber: serialNumber + 1, minimumTTL: 10 });
+});

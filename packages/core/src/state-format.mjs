@@ -5,7 +5,7 @@ import { withoutLinkedProperties } from './linked-properties.mjs';
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
+const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
 const recordSections = new Set(['resourceGroups', 'resources', 'deployments']);
 
@@ -34,6 +34,7 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   if (!document.storageDeletions.length) delete document.storageDeletions;
   document.pendingTableCors = document.pendingTableCors.filter(({ key, value }) => store.resources.has(key) && value.until > now);
   if (!document.pendingTableCors.length) delete document.pendingTableCors;
+  if (!document.daprSecrets.length) delete document.daprSecrets;
   if (!document.managementLocks.length) delete document.managementLocks;
   if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;

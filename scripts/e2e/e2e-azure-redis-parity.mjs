@@ -419,11 +419,10 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
-    await record('unsupported redis firewall rule route fails closed', async () => {
+    await record('redis firewall rule stores its address range', async () => {
       const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Cache', `redis/${redisName}/firewallRules/allow-dev`, '2023-08-01'), { properties: { startIP: '10.0.0.1', endIP: '10.0.0.1' } });
-      assert.equal(result.status, 501);
-      assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
-      return { status: result.status, errorCode: errorCode(result) };
+      assert.equal(result.status, 200);
+      return { status: result.status, startIP: result.body.properties.startIP };
     });
 
     await record('unsupported redis linked server route fails closed', async () => {

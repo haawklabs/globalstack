@@ -418,7 +418,7 @@ async function runControlPlaneMatrix() {
     await record('database create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', databasePath(resourceGroup, serverName, databaseName), databaseBody());
       assert.equal(result.status, 201);
-      assert.equal(result.body.name, `${serverName}/${databaseName}`);
+      assert.equal(result.body.name, databaseName);
       return { status: result.status };
     });
 
@@ -493,7 +493,7 @@ async function runControlPlaneMatrix() {
     await record('database list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.DBforMySQL', `flexibleServers/${serverName}/databases`, '2023-12-30'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${serverName}/${databaseName}`));
+      assert.ok(result.body.value.some(item => item.name === databaseName));
       return { status: result.status, count: result.body.value.length };
     });
 
@@ -504,17 +504,24 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
-    for (const [name, typePath] of [
-      ['unsupported firewall rule route fails closed', `flexibleServers/${serverName}/firewallRules/allow-dev`],
-      ['unsupported server configuration route fails closed', `flexibleServers/${serverName}/configurations/max_connections`],
-    ]) {
-      await record(name, async () => {
-        const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.DBforMySQL', typePath, '2023-12-30'), { properties: { value: '100' } });
-        assert.equal(result.status, 501);
-        assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-    }
+    await record('mysql firewall rule stores its address range', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.DBforMySQL', `flexibleServers/${serverName}/firewallRules/allow-dev`, '2023-12-30');
+      const properties = { startIpAddress: '10.0.0.1', endIpAddress: '10.0.0.2' };
+      const result = await httpJson(armPort, 'PUT', path, { properties });
+      assert.equal(result.status, 202);
+      const stored = await httpJson(armPort, 'GET', path);
+      assert.equal(stored.status, 200);
+      assert.deepEqual(stored.body.properties, properties);
+      return { status: result.status, ...properties };
+    });
+
+    await record('unsupported server configuration route fails closed', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.DBforMySQL', `flexibleServers/${serverName}/configurations/max_connections`, '2023-12-30');
+      const result = await httpJson(armPort, 'PUT', path, { properties: { value: '100' } });
+      assert.equal(result.status, 501);
+      assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
     await record('ARM template deployment can create mysql resources', async () => {
       const deploymentName = `mysql-deploy-${suffix}`;

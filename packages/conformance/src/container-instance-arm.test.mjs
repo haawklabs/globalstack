@@ -168,7 +168,11 @@ test('request shapes that are not implemented answer 501 and name the property',
     assert.equal(result.body.error.details[0].code, 'ExplicitGap');
   }
   assert.equal((await call('GET', `${groups}/cg-gap`)).status, 404);
-  assert.equal((await call('PUT', `${groups}/cg-gap`, groupBody([container('app')]))).status, 201);
+  const empty = groupBody([container('app', { command: [], environmentVariables: [] })], { initContainers: [], volumes: [] });
+  assert.equal((await call('PUT', `${groups}/cg-gap`, { ...empty, zones: [] })).status, 201);
+  const saved = (await call('GET', `${groups}/cg-gap`)).body;
+  assert.deepEqual(saved.zones ?? [], []);
+  assert.deepEqual(saved.properties.volumes ?? [], []);
   for (const [method, path] of [['POST', 'containers/app/exec'], ['POST', 'containers/app/attach'], ['GET', 'outboundNetworkDependenciesEndpoints']]) {
     const result = await call(method, `${groups}/cg-gap/${path}`, method === 'POST' ? {} : undefined);
     assert.equal(result.status, 501, path);
