@@ -714,7 +714,7 @@ test('listed encoded, dotted, doubled and rearranged spellings of a path meet th
       refused: [entity.replace("'p'", '%27p%27'), `${entity}/`] },
     { listener: 'table', path: '/People', send: target => table('GET', target, undefined, json), routed: ['/People()'], refused: ['/P%65ople', '/People/'] },
     { listener: 'keyVault', path: '/secrets/api-key', throttled: 429, send: target => emulator.keyVault('fault-paths', 'GET', `${target}?api-version=7.4`),
-      routed: ['/s%65crets/api-key', '/secrets/%61pi-key', '/secrets//api-key/', '/x/../secrets/api-key'], refused: ['/secrets%2Fapi-key'] },
+      routed: ['//secrets/api-key/', '///secrets/api-key', '/s%65crets/api-key', '/secrets/%61pi-key', '/secrets//api-key/', '/x/../secrets/api-key'], refused: ['/secrets%2Fapi-key'] },
   ]) {
     for (const [spelled, served] of [...[path, ...routed].map(item => [item, true]), ...refused.map(item => [item, false])]) {
       await check({ listener, label: `${listener} ${spelled}`, send, spelled, plans: [rules(listener, path)], throttled, served });

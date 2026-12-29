@@ -355,7 +355,8 @@ export class KeyVaultRouter {
 
   handler() {
     return refuseComplexJson(async (req, res) => {
-      const url = new URL(req.url, 'http://localhost');
+      // A leading double slash would make the first path segment the host.
+      const url = new URL(req.url.replace(/^\/+/, '/'), 'http://localhost');
       const method = req.method.toUpperCase();
 
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/key-vault/vaults/')) {

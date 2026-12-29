@@ -141,6 +141,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['SAS edge cases', 'RBAC-denied writes', 'immutability policy validation', 'lifecycle policy defaults'],
     knownGaps: [
+      'GET accountMigrations/default reports the current SKU or null if omitted, with no migration status. The provider accepts 200 for migration reads and deleted workspace lists and 204 for account purge. No capture confirms these response bodies.',
       "The default process serves Blob REST from GlobalStack's own storage router. Azurite is not used; the hybrid Compose file can run it beside GlobalStack for comparison.",
       'No full Azure Storage RBAC parity in MVP.',
       'No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.',
@@ -570,6 +571,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['KQL error shape', 'diagnostic settings validation', 'retention policy defaults'],
     knownGaps: [
+      'Deleted workspaces are not retained. The 2025-07-01 subscription list returns { "value": [] }.',
       'No full KQL, retention, diagnostic setting side effects, or Azure Monitor resource label parity in MVP.',
     ],
   },
@@ -1358,6 +1360,7 @@ export const extendedCapabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['quota and capacity errors', 'content filter results', 'rate limit headers', 'api-version rejection bodies', 'validation error wording'],
     knownGaps: [
+      'Deleted accounts are not retained and cannot be listed or restored. Purge does nothing and returns 409 if the account still exists in the group.',
       'Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model unless proxy mode forwards it to a real Azure OpenAI deployment.',
       'Local embeddings support at most 768 dimensions; Azure text-embedding-3-small supports up to 1536.',
       'Generated text equals Azure output only in proxy mode (GLOBALSTACK_OPENAI_PROXY_ENDPOINT) or when replaying a cassette recorded through it (GLOBALSTACK_OPENAI_CASSETTE_DIR). On the local backend, text and safety verdicts come from local models and do not match Azure wording or scores.',

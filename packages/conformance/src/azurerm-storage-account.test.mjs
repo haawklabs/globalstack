@@ -133,6 +133,34 @@ test('with a suffix every storage endpoint in an ARM body points back at the ori
   assert.equal((await arm('GET', '/metadata/endpoints?api-version=2022-09-01', forwarded)).body.suffixes.storage, `emulator.test:${port}`);
 });
 
+test('migration reads preserve pending provisioning and report a missing SKU as null', async () => {
+  const store = new ResourceStore(), arm = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  const created = await arm('PUT', `${accountPath}?${api}`, { location: 'eastus', kind: 'StorageV2' });
+  assert.ok([200, 202].includes(created.status));
+  for (let i = 0; i < 3; i++) {
+    const migration = await arm('GET', `${accountPath}/accountMigrations/default?${api}`);
+    assert.deepEqual(migration.body.properties, { targetSkuName: null });
+  }
+  assert.equal((await arm('GET', `${accountPath}/blobServices/default?${api}`)).status, 409);
+});
+
+test('the default account migration is computed and cannot be written', async t => {
+  const { arm, store } = await fixture(t);
+  const id = `${accountPath}/accountMigrations/default`;
+  const path = `${id}?${api}`;
+  assert.deepEqual(await arm('GET', path), { status: 200, body: {
+    id, name: 'default', type: 'Microsoft.Storage/storageAccounts/accountMigrations',
+    properties: { targetSkuName: 'Standard_LRS' },
+  } });
+  assert.equal(store.resources.has(id.toLowerCase()), false);
+  assert.equal((await arm('GET', path.replace(accountName, 'stazurermabsent01'))).status, 404);
+  assert.equal((await arm('GET', path.replace('/default', '/other'))).status, 404);
+  const before = structuredClone(serializeState(store).resources);
+  assert.equal((await arm('PUT', path, { body: { properties: { targetSkuName: 'Standard_GRS' } } })).status, 501);
+  assert.deepEqual(serializeState(store).resources, before);
+});
+
 test('the default blob and file services of an account answer before anything configured them', async t => {
   const { arm } = await fixture(t);
   const { sku } = (await arm('GET', `${accountPath}?${api}`)).body;

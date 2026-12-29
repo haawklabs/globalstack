@@ -676,7 +676,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       const listener = hostedListener(req) ?? name;
       let faults = null, pathname = null, settled = false, handlerFailed = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
-      try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
+      const target = listener === 'keyVault' ? url.replace(/^\/+/, '/') : url;
+      try { pathname = new URL(listener === 'arm' ? armTarget(url) : target, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
       // The path the handler acts on. A path the management API refuses stays as sent: a service it hosts may still answer it.
       let acted = pathname;
       if (listener === 'arm') { try { acted = armRequestPath(url).pathname; } catch { /* the management API answers 400 */ } }
