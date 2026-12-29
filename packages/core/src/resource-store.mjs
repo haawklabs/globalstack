@@ -1612,6 +1612,11 @@ export class ResourceStore {
             : {}),
       },
     };
+    if (type === 'Microsoft.ContainerRegistry/registries') {
+      if (body.sku?.name === 'Premium') {
+        resource.properties.networkRuleSet = { defaultAction: 'Allow', ipRules: [], ...resource.properties.networkRuleSet };
+      } else delete resource.properties.networkRuleSet;
+    }
     if (type === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies'
       && body.properties?.policySettings === undefined && body.policySettings === undefined) {
       delete resource.properties.policySettings;

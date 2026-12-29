@@ -46,7 +46,8 @@ import { handleStateRequest } from './state-endpoint.mjs';
 import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
-import { applyWebAppConfigWrite, handleWebAppArm, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
+import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
+import { applyWebAppConfigWrite, handleWebAppArm, planIsLinux, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
@@ -559,6 +560,7 @@ export function createArmRequestHandler({
     } },
     'Microsoft.ContainerRegistry/registries/scopeMaps': { label: 'scope map', keys: ['properties'], fields: ['description', 'actions'] },
     'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
+      networkRuleSet: () => true, // Validate with the resulting SKU on the shared write path.
       adminUserEnabled: value => typeof value === 'boolean',
       policies: value => value != null && Object.hasOwn(value, 'retentionPolicy') && Object.keys(value).length === 1,
       publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
@@ -1148,8 +1150,20 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (serverFarm && isWebAppKind(body.kind) && body.properties.reserved === undefined) {
+      body = { ...body, properties: { ...body.properties, reserved: planIsLinux(serverFarm) } };
+    }
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
-      const previous = store.getResource(providerRoute)?.properties.policies;
+      const stored = store.getResource(providerRoute)?.properties;
+      const previous = stored?.policies;
+      const rules = stored?.networkRuleSet;
+      if (body.sku.name !== 'Premium' && (rules?.defaultAction === 'Deny' || rules?.ipRules?.length)) {
+        return envelopedError(400, 'InvalidRequestBody', 'Reset network rules before leaving Premium.');
+      }
+      if (policyBase) body = { ...body, properties: { ...body.properties } };
+      if (policyBase && body.properties.networkRuleSet) {
+        body.properties.networkRuleSet = { ...rules, ...body.properties.networkRuleSet };
+      }
       const policies = body.properties?.policies === undefined ? previous : body.properties.policies;
       const retention = policies?.retentionPolicy;
       if (retention !== undefined && !emptyObject(retention)
@@ -1329,6 +1343,7 @@ export function createArmRequestHandler({
       'microsoft.app/managedenvironments/daprcomponents',
       'microsoft.containerservice/managedclusters/maintenanceconfigurations',
       'microsoft.operationalinsights/workspaces/savedsearches',
+      'microsoft.storage/storageaccounts/managementpolicies',
       'microsoft.storage/storageaccounts/queueservices/queues',
       'microsoft.storage/storageaccounts/tableservices/tables',
       'microsoft.web/serverfarms',

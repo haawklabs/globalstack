@@ -31,7 +31,7 @@ export function serverFarmFor(store, serverFarmId) {
   return store.resources.get(`/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/Microsoft.Web/${route.typePath}`.toLowerCase()) ?? null;
 }
 
-function planIsLinux(plan) {
+export function planIsLinux(plan) {
   return plan?.properties?.reserved === true || lower(plan?.kind).split(',').includes('linux');
 }
 
