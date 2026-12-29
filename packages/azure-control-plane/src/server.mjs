@@ -485,6 +485,7 @@ export function createArmRequestHandler({
     return sendJson(res, 202, undefined, { 'azure-asyncoperation': operationUrl,
       location: deletionLocation(req, providerRoute.subscriptionId, apiVersion, 204, operationId), 'retry-after': String(linkDeletionSeconds) });
   }
+  const postgresTypes = new Set(['Microsoft.DBforPostgreSQL/flexibleServers', 'Microsoft.DBforPostgreSQL/flexibleServers/databases']);
   const postgresFirewallType = 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
   const postgresFirewallBody = resource => ({
     properties: {
@@ -1113,8 +1114,10 @@ export function createArmRequestHandler({
       'microsoft.insights/components',
       'microsoft.insights/metricalerts',
     ]);
-    const createdStatus = serviceSettings || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
+    const postgresCreate = result.created && postgresTypes.has(resourceType);
+    const createdStatus = postgresCreate ? 202 : serviceSettings || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([
+      ...(result.created ? ['Microsoft.Cache/redis', 'Microsoft.ContainerService/managedClusters'] : []),
       'Microsoft.ApiManagement/service',
       'Microsoft.Web/serverfarms',
       'Microsoft.Web/sites',
@@ -1130,7 +1133,8 @@ export function createArmRequestHandler({
     return {
       status,
       body: responseBody,
-      asyncOperation: result.asyncAccepted,
+      asyncOperation: postgresCreate || result.asyncAccepted,
+      completedCreate: postgresCreate && !result.asyncAccepted,
       deferredProvisioningError: result.deferredProvisioningError,
       ...(fault ? { retryAfterSeconds: fault.retryAfterSeconds } : {}),
     };
@@ -1734,7 +1738,8 @@ export function createArmRequestHandler({
         if (!issuedOperations.has(String(operationId).toLowerCase())) {
           return sendJson(res, 404, { message: `No HTTP resource was found that matches the request URI 'https://management.azure.com${req.url}'.` });
         }
-        store.completeAsyncProvisioning();
+        // A completed create has no pending work, even if the resource ID has been reused.
+        if (!operationId.toLowerCase().startsWith('completed-')) store.completeAsyncProvisioning();
         return sendJson(res, 200, {
           status: 'Succeeded',
           properties: {
@@ -2450,7 +2455,7 @@ export function createArmRequestHandler({
               providerRoute: scopedDiagnosticIdentity,
             });
             if (validation) return sendJson(res, validation.status, validation.body);
-            const { resource, created } = store.putResource({
+            const { resource } = store.putResource({
               ...scopedDiagnosticIdentity,
               body: {
                 ...body,
@@ -2473,7 +2478,7 @@ export function createArmRequestHandler({
                 resource,
               });
             }
-            return sendJson(res, created ? 201 : 200, resource);
+            return sendJson(res, 200, resource);
           }
           if (method === 'GET') {
             const resource = store.getResource(scopedDiagnosticIdentity);
@@ -3560,9 +3565,9 @@ export function createArmRequestHandler({
             }
             result.body = apiManagementProductApiContract(result.body, linkedApi);
           }
-          const operationId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+          const operationId = `${result.completedCreate ? 'completed-' : ''}${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
           const operationUrl = `${facadeOrigin(req)}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/${operationId}?api-version=2022-09-01`;
-          if (result.asyncOperation) {
+          if (result.asyncOperation && !result.completedCreate) {
             store.registerAsyncOperation?.(operationId, { providerRoute, result });
           }
           // Location answers with the resource itself, which is what a client that takes the final state from it expects.
@@ -3778,6 +3783,7 @@ export function createArmRequestHandler({
             ]);
             return sendJson(res, storageDeleteNoContentTypes.has(resourceType) ? 204 : 200);
           }
+          if (resourceType === 'Microsoft.ContainerService/managedClusters' || postgresTypes.has(resourceType)) return sendJson(res, 202);
           // Azure accepts these deletes with 202 and no body; they are complete at once here.
           if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers)?)?$/i.test(resourceType)) return sendJson(res, 204);
           // A completed delete has no body on Azure.

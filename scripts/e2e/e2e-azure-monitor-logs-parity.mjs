@@ -441,7 +441,7 @@ async function runControlPlaneMatrix() {
       assert.equal(group.status, 400);
       assert.equal(errorCode(group), 'ResourceTypeNotSupported');
       const result = await httpJson(armPort, 'PUT', scopedSetting, diagnosticBody(workspaceResourceId));
-      assert.equal(result.status, 201);
+      assert.equal(result.status, 200);
       assert.equal(result.body.type, 'Microsoft.Insights/diagnosticSettings');
       assert.equal(result.body.name, diagnosticName);
       return { status: result.status, resourceId: result.body.id };

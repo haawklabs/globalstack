@@ -944,7 +944,7 @@ test('scoped diagnostic settings PUT persists scope without server error', async
         },
       },
     );
-    assert.equal(put.status, 201);
+    assert.equal(put.status, 200);
     assert.equal(
       put.body.properties.scope,
       '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-diag/providers/Microsoft.EventGrid/topics/lifetopic',
@@ -986,7 +986,7 @@ test('scoped diagnostic settings allow the same name on different resource scope
           },
         },
       );
-      assert.equal(put.status, 201);
+      assert.equal(put.status, 200);
       assert.equal(
         put.body.properties.scope,
         `/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-diag-names/providers/Microsoft.EventGrid/topics/${topicName}`,
@@ -1380,4 +1380,73 @@ test('Azure Monitor action group short name validation handles lowercase paths a
     assert.equal(olderBlank.status, 400);
     assert.equal(olderBlank.body.code, 'BadRequest');
   });
+});
+
+test('Redis and managed cluster creates return provisioning resources and polling headers', async () => {
+  const call = createReplayTransport(), group = `${subscriptionPath}/resourceGroups/rg-cache`;
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  const path = group + '/providers/Microsoft.Cache/redis/orders?api-version=2023-08-01';
+  const created = await call('PUT', path, { location: 'eastus', properties: {
+    sku: { name: 'Premium', family: 'P', capacity: 1 },
+  } });
+  assert.equal(created.status, 201);
+  assert.ok(created.headers['azure-asyncoperation']);
+  assert.equal(created.body.properties.provisioningState, 'Creating');
+  const url = group + '/providers/Microsoft.ContainerService/managedClusters/orders?api-version=2024-02-01';
+  const properties = {
+    dnsPrefix: 'orders',
+    agentPoolProfiles: [{ name: 'systempool', mode: 'System', count: 2, vmSize: 'Standard_DS2_v2', osType: 'Linux' }],
+  };
+  const identity = { type: 'SystemAssigned' };
+  const cluster = await call('PUT', url, { location: 'eastus', identity, properties });
+  assert.equal(cluster.status, 201);
+  assert.ok(cluster.headers['azure-asyncoperation']);
+  assert.equal(cluster.body.properties.provisioningState, 'Creating');
+  const update = await call('PUT', url, { location: 'eastus', identity, properties: { ...properties, networkProfile: { networkPlugin: 'invalid' } } });
+  assert.equal(update.status, 202);
+  assert.equal(update.body.properties.provisioningState, 'Updating');
+  assert.ok(update.headers['azure-asyncoperation']);
+  const deleted = await call('DELETE', url);
+  assert.equal(deleted.status, 202);
+  assert.equal(deleted.body, null);
+});
+
+test('resource reads omit inactive MySQL identities and supply workflow parameters and cache state', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  const group = `${subscriptionPath}/resourceGroups/rg-reads`, location = 'eastus';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  async function read(path, body) {
+    const url = group + '/providers/' + path;
+    const put = await call('PUT', url, { location, ...body });
+    assert.ok(put.status < 300, JSON.stringify(put.body));
+    const get = await call('GET', url);
+    assert.equal(get.status, 200);
+    return get.body;
+  }
+  for (const identity of [null, {}, { type: 'None' }, { type: 'UserAssigned' }, { type: 'Unknown' }, { type: 'SystemAssigned' }, null]) {
+    const server = await read('Microsoft.DBforMySQL/flexibleServers/orders?api-version=2023-12-30', {
+      identity, sku: { name: 'Standard_B1ms', tier: 'Burstable' },
+      properties: { administratorLogin: 'pilot', administratorLoginPassword: 'Synthetic-4827!' },
+    });
+    if (!identity?.type || identity.type === 'None') assert.ok(!Object.hasOwn(server, 'identity'));
+    else assert.deepEqual(server.identity, store.resources.get(server.id.toLowerCase()).identity);
+  }
+  const sample = { id: group + '/providers/Microsoft.DBforMySQL/flexibleServers/orders', type: 'Microsoft.DBforMySQL/flexibleServers', identity: null };
+  const actions = { compose: { type: 'Compose', inputs: { value: [sample] } } };
+  const workflow = await read('Microsoft.Logic/workflows/orders?api-version=2019-05-01', {
+    properties: { parameters: null, definition: { actions, triggers: {}, parameters: null } },
+  });
+  assert.deepEqual(workflow.properties.definition.actions, actions);
+  assert.deepEqual(workflow.properties.parameters, {});
+  assert.deepEqual(workflow.properties.definition.parameters, {});
+  for (const child of ['', '/databases/default']) {
+    const cache = await read('Microsoft.Cache/redisEnterprise/orders' + child + '?api-version=2024-10-01',
+      child ? { properties: {} } : { sku: { name: 'Enterprise_E10', capacity: 2 }, properties: {} });
+    assert.equal(cache.properties.resourceState, 'Running');
+    store.holdProvisioning({ subscriptionId: store.subscriptionId, resourceGroupName: 'rg-reads',
+      providerNamespace: 'Microsoft.Cache', typePath: 'redisEnterprise/orders' + child },
+      { state: 'Updating', until: Date.now() + 60000 });
+    const held = await call('GET', cache.id + '?api-version=2024-10-01');
+    assert.equal(held.body.properties.resourceState, 'Updating');
+  }
 });

@@ -652,7 +652,7 @@ test('kubernetes router follows managed cluster lifecycle and serves a real AKS-
         },
       },
     );
-    assert.equal(created.status, 202);
+    assert.equal(created.status, 201);
 
     const cluster = await httpJson(
       armPort,
@@ -1178,7 +1178,8 @@ test('kubernetes router follows managed cluster lifecycle and serves a real AKS-
       'DELETE',
       `${subscriptionPath}/resourceGroups/rg-aks-sync/providers/Microsoft.ContainerService/managedClusters/aks-sync?api-version=2024-02-01`,
     );
-    assert.equal(deleted.status, 200);
+    assert.equal(deleted.status, 202);
+    assert.equal(deleted.body, null);
 
     const afterDelete = await kubeJson(kubePort, '/version', { host });
     assert.equal(afterDelete.status, 404);
@@ -1490,7 +1491,7 @@ test('activity log store records resource write and delete events through runtim
         },
       },
     );
-    assert.equal(diagnostic.status, 201);
+    assert.equal(diagnostic.status, 200);
 
     const updated = await httpJson(
       port,

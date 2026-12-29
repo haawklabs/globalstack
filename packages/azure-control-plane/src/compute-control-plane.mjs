@@ -368,7 +368,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
       osType: existing?.properties?.osType, existing, managedBy, sku }), diskState: existing?.properties?.diskState ?? 'Unattached' };
     const resource = save(route, typePath, { location: body.location ?? existing?.location, tags: body.tags ?? existing?.tags, sku, properties, apiVersion,
       extra: { managedBy, zones: body.zones ?? existing?.zones } });
-    return { status: existing ? 200 : 201, body: clone(resource) };
+    return { status: 200, body: clone(resource) };
   }
 
   function setDiskOwner(diskId, ownerId, power = 'running') {

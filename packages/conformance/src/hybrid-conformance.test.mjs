@@ -960,13 +960,10 @@ test('ARM facade accepts AKS managed identity clusters without forcing servicePr
         },
       },
     );
-    assert.ok([201, 202].includes(cluster.status));
-    if (cluster.status === 202) {
-      assert.ok(cluster.headers['azure-asyncoperation']);
-    } else {
-      assert.equal(cluster.body.type, 'Microsoft.ContainerService/managedClusters');
-      assert.equal(cluster.body.properties.provisioningState, 'Creating');
-    }
+    assert.equal(cluster.status, 201);
+    assert.ok(cluster.headers['azure-asyncoperation']);
+    assert.equal(cluster.body.type, 'Microsoft.ContainerService/managedClusters');
+    assert.equal(cluster.body.properties.provisioningState, 'Creating');
   });
 });
 

@@ -552,11 +552,11 @@ async function runControlPlaneMatrix() {
           const mysqlTargetDatabase = await httpJson(armPort, 'PUT', mysqlDatabasePath(resourceGroup, mysqlServerName, mysqlTargetDatabaseName), mysqlDatabaseBody());
           assert.equal(mysqlTargetDatabase.status, 201);
           const postgresServer = await httpJson(armPort, 'PUT', postgresServerPath(resourceGroup, postgresServerName), postgresServerBody());
-          assert.equal(postgresServer.status, 201);
+          assert.equal(postgresServer.status, 202);
           const postgresDatabase = await httpJson(armPort, 'PUT', postgresDatabasePath(resourceGroup, postgresServerName, postgresDatabaseName), postgresDatabaseBody());
-          assert.equal(postgresDatabase.status, 201);
+          assert.equal(postgresDatabase.status, 202);
           const postgresTargetDatabase = await httpJson(armPort, 'PUT', postgresDatabasePath(resourceGroup, postgresServerName, postgresTargetDatabaseName), postgresDatabaseBody());
-          assert.equal(postgresTargetDatabase.status, 201);
+          assert.equal(postgresTargetDatabase.status, 202);
 
           await waitFor(
             () => mysql(mysqlContainer, 'SELECT 1', { database: physicalDatabaseName('mysql', mysqlServerName, mysqlDatabaseName) }),

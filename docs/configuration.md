@@ -320,6 +320,10 @@ You do not need these to use GlobalStack. They are listed so that you can recogn
 - **Set by the runner inside its container** for your stage commands and for its own proxies: `GLOBALSTACK_TASK_DIR`, `GLOBALSTACK_WORK_DIR`, `GLOBALSTACK_REPORT_DIR`, `GLOBALSTACK_PLATFORM_ID`, `GLOBALSTACK_TEST_STAGE`, `GLOBALSTACK_RESOURCE_GROUP_NAME`, `GLOBALSTACK_STORAGE_ACCOUNT_NAME`, `GLOBALSTACK_LOCATION`, `GLOBALSTACK_TARGET_PROVIDER`, `GLOBALSTACK_AZURE_HOST`, `GLOBALSTACK_AZURE_ENDPOINT`, `GLOBALSTACK_WAIT_TIMEOUT`, and the `GLOBALSTACK_NATIVE_*` and `GLOBALSTACK_TRANSPARENT_*` proxy variables.
 - **Set by the emulator inside containers it starts**: `GLOBALSTACK_IMDS_ENDPOINT`, `GLOBALSTACK_IDENTITY_ISSUER`.
 
+## Local client compatibility
+
+Redis and managed clusters return 201 with the resource and polling headers on creation. Managed cluster deletion returns 202 with no body. Disks and diagnostic settings return 200 on creation. PostgreSQL flexible servers and their databases return 202 with polling headers on creation and 202 with no body on deletion.
+
 ## Captured create responses
 
 The default response to a direct management PUT that creates a resource follows the rules in `packages/azure-control-plane/src/create-contract.mjs`. They apply to the listed API versions. For example, creation of an Event Grid topic can return `Creating`. Follow the local operation URL before using it. For App Service plans the synchronous rule covers the Y1 SKU without plan settings. Other versions, updates and deployment expansion use their existing handling. Injected provisioning faults take precedence. Set `GLOBALSTACK_AZURE_CREATE_RESPONSES=legacy` to disable these initial response rules. The resource store also accepts a new Standard NAT gateway with null properties as an unassociated resource. This grants no SQL egress.
