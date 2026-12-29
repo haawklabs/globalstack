@@ -14,8 +14,11 @@ export function validateNatReference(store, route, body) {
   const prefixId = body.properties?.publicIpPrefixes?.[0]?.id;
   if (prefixId) return validateNatPrefixReference(store, route, body, prefixId);
   const id = body.properties?.publicIpAddresses?.[0]?.id;
-  // Azure accepts an unassociated Standard gateway. An existing attachment
-  // must not silently disappear on an update. No address grants SQL egress.
+  if (!id && body.properties && !existing?.properties?.publicIpPrefixes?.length) {
+    // SQL egress reads this reference from the stored gateway on each request.
+    if (existing?.properties?.publicIpAddresses?.length) body.properties.publicIpAddresses = [];
+    return null;
+  }
   if (!existing && body.properties === null && body.sku?.name === 'Standard') return null;
   if (!id) return gap('A deployed public IP reference is required for SQL egress.');
   const missing = missingNetworkReference(store, id, 'publicIPAddresses');

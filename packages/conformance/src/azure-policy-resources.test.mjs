@@ -121,6 +121,7 @@ test('assignments of deployIfNotExists or modify policies require a managed iden
   assert.equal(without.body.error.code, 'InvalidCreatePolicyAssignmentRequest');
   const withIdentity = await f.assign(subscriptionScope, 'add-env', { policyDefinitionId: definitionId('add-env') }, { location: 'westus2', identity: { type: 'SystemAssigned' } });
   assert.equal(withIdentity.status, 201);
+  assert.equal(Object.hasOwn((await f.call('GET', withIdentity.body.id)).body.properties, 'parameters'), false);
   assert.equal(withIdentity.body.identity.type, 'SystemAssigned');
   assert.match(withIdentity.body.identity.principalId, /^[0-9a-f-]{36}$/);
   assert.equal(withIdentity.body.location, 'westus2');

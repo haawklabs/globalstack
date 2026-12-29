@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
@@ -1712,3 +1713,29 @@ test('load balancing runtime registers and removes bounded public ingress hosts'
     }
   });
 });
+
+for (const [type, version, body, contents] of [
+  ['Microsoft.AppConfiguration/configurationStores', '2023-03-01', { sku: { name: 'standard' } },
+    runtime => runtime.appConfigurationRouter.stores.get('syncstore').keyValues],
+  ['Microsoft.DigitalTwins/digitalTwinsInstances', '2023-01-31', {},
+    runtime => runtime.digitalTwinsRouter.instances.get('syncstore').models],
+]) {
+  test(`${type} keeps data on update and starts empty in another group`, async t => {
+    const store = new ResourceStore();
+    const runtime = createEmulatorRuntime({ store });
+    t.after(() => runtime.dispose());
+    const send = createReplayTransport({ store, onResourcePut: runtime.syncResource });
+    const group = name => `${subscriptionPath}/resourceGroups/${name}`;
+    for (const name of ['first', 'second']) {
+      assert.equal((await send('PUT', group(name) + '?api-version=2021-04-01', { location: 'eastus' })).status, 201);
+    }
+    const put = name => send('PUT', `${group(name)}/providers/${type}/syncstore?api-version=${version}`,
+      { location: 'eastus', properties: {}, ...body });
+    assert.equal((await put('first')).status, 201);
+    contents(runtime).set('sample', { value: 'private' });
+    assert.equal((await put('first')).status, 200);
+    assert.equal(contents(runtime).get('sample').value, 'private');
+    assert.equal((await put('second')).status, 201);
+    assert.equal(contents(runtime).size, 0);
+  });
+}

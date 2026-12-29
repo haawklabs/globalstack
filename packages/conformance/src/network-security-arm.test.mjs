@@ -144,6 +144,15 @@ test('subnet and NAT gateway references are stored and block deletion as in Azur
     assert.ok(result.status < 300, `${label}: ${JSON.stringify(result.body)}`);
     if (label === 'nat-put-with-prefix') await finishNat(f, result);
   }
+  const tags = { team: 'core' };
+  const missing = `${network}/publicIPPrefixes/absent`;
+  assert.equal((await f.call('PATCH', missing, { tags })).status, 404);
+  assert.equal((await f.call('GET', missing)).status, 404);
+  const patched = await f.call('PATCH', prefixId, { tags });
+  assert.equal(patched.status, 200);
+  assert.deepEqual(patched.body.tags, tags);
+  assert.equal((await f.call('PATCH', prefixId, { tags: {}, properties: { prefixLength: 29 } })).status, 501);
+  assert.deepEqual((await f.call('GET', prefixId)).body, patched.body);
   const nat = await f.call('GET', step('nat-get').path);
   assert.deepEqual(nat.body.properties.publicIpPrefixes, step('nat-get').response.properties.publicIpPrefixes);
   assert.equal(nat.body.properties.provisioningState, 'Succeeded');

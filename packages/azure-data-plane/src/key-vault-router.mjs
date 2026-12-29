@@ -202,17 +202,17 @@ export class KeyVaultRouter {
 
   registerVault({ vaultName, vaultUri, subscriptionId = null, resourceGroupName = null }) {
     const name = String(vaultName);
-    this.vaults.set(name.toLowerCase(), {
-      vaultName: name,
-      vaultUri: vaultUri ?? `https://${name}.vault.azure.net/`,
-      subscriptionId,
-      resourceGroupName,
+    const key = name.toLowerCase();
+    const vault = this.vaults.get(key) ?? {
       secrets: new Map(),
       deletedSecrets: new Map(),
       certificates: new Map(),
       deletedCertificates: new Map(),
       keys: new Map(),
-    });
+    };
+    // In-flight requests check the vault's identity after reading the body.
+    Object.assign(vault, { vaultName: name, vaultUri: vaultUri ?? `https://${name}.vault.azure.net/`, subscriptionId, resourceGroupName });
+    this.vaults.set(key, vault);
   }
 
   unregisterVault(vaultName) {

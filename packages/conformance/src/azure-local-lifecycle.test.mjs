@@ -483,6 +483,37 @@ test('identity PATCH accepts the stored location and replaces tags', async () =>
   assert.deepEqual((await call('GET', path)).body, updated.body);
 });
 
+test('endpoint, topic and vault PATCH replace tags and retain omitted properties', async () => {
+  const call = createReplayTransport(), group = `${subscriptionPath}/resourceGroups/rg-update`;
+  const base = `${group}/providers`, location = 'eastus', tags = { team: 'core' };
+  const profile = `${base}/Microsoft.Cdn/profiles/frontdoor`;
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  await call('PUT', profile + '?api-version=2023-05-01', { location, sku: { name: 'Standard_AzureFrontDoor' }, properties: {} });
+  const vault = { tenantId: '00000000-0000-0000-0000-000000000000', sku: { family: 'A', name: 'standard' }, accessPolicies: [] };
+  for (const [path, initial, patch, change] of [
+    [`${profile}/afdEndpoints/edgeapp?api-version=2023-05-01`, { enabledState: 'Enabled' }, { tags }, { enabledState: 'Disabled' }],
+    [`${base}/Microsoft.EventGrid/topics/coretopic?api-version=2022-06-15`, { inputSchema: 'EventGridSchema' },
+      { properties: {}, tags }, { publicNetworkAccess: 'Disabled', disableLocalAuth: true }],
+    [`${base}/Microsoft.KeyVault/vaults/corevault?api-version=2023-07-01`, { ...vault, softDeleteRetentionInDays: 7 },
+      { properties: { ...vault, enableRbacAuthorization: true, enabledForDeployment: true }, tags }, { enablePurgeProtection: true }],
+  ]) {
+    assert.equal((await call('PATCH', path, patch)).status, 404);
+    assert.equal((await call('GET', path)).status, 404);
+    await call('PUT', path, { location, properties: initial, tags: { old: 'yes' } });
+    await call('GET', path);
+    assert.equal((await call('PATCH', path, patch)).status, 200);
+    const updated = await call('PATCH', path, { properties: change });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.body.tags, tags);
+    for (const [key, value] of Object.entries({ ...initial, ...patch.properties, ...change })) assert.deepEqual(updated.body.properties[key], value);
+    assert.equal((await call('PATCH', path, { tags: {}, properties: { unsupported: true } })).status, 501);
+    if (initial.tenantId) assert.equal((await call('PATCH', path, { tags: {}, properties: { enablePurgeProtection: false } })).status, 400);
+    const stored = (await call('GET', path)).body;
+    assert.deepEqual(stored.tags, tags);
+    assert.deepEqual(stored.properties, updated.body.properties);
+  }
+});
+
 test('registry PATCH changes SKU and settings and rejects an invalid SKU atomically', async () => {
   const call = createReplayTransport(), group = `${subscriptionPath}/resourceGroups/rg-acr`;
   const path = `${group}/providers/Microsoft.ContainerRegistry/registries/images?api-version=2023-07-01`;

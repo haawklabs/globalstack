@@ -2,6 +2,8 @@
 
 This pack is the local acceptance suite for Key Vault vaults, secrets, and keys before the capability moves closer to Azure parity. It does not replace live Azure capture for complete RBAC, access policies, private endpoints, firewall behavior, managed HSM, certificate surfaces, purge-protection policy parity, every cryptographic algorithm, key import/export constraints, audit logs, throttling, or every management-plane parameter.
 
+Updating a registered vault directly or through a template preserves secrets, certificates, deleted secrets, deleted certificates and keys. A new vault starts empty.
+
 ## What It Tests
 
 Run:
