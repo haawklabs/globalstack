@@ -1216,6 +1216,9 @@ export function createComputeControlPlane({ store, runtime = null }) {
         return send(notFound('Microsoft.Compute/virtualMachineScaleSets', parts[1], providerRoute.resourceGroupName));
       }
       const scaleSet = scaleSetState(resource.id);
+      if (method === 'GET' && parts.length === 4 && lowered[2] === 'rollingupgrades' && lowered[3] === 'latest') {
+        return send(notFound('Microsoft.Compute/virtualMachineScaleSets/rollingUpgrades', `${resource.name}/latest`, providerRoute.resourceGroupName));
+      }
       const scaleSetRoute = { ...providerRoute, typePath: `virtualMachineScaleSets/${resource.name}` };
       if (parts.length === 2) {
         if (method === 'GET') return sendJson(res, 200, store.getResource(scaleSetRoute));

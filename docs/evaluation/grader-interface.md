@@ -437,7 +437,7 @@ Saves the current state. `201` for a new name, `200` when it replaced a snapshot
 
 A snapshot holds:
 
-- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, resource times, and the contents of Blob, Queue and Table Storage, Key Vault, App Configuration, committed registry objects, Search indexes and documents, and Digital Twins graphs,
+- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, deleted API Management services, resource times, and the contents of Blob, Queue and Table Storage, Key Vault, App Configuration, committed registry objects, Search indexes and documents, and Digital Twins graphs,
 - Azure Policy definitions, initiatives, assignments, exemptions and policy events,
 - the Azure activity log,
 - the private runtime sections supported by this process.

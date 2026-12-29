@@ -674,6 +674,7 @@ export class ResourceStore {
     this.daprSecrets = new Map();
     this.appSecrets = new Map();
     this.deletedVaults = new Map();
+    this.deletedServices = new Map();
     this.storageDeletions = new Map();
     this.pendingTableCors = new Map();
     this.managementLocks = new Map();
@@ -681,7 +682,7 @@ export class ResourceStore {
     this.calls = [];
     this.records = maxRecordBytes === null ? null
       : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations], maxRecordBytes);
-    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.daprSecrets, this.appSecrets, this.deletedVaults, this.storageDeletions,
+    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.daprSecrets, this.appSecrets, this.deletedVaults, this.deletedServices, this.storageDeletions,
       this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
   }
 
@@ -852,6 +853,8 @@ export class ResourceStore {
     }
     const name = typeParts.filter((_, index) => index % 2 === 1).join('/');
     const leafName = typeParts.at(-1);
+    const ingress = body.properties?.configuration?.ingress
+      ?? (existing?.globalstack?.syntheticIngress ? undefined : existing?.properties?.configuration?.ingress);
     if (['Microsoft.Web/sites', 'Microsoft.Web/serverfarms'].includes(type) && (!existing
       || type === 'Microsoft.Web/sites' && String(body.properties?.serverFarmId ?? existing.properties?.serverFarmId).toLowerCase()
         !== String(existing.properties?.serverFarmId).toLowerCase())) this.#webGenerations.set(key, this.random.uuid());
@@ -1056,8 +1059,8 @@ export class ResourceStore {
               configuration: {
                 ...(body.properties?.configuration ?? existing?.properties?.configuration ?? {}),
                 ingress: {
-                  ...(body.properties?.configuration?.ingress ?? existing?.properties?.configuration?.ingress ?? {}),
-                  fqdn: body.properties?.configuration?.ingress?.fqdn ?? existing?.properties?.configuration?.ingress?.fqdn ?? `${leafName}.${resourceGroupName}.globalstack.local`,
+                  ...ingress,
+                  fqdn: ingress?.fqdn ?? existing?.properties?.configuration?.ingress?.fqdn ?? `${leafName}.${resourceGroupName}.globalstack.local`,
                 },
               },
               createdAt: existing?.properties?.createdAt ?? this.nowIso(),
@@ -1568,6 +1571,7 @@ export class ResourceStore {
           }
         : {}),
       globalstack: {
+        ...(type === 'Microsoft.App/containerApps' ? { syntheticIngress: !ingress } : {}),
         ...(existing?.globalstack?.rootRuleDeleted ? { rootRuleDeleted: true } : {}),
         ...(type === 'Microsoft.Insights/components' && existing?.globalstack?.billingFeatures ? { billingFeatures: existing.globalstack.billingFeatures } : {}),
         supportLevel: type === 'Microsoft.Web/serverfarms' ? 'globalstack-facade' : supportLevel,
@@ -1623,6 +1627,7 @@ export class ResourceStore {
     resource = appSecretMetadata(type, resource, retainsSecrets ? undefined : this.appSecrets, key);
     withoutLinkedProperties(resource);
     storeOwnedResource(this.resources, key, resource);
+    if (type === 'Microsoft.ApiManagement/service') this.deletedServices.delete(name.toLowerCase());
     if (tableCorsWrite && type.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices' && key.endsWith('/default')) {
       this.#trackTableCors(key, apiVersion, existing?.properties?.cors?.corsRules, body.properties?.cors?.corsRules);
     }

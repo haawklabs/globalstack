@@ -41,6 +41,22 @@ function resourceBody(value) {
   }
   const { properties } = value;
   if (!properties) return value;
+  if (type === 'microsoft.app/containerapps' && value.globalstack?.syntheticIngress) {
+    return { ...value, properties: { ...properties, configuration: { ...properties.configuration, ingress: null } } };
+  }
+  if (type === 'microsoft.apimanagement/service/apis') {
+    return { ...value, properties: { ...properties, apiRevision: properties.apiRevision ?? '1', isCurrent: properties.isCurrent ?? true } };
+  }
+  if (type === 'microsoft.compute/virtualmachines' || type === 'microsoft.compute/virtualmachinescalesets') {
+    const clean = profile => {
+      if (!profile.additionalCapabilities || Object.keys(profile.additionalCapabilities).length) return profile;
+      const { additionalCapabilities: _empty, ...rest } = profile;
+      return rest;
+    };
+    const profile = properties.virtualMachineProfile;
+    return { ...value, properties: type === 'microsoft.compute/virtualmachinescalesets' && profile
+      ? { ...clean(properties), virtualMachineProfile: clean(profile) } : clean(properties) };
+  }
   if (type === 'microsoft.cache/redisenterprise' || type === 'microsoft.cache/redisenterprise/databases') {
     const state = properties.provisioningState;
     return { ...value, properties: { ...properties, resourceState: state === 'Succeeded' ? 'Running' : state } };

@@ -165,7 +165,7 @@ function webAppTarget(store, providerRoute) {
 }
 
 const configWrites = new Set(['appsettings', 'connectionstrings', 'web', 'slotconfignames']);
-// Config documents that work the same for every kind of site, Function Apps included.
+// Config documents shared by web apps and Function Apps.
 const sharedSiteConfig = new Set(['connectionstrings', 'publishingcredentials', 'slotconfignames']);
 const missing = (providerRoute, targetPath) => ({ status: 404, body: { error: { code: 'ResourceNotFound',
   message: `The Resource 'Microsoft.Web/${targetPath}' under resource group '${providerRoute.resourceGroupName}' was not found.` } } });
@@ -226,7 +226,7 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
 
 /**
  * ARM operations specific to web apps and deployment slots. Returns { status, body } when the route was handled,
- * or null to leave the request to the generic provider. Function app sites keep their existing behaviour.
+ * or null to leave the request to the generic provider.
  */
 export async function handleWebAppArm({ store, providerRoute, method, readBody, apiVersion, onResourcePut, onResourceDelete, appServiceRouter = null }) {
   const route = webAppTarget(store, providerRoute);

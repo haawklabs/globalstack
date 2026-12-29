@@ -1,4 +1,5 @@
-import { createReplayTransport } from './arm-replay-transport.mjs';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
+import { createReplayTransport, operationPath } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
@@ -1092,6 +1093,40 @@ test('system-assigned identities materialize principalId and tenantId on resourc
   });
 });
 
+test('deleted API services survive reload until purge or recreation', async () => {
+  const store = new ResourceStore(), replay = createReplayTransport({ store });
+  const call = (method, id, body) => replay(method, id + '?api-version=2022-08-01', body);
+  store.putResourceGroup(store.subscriptionId, 'demo', { location: 'eastus' });
+  const id = subscriptionPath + '/resourceGroups/demo/providers/Microsoft.ApiManagement/service/orders';
+  const deleted = subscriptionPath + '/providers/Microsoft.ApiManagement/locations/eastus/deletedServices/orders';
+  const create = () => call('PUT', id, { location: 'eastus', sku: { name: 'Developer', capacity: 1 },
+    properties: { publisherName: 'Orders', publisherEmail: 'orders@example.com' } });
+  await create();
+  assert.equal((await call('DELETE', id)).status, 200);
+  restoreState(store, serializeState(store));
+  const record = (await call('GET', deleted)).body;
+  assert.equal(record.name, 'orders');
+  assert.equal(record.properties.location, 'eastus');
+  assert.equal(record.properties.serviceId, id);
+  assert.equal(Date.parse(record.properties.scheduledPurgeDate) - Date.parse(record.properties.deletionDate), 48 * 3600000);
+  const purge = await call('DELETE', deleted);
+  assert.equal(purge.status, 202);
+  assert.equal(purge.headers['retry-after'], '0');
+  const poll = await replay('GET', operationPath(purge.headers.location));
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.status, 'Succeeded');
+  assert.equal((await call('GET', deleted)).status, 404);
+  await create();
+  await call('DELETE', id);
+  assert.equal((await call('GET', deleted)).status, 200);
+  assert.equal((await create()).status, 201);
+  assert.equal((await call('GET', deleted)).status, 404);
+  assert.equal((await call('DELETE', subscriptionPath + '/resourceGroups/demo')).status, 202);
+  assert.equal((await call('GET', deleted)).body.properties.serviceId, id);
+  assert.equal((await call('DELETE', deleted)).status, 202);
+  assert.equal((await call('GET', deleted)).status, 404);
+});
+
 test('api management product api route returns association type with linked api details', async () => {
   await withServer(async (port) => {
     await httpJson(port, 'PUT', `${subscriptionPath}/resourceGroups/rg-apim-contract?api-version=2021-04-01`, { location: 'eastus' });
@@ -1126,6 +1161,15 @@ test('api management product api route returns association type with linked api 
       },
     );
     assert.equal(api.status, 201);
+    const path = api.body.id + '?api-version=2022-08-01';
+    const current = (await httpJson(port, 'GET', path)).body.properties;
+    assert.equal(current.apiRevision, '1');
+    assert.equal(current.isCurrent, true);
+    const other = path.replace('partner-api', 'other-api');
+    await httpJson(port, 'PUT', other, { properties: { path: 'other', displayName: 'Other', apiRevision: '2', isCurrent: false } });
+    const revision = (await httpJson(port, 'GET', other)).body.properties;
+    assert.equal(revision.apiRevision, '2');
+    assert.equal(revision.isCurrent, false);
 
     const product = await httpJson(
       port,

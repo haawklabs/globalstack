@@ -22,7 +22,7 @@ import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpoi
 import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
-import { createArmResponseReplacer } from './arm-response.mjs';
+import { createArmResponseReplacer, resourceResponse } from './arm-response.mjs';
 import { recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
@@ -338,6 +338,17 @@ function openAiRestrictionCheck(entries) {
     return key(subscriptionId, location);
   }));
   return (subscription, location) => typeof location === 'string' && blocked.has(key(subscription, location));
+}
+
+function recordSoftDeletion(store, resource) {
+  if (resource?.type !== 'Microsoft.ApiManagement/service') return softDeleteVault(store, resource);
+  const { name, location, id: serviceId } = resource;
+  const deletionDate = store.nowIso();
+  store.deletedServices.set(name.toLowerCase(), {
+    id: `/subscriptions/${serviceId.split('/')[2]}/providers/Microsoft.ApiManagement/locations/${location}/deletedServices/${name}`,
+    name, type: 'Microsoft.ApiManagement/deletedServices',
+    properties: { location, serviceId, deletionDate, scheduledPurgeDate: new Date(Date.parse(deletionDate) + 48 * 3600000).toISOString() },
+  });
 }
 
 export function createArmRequestHandler({
@@ -1945,10 +1956,20 @@ export function createArmRequestHandler({
         const found = store.resources.ofType('Microsoft.DocumentDB/databaseAccounts').some(account => account.name.toLowerCase() === lowered[3]);
         return sendJson(res, found ? 200 : 404);
       }
+      if (lowered.length === 8 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[4] === 'locations' && lowered[3] === 'microsoft.apimanagement' && lowered[6] === 'deletedservices'
+        && (method === 'GET' || method === 'DELETE')) {
+        const record = store.deletedServices.get(lowered[7]);
+        if (record?.id.toLowerCase() !== '/' + lowered.join('/')) {
+          return sendError(res, 404, 'ResourceNotFound', `The resource '${rawSegments[7]}' was not found.`);
+        }
+        if (method === 'GET') return sendJson(res, 200, record);
+        store.deletedServices.delete(lowered[7]);
+        const location = `${facadeOrigin(req)}/subscriptions/${rawSegments[1]}/providers/Microsoft.Resources/operationStatuses/completed-${randomUUID()}?api-version=2022-09-01`;
+        return sendJson(res, 202, undefined, { location, 'retry-after': '0' });
+      }
       if (method === 'GET' && lowered.length === 8 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
-        && lowered[4] === 'locations' && (
-          (lowered[3] === 'microsoft.apimanagement' && lowered[6] === 'deletedservices')
-          || (lowered[3] === 'microsoft.appconfiguration' && lowered[6] === 'deletedconfigurationstores'))) {
+        && lowered[4] === 'locations' && lowered[3] === 'microsoft.appconfiguration' && lowered[6] === 'deletedconfigurationstores') {
         return sendError(res, 404, 'ResourceNotFound', `The resource '${rawSegments[7]}' was not found.`);
       }
       if (method === 'POST' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
@@ -2160,6 +2181,7 @@ export function createArmRequestHandler({
             && (wanted.resourcetype === undefined || resource.type.toLowerCase() === wanted.resourcetype)
             && (wanted.resourcegroup === undefined || rgRoute.resourceGroupName.toLowerCase() === wanted.resourcegroup)
             && (wanted.name === undefined || resource.name.toLowerCase() === wanted.name))
+          .map(resource => resource.globalstack?.syntheticIngress ? resourceResponse(resource) : resource)
           .map(({ globalstack: _diagnostics, ...resource }) => (
           expand.length ? { ...resource, provisioningState: resource.properties?.provisioningState ?? 'Succeeded' } : resource));
         const end = top === null ? inventory.length : offset + top;
@@ -2220,7 +2242,7 @@ export function createArmRequestHandler({
           store.deleteResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName);
           computePlane.forget(removed);
           containerGroupPlane.forget(removed);
-          for (const resource of removed) { softDeleteVault(store, resource); releaseDatabricksManagedResourceGroup(store, resource); }
+          for (const resource of removed) { recordSoftDeletion(store, resource); releaseDatabricksManagedResourceGroup(store, resource); }
           if (typeof onResourceDelete === 'function') {
             // Remove runtime children before parents, as with individual resource deletion.
             for (const resource of removed) {
@@ -3684,7 +3706,7 @@ export function createArmRequestHandler({
           if (patch?.properties?.configuration?.secrets !== undefined) {
             const existing = store.getResource(providerRoute);
             if (!existing) return sendError(res, 404, 'ResourceNotFound', 'The app or job was not found.');
-            const body = mergeAppPatch(existing, patch);
+            const body = mergeAppPatch(resourceResponse(existing), patch);
             const result = putProviderResource({ providerRoute, apiVersion, body, caller: req.armCaller });
             return sendJson(res, result.status, result.body);
           }
@@ -3695,8 +3717,15 @@ export function createArmRequestHandler({
           return sendJson(res, result.status, result.body);
         }
 
-        if (method === 'PUT') {
+        const patchWeb = method === 'PATCH' && webAppConfigRoute(providerRoute)?.configName === 'web';
+        if (method === 'PUT' || patchWeb) {
           const body = await readBody(req);
+          if (patchWeb) {
+            if (!body?.properties || typeof body.properties !== 'object' || Array.isArray(body.properties)) {
+              return sendError(res, 400, 'BadRequest', 'The parameter SiteConfig has an invalid value.');
+            }
+            body.properties = { ...store.getResource(providerRoute)?.properties, ...body.properties };
+          }
           const nameTaken = deletedVaultConflict(store, resourceType, providerRoute.typePath.split('/').at(-1), body);
           if (nameTaken) return sendJson(res, nameTaken.status, nameTaken.body);
           if (resourceType === 'Microsoft.KeyVault/vaults/accessPolicies') {
@@ -3722,7 +3751,7 @@ export function createArmRequestHandler({
             }
             body.properties = { ...(body.properties ?? {}), serverFarmId: store.getResource(planRoute).id };
           }
-          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault, direct: method === 'PUT', caller: req.armCaller });
+          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault, direct: true, caller: req.armCaller });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {
             const linkedApi = store.getResource(productApiLinkedApiRoute);
             if (!linkedApi) {
@@ -3921,7 +3950,7 @@ export function createArmRequestHandler({
             if (notFound.body === undefined && notFound.status === 204) return sendJson(res, 204);
             return sendError(res, notFound.status, notFound.code, notFound.message);
           }
-          softDeleteVault(store, deletedResource);
+          recordSoftDeletion(store, deletedResource);
           if (typeof onResourceDelete === 'function') {
             onResourceDelete({
               store,
