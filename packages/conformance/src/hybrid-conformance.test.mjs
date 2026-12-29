@@ -180,7 +180,7 @@ test('Azure live API catalog keeps parameter variance cases explicit', () => {
   const createCalls = catalog.calls.filter(call => call.operation === 'CreateOrUpdate');
   assert.ok(createCalls.length > 0);
   for (const call of createCalls) {
-    if (call.resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+    if (['Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures', 'Microsoft.ContainerRegistry/registries/scopeMaps'].includes(call.resourceType)) {
       assert.ok(call.varianceCases.every(variant => !('expectedAzure' in variant)));
     }
     const varianceIds = call.varianceCases.map(variance => variance.id);

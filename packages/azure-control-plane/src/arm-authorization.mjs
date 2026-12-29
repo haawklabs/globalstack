@@ -64,8 +64,8 @@ export function armRequestAction(method, pathname) {
   const parts = route?.typePath ? [...segments(settled).slice(0, 5), route.providerNamespace, ...route.typePath.split('/')] : segments(settled);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
   const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
-  // The last segment may itself be a resource named 'providers'.
-  const providers = parts.map(lower).lastIndexOf('providers', parts.length - 3);
+  // Only type positions can start a provider section.
+  const providers = parts.findLastIndex((part, i) => i % 2 === 0 && i + 2 < parts.length && lower(part) === 'providers');
   if (providers < 0) {
     if (parts.length <= 2) return verb ? { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${verb}` } : null;
     if (lower(parts[2]) === 'resourcegroups' && parts.length <= 4) {
