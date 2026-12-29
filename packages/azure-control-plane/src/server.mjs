@@ -828,6 +828,15 @@ export function createArmRequestHandler({
     const requiredParent = !putMissingParent || !parent ? null
       : resourceType === 'Microsoft.Network/virtualNetworks/subnets' ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
+    if (resourceType === 'Microsoft.Sql/servers/connectionPolicies') {
+      if (!/\/connectionPolicies\/default$/i.test(providerRoute.typePath)) {
+        return { status: 404, body: { error: { code: 'ResourceNotFound', message: 'Only the default connection policy exists.' } } };
+      }
+      const connectionType = body?.properties?.connectionType;
+      if (!['Default', 'Proxy', 'Redirect'].includes(connectionType)) {
+        return { status: 400, body: { error: { code: 'BadRequest', message: 'connectionType must be Default, Proxy or Redirect.' } } };
+      }
+    }
     if (resourceType === 'Microsoft.Sql/servers/elasticPools') {
       const { sku } = body;
       const settings = body.properties?.perDatabaseSettings;
@@ -1091,6 +1100,7 @@ export function createArmRequestHandler({
     }
     // The emulator returns 200 on creation for these types.
     const createdOkTypes = new Set([
+      'microsoft.sql/servers/connectionpolicies',
       'microsoft.storage/storageaccounts/queueservices/queues',
       'microsoft.storage/storageaccounts/tableservices/tables',
       'microsoft.web/serverfarms',
@@ -1819,6 +1829,27 @@ export function createArmRequestHandler({
         return sendJson(res, result.status, result.body);
       }
 
+      if (method === 'HEAD' && lowered.length === 4 && lowered[0] === 'providers'
+        && lowered[1] === 'microsoft.documentdb' && lowered[2] === 'databaseaccountnames') {
+        const found = store.resources.ofType('Microsoft.DocumentDB/databaseAccounts').some(account => account.name.toLowerCase() === lowered[3]);
+        return sendJson(res, found ? 200 : 404);
+      }
+      if (method === 'GET' && lowered.length === 8 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[4] === 'locations' && (
+          (lowered[3] === 'microsoft.apimanagement' && lowered[6] === 'deletedservices')
+          || (lowered[3] === 'microsoft.appconfiguration' && lowered[6] === 'deletedconfigurationstores'))) {
+        return sendError(res, 404, 'ResourceNotFound', `The resource '${rawSegments[7]}' was not found.`);
+      }
+      if (method === 'POST' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[3] === 'microsoft.devices' && lowered[4] === 'checknameavailability') {
+        const name = (await readBody(req))?.name;
+        if (typeof name !== 'string' || !name.trim()) return sendError(res, 400, 'BadRequest', 'A hub name is required.');
+        const taken = store.resources.ofType('Microsoft.Devices/IotHubs').some(hub => hub.name.toLowerCase() === name.toLowerCase());
+        return sendJson(res, 200, taken
+          ? { nameAvailable: false, reason: 'AlreadyExists', message: `A hub named '${name}' already exists.` }
+          : { nameAvailable: true });
+      }
+
       const deletedVault = deletedVaultResponse({ store, method, segments: rawSegments, origin: facadeOrigin(req), apiVersion: url.searchParams.get('api-version') });
       if (deletedVault) return sendJson(res, deletedVault.status, deletedVault.body, deletedVault.headers);
 
@@ -2153,6 +2184,9 @@ export function createArmRequestHandler({
               || typeof cap.StopSendNotificationWhenHitThreshold !== 'boolean' || typeof cap.StopSendNotificationWhenHitCap !== 'boolean') return invalid();
           store.change(component, { globalstack: { ...component.globalstack, billingFeatures } });
           return sendJson(res, 200, billingFeatures);
+        }
+        if (resourceType === 'Microsoft.Sql/servers/connectionPolicies' && !['GET', 'PUT'].includes(method)) {
+          return sendError(res, 405, 'MethodNotAllowed', 'Connection policies support GET and PUT.');
         }
         if (diagnostics && method === 'PUT' && resourceType === 'Microsoft.Storage/storageAccounts') {
           const unknown = unknownStorageProperties(apiVersion, (await readBody(req))?.properties);
@@ -3574,6 +3608,15 @@ export function createArmRequestHandler({
         }
 
         if (method === 'GET') {
+          if (resourceType === 'Microsoft.Sql/servers/connectionPolicies' && !isCollectionRoute(providerRoute)) {
+            const server = store.getResource(nearestCapabilityParentRoute(providerRoute));
+            if (!server || !/\/connectionPolicies\/default$/i.test(providerRoute.typePath)) {
+              return sendError(res, 404, 'ResourceNotFound', 'The connection policy was not found.');
+            }
+            return sendJson(res, 200, store.getResource(providerRoute) ?? {
+              id: server.id + '/connectionPolicies/default', name: 'default', type: resourceType, properties: { connectionType: 'Default' },
+            });
+          }
           if (webAppConfig) {
             return sendJson(res, 200, webAppConfig);
           }

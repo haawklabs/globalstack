@@ -167,3 +167,26 @@ test('Azure SQL gateway serves Entra-only TDS logins from a real SQL Server engi
   await close(workload);
   await assert.rejects(open(await tokenAuth('agent')), error => /Deny Public Network Access is set to Yes/.test(error.message));
 });
+
+test('only the default connection policy is stored with the server', async t => {
+  const f = await armFixture(t);
+  const path = f.serverId + '/connectionPolicies/';
+  const get = () => f.arm('GET', path + 'default', undefined, '2023-08-01');
+  const put = (connectionType, name = 'default') => f.arm('PUT', path + name, { properties: { connectionType } }, '2023-08-01');
+  assert.equal((await get()).status, 404);
+  assert.equal((await put('Proxy')).status, 404);
+  await f.putServer({});
+  const policies = await f.arm('GET', f.serverId + '/connectionPolicies', undefined, '2023-08-01');
+  assert.equal(policies.status, 200);
+  assert.deepEqual(policies.body, { value: [] });
+  assert.equal((await get()).body.properties.connectionType, 'Default');
+  for (const type of ['Default', 'Proxy', 'Redirect']) assert.equal((await put(type)).status, 200);
+  assert.equal((await f.arm('DELETE', path + 'default', undefined, '2023-08-01')).status, 405);
+  assert.equal((await put('Other')).status, 400);
+  assert.equal((await f.arm('PUT', path + 'default', null, '2023-08-01')).status, 400);
+  assert.equal((await put('Proxy', 'other')).status, 404);
+  assert.equal((await get()).body.properties.connectionType, 'Redirect');
+  await f.arm('DELETE', f.serverId, undefined, '2023-08-01');
+  await f.putServer({});
+  assert.equal((await get()).body.properties.connectionType, 'Default');
+});
