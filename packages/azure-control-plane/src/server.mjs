@@ -1,4 +1,4 @@
-import { serverAudit, validAudit, databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
+import { serverAudit, validAudit, validVirtualNetworkRule, databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
@@ -990,6 +990,19 @@ export function createArmRequestHandler({
     const requiredParent = !putMissingParent || !parent ? null
       : existenceOnly ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
+    if (resourceType === 'Microsoft.Sql/servers/virtualNetworkRules') {
+      if (!validVirtualNetworkRule(body)) return envelopedError(400, 'BadRequest', 'Invalid virtual network rule properties.');
+      const { virtualNetworkSubnetId: id, ignoreMissingVnetServiceEndpoint: ignore = false } = body.properties;
+      const subnet = store.resources.get(id.toLowerCase());
+      if (subnet?.type !== 'Microsoft.Network/virtualNetworks/subnets') {
+        return envelopedError(400, 'BadRequest', 'The specified subnet does not exist.');
+      }
+      const { serviceEndpoints: endpoints } = subnet.properties;
+      if (!ignore && !(Array.isArray(endpoints) && endpoints.some(each => typeof each?.service === 'string' && each.service.toLowerCase() === 'microsoft.sql'))) {
+        return envelopedError(400, 'VirtualNetworkRuleBadRequest', 'The subnet requires a Microsoft.Sql service endpoint.');
+      }
+      body = { properties: { virtualNetworkSubnetId: id, ignoreMissingVnetServiceEndpoint: ignore, state: 'Ready' } };
+    }
     if (serverAudit[resourceType] && !validAudit(resourceType, providerRoute.typePath.split('/').at(-1), body)) {
       return envelopedError(400, 'BadRequest', 'Invalid server audit setting name or properties.');
     }

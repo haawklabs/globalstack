@@ -113,6 +113,7 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.Synapse/workspaces/sqlPools', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/databases', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/elasticPools', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/virtualNetworkRules', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/firewallRules', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/administrators', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/sqlVulnerabilityAssessments', 'ParentResourceNotFound'],
