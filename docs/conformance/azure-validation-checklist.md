@@ -12,8 +12,8 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ## Progress
 
-- Candidate calls: 404
-- Candidate create/update calls: 101
+- Candidate calls: 408
+- Candidate create/update calls: 102
 - Real Azure fixtures with verified cleanup: 890
 
 ## Tier 1
@@ -718,6 +718,28 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### container-registry / Microsoft.ContainerRegistry/registries / Delete
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
+
+### container-registry / Microsoft.ContainerRegistry/registries/scopeMaps / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/scopeMaps / Get
+
+- [ ] `not-found`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/scopeMaps / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/scopeMaps / Delete
+
+- [ ] `not-found`: pending
 
 ### aks-metadata / Microsoft.ContainerService/managedClusters / CreateOrUpdate
 

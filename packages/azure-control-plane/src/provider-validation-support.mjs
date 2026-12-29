@@ -51,6 +51,7 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.ApiManagement/service/apiVersionSets', 'ResourceNotFound'],
   ['Microsoft.App/managedEnvironments/daprComponents', 'ParentResourceNotFound'],
   ['Microsoft.ContainerService/managedClusters/maintenanceConfigurations', 'ParentResourceNotFound'],
+  ['Microsoft.ContainerRegistry/registries/scopeMaps', 'ParentResourceNotFound'],
   ['Microsoft.OperationalInsights/workspaces/savedSearches', 'ParentResourceNotFound'],
   ['Microsoft.ApiManagement/service/apis', 'ResourceNotFound'],
   ['Microsoft.ApiManagement/service/apis/operations', 'ResourceNotFound'],

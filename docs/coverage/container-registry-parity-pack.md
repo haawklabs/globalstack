@@ -4,7 +4,7 @@ This pack is the current local evidence boundary for the Tier 1 `container-regis
 
 ## Scope
 
-- ARM resource type: `Microsoft.ContainerRegistry/registries`.
+- ARM supports `Microsoft.ContainerRegistry/registries` and `Microsoft.ContainerRegistry/registries/scopeMaps`. User defined scope maps have no effect on access. Lists omit built in maps.
 - Captured provider validation preserved for missing `location`, invalid `location`, missing `api-version`, and missing `sku`.
 - Local ARM supports registry creation and template deployment with `sku.name`, plus get, list and delete. PATCH accepts tags, `sku.name` (Basic, Standard or Premium), `adminUserEnabled` and `publicNetworkAccess`. Premium PUT and PATCH store `policies.retentionPolicy`. Retention never removes manifests.
 - Local data-plane smoke for ACR/Docker Registry host routing, bearer challenge, token issuance, `/v2/`, `/acr/v1/_catalog`, `/acr/v1/<repository>/_tags`, manifest push/get/delete, Docker tag listing, and post-delete rejection.
@@ -34,7 +34,7 @@ This is local parity evidence for the enumerated cases only. It is not a 99%-com
 Still explicit gaps:
 
 - Full Docker blob upload/download protocol, blob mount, resumable upload, and digest edge cases.
-- ACR Tasks, webhooks, geo-replication, private endpoints, content trust, quarantine, signing, OCI referrers, repository attributes, RBAC scope maps, throttling, and audit/event behavior.
+- ACR Tasks, webhooks, geo-replication, private endpoints, content trust, quarantine, signing, OCI referrers, repository attributes, scope map enforcement, throttling, and audit/event behavior.
 - Exhaustive live Azure parameter variance, async state, retry, identity/RBAC, and provider/IaC edge captures.
 
 Unknown ACR data-plane routes must keep failing closed until they are reconciled against live Azure behavior or an intentionally documented local contract.

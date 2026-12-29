@@ -61,7 +61,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | cognitive-services-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | compute-virtual-machines | 0 | 0 | 0 | 0 of 0 | 4 of 4 | none |
 | container-instances | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
-| container-registry | 12 | 2 | 10 | 12 of 12 | 1 of 1 | local expectations |
+| container-registry | 12 | 2 | 10 | 12 of 12 | 2 of 2 | local expectations |
 | controlled-sql-egress | 9 | 1 | 0 | 9 of 9 | 1 of 1 | outside the original manifest |
 | cosmos-nosql-table | 41 | 3 | 12 | 14 of 14 | 1 of 4 | local expectations |
 | data-factory | 0 | 0 | 0 | 0 of 0 | 2 of 6 | none |

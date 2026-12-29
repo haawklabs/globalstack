@@ -172,6 +172,7 @@ function valuesFor(call, varianceId, salt = '') {
     subscriptionsName: `sub-${suffix}`.slice(0, 40),
     eventSubscriptionsName: `sub-${suffix}`.slice(0, 40),
     registriesName: `acr${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40),
+    scopeMapsName: `scope-${suffix}`,
     managedClustersName: `aks-${suffix}`.slice(0, 40),
     workspacesName: `ws-${suffix}`.slice(0, 40),
     diagnosticSettingsName: `diag-${suffix}`.slice(0, 40),
@@ -481,6 +482,12 @@ async function waitForAsyncOperation(requestFn, response, {
 }
 
 async function seedParents(requestFn, call, variance, replacements) {
+  if (call.resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+    const registryPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/${replacements.registriesName}?api-version=2023-07-01`;
+    await requestFn('PUT', registryPath, { location, sku: { name: 'Basic' }, properties: {} });
+    return;
+  }
+
   if (call.resourceType.startsWith('Microsoft.Network/dnsZones/')) {
     const zonePath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.Network/dnsZones/${replacements.dnsZonesName}?api-version=2018-05-01`;
     await requestFn('PUT', zonePath, { location: 'global', properties: {} });

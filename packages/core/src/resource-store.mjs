@@ -1112,6 +1112,10 @@ export class ResourceStore {
               vaultUri: existing?.properties?.vaultUri ?? keyVaultUri(name),
             }
           : {}),
+        ...(type === 'Microsoft.ContainerRegistry/registries/scopeMaps' ? {
+          description: body.properties.description ?? '', type: 'UserDefined',
+          creationDate: existing?.properties?.creationDate ?? this.nowIso(),
+        } : {}),
         ...(type === 'Microsoft.ContainerRegistry/registries'
           ? {
               loginServer: existing?.properties?.loginServer ?? containerRegistryLoginServer(name),

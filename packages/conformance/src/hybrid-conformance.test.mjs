@@ -180,6 +180,9 @@ test('Azure live API catalog keeps parameter variance cases explicit', () => {
   const createCalls = catalog.calls.filter(call => call.operation === 'CreateOrUpdate');
   assert.ok(createCalls.length > 0);
   for (const call of createCalls) {
+    if (call.resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+      assert.ok(call.varianceCases.every(variant => !('expectedAzure' in variant)));
+    }
     const varianceIds = call.varianceCases.map(variance => variance.id);
     assert.ok(varianceIds.includes('valid-minimal'), `${call.id} missing valid-minimal`);
     assert.ok(varianceIds.includes('missing-api-version'), `${call.id} missing missing-api-version`);

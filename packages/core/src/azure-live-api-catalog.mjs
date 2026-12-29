@@ -15,6 +15,7 @@ export const defaultApiVersions = {
   'Microsoft.Cdn/profiles/endpoints': '2024-02-01',
   'Microsoft.Cdn/profiles/securityPolicies': '2024-02-01',
   'Microsoft.ContainerRegistry/registries': '2023-07-01',
+  'Microsoft.ContainerRegistry/registries/scopeMaps': '2023-07-01',
   'Microsoft.ContainerService/managedClusters': '2024-02-01',
   'Microsoft.DataMigration/services': '2022-03-30-preview',
   'Microsoft.DataMigration/services/projects': '2022-03-30-preview',
@@ -131,6 +132,7 @@ function baseCollectionUrl(resourceType) {
 }
 
 function bodyFor(resourceType) {
+  if (resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') return { properties: { actions: ['repositories/releases/content/read'] } };
   const lower = resourceType.toLowerCase();
   if (lower === 'microsoft.managedidentity/userassignedidentities') return { location: '{location}', properties: {} };
   if (lower === 'microsoft.authorization/roleassignments') {
@@ -1742,6 +1744,9 @@ function varianceCases(resourceType, createBody) {
     });
   }
   cases.push(...serviceSpecificVarianceCases(resourceType, createBody));
+  if (resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+    for (const variant of cases) delete variant.expectedAzure;
+  }
   return cases;
 }
 

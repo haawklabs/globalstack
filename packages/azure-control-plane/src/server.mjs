@@ -557,6 +557,7 @@ export function createArmRequestHandler({
       kafkaEnabled: value => typeof value === 'boolean',
       zoneRedundant: value => typeof value === 'boolean',
     } },
+    'Microsoft.ContainerRegistry/registries/scopeMaps': { label: 'scope map', keys: ['properties'], fields: ['description', 'actions'] },
     'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
       adminUserEnabled: value => typeof value === 'boolean',
       policies: value => value != null && Object.hasOwn(value, 'retentionPolicy') && Object.keys(value).length === 1,
@@ -926,6 +927,7 @@ export function createArmRequestHandler({
       'Microsoft.Network/virtualNetworks/subnets',
       'Microsoft.ApiManagement/service/apiVersionSets',
       'Microsoft.App/managedEnvironments/daprComponents',
+      'Microsoft.ContainerRegistry/registries/scopeMaps',
       'Microsoft.ContainerService/managedClusters/maintenanceConfigurations',
       'Microsoft.OperationalInsights/workspaces/savedSearches',
     ].includes(resourceType);
@@ -951,6 +953,17 @@ export function createArmRequestHandler({
     }
     const fields = body?.properties ?? {};
     const hasText = key => typeof fields[key] === 'string' && fields[key].trim();
+    if (resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+      const repository = /^repositories\/(?:[^/\s]+\/)+(content|metadata)\/(read|write|delete)$/;
+      const gateway = /^gateway\/[^/\s]+\/(config|message)\/(read|write)$/;
+      if (!/^[a-zA-Z0-9_-]{5,50}$/.test(providerRoute.typePath.split('/').at(-1))) {
+        return envelopedError(400, 'BadRequest', 'Use 5 to 50 letters, digits, hyphens or underscores for the scope map name.');
+      }
+      if (!Array.isArray(fields.actions) || !fields.actions.length || !fields.actions.every(action =>
+        typeof action === 'string' && (repository.test(action) || gateway.test(action)))) {
+        return envelopedError(400, 'BadRequest', 'A scope map requires one or more valid repository or gateway actions.');
+      }
+    }
     if (resourceType === 'Microsoft.Devices/IotHubs' && fields.authorizationPolicies != null) {
       const policies = fields.authorizationPolicies;
       if (!Array.isArray(policies) || policies.some(p => typeof p?.keyName !== 'string' || !p.keyName.trim()

@@ -172,3 +172,34 @@ test('Premium registry retention survives refused updates', async () => {
   assert.equal((await call('PUT', path, { ...request, properties: { policies: replacement } })).status, 200);
   assert.deepEqual((await call('GET', path)).body.properties.policies, replacement);
 });
+
+test('registry scope maps store actions and keep their creation date', async () => {
+  const call = createReplayTransport(), group = `/subscriptions/${subscription}/resourceGroups/build`;
+  const acr = registry('crbuild1234', false), base = `${group}/providers/${acr.type}/${acr.name}`;
+  const maps = base + '/scopeMaps', version = '?api-version=' + acr.apiVersion, item = maps + '/read_1' + version;
+  const properties = { description: 'release', actions: ['repositories/releases/content/read', 'repositories/team/api/metadata/delete'] };
+  await call('PUT', group + version, { location: acr.location });
+  assert.equal((await call('PUT', item, { properties })).status, 404);
+  await call('PUT', base + version, acr);
+  assert.equal((await call('PUT', maps + '/bad' + version, { properties })).status, 400);
+  assert.deepEqual((await call('GET', maps + version)).body.value, []);
+  const created = await call('PUT', item, { properties });
+  assert.equal(created.status, 201);
+  const { creationDate } = created.body.properties;
+  assert.ok(Date.parse(creationDate));
+  assert.deepEqual(created.body.properties, { ...properties, creationDate, type: 'UserDefined', provisioningState: 'Succeeded' });
+  const update = { description: 'gateway', actions: ['gateway/edge/config/read', 'gateway/edge/message/write'] };
+  const patched = await call('PATCH', item, { properties: update });
+  assert.deepEqual(patched.body.properties, { ...created.body.properties, ...update });
+  for (const actions of [[], [1], ['gateway/edge/config/delete'], ['repositories/a/data/read']]) {
+    assert.equal((await call('PATCH', item, { properties: { description: 'bad', actions } })).status, 400);
+  }
+  assert.deepEqual((await call('GET', item)).body, patched.body);
+  assert.deepEqual((await call('GET', maps + version)).body.value, [patched.body]);
+  assert.equal((await call('DELETE', item)).status, 200);
+  assert.equal((await call('GET', item)).status, 404);
+  const map = { type: acr.type + '/scopeMaps', name: acr.name + '/read_1', apiVersion: acr.apiVersion, properties };
+  await call('PUT', group + '/providers/Microsoft.Resources/deployments/maps?api-version=2022-09-01',
+    { properties: { mode: 'Incremental', template: { ...schema, resources: [map] } } });
+  assert.deepEqual((await call('GET', item)).body.properties.actions, properties.actions);
+});
