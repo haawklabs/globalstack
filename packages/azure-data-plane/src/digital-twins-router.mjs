@@ -128,14 +128,16 @@ export class DigitalTwinsRouter {
     this.instances = new Map();
   }
 
-  registerInstance({ instanceName, hostName }) {
+  registerInstance({ instanceName, hostName, id }) {
     const name = String(instanceName);
+    const current = this.instances.get(instanceKey(name));
+    const existing = id != null && current?.id?.toLowerCase() === id.toLowerCase() ? current : undefined;
     this.instances.set(instanceKey(name), {
-      instanceName: name,
+      instanceName: name, id,
       hostName: hostName ?? `${name}.api.eastus.digitaltwins.azure.net`,
-      models: new Map(),
-      twins: new Map(),
-      relationships: new Map(),
+      models: existing?.models ?? new Map(),
+      twins: existing?.twins ?? new Map(),
+      relationships: existing?.relationships ?? new Map(),
     });
   }
 

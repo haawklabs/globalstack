@@ -648,6 +648,7 @@ export class ResourceStore {
     this.asyncOperations = new Map();
     this.heldProvisioning = new Map();
     this.searchKeys = new Map();
+    this.daprSecrets = new Map();
     this.deletedVaults = new Map();
     this.storageDeletions = new Map();
     this.pendingTableCors = new Map();
@@ -656,7 +657,7 @@ export class ResourceStore {
     this.calls = [];
     this.records = maxRecordBytes === null ? null
       : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations], maxRecordBytes);
-    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.deletedVaults, this.storageDeletions,
+    for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.daprSecrets, this.deletedVaults, this.storageDeletions,
       this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
   }
 
@@ -737,7 +738,7 @@ export class ResourceStore {
 
   /** Drops a record with what is kept beside it under the same key. */
   #removeResource(key) {
-    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.resourceTimes, this.heldProvisioning]) map.delete(key);
+    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.daprSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
   }
 
   deleteResourceGroup(subscriptionId, name) {

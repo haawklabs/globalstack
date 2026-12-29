@@ -85,12 +85,13 @@ export class AppConfigurationRouter {
     this.stores = new Map();
   }
 
-  registerStore({ storeName, endpoint }) {
+  registerStore({ storeName, endpoint, id }) {
     const name = String(storeName);
+    const existing = this.stores.get(name.toLowerCase());
     this.stores.set(name.toLowerCase(), {
-      storeName: name,
+      storeName: name, id,
       endpoint: endpoint ?? `https://${name}.azconfig.io`,
-      keyValues: new Map(),
+      keyValues: id != null && existing?.id?.toLowerCase() === id.toLowerCase() ? existing.keyValues : new Map(),
     });
   }
 
