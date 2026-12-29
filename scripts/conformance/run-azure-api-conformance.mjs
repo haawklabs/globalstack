@@ -173,6 +173,8 @@ function valuesFor(call, varianceId, salt = '') {
     eventSubscriptionsName: `sub-${suffix}`.slice(0, 40),
     registriesName: `acr${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40),
     storedProceduresName: 'readSettings',
+    userDefinedFunctionsName: 'readSettings',
+    triggersName: 'readSettings',
     scopeMapsName: `scope-${suffix}`,
     managedClustersName: `aks-${suffix}`.slice(0, 40),
     workspacesName: `ws-${suffix}`.slice(0, 40),
@@ -565,7 +567,7 @@ async function seedParents(requestFn, call, variance, replacements) {
     return;
   }
 
-  if (['Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures'].includes(call.resourceType)) {
+  if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers' || call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/')) {
     const accountPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/${replacements.databaseAccountsName}?api-version=2024-05-15`;
     await requestFn('PUT', accountPath, {
       location,
@@ -583,7 +585,7 @@ async function seedParents(requestFn, call, variance, replacements) {
         options: { throughput: 400 },
       },
     });
-    if (call.resourceType.endsWith('/storedProcedures')) {
+    if (call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/')) {
       const id = replacements.containersName;
       await requestFn('PUT', databasePath.replace('?', `/containers/${id}?`), {
         properties: { resource: { id, partitionKey: { paths: ['/pk'], kind: 'Hash' } }, options: {} },

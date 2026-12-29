@@ -3,8 +3,8 @@
     "generatedAt": "2026-11-25T18:40:39.432Z",
     "source": "globalstack-tier-capability-registry",
     "intent": "Filter candidate live Azure management-plane API calls for Tier 1 and Tier 2 AWS-equivalent capabilities.",
-    "callCount": 412,
-    "createOrUpdateCallCount": 103,
+    "callCount": 420,
+    "createOrUpdateCallCount": 105,
     "capabilityCount": 31,
     "tier1CapabilityCount": 15,
     "tier2CapabilityCount": 16,
@@ -4881,6 +4881,354 @@
       "operation": "Delete",
       "method": "DELETE",
       "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/storedProcedures/{storedProceduresName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-userdefinedfunctions.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/userDefinedFunctions/{userDefinedFunctionsName}",
+      "requestBodyTemplate": {
+        "properties": {
+          "resource": {
+            "id": "{userDefinedFunctionsName}",
+            "body": "function readSettings() {}"
+          },
+          "options": {}
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{userDefinedFunctionsName}",
+                "body": "function readSettings() {}"
+              },
+              "options": {}
+            }
+          },
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{userDefinedFunctionsName}",
+                "body": "function readSettings() {}"
+              },
+              "options": {}
+            }
+          },
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{userDefinedFunctionsName}",
+                "body": "function readSettings() {}"
+              },
+              "options": {}
+            }
+          },
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{userDefinedFunctionsName}",
+                "body": "function readSettings() {}"
+              },
+              "options": {}
+            },
+            "location": "globalstack-invalid-location"
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "properties": null
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{userDefinedFunctionsName}",
+                "body": "function readSettings() {}"
+              },
+              "options": {}
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-userdefinedfunctions.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/userDefinedFunctions/{userDefinedFunctionsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-userdefinedfunctions.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/userDefinedFunctions",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-userdefinedfunctions.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/userDefinedFunctions/{userDefinedFunctionsName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-triggers.createOrUpdate",
+      "operation": "CreateOrUpdate",
+      "method": "PUT",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/triggers/{triggersName}",
+      "requestBodyTemplate": {
+        "properties": {
+          "resource": {
+            "id": "{triggersName}",
+            "body": "function readSettings() {}",
+            "triggerType": "Pre",
+            "triggerOperation": "All"
+          },
+          "options": {}
+        }
+      },
+      "varianceCases": [
+        {
+          "id": "valid-minimal",
+          "description": "Create/update with the minimal candidate body for the selected API version.",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{triggersName}",
+                "body": "function readSettings() {}",
+                "triggerType": "Pre",
+                "triggerOperation": "All"
+              },
+              "options": {}
+            }
+          },
+          "localAssertion": "must-return-success-for-registered-resource-type",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "missing-api-version",
+          "description": "Same create/update request without api-version.",
+          "omitApiVersion": true,
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{triggersName}",
+                "body": "function readSettings() {}",
+                "triggerType": "Pre",
+                "triggerOperation": "All"
+              },
+              "options": {}
+            }
+          },
+          "localAssertion": "must-return-400",
+          "requiresRealAzure": false
+        },
+        {
+          "id": "unsupported-api-version",
+          "description": "Same create/update request with an intentionally unsupported API version.",
+          "apiVersionOverride": "1900-01-01",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{triggersName}",
+                "body": "function readSettings() {}",
+                "triggerType": "Pre",
+                "triggerOperation": "All"
+              },
+              "options": {}
+            }
+          },
+          "localAssertion": "must-return-400-or-provider-routing-error",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-location",
+          "description": "Create/update with an intentionally invalid location value.",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{triggersName}",
+                "body": "function readSettings() {}",
+                "triggerType": "Pre",
+                "triggerOperation": "All"
+              },
+              "options": {}
+            },
+            "location": "globalstack-invalid-location"
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "empty-body",
+          "description": "Create/update with an empty JSON body.",
+          "body": {},
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "null-properties",
+          "description": "Create/update with properties explicitly set to null.",
+          "body": {
+            "properties": null
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        },
+        {
+          "id": "invalid-tags-shape",
+          "description": "Create/update with tags set to an invalid non-object shape.",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "{triggersName}",
+                "body": "function readSettings() {}",
+                "triggerType": "Pre",
+                "triggerOperation": "All"
+              },
+              "options": {}
+            },
+            "tags": "globalstack-invalid-tags"
+          },
+          "localAssertion": "record-gap-until-real-azure-captured",
+          "requiresRealAzure": true
+        }
+      ]
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-triggers.get",
+      "operation": "Get",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/triggers/{triggersName}",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-triggers.listByResourceGroup",
+      "operation": "ListByResourceGroup",
+      "method": "GET",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/triggers",
+      "requestBodyTemplate": null,
+      "varianceCases": []
+    },
+    {
+      "capabilityId": "cosmos-nosql-table",
+      "tier": 1,
+      "awsAnalogue": "DynamoDB",
+      "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers",
+      "apiVersion": "2024-05-15",
+      "source": "globalstack-capability-registry",
+      "validationState": "candidate-until-live-azure-captured",
+      "id": "cosmos-nosql-table.microsoft-documentdb-databaseaccounts-sqldatabases-containers-triggers.delete",
+      "operation": "Delete",
+      "method": "DELETE",
+      "pathTemplate": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{databaseAccountsName}/sqlDatabases/{sqlDatabasesName}/containers/{containersName}/triggers/{triggersName}",
       "requestBodyTemplate": null,
       "varianceCases": []
     },

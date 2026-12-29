@@ -44,10 +44,10 @@ test('request paths map to Azure RBAC actions and scopes', () => {
   assert.equal(armRequestAction('DELETE', group).action, 'Microsoft.Resources/subscriptions/resourceGroups/delete');
 });
 
-test('stored procedure authorization preserves a container named providers', () => {
+for (const child of ['storedProcedures', 'userDefinedFunctions', 'triggers']) test(`${child} authorization preserves a container named providers`, () => {
   const container = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/app/containers/providers`;
-  const collection = `${container}/storedProcedures`, item = `${collection}/readSettings`;
-  const type = 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures';
+  const collection = `${container}/${child}`, item = `${collection}/readSettings`;
+  const type = `Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/${child}`;
   assert.deepEqual(armRequestAction('GET', collection), { scope: container, action: `${type}/read` });
   assert.deepEqual(armRequestAction('PUT', item), { scope: item, action: `${type}/write` });
 });

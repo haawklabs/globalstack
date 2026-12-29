@@ -28,6 +28,8 @@ export const defaultApiVersions = {
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures': '2024-05-15',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions': '2024-05-15',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers': '2024-05-15',
   'Microsoft.EventGrid/eventSubscriptions': '2022-06-15',
   'Microsoft.EventGrid/systemTopics': '2022-06-15',
   'Microsoft.EventGrid/topics': '2022-06-15',
@@ -244,7 +246,11 @@ function bodyFor(resourceType) {
   if (lower.includes('microsoft.dbformysql/flexibleservers')) return { location: '{location}', sku: { name: 'Standard_B1ms', tier: 'Burstable' }, properties: { administratorLogin: 'globalstack', administratorLoginPassword: 'Globalstack1!', version: '8.0.21' } };
   if (lower.includes('microsoft.dbforpostgresql/flexibleservers/databases')) return { properties: { charset: 'UTF8', collation: 'en_US.utf8' } };
   if (lower.includes('microsoft.dbforpostgresql/flexibleservers')) return { location: '{location}', sku: { name: 'Standard_B1ms', tier: 'Burstable' }, properties: { administratorLogin: 'globalstack', administratorLoginPassword: 'Globalstack1!', version: '16' } };
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures') return { properties: { resource: { id: '{storedProceduresName}', body: 'function readSettings() {}' }, options: {} } };
+  if (resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/')) {
+    const child = resourceType.split('/').at(-1);
+    const trigger = child === 'triggers' ? { triggerType: 'Pre', triggerOperation: 'All' } : {};
+    return { properties: { resource: { id: `{${child}Name}`, body: 'function readSettings() {}', ...trigger }, options: {} } };
+  }
   if (lower.includes('microsoft.documentdb/databaseaccounts/sqldatabases/containers')) return { properties: { resource: { id: '{containersName}', partitionKey: { paths: ['/pk'], kind: 'Hash' } }, options: { throughput: 400 } } };
   if (lower.includes('microsoft.documentdb/databaseaccounts/sqldatabases')) return { properties: { resource: { id: '{sqlDatabasesName}' }, options: { throughput: 400 } } };
   if (lower.includes('microsoft.documentdb/databaseaccounts')) return { location: '{location}', kind: 'GlobalDocumentDB', properties: { databaseAccountOfferType: 'Standard', locations: [{ locationName: '{location}', failoverPriority: 0, isZoneRedundant: false }], consistencyPolicy: { defaultConsistencyLevel: 'Session' } } };
@@ -1746,7 +1752,7 @@ function varianceCases(resourceType, createBody) {
     });
   }
   cases.push(...serviceSpecificVarianceCases(resourceType, createBody));
-  if (['Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures', 'Microsoft.ContainerRegistry/registries/scopeMaps'].includes(resourceType)) {
+  if (resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
     for (const variant of cases) delete variant.expectedAzure;
   }
   return cases;

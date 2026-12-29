@@ -568,7 +568,7 @@ function reshapeProviderRoute(providerRoute) {
   if (providerRoute.providerNamespace === 'Microsoft.DocumentDB') {
     if (!is(0, 'databaseAccounts') || !parts[1]) return providerRoute;
     if ((parts.length === 7 || parts.length === 8) && is(2, 'sqlDatabases')
-        && is(4, 'containers') && is(6, 'storedProcedures')) return providerRoute;
+        && is(4, 'containers') && ['storedProcedures', 'userDefinedFunctions', 'triggers'].some(child => is(6, child))) return providerRoute;
     const accountName = parts[1];
     const sqlDatabasesIndex = wordIndex('sqlDatabases', 2);
     if (sqlDatabasesIndex < 0) return providerRoute;
@@ -3360,6 +3360,8 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
+    'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions',
+    'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers',
   ]);
   if (method === 'GET' && missingParentReadTypes.has(resourceType)) providerResourceNotFound.add(resourceType);
   const getUsesResourceNotFound = new Set([
