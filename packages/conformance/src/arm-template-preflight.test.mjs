@@ -355,6 +355,48 @@ test('a write while a failure is still pending does not cancel it', () => {
   assert.deepEqual(store.resources.get(`${accounts}/preflightstore01`.toLowerCase()).properties.error, failure);
 });
 
+test('registry network rules can reference other resources during validation', async t => {
+  const { request } = await fixture(t);
+  const source = { type: 'Microsoft.ContainerRegistry/registries', name: 'myregistry', apiVersion: '2023-07-01',
+    location: 'westus2', sku: { name: 'Premium' }, tags: { action: 'Allow', value: '203.0.113.24' }, properties: {} };
+  const rules = "reference(resourceId('Microsoft.ContainerRegistry/registries','myregistry'),'2023-07-01').networkRuleSet";
+  const value = "[reference(resourceId('Microsoft.Network/publicIPAddresses','outbound'),'2023-09-01').ipAddress]";
+  for (const networkRuleSet of [
+    `[${rules}]`, { defaultAction: `[${rules}.defaultAction]`, ipRules: `[${rules}.ipRules]` },
+    { ipRules: [{ action: 'Allow', value }] },
+    { ipRules: ["[reference(resourceId('Microsoft.ContainerRegistry/registries','myregistry'),'2023-07-01','Full').tags]"] },
+    { ipRules: [{ action: `[${rules}.defaultAction]`, value: '203.0.113.24' }] },
+  ]) {
+    const copy = { ...source, name: 'registrycopy', apiVersion: '2023-11-01-preview', properties: { networkRuleSet } };
+    const result = await request('POST', deployment('rules').replace('?', '/validate?'),
+      { properties: { mode: 'Incremental', template: template([source, copy]) } });
+    assert.equal(result.status, 200);
+  }
+});
+
+test('vault access policies can depend on a new identity', async t => {
+  const { deploy, request } = await fixture(t);
+  const identity = { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', name: 'reader', apiVersion: '2023-01-31', location: 'westus2' };
+  const id = "resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'reader')";
+  const vault = { type: 'Microsoft.KeyVault/vaults', name: 'policy-vault', location: 'westus2', apiVersion: '2023-07-01',
+    dependsOn: [`[${id}]`], properties: { tenantId: subscription, sku: { family: 'A', name: 'standard' }, accessPolicies: '[[x]' } };
+  const path = `${group}/providers/${vault.type}/${vault.name}?api-version=${vault.apiVersion}`;
+  const plan = template([identity, vault]);
+  const validate = () => request('POST', deployment('policies').replace('?', '/validate?'), { properties: { mode: 'Incremental', template: plan } });
+  assert.equal((await validate()).status, 400);
+  assert.equal((await request('GET', path)).status, 404);
+  vault.properties.accessPolicies = `[if(empty(reference(${id}, '2023-01-31').principalId), json('[]'), 'invalid')]`;
+  assert.equal((await validate()).status, 200);
+  const failed = (await deploy('invalid-policies', plan)).body.properties;
+  assert.equal(failed.provisioningState, 'Failed');
+  assert.match(failed.error.details[0].message, /accessPolicies must be an array/);
+  assert.equal((await request('GET', path)).status, 404);
+  vault.properties.accessPolicies = `[if(empty(reference(${id}, '2023-01-31').principalId), 'invalid', json('[]'))]`;
+  assert.equal((await validate()).status, 200);
+  assert.equal((await deploy('policies', plan)).body.properties.provisioningState, 'Succeeded');
+  assert.deepEqual((await request('GET', path)).body.properties.accessPolicies, []);
+});
+
 for (const mode of ['PUT', 'deployment']) test(`vault contents survive a repeated ${mode}`, async t => {
   const { request, deploy, runtime } = await fixture(t);
   const vaultName = 'repeat-vault', router = runtime.keyVaultRouter;

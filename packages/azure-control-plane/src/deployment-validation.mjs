@@ -9,7 +9,7 @@ import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
-  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
+  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
   parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
@@ -219,6 +219,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
       __deployment: deploymentFunctionValue({ name, template: resource.properties?.template, parameters: nestedParameters, mode: resource.properties?.mode }),
     }, `${resourcePath}.properties.template`, depth + 1);
     return;
+  }
+  const policies = resource.properties?.accessPolicies;
+  if (resource.type.toLowerCase() === 'microsoft.keyvault/vaults' && typeof policies === 'string' && hasDeferredExpression(policies)) {
+    resource.properties = { ...resource.properties, accessPolicies: undefined };
   }
   const evaluated = evaluateArmValue(resource, context);
   if (isAksPreflight(resource.type, resource.apiVersion)) {
@@ -712,6 +716,7 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
             : operation.body ?? {};
           const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: providerBody, providerRoute: route,
+            isDeferred: value => typeof value === 'string' && hasDeferredExpression(value),
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);

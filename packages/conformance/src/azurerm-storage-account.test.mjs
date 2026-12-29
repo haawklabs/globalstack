@@ -532,7 +532,8 @@ test('account management policies survive snapshots and follow account deletion'
   assert.ok((await call('DELETE', path)).status < 300);
   assert.equal((await read()).status, 404);
   assert.equal((await call('DELETE', path)).status, 404);
-  assert.ok((await call('PUT', path, body)).status < 300);
+  assert.equal((await call('PUT', path, body)).status, 200);
+  assert.equal((await call('PUT', path, body)).status, 200);
   const snapshot = serializeState(store);
   assert.ok((await call('DELETE', accountPath + '?' + api)).status < 300);
   assert.equal((await read()).status, 404);

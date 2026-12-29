@@ -667,7 +667,16 @@ function validateApiManagementPayload(resourceType, body) {
   return null;
 }
 
-function validateContainerRegistryPayload(resourceType, body) {
+function validRegistryIpRule(rule, isDeferred) {
+  if (isDeferred?.(rule)) return true;
+  if (rule?.action !== 'Allow' && !isDeferred?.(rule?.action)) return false;
+  if (typeof rule.value !== 'string' || Object.keys(rule).length !== 2) return false;
+  if (isDeferred?.(rule.value)) return true;
+  const [ip, width, extra] = rule.value.split('/');
+  return isIP(ip) === 4 && extra === undefined && (width === undefined || /^(?:[0-9]|[12][0-9]|3[0-2])$/.test(width));
+}
+
+function validateContainerRegistryPayload(resourceType, body, isDeferred) {
   if (resourceType !== 'Microsoft.ContainerRegistry/registries') return null;
   if (!body.sku?.name) return containerRegistryValidationError();
   if (!['Basic', 'Standard', 'Premium'].includes(body.sku.name)) {
@@ -676,6 +685,15 @@ function validateContainerRegistryPayload(resourceType, body) {
       'SkuNameInvalid',
       `The SKU name '${body.sku.name}' is invalid. Allowed values are Basic, Standard, and Premium.`,
     );
+  }
+  const rules = body.properties?.networkRuleSet;
+  const validRules = isDeferred?.(rules) || (rules && typeof rules === 'object' && !Array.isArray(rules)
+    && Object.keys(rules).every(key => ['defaultAction', 'ipRules'].includes(key))
+    && (rules.defaultAction === undefined || isDeferred?.(rules.defaultAction) || ['Allow', 'Deny'].includes(rules.defaultAction))
+    && (rules.ipRules === undefined || isDeferred?.(rules.ipRules)
+      || (Array.isArray(rules.ipRules) && rules.ipRules.every(rule => validRegistryIpRule(rule, isDeferred)))));
+  if (rules !== undefined && (body.sku.name !== 'Premium' || !validRules)) {
+    return envelopedError(400, 'InvalidRequestBody', 'Invalid networkRuleSet. Network rules require Premium, Allow or Deny as default action and Allow rules with IPv4 addresses or ranges.');
   }
   if (Object.hasOwn(body.properties ?? {}, 'adminUserEnabled') && typeof body.properties.adminUserEnabled !== 'boolean') {
     return envelopedError(
@@ -1050,7 +1068,7 @@ function validateAksPayload(resourceType, body) {
   return null;
 }
 
-function validateKeyVaultPayload(resourceType, body) {
+function validateKeyVaultPayload(resourceType, body, isDeferred) {
   if (resourceType === 'Microsoft.KeyVault/vaults') {
     if (body.properties === null) return envelopedError(400, 'BadRequest', 'The vault properties are missing.');
     // Azure rejects an explicit false even when creating a new vault.
@@ -1073,7 +1091,7 @@ function validateKeyVaultPayload(resourceType, body) {
     }
     // RBAC vault templates may omit legacy access policies. Explicit values still need array validation.
     const policies = body.properties?.accessPolicies;
-    if (!Array.isArray(policies) && !(policies === undefined && body.properties?.enableRbacAuthorization === true)) {
+    if (!Array.isArray(policies) && !isDeferred?.(policies) && !(policies === undefined && body.properties?.enableRbacAuthorization === true)) {
       return envelopedError(
         400,
         'BadParameter',
@@ -2843,7 +2861,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+export function capturedProviderValidation({ isDeferred, store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -3033,7 +3051,7 @@ export function capturedProviderValidation({ store, apiVersion, parentSpaces, si
   const apiManagementPayloadValidation = validateApiManagementPayload(resourceType, body);
   if (apiManagementPayloadValidation) return apiManagementPayloadValidation;
 
-  const containerRegistryPayloadValidation = validateContainerRegistryPayload(resourceType, body);
+  const containerRegistryPayloadValidation = validateContainerRegistryPayload(resourceType, body, isDeferred);
   if (containerRegistryPayloadValidation) return containerRegistryPayloadValidation;
 
   const aksPayloadValidation = validateAksPayload(resourceType, body);
@@ -3042,7 +3060,7 @@ export function capturedProviderValidation({ store, apiVersion, parentSpaces, si
   const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm, providerRoute });
   if (functionAppPayloadValidation) return functionAppPayloadValidation;
 
-  const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body);
+  const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body, isDeferred);
   if (keyVaultPayloadValidation) return keyVaultPayloadValidation;
 
   const monitorMetricsPayloadValidation = validateMonitorMetricsPayload(resourceType, body, apiVersion);

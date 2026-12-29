@@ -521,7 +521,7 @@ test('endpoint, topic and vault PATCH replace tags and retain omitted properties
 });
 
 test('registry PATCH changes SKU and settings and rejects an invalid SKU atomically', async () => {
-  const call = createReplayTransport(), group = `${subscriptionPath}/resourceGroups/rg-acr`;
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = `${subscriptionPath}/resourceGroups/rg-acr`;
   const path = `${group}/providers/Microsoft.ContainerRegistry/registries/images?api-version=2023-07-01`;
   await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
   const sku = { name: 'Basic', tier: 'Basic' };
@@ -539,9 +539,28 @@ test('registry PATCH changes SKU and settings and rejects an invalid SKU atomica
   assert.equal((await call('PATCH', path, { sku: { name: 'Other' }, tags: {} })).status, 501);
   assert.equal((await call('PATCH', path, { sku: { name: 'Premium', tier: 'Basic' } })).status, 501);
   assert.deepEqual((await call('GET', path)).body, updated.body);
+  const ipRules = [{ action: 'Allow', value: '203.0.113.24' }];
+  const patch = networkRuleSet => call('PATCH', path, { properties: { networkRuleSet } });
+  assert.equal((await patch({ ipRules })).status, 400);
+  assert.deepEqual((await call('GET', path)).body, updated.body);
   const tiered = await call('PATCH', path, { sku: { name: 'Premium', tier: 'Premium' } });
   assert.equal(tiered.status, 200);
   assert.deepEqual(tiered.body.sku, { name: 'Premium', tier: 'Premium' });
+  assert.deepEqual(tiered.body.properties.networkRuleSet, { defaultAction: 'Allow', ipRules: [] });
+  assert.equal((await patch({ defaultAction: 'Allow', ipRules })).status, 200);
+  const denied = await patch({ defaultAction: 'Deny' });
+  assert.deepEqual(denied.body.properties.networkRuleSet, { defaultAction: 'Deny', ipRules });
+  assert.equal((await patch({ ipRules: [{ action: 'Allow', value: '203.0.113.0/33' }] })).status, 400);
+  assert.deepEqual((await call('GET', path)).body, denied.body);
+  const put = properties => call('PUT', path, { location: 'eastus', sku: tiered.body.sku, properties });
+  const networkRuleSet = { defaultAction: 'Allow', ipRules: [{ action: 'Allow', value: '203.0.113.0/24' }] };
+  assert.equal((await put({ networkRuleSet })).status, 200);
+  assert.deepEqual((await put({})).body.properties.networkRuleSet, networkRuleSet);
+  const stored = store.resources.get(tiered.body.id.toLowerCase()).properties;
+  delete stored.networkRuleSet;
+  assert.equal((await call('GET', path)).body.properties.networkRuleSet, undefined);
+  assert.deepEqual((await put({})).body.properties.networkRuleSet, tiered.body.properties.networkRuleSet);
+  assert.equal((await call('PATCH', path, { sku })).status, 200);
 });
 
 test('user-assigned identity reads include deterministic principal, client, and tenant ids', async () => {

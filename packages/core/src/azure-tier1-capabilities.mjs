@@ -480,6 +480,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['repository auth errors', 'webhook defaults', 'geo-replication validation'],
     knownGaps: [
+      'Premium network rules are stored but do not restrict access to the local registry.',
       'Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.',
       'No ACR Tasks, content trust, geo-replication, webhooks, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.',
     ],
