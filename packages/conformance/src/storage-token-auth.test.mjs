@@ -233,8 +233,16 @@ test('ARM PATCH changes updatable storage settings, including the firewall and i
   assert.equal(tagged.body.properties.allowSharedKeyAccess, false, 'omitted properties keep their values');
   assert.equal((await exchange(read)).status, 403);
 
+  for (const name of ['Standard_GRS', 'Standard_RAGRS', 'Standard_LRS']) {
+    const updated = await f.management('PATCH', path, { sku: { name } });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(visible(updated.body), { ...visible(tagged.body), sku: { name, tier: 'Standard' } });
+  }
+  assert.equal(key(), unchangedKey);
+  assert.equal((await f.send('GET', '/landing/kept.txt', signed)).body, 'kept bytes');
+
   const before501 = visible((await f.management('GET', path)).body);
-  for (const body of [{ location: 'eastus2' }, { sku: { name: 'Standard_GRS' } }, { kind: 'BlobStorage' },
+  for (const body of [{ location: 'eastus2' }, { sku: { name: 'Standard_ZRS' }, tags: {} }, { sku: { name: 'Premium_LRS' } }, { kind: 'BlobStorage' },
     { properties: { allowSharedKeyAccess: 'true' } }, { properties: { networkAcls: { defaultAction: 'Block' } } },
     { properties: { networkAcls: { defaultAction: 'Deny', ipRules: [{ value: '127.0.0.1', action: 'Deny' }] } } }, { tags: { count: 1 } }, []]) {
     const rejected = await f.management('PATCH', path, body);

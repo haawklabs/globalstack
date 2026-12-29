@@ -511,10 +511,6 @@ export function createArmRequestHandler({
     type: resource.type,
   });
 
-  // Account PATCH (storage and Cognitive Services) changes only the fields it
-  // names. The update is bounded to settings the local account models; other
-  // fields, SKU or kind changes and invalid values are explicit gaps until
-  // Azure captures exist.
   // az storage account network-rule add/remove sends the whole networkAcls object.
   function validStorageNetworkAcls(value) {
     const plain = item => item !== null && typeof item === 'object' && !Array.isArray(item);
@@ -585,6 +581,18 @@ export function createArmRequestHandler({
       disableLocalAuth: value => typeof value === 'boolean',
     } },
   };
+  const withTier = sku => typeof sku?.name === 'string' ? { ...sku, tier: sku.name.split('_', 1)[0] } : sku;
+  function canChangeStorageSku(account, name, requestedKind = account.kind) {
+    if (typeof account.kind !== 'string' || typeof requestedKind !== 'string') return false;
+    const kind = account.kind.toLowerCase();
+    if (requestedKind.toLowerCase() !== kind) return false;
+    const regional = ['Standard_LRS', 'Standard_GRS', 'Standard_RAGRS'];
+    const zonal = ['Standard_ZRS', 'Standard_GZRS', 'Standard_RAGZRS'];
+    const current = account.sku?.name;
+    return (['storage', 'storagev2', 'blobstorage'].includes(kind) && regional.includes(current) && regional.includes(name))
+      || (kind === 'storagev2' && zonal.includes(current) && zonal.includes(name));
+  }
+
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
     const entry = patchableAccounts[resourceType];
     const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = entry;
@@ -623,6 +631,7 @@ export function createArmRequestHandler({
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH tags must be an object of string values.`);
     }
     if (body.location !== undefined && body.location !== existing.location) return gap(`Changing the ${label} location by PATCH is not implemented.`);
+    const storage = resourceType === 'Microsoft.Storage/storageAccounts';
     const namespace = resourceType === 'Microsoft.EventHub/namespaces';
     const sku = namespace && plain(body.sku) ? { name: existing.sku?.name, ...body.sku } : body.sku;
     if (entry.keys && sku !== undefined && !(plain(sku) && Object.entries(sku).every(([key, value]) =>
@@ -630,8 +639,9 @@ export function createArmRequestHandler({
       return gap(`Invalid ${label} SKU.`);
     }
     if (!entry.keys && sku !== undefined && !(plain(sku) && 'name' in sku && Object.keys(sku).every(key =>
-      key === 'name' || namespace && key === 'capacity' || (skus || namespace) && key === 'tier' && sku.tier === sku.name)
-      && (skus ? skus.includes(sku.name) : sku.name === existing.sku?.name))) {
+      key === 'name' || namespace && key === 'capacity' || (skus || namespace) && key === 'tier' && sku.tier === sku.name
+        || storage && key === 'tier' && sku.tier === withTier({ name: sku.name }).tier)
+      && (skus ? skus.includes(sku.name) : sku.name === existing.sku?.name || storage && canChangeStorageSku(existing, sku.name)))) {
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
@@ -654,6 +664,7 @@ export function createArmRequestHandler({
       sku: resourceType === 'Microsoft.KeyVault/vaults' ? properties.sku
         : entry.keys && sku ? { ...(sku.name === undefined || sku.name === existing.sku?.name ? existing.sku : {}), ...sku }
         : namespace && body.sku ? { ...existing.sku, ...body.sku }
+        : storage ? withTier(body.sku ? { ...existing.sku, ...body.sku } : existing.sku)
         : skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
@@ -1266,6 +1277,20 @@ export function createArmRequestHandler({
       return { status: 400, body: { error: { code: 'BadRequest',
         message: `Azure Cache for Redis is retiring, create Azure Managed Redis instance instead. Learn more: https://aka.ms/AzureCacheForRedisRetirement \r\nRequestID=${randomUUID()}` } } };
     }
+    const account = resourceType === 'Microsoft.Storage/storageAccounts' && store.resources.get(resourceId.toLowerCase());
+    const storageSku = resourceType === 'Microsoft.Storage/storageAccounts' && (body.sku ?? body.properties?.sku ?? account?.sku);
+    if (account?.sku?.name && account.sku.name !== storageSku.name && !canChangeStorageSku(account, storageSku.name, body.kind)) {
+      return envelopedError(501, 'GlobalStackRouteNotImplemented', 'This storage account SKU change is not implemented.',
+        [{ code: 'ExplicitGap', message: 'Unsupported local storage account PUT request.' }]);
+    }
+    if (typeof storageSku?.name === 'string') {
+      if (account) body = { kind: account.kind, ...body };
+      body = { ...body, sku: withTier(storageSku) };
+      if (body.properties?.sku) {
+        const { sku: _sku, ...properties } = body.properties;
+        body = { ...body, properties };
+      }
+    }
     const egressError = validateEgressMutation(store, resourceType, providerRoute, body);
     if (egressError) return egressError;
     // Observed on Azure for a new CNAME only, not for another record beside an existing CNAME.
@@ -1300,6 +1325,12 @@ export function createArmRequestHandler({
     }
 
     const contract = direct && capturedCreates ? createContract(resourceType, apiVersion, body) : undefined;
+    const smb = body.properties?.protocolSettings?.smb;
+    if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices' && smb) {
+      for (const field of ['versions', 'authenticationMethods', 'kerberosTicketEncryption', 'channelEncryption']) {
+        if (smb[field] === '') delete smb[field];
+      }
+    }
     const serviceSettings = storageServiceUpdate(resourceType, providerRoute, body.properties, store);
     const result = store.putResource({
       ...providerRoute,
