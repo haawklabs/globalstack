@@ -38,6 +38,17 @@ test('a private DNS zone is created with its SOA record set', async t => {
   assert.deepEqual({ fqdn, isAutoRegistered, ttl, soaRecord }, { fqdn: 'privatelink.example.test.', isAutoRegistered: false, ttl: 3600,
     soaRecord: { email: 'azureprivatedns-host.microsoft.com', expireTime: 2419200, host: 'azureprivatedns.net',
       minimumTtl: 10, refreshTime: 3600, retryTime: 300, serialNumber: 1 } });
+  const write = record => call('PUT', `${zone}/SOA/@`, { properties: { metadata: {}, soaRecord: record, ttl: 3600 } }, '2024-06-01');
+  const record = { email: 'azureprivatedns-host.microsoft.com', expireTime: 2419200, minimumTtl: 10, refreshTime: 3600, retryTime: 300 };
+  const prior = { host: 'custom.example.test', serialNumber: 42 };
+  const SOARecord = { ...prior, ...record, minimumTTL: 50, minimumTtl: undefined };
+  assert.ok((await call('PUT', `${zone}/SOA/@`, { properties: { TTL: 60, SOARecord } }, '2024-06-01')).status < 300);
+  assert.ok((await write(record)).status < 300);
+  assert.equal((await write({ ...record, retryTime: undefined, host: 'other.test' })).status, 400);
+  const saved = (await call('GET', `${zone}/SOA/@`, undefined, '2024-06-01')).body.properties;
+  assert.deepEqual(saved.soaRecord, { ...record, ...prior });
+  assert.equal(saved.SOARecord, undefined);
+  assert.equal(saved.TTL, undefined);
 });
 
 test('a subnet PUT that leaves out the security group detaches it', async t => {
@@ -58,4 +69,22 @@ test('a subnet PUT that leaves out the security group detaches it', async t => {
   assert.equal(detached.networkSecurityGroup, undefined);
   assert.equal(detached.addressPrefix, '10.40.1.0/24');
   assert.ok((await call('DELETE', securityGroup)).status < 300);
+});
+
+test('an application gateway firewall policy clears omitted settings on PUT', async t => {
+  const call = await fixture(t);
+  const collection = `${network}/applicationGatewayWebApplicationFirewallPolicies`;
+  const path = `${collection}/defaults`;
+  const properties = { customRules: [], managedRules: { exclusions: [], managedRuleSets: [
+    { ruleGroupOverrides: [], ruleSetType: 'OWASP', ruleSetVersion: '3.2' }] } };
+  const put = policySettings => call('PUT', path, { location: 'northeurope', properties: { ...properties, policySettings }, tags: {} });
+  assert.ok((await put()).status < 300);
+  const policySettings = { state: 'Enabled', mode: 'Prevention' };
+  assert.equal((await put(policySettings)).body.properties.policySettings.mode, 'Prevention');
+  assert.equal((await call('PUT', path, { location: 'northeurope', properties, policySettings })).status, 200);
+  assert.deepEqual((await call('GET', path)).body.properties.policySettings, policySettings);
+  assert.equal((await put()).status, 200);
+  assert.equal((await put(null)).status, 400);
+  assert.equal((await call('GET', path)).body.properties.policySettings, undefined);
+  assert.equal((await call('GET', collection)).body.value[0].properties.policySettings, undefined);
 });

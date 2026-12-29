@@ -1568,6 +1568,16 @@ export class ResourceStore {
             : {}),
       },
     };
+    if (type === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies'
+      && body.properties?.policySettings === undefined && body.policySettings === undefined) {
+      delete resource.properties.policySettings;
+    }
+    if (['Microsoft.Network/privateDnsZones/SOA', 'Microsoft.Network/dnsZones/SOA'].includes(type) && existing) {
+      // A PUT can switch the spelling of the record and TTL.
+      for (const key of ['SOARecord', 'soaRecord', 'TTL', 'ttl']) {
+        if (!Object.hasOwn(body.properties, key)) delete resource.properties[key];
+      }
+    }
     if (type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups' && resource.properties.userMetadata === '') {
       delete resource.properties.userMetadata;
     }

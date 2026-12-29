@@ -141,6 +141,19 @@ test('Premium registry retention survives refused updates', async () => {
   const location = 'northeurope', sku = { name: 'Premium' };
   const properties = (days, status = 'enabled') => ({ policies: { retentionPolicy: { days, status } } });
   await call('PUT', group + '?api-version=2022-09-01', { location });
+  const basic = path.replace('crbuild1234', 'crbasic1234');
+  const policies = { azureADAuthenticationAsArmPolicy: { status: 'enabled' }, exportPolicy: { status: 'enabled' },
+    quarantinePolicy: { status: 'disabled' }, retentionPolicy: {}, trustPolicy: {} };
+  const request = { location, sku: { name: 'Basic' }, properties: { policies } };
+  assert.ok((await call('PUT', basic, request)).status < 300);
+  assert.equal((await call('PUT', basic, { ...request, properties: properties(14) })).status, 400);
+  assert.deepEqual((await call('GET', basic)).body.properties.policies, policies);
+  assert.equal((await call('PUT', basic, { location, sku, properties: {} })).status, 200);
+  const upgraded = (await call('GET', basic)).body;
+  assert.equal(upgraded.sku.name, 'Premium');
+  assert.deepEqual(upgraded.properties.policies, policies);
+  assert.equal((await call('PUT', basic, { ...request, sku })).status, 400);
+  assert.deepEqual((await call('GET', basic)).body, upgraded);
   const initial = properties(0, 'disabled');
   initial.policies.retentionPolicy.type = 'UntaggedManifests';
   const created = await call('PUT', path, { location, sku, properties: initial });
@@ -148,7 +161,14 @@ test('Premium registry retention survives refused updates', async () => {
   assert.equal((await call('PATCH', path, { properties: properties(14) })).status, 200);
   const saved = (await call('GET', path)).body;
   assert.deepEqual(saved.properties.policies, properties(14).policies);
+  for (const properties of [undefined, { policies: { retentionPolicy: {} } }]) {
+    assert.equal((await call('PATCH', path, { sku: request.sku, properties })).status, 400);
+    assert.deepEqual((await call('GET', path)).body, saved);
+  }
   assert.equal((await call('PATCH', path, { properties: properties(366) })).status, 400);
   assert.equal((await call('PUT', path, { location, sku: { name: 'Basic' }, properties: properties(14) })).status, 400);
   assert.deepEqual((await call('GET', path)).body, saved);
+  const replacement = { trustPolicy: {}, retentionPolicy: {} };
+  assert.equal((await call('PUT', path, { ...request, properties: { policies: replacement } })).status, 200);
+  assert.deepEqual((await call('GET', path)).body.properties.policies, replacement);
 });

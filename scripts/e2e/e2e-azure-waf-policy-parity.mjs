@@ -516,7 +516,7 @@ async function runControlPlaneMatrix() {
       ['waf policy empty body is rejected', appWafName, {}, 'LocationRequired'],
       ['waf policy invalid location is rejected', appWafName, appWafBody({ location: 'globalstack-invalid-location' }), 'InvalidResourceLocation'],
       ['waf policy invalid name is rejected', `-bad-${suffix}`, appWafBody(), 'InvalidResourceName'],
-      ['waf policy missing settings is rejected', appWafName, appWafBody({ properties: { policySettings: undefined } }), 'InvalidRequestFormat'],
+      ['waf policy null settings is rejected', appWafName, appWafBody({ properties: { policySettings: null } }), 'InvalidRequestFormat'],
       ['waf policy invalid state is rejected', appWafName, appWafBody({ properties: { policySettings: { state: 'Paused', mode: 'Prevention' } } }), 'InvalidRequestFormat'],
       ['waf policy invalid mode is rejected', appWafName, appWafBody({ properties: { policySettings: { state: 'Enabled', mode: 'Audit' } } }), 'InvalidRequestFormat'],
       ['waf policy missing managed rules is rejected', appWafName, appWafBody({ properties: { managedRules: { managedRuleSets: [] } } }), 'InvalidRequestFormat'],
@@ -601,10 +601,10 @@ async function runControlPlaneMatrix() {
       return { status: result.status };
     });
 
-    await record('waf policy update can switch to detection mode', async () => {
-      const result = await httpJson(armPort, 'PUT', appWafPath(resourceGroup, appWafName), appWafBody({ properties: { policySettings: { state: 'Enabled', mode: 'Detection', requestBodyCheck: true } } }));
+    await record('omitted waf settings restore enabled detection', async () => {
+      const result = await httpJson(armPort, 'PUT', appWafPath(resourceGroup, appWafName), appWafBody({ properties: { policySettings: undefined } }));
       assert.equal(result.status, 200);
-      assert.equal(result.body.properties.policySettings.mode, 'Detection');
+      assert.equal(result.body.properties.policySettings, undefined);
       return { status: result.status };
     });
 
