@@ -1344,9 +1344,10 @@ export function createArmRequestHandler({
       'microsoft.eventhub/namespaces/authorizationrules',
       'microsoft.servicebus/namespaces/queues/authorizationrules',
       'microsoft.servicebus/namespaces/topics/authorizationrules',
-      // Azure accepts these with 202 and finishes them in the background; they are complete at once here.
+      // These writes complete immediately.
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
+      'microsoft.documentdb/databaseaccounts/sqldatabases/containers/storedprocedures',
       // Not recorded. A client accepts only 200 here.
       'microsoft.managedidentity/userassignedidentities/federatedidentitycredentials',
       'microsoft.cache/redis/firewallrules',
@@ -3654,6 +3655,10 @@ export function createArmRequestHandler({
 
         const eventHubsKeys = eventHubsListKeysResponse({ store, method, pathname });
         if (eventHubsKeys) return sendJson(res, eventHubsKeys.status, eventHubsKeys.body);
+        if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures'
+            && isCollectionRoute(providerRoute) && ['DELETE', 'PUT', 'PATCH'].includes(method)) {
+          return sendError(res, 405, 'MethodNotAllowed', 'Only GET is supported on the collection.');
+        }
         const cosmosThroughput = cosmosThroughputResponse({ store, method, pathname });
         if (cosmosThroughput) return sendJson(res, cosmosThroughput.status, cosmosThroughput.body);
 
@@ -4162,8 +4167,8 @@ export function createArmRequestHandler({
           }
           if (resourceType === 'Microsoft.EventGrid/topics') return sendJson(res, 202);
           if (resourceType === 'Microsoft.ContainerService/managedClusters' || postgresTypes.has(resourceType)) return sendJson(res, 202);
-          // Azure accepts these deletes with 202 and no body; they are complete at once here.
-          if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers)?)?$/i.test(resourceType)) return sendJson(res, 204);
+          // The emulator completes these deletes immediately.
+          if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers(\/storedProcedures)?)?)?$/i.test(resourceType)) return sendJson(res, 204);
           // A completed delete has no body on Azure.
           return sendJson(res, 200);
         }

@@ -364,6 +364,7 @@ export const tier1Capabilities = [
       'Microsoft.DocumentDB/databaseAccounts',
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
+      'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
       'Microsoft.Storage/storageAccounts/tableServices/tables',
     ],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
@@ -382,6 +383,7 @@ export const tier1Capabilities = [
       'SqlContainers.Get',
       'SqlContainers.List',
       'SqlContainers.Delete',
+      'SqlStoredProcedures.CreateOrUpdate', 'SqlStoredProcedures.Get', 'SqlStoredProcedures.List', 'SqlStoredProcedures.Delete',
       'Tables.Create',
       'StorageTables.EntitiesCrudLocal',
       'CosmosRoutes.RejectUnsupportedRoutes',
@@ -392,6 +394,7 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['partition key validation', 'index policy defaults', 'consistency behavior'],
     knownGaps: [
       "The Cosmos endpoint is GlobalStack's own code on PostgreSQL and starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. Microsoft's Cosmos DB emulator is not used.",
+      'SQL stored procedures are management records only. Scripts are never parsed or run. The data plane cannot list or execute them. Triggers and user defined functions are unsupported.',
       'No exact DynamoDB equivalence.',
       'Cosmos consistency, indexing, throughput, and partition behavior are only subset-mode in MVP.',
     ],

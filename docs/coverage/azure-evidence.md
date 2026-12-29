@@ -63,7 +63,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | container-instances | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | container-registry | 12 | 2 | 10 | 12 of 12 | 2 of 2 | local expectations |
 | controlled-sql-egress | 9 | 1 | 0 | 9 of 9 | 1 of 1 | outside the original manifest |
-| cosmos-nosql-table | 41 | 3 | 12 | 14 of 14 | 1 of 4 | local expectations |
+| cosmos-nosql-table | 41 | 3 | 12 | 14 of 14 | 1 of 5 | local expectations |
 | data-factory | 0 | 0 | 0 | 0 of 0 | 2 of 6 | none |
 | database-migration-service | 23 | 3 | 1 | 23 of 23 | 2 of 3 | local expectations |
 | databricks | 0 | 0 | 0 | 0 of 0 | 2 of 2 | none |

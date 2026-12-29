@@ -1307,7 +1307,7 @@ if (!cosmosParityText) {
     'storage table invalid name is rejected',
     'storage table create succeeds',
     'unsupported mongodb database route fails closed',
-    'unsupported stored procedure route fails closed',
+    'unsupported trigger route fails closed',
     'ARM template deployment can create cosmos and table resources',
     'storage table get after delete is not found',
     'data-plane container get after ARM delete is not found',

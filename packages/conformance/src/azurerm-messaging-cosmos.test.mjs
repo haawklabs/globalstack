@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
-// Service Bus and Cosmos DB shapes were captured from Azure on 2026-12-09.
+// Service Bus and Cosmos DB account shapes were captured from Azure on 2026-12-09.
+// Stored procedure assertions describe local expectations only.
 // Event Hubs shapes follow the published REST reference; they are not captured yet.
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/messaging-check`;
@@ -110,9 +111,59 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
   assert.deepEqual(properties.readLocations, [region]);
   assert.deepEqual(properties.failoverPolicies, [{ id: region.id, locationName: 'eastus', failoverPriority: 0 }]);
 
-  const database = `${account}/sqlDatabases/appdb`, container = `${database}/containers/items`;
+  const database = `${account}/sqlDatabases/appdb`, container = `${database}/containers/storedProcedures`;
   assert.equal((await call('PUT', database, { properties: { resource: { id: 'appdb' }, options: {} } }, v)).status, 200);
-  assert.equal((await call('PUT', container, { properties: { resource: { id: 'items', partitionKey: { paths: ['/tenantId'], kind: 'Hash' } }, options: {} } }, v)).status, 200);
+  const putContainer = (path, id) => call('PUT', path, { properties: { resource: { id, partitionKey: { paths: ['/tenantId'], kind: 'Hash' } }, options: {} } }, v);
+  assert.equal((await putContainer(container, 'storedProcedures')).status, 200);
+  const procedures = `${container}/storedProcedures`, procedure = `${procedures}/readSettings`;
+  const put = (body, id = 'readSettings', path = procedure) => call('PUT', path, { properties: { resource: { id, body }, options: {} } }, v);
+  const script = '  function readSettings() { return 1; }\n';
+  assert.equal((await put(script, 'readSettings', procedure.replace('/storedProcedures/', '/missing/'))).status, 404);
+  for (const body of [script, ' ']) {
+    assert.equal((await put(body)).status, 200);
+    assert.equal((await call('GET', procedure, undefined, v)).body.properties.resource.body, body);
+  }
+  const updated = await put('function ...');
+  assert.equal(updated.status, 200);
+  assert.equal((await put(script, 'storedProcedures')).status, 400);
+  for (const body of ['', null, 1, undefined]) assert.equal((await put(body)).status, 400);
+  const saved = (await call('GET', procedure, undefined, v)).body;
+  assert.equal(saved.properties.resource.body, 'function ...');
+  const original = (await call('GET', container, undefined, v)).body;
+  assert.equal((await putContainer(procedures, 'storedProcedures')).status, 405);
+  assert.equal((await call('PATCH', procedures, {}, v)).status, 405);
+  assert.equal((await call('DELETE', procedures, undefined, v)).status, 405);
+  assert.deepEqual((await call('GET', container, undefined, v)).body, original);
+  assert.deepEqual((await call('GET', procedures, undefined, v)).body.value, [saved]);
+  assert.equal((await call('DELETE', procedure, undefined, v)).status, 204);
+  assert.equal((await call('GET', procedure, undefined, v)).status, 404);
+  assert.equal((await put(script)).status, 200);
+
+  const db = `${account}/sqlDatabases/storedProcedures`, parent = `${db}/containers/cosmos-check-01`;
+  const collision = `${parent}/storedProcedures/items`;
+  assert.equal((await call('PUT', db, { properties: { resource: { id: 'storedProcedures' }, options: {} } }, v)).status, 200);
+  assert.equal((await putContainer(parent, 'cosmos-check-01')).status, 200);
+  assert.equal((await putContainer(collision, 'items')).status, 400);
+  assert.equal((await put(script, 'items', collision)).status, 200);
+  assert.equal((await call('GET', collision, undefined, v)).body.properties.resource.body, script);
+  assert.equal((await call('DELETE', collision, undefined, v)).status, 204);
+  assert.equal((await call('GET', collision, undefined, v)).status, 404);
+  assert.equal((await call('GET', `${db}/containers/items`, undefined, v)).status, 404);
+
+  const databases = `${account}/sqlDatabases`;
+  for (const id of ['cosmos-check-01', 'Containers']) {
+    assert.equal((await call('PUT', `${databases}/${id}`, { properties: { resource: { id }, options: {} } }, v)).status, 200);
+  }
+  const first = `${databases}/cosmos-check-01/containers/Containers`;
+  const second = `${databases}/Containers/containers/storedProcedures`;
+  assert.equal((await putContainer(first, 'Containers')).status, 200);
+  assert.equal((await putContainer(second, 'storedProcedures')).status, 200);
+  const collection = `${first}/storedProcedures`;
+  assert.equal((await put(script, 'readSettings', `${collection}/readSettings`)).status, 200);
+  assert.equal((await call('DELETE', collection, undefined, v)).status, 405);
+  for (const path of [first, second]) assert.equal((await call('GET', path, undefined, v)).status, 200);
+  assert.deepEqual((await call('GET', collection, undefined, v)).body.value.map(item => item.name), ['readSettings']);
+
   const noThroughput = await call('GET', `${database}/throughputSettings/default`, undefined, v);
   assert.equal(noThroughput.status, 404);
   assert.deepEqual(noThroughput.body, { code: 'NotFound', message: 'Entity with the specified id does not exist in the system. More info: https://aka.ms/cosmosdb-tsg-not-found' });
@@ -130,5 +181,6 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
     assert.equal(removed.status, 204, id);
     assert.equal(removed.body, null);
   }
+  assert.equal((await call('GET', procedure, undefined, v)).status, 404);
   assert.equal((await call('GET', account, undefined, v)).status, 404);
 });

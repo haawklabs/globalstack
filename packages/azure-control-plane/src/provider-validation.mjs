@@ -2142,6 +2142,16 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
     }
   }
 
+  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures') {
+    const resource = body.properties?.resource;
+    if (resource?.id !== providerRoute?.typePath?.split('/').at(-1)) {
+      return envelopedError(400, 'BadRequest', 'Stored procedure properties.resource.id must match the resource name.');
+    }
+    if (typeof resource?.body !== 'string' || resource.body.length === 0) {
+      return envelopedError(400, 'BadRequest', 'Stored procedure properties.resource.body must be a nonempty string.');
+    }
+  }
+
   if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers') {
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'containers');
     if (body.properties?.resource?.id !== name) {

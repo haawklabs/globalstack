@@ -257,6 +257,12 @@ function deploymentBody({ accountName, databaseName, containerName, storageName,
             properties: containerBody(containerName).properties,
           },
           {
+            type: 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
+            apiVersion: '2024-05-15',
+            name: `${accountName}/${databaseName}/${containerName}/readSettings`,
+            properties: { resource: { id: 'readSettings', body: 'function ...' }, options: {} },
+          },
+          {
             type: 'Microsoft.Storage/storageAccounts',
             apiVersion: '2023-01-01',
             name: storageName,
@@ -852,7 +858,7 @@ async function runControlPlaneMatrix() {
     await record('storage table invalid name is rejected', async () => {
       const result = await httpJson(armPort, 'PUT', storageTablePath(resourceGroup, storageName, '1bad'), { properties: {} });
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidResourceName');
+      assert.equal(errorCode(result), 'InvalidTableName');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -870,8 +876,8 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('unsupported stored procedure route fails closed', async () => {
-      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.DocumentDB', `databaseAccounts/${accountName}/sqlDatabases/${databaseName}/containers/${containerName}/storedProcedures/sproc`, '2024-05-15'), { properties: { resource: { id: 'sproc' } } });
+    await record('unsupported trigger route fails closed', async () => {
+      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.DocumentDB', `databaseAccounts/${accountName}/sqlDatabases/${databaseName}/containers/${containerName}/triggers/trigger`, '2024-05-15'), { properties: { resource: { id: 'trigger' } } });
       assert.equal(result.status, 501);
       assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
       return { status: result.status, errorCode: errorCode(result) };
@@ -900,7 +906,8 @@ async function runControlPlaneMatrix() {
       assert.equal(result.body.properties.provisioningState, 'Succeeded');
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/databaseAccounts/${deploymentAccount}`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/sqlDatabases/${deploymentDatabase}`)));
-      assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/containers/${deploymentContainer}`)));
+      assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.endsWith(`/containers/${deploymentContainer}`)));
+      assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.endsWith(`/containers/${deploymentContainer}/storedProcedures/readSettings`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/tableServices/default/tables/${deploymentTable}`)));
       return { status: result.status, stepCount: result.body.properties.globalstackDeploymentSteps.length };
     });

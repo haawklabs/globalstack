@@ -44,6 +44,14 @@ test('request paths map to Azure RBAC actions and scopes', () => {
   assert.equal(armRequestAction('DELETE', group).action, 'Microsoft.Resources/subscriptions/resourceGroups/delete');
 });
 
+test('stored procedure authorization preserves a container named providers', () => {
+  const container = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/app/containers/providers`;
+  const collection = `${container}/storedProcedures`, item = `${collection}/readSettings`;
+  const type = 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures';
+  assert.deepEqual(armRequestAction('GET', collection), { scope: container, action: `${type}/read` });
+  assert.deepEqual(armRequestAction('PUT', item), { scope: item, action: `${type}/write` });
+});
+
 test('the delegation condition allows only the listed roles and fails closed on unsupported syntax', () => {
   const write = id => evaluateDelegationCondition(onlyReader, { action: 'Microsoft.Authorization/roleAssignments/write', requested: { roleDefinitionId: role(id) } });
   assert.equal(write(roles.reader), true);

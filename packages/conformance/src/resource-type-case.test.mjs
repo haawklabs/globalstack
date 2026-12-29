@@ -125,6 +125,9 @@ test('a resource named like a type word keeps its name and its place', () => {
     ['Microsoft.DocumentDB', 'databaseAccounts/sqldatabases/SQLDATABASES/db/CONTAINERS/c', 'databaseAccounts/sqldatabases/sqlDatabases/db/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/containers/containers/c', 'databaseAccounts/a/sqlDatabases/containers/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/a/db/containers/a/db/c', 'databaseAccounts/a/sqlDatabases/db/containers/c'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/acct/sqlDatabases/storedProcedures/containers/acct/storedProcedures/items', 'databaseAccounts/acct/sqlDatabases/storedProcedures/containers/acct/storedProcedures/items'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures/readSettings', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures/readSettings'],
     ['Microsoft.Storage', 'storageAccounts/blobservices/blobServices/default/containers/c', 'storageAccounts/blobservices/blobServices/default/containers/c'],
     ['microsoft.web', 'SITES/Sites/SLOTS/Slots', 'sites/Sites/slots/Slots'],
   ];
