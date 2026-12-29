@@ -26,6 +26,7 @@ async function fixture(t) {
     .setIssuedAt(Math.floor(Date.now() / 1000) - 5).setNotBefore(Math.floor(Date.now() / 1000) - 5).setExpirationTime('10m').sign(privateKey);
   const call = async (bearer, method, path, body, version = '2023-05-01') => { const r = await fetch(`http://127.0.0.1:${arm.address().port}${path}?api-version=${version}`,
     { method, body: body && JSON.stringify(body), headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' } });
+    if (method === 'HEAD') return { status: r.status, length: r.headers.get('content-length') };
     return { status: r.status, body: await r.json().catch(() => null) }; };
   const admin = (method, path, body, version) => call(localIdentity.accessToken, method, path, body, version);
   const grant = (principal, roleGuid, extra = {}) => admin('PUT', `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`,
@@ -247,7 +248,7 @@ test('a request whose action is not known is refused to everyone but the owner',
     assert.equal((await f.call(nobody, 'GET', path)).status, 403, path);
     assert.equal((await f.call(reader, 'GET', path)).status, 200, path);
   }
-  for (const provider of ['Microsoft.Storage/checkNameAvailability', 'Microsoft.Web/checkNameAvailability']) {
+  for (const provider of ['Microsoft.Storage/checkNameAvailability', 'Microsoft.Web/checkNameAvailability', 'Microsoft.Devices/checkNameAvailability']) {
     const path = `${subscription}/providers/${provider}`, body = { name: 'authzfree', type: provider.startsWith('Microsoft.Web') ? 'Microsoft.Web/sites' : 'Microsoft.Storage/storageAccounts' };
     assert.equal((await f.call(nobody, 'POST', path, body)).status, 403, path);
     assert.equal((await f.call(reader, 'POST', path, body)).status, 200, path);
@@ -324,4 +325,28 @@ test('listing Service Bus keys needs a role, and the qualified rule name works o
   // No client is known to send the literal form. It names no action, so only the owner may use it.
   assert.equal(armRequestAction('POST', literal), null);
   assert.equal((await f.call(contributor, 'POST', literal, undefined, '2021-11-01')).status, 403);
+});
+
+test('deleted resources and global name checks', async t => {
+  const { admin, store } = await fixture(t);
+  const providers = `/subscriptions/${sub}/providers`;
+  for (const [provider, kind] of [['ApiManagement', 'deletedServices'], ['AppConfiguration', 'deletedConfigurationStores']]) {
+    const result = await admin('GET', `${providers}/Microsoft.${provider}/locations/westus2/${kind}/sample`);
+    assert.equal(result.status, 404);
+    assert.equal(result.body.error.code, 'ResourceNotFound');
+  }
+  const check = name => admin('POST', providers + '/Microsoft.Devices/checkNameAvailability', { name });
+  const head = () => admin('HEAD', '/providers/Microsoft.DocumentDB/databaseAccountNames/sample', undefined, '2024-05-15');
+  assert.equal((await check(1)).status, 400);
+  assert.deepEqual((await check('sample')).body, { nameAvailable: true });
+  assert.deepEqual(await head(), { status: 404, length: '0' });
+  for (const type of ['Microsoft.Devices/IotHubs', 'Microsoft.DocumentDB/databaseAccounts']) {
+    const id = `${group}/providers/${type}/Sample`;
+    store.resources.set(id.toLowerCase(), { type, id, name: 'Sample' });
+  }
+  const taken = await check('sample');
+  assert.equal(taken.body.nameAvailable, false);
+  assert.equal(taken.body.reason, 'AlreadyExists');
+  assert.ok(taken.body.message);
+  assert.deepEqual(await head(), { status: 200, length: '0' });
 });

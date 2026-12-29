@@ -59,7 +59,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 | Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
 |---|---|---|---|---|---|---|---|---|
-| azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/elasticPools<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
+| azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/elasticPools<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications<br>Microsoft.Sql/servers/connectionPolicies | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
 | iot-hub-extension | IoT Core | Azure IoT Hub | Microsoft.Devices/IotHubs | facade-plus-local-runtime | globalstack-iot-hub-device-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 | digital-twins-extension | IoT SiteWise / graph digital twin composition | Azure Digital Twins | Microsoft.DigitalTwins/digitalTwinsInstances | facade-plus-local-runtime | globalstack-digital-twins-graph-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
 | ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
@@ -100,7 +100,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### api-management
 
-- MVP supports route/backend metadata and simple local proxying only.
+- The local proxy supports basic routes and backend metadata. Deleted services are not retained.
 - No complete APIM policy engine, developer portal, product, subscription, or transform parity.
 
 ### identity-rbac
@@ -240,7 +240,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### app-configuration-parameters
 
-- The default process serves App Configuration REST from GlobalStack's own router. Microsoft's emulator is not used.
+- The local router serves App Configuration REST. Deleted stores are not retained.
 - App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.
 - No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.
 
@@ -259,7 +259,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### azure-sql-database
 
 - The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.
-- Elastic pools store capacity settings without enforcing limits.
+- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections.
 - Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.
 - CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.
 

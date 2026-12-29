@@ -232,7 +232,7 @@ export const tier1Capabilities = [
     backingEngines: ['globalstack-http-router'],
     implementedOperations: [
       'ApiManagementService.CreateOrUpdate',
-      'ApiManagementService.Get',
+      'ApiManagementService.Get', 'DeletedServices.Get',
       'ApiManagementService.List',
       'ApiManagementService.Delete',
       'Apis.CreateOrUpdate',
@@ -251,7 +251,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['policy validation', 'product/subscription failures', 'custom domain and certificate errors'],
     knownGaps: [
-      'MVP supports route/backend metadata and simple local proxying only.',
+      'The local proxy supports basic routes and backend metadata. Deleted services are not retained.',
       'No complete APIM policy engine, developer portal, product, subscription, or transform parity.',
     ],
   },
@@ -369,7 +369,7 @@ export const tier1Capabilities = [
     comparisonEmulators: ['cosmos-db-emulator'],
     implementedOperations: [
       'DatabaseAccounts.CreateOrUpdate',
-      'DatabaseAccounts.Get',
+      'DatabaseAccounts.Get', 'DatabaseAccountNames.Head',
       'DatabaseAccounts.List',
       'DatabaseAccounts.Delete',
       'SqlDatabases.CreateOrUpdate',
@@ -1109,7 +1109,7 @@ export const tier2Capabilities = [
     comparisonEmulators: ['app-configuration-emulator'],
     implementedOperations: [
       'ConfigurationStores.CreateOrUpdate',
-      'ConfigurationStores.Get',
+      'ConfigurationStores.Get', 'DeletedConfigurationStores.Get',
       'ConfigurationStores.List',
       'ConfigurationStores.Delete',
       'ConfigurationStoreRoutes.RejectUnsupportedRoutes',
@@ -1120,7 +1120,7 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['feature flag schema', 'label filtering', 'Key Vault reference errors'],
     knownGaps: [
-      "The default process serves App Configuration REST from GlobalStack's own router. Microsoft's emulator is not used.",
+      "The local router serves App Configuration REST. Deleted stores are not retained.",
       'App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.',
       'No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.',
     ],
@@ -1213,7 +1213,7 @@ export const extendedCapabilities = [
     awsAnalogue: 'RDS for SQL Server / Aurora Serverless',
     azureEquivalent: 'Azure SQL Database',
     resourceTypes: ['Microsoft.Sql/servers', 'Microsoft.Sql/servers/databases', 'Microsoft.Sql/servers/elasticPools', 'Microsoft.Sql/servers/firewallRules',
-      'Microsoft.Sql/servers/administrators', 'Microsoft.Sql/servers/azureADOnlyAuthentications'],
+      'Microsoft.Sql/servers/administrators', 'Microsoft.Sql/servers/azureADOnlyAuthentications', 'Microsoft.Sql/servers/connectionPolicies'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['local-sql-server'],
     implementedOperations: [
@@ -1222,6 +1222,7 @@ export const extendedCapabilities = [
       'ElasticPools.CreateOrUpdate', 'ElasticPools.Get', 'ElasticPools.List', 'ElasticPools.Delete',
       'FirewallRules.CreateOrUpdate', 'FirewallRules.Get', 'FirewallRules.Delete',
       'ServerAzureADAdministrators.CreateOrUpdate', 'ServerAzureADOnlyAuthentications.CreateOrUpdate',
+      'ConnectionPolicies.Get', 'ConnectionPolicies.CreateOrUpdate',
       'Tds.EntraAccessTokenLogin',
     ],
     contractTested: false,
@@ -1229,7 +1230,7 @@ export const extendedCapabilities = [
     realAzureCaptureRequired: ['TDS login error states', 'serverless auto-pause and resume', 'ARM validation errors'],
     knownGaps: [
       'The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.',
-      'Elastic pools store capacity settings without enforcing limits.',
+      'Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections.',
       'Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.',
       'CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.',
     ],
@@ -1244,6 +1245,7 @@ export const extendedCapabilities = [
     backingEngines: ['globalstack-iot-hub-device-runtime'],
     implementedOperations: [
       'IotHubs.CreateOrUpdate',
+      'IotHubs.CheckNameAvailability',
       'IotHubs.Get',
       'IotHubs.List',
       'IotHubs.Delete',

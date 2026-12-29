@@ -19,7 +19,7 @@ export async function workloadIdentityFixture(t, { group = 'g', workloads = ['wo
   async function arm(method, id, body, version = '2023-12-01') {
     const response = await fetch(`http://127.0.0.1:${armPort}${id}?api-version=${version}`, { method,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
-      ...(body ? { body: JSON.stringify(body) } : {}) });
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }

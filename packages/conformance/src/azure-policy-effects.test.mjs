@@ -98,6 +98,23 @@ test('DoNotEnforce, notScopes and exemptions stop a deny', async t => {
   assert.ok((await f.call('PUT', identityPath(f.group('policy-rg'), 'east'), { location: 'eastus' }, identityApi)).status < 300, 'DoNotEnforce does not deny');
 });
 
+test('SQL connection policies keep tags added by modify', async t => {
+  const f = await policyFixture(t);
+  const server = `${f.group('policy-rg')}/providers/Microsoft.Sql/servers/sql1`;
+  const path = server + '/connectionPolicies/default';
+  const api = '2023-08-01';
+  assert.equal((await f.call('PUT', server, { location: 'westus2', properties: {} }, api)).status, 201);
+  assert.equal((await f.definition('tag', { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.Sql/servers/connectionPolicies' },
+    then: { effect: 'modify', details: { roleDefinitionIds: [contributor], operations: [
+      { operation: 'add', field: "tags['env']", value: 'dev' },
+    ] } },
+  } })).status, 201);
+  assert.equal((await f.assign(subscriptionScope, 'tag', { policyDefinitionId: definitionId('tag') }, managedIdentity)).status, 201);
+  assert.equal((await f.call('PUT', path, { properties: { connectionType: 'Default' } }, api)).status, 200);
+  assert.deepEqual((await f.call('GET', path, undefined, api)).body.tags, { env: 'dev' });
+});
+
 test('modify adds, replaces and removes tags and aliases before the write', async t => {
   const f = await policyFixture(t);
   assert.equal((await f.definition('tags-and-tls', { mode: 'Indexed', parameters: { tagValue: { type: 'String' } },
