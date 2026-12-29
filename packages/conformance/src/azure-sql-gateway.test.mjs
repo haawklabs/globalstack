@@ -394,3 +394,58 @@ test('server audit settings store separate records and omit the storage key', as
     for (const key of ['audit', 'full']) assert.deepEqual(result.body.properties.outputs[key].value, { ...saved.body.properties, retentionDays: 0 });
   }
 });
+
+test('SQL virtual network rules check the subnet only on write', async () => {
+  const call = createReplayTransport(), group = `/subscriptions/${subscription}/resourceGroups/g`;
+  const server = group + '/providers/Microsoft.Sql/servers/sql1', collection = server + '/virtualNetworkRules';
+  const apiVersion = '2023-08-01', version = '?api-version=' + apiVersion, arm = '?api-version=2022-09-01';
+  const id = collection + '/app' + version, location = 'eastus';
+  const network = group + '/providers/Microsoft.Network/virtualNetworks/net', subnet = network + '/subnets/app';
+  const put = properties => call('PUT', id, { properties });
+  const rule = { virtualNetworkSubnetId: subnet };
+  await call('PUT', group + arm, { location });
+  assert.equal((await put(rule)).status, 404);
+  await call('PUT', server + version, { location, properties: {} });
+  assert.equal((await put({ ...rule, ignoreMissingVnetServiceEndpoint: true })).status, 400);
+  assert.equal((await call('GET', id)).status, 404);
+
+  const properties = { addressPrefix: '10.0.0.0/24', serviceEndpoints: [{ service: 'Microsoft.Sql' }] };
+  const net = { type: 'Microsoft.Network/virtualNetworks', name: 'net', location, apiVersion: '2023-09-01',
+    properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [{ name: 'app', properties }] } };
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0', resources: [{ type: 'Microsoft.Sql/servers/virtualNetworkRules', name: 'sql1/app',
+      apiVersion, dependsOn: [network], properties: rule }, net] };
+  const deploy = () => call('PUT', group + '/providers/Microsoft.Resources/deployments/net' + arm,
+    { properties: { mode: 'Incremental', template } });
+  await deploy();
+  const saved = (await call('GET', id)).body;
+  assert.deepEqual(saved.properties, { ...rule, ignoreMissingVnetServiceEndpoint: false, state: 'Ready', provisioningState: 'Succeeded' });
+  assert.deepEqual((await call('GET', collection + version)).body.value, [saved]);
+  properties.serviceEndpoints = [];
+  assert.equal((await deploy()).body.properties.error.details[0].code, 'VirtualNetworkRuleBadRequest');
+  const rejected = await put(rule);
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.body.error.code, 'VirtualNetworkRuleBadRequest');
+  assert.deepEqual((await call('GET', id)).body, saved);
+  const bypass = { ...rule, ignoreMissingVnetServiceEndpoint: true };
+  assert.equal((await put(bypass)).status, 200);
+  const before = (await call('GET', id)).body;
+  for (const serviceEndpoints of [{ service: 'Microsoft.Sql' }, [{ service: ['Microsoft.Sql'] }], [{ service: { toString: null } }], [null]]) {
+    assert.equal((await call('PUT', subnet + '?api-version=' + net.apiVersion, { properties: { ...properties, serviceEndpoints } })).status, 200);
+    const update = await put(rule);
+    assert.deepEqual([update.status, update.body.error.code], [400, 'VirtualNetworkRuleBadRequest']);
+    assert.deepEqual((await call('GET', id)).body, before);
+  }
+  assert.equal((await call('PUT', id, { properties: bypass, extra: true })).status, 400);
+  for (const bad of [{ virtualNetworkSubnetId: undefined }, { virtualNetworkSubnetId: 1 }, { virtualNetworkSubnetId: network },
+    { ignoreMissingVnetServiceEndpoint: 'true' }, { extra: true }]) {
+    assert.equal((await put({ ...bypass, ...bad })).status, 400);
+  }
+  assert.deepEqual((await call('GET', id)).body.properties, { ...bypass, state: 'Ready', provisioningState: 'Succeeded' });
+  assert.equal((await call('DELETE', id)).status, 200);
+  assert.equal((await call('DELETE', id)).status, 204);
+  assert.equal((await put(bypass)).status, 201);
+  await call('DELETE', server + version);
+  await call('PUT', server + version, { location, properties: {} });
+  assert.equal((await call('GET', id)).status, 404);
+});

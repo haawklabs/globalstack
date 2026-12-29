@@ -20,6 +20,15 @@ export function validAudit(type, name, body, defer) {
       Object.hasOwn(checks, key) && (defer?.(values[key]) || checks[key](values[key])))));
 }
 
+export function validVirtualNetworkRule(body, defer) {
+  const values = body?.properties;
+  if (Object.keys(body ?? {}).some(key => key !== 'properties')) return false;
+  if (defer?.(values)) return true;
+  const { virtualNetworkSubnetId: id, ignoreMissingVnetServiceEndpoint: ignore = false } = values ?? {};
+  return text(id) && (flag(ignore) || defer?.(ignore))
+    && Object.keys(values).every(key => key === 'virtualNetworkSubnetId' || key === 'ignoreMissingVnetServiceEndpoint');
+}
+
 export const databaseSettings = {
   transparentDataEncryption: { name: 'current', defaults: { state: 'Enabled' }, checks: { state } },
   backupShortTermRetentionPolicies: {

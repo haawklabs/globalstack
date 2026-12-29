@@ -1,4 +1,4 @@
-import { serverAudit, validAudit, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
+import { serverAudit, validAudit, validVirtualNetworkRule, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
@@ -530,6 +530,9 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (type === 'Microsoft.Sql/servers/virtualNetworkRules' && !validVirtualNetworkRule(operation.body, expression)) {
+          return providerFailure({ code: 'BadRequest', message: 'Invalid virtual network rule properties.' });
+        }
         if (serverAudit[type] && !validAudit(type, route.typePath.split('/').at(-1), operation.body, expression)) {
           return providerFailure({ code: 'BadRequest', message: 'Invalid server audit setting name or properties.' });
         }
