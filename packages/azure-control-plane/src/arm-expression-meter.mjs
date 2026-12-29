@@ -1,3 +1,4 @@
+import { withoutClusterCredentials } from './arm-response.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { arrayIndex, indexSlots, maxJsonIndexSlots } from '../../core/src/json-limits.mjs';
 
@@ -330,7 +331,7 @@ export function rememberingLookup(lookup) {
         step(size.values / 2);
         addWork(size);
       }
-      read.set(id, resource);
+      read.set(id, resource && withoutClusterCredentials(resource));
     }
     step(4);
     return read.get(id);

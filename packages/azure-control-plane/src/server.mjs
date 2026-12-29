@@ -24,7 +24,7 @@ import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpoi
 import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
-import { createArmResponseReplacer, resourceResponse } from './arm-response.mjs';
+import { createArmResponseReplacer, resourceResponse, withoutClusterCredentials } from './arm-response.mjs';
 import { recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
@@ -585,18 +585,6 @@ export function createArmRequestHandler({
       disableLocalAuth: value => typeof value === 'boolean',
     } },
   };
-  function withoutClusterCredentials({ properties }) {
-    const credentials = { serviceprincipalprofile: ['secret'], windowsprofile: ['adminpassword'], aadprofile: ['serverappsecret'] };
-    for (const [name, profile] of Object.entries(properties)) {
-      for (const [key, value] of Object.entries(profile ?? {})) {
-        if (credentials[name.toLowerCase()]?.includes(key.toLowerCase())) delete profile[key];
-        if (name.toLowerCase() === 'httpproxyconfig' && /^https?proxy$/i.test(key) && typeof value === 'string') {
-          profile[key] = value.replace(/^(\s*(?:(?:[a-z][a-z0-9+.-]*:)?\/\/)?)[^/?#]*@/i, '$1');
-        }
-      }
-    }
-  }
-
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
     const entry = patchableAccounts[resourceType];
     const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = entry;
@@ -620,8 +608,6 @@ export function createArmRequestHandler({
       return gap(fields && !entry.keys ? `Local ${label} PATCH supports only tags and properties.`
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
-    // Policy evaluation shows the values it reads.
-    if (cluster) withoutClusterCredentials(existing);
     if (fields && body.properties !== undefined && !plain(body.properties)) return gap('PATCH properties must be an object.');
     const postgres = resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers';
     const allowLogin = (postgres && !existing.properties.administratorLogin)
@@ -673,7 +659,6 @@ export function createArmRequestHandler({
     } });
     if (result.status >= 400) return result;
     const updated = store.getResource(providerRoute);
-    if (cluster) withoutClusterCredentials(updated);
     if (resourceType === 'Microsoft.Cache/redis') {
       const config = updated.properties.redisConfiguration;
       for (const key of Object.keys(config ?? {})) if (/storage-connection-string/i.test(key)) delete config[key];
@@ -845,6 +830,7 @@ export function createArmRequestHandler({
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
     const clusterTags = policyBase && resourceType === 'Microsoft.ContainerService/managedClusters';
     if (clusterTags) {
+      write.body = withoutClusterCredentials({ ...write.body, type: resourceType });
       const preview = policyGate({ ...write, apiVersion, dryRun: true });
       // The real evaluation records a denial.
       if (preview.error && preview.error.status !== 403) return preview.error;
