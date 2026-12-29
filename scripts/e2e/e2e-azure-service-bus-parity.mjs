@@ -523,9 +523,10 @@ async function runControlPlaneMatrix() {
 
     await record('queue create succeeds', async () => {
       const result = await httpJson(port, 'PUT', providerPath(resourceGroup, 'Microsoft.ServiceBus', queuePath), {
-        properties: { maxDeliveryCount: 3 },
+        properties: { status: null, maxDeliveryCount: 3 },
       });
       assert.equal(result.status, 200);
+      assert.equal(result.body.properties.status, 'Active');
       assert.equal(result.body.globalstack.capabilityId, 'queue-storage');
       return { status: result.status, resourceId: result.body.id };
     });

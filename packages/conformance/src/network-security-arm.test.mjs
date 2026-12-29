@@ -414,7 +414,7 @@ test('IPv4 subnet writes require an aligned block of at least eight addresses', 
   assert.equal((await call('PUT', child, { properties: { addressPrefix: '10.42.4.8/29' } }, '2023-09-01')).status, 201);
 });
 
-test('security rules omit empty prefixes supplied alongside lists', async () => {
+test('security rules omit empty prefixes and port ranges supplied alongside lists', async () => {
   const call = createReplayTransport(), location = captures.location;
   const nsg = network + '/networkSecurityGroups/db', version = '?api-version=' + captures.apiVersion;
   await call('PUT', group + '?api-version=2022-09-01', { location });
@@ -435,6 +435,17 @@ test('security rules omit empty prefixes supplied alongside lists', async () => 
   properties.sourceAddressPrefix = '*';
   assert.equal((await call('PUT', path, { name, properties })).status, 501);
   assert.deepEqual((await call('GET', path)).body, before);
+  Object.assign(properties, { sourceAddressPrefix: '', sourcePortRange: '', sourcePortRanges: ['1234'],
+    destinationPortRange: '', destinationPortRanges: ['6380', '6379'] });
+  assert.equal((await call('PUT', path, { name, properties })).status, 200);
+  const saved = (await call('GET', path)).body;
+  for (const side of ['source', 'destination']) {
+    assert.equal(saved.properties[side + 'PortRange'], undefined);
+    assert.deepEqual(saved.properties[side + 'PortRanges'], properties[side + 'PortRanges']);
+  }
+  delete properties.destinationPortRanges;
+  assert.equal((await call('PUT', path, { name, properties })).status, 400);
+  assert.deepEqual((await call('GET', path)).body, saved);
 });
 
 test('a rule can use a group opposite a prefix in either direction', async () => {

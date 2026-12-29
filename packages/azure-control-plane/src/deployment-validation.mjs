@@ -1,3 +1,4 @@
+import { databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
 import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
@@ -289,6 +290,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
 
 const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(key => keys.includes(key));
+const expression = value => typeof value === 'string' && /^\s*\[.*\]\s*$/s.test(value);
 // Deployment expansion keeps reference() expressions as text, which cannot be
 // told apart from an escaped literal such as '[[reference(x)]'. Fields that may
 // hold a reference are therefore checked here, where it is an opaque value, and
@@ -524,6 +526,12 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const setting = databaseSetting(route);
+        if (setting && (!validDatabaseSettingName(setting, route.typePath.split('/').at(-1))
+          || !onlyKeys(operation.body, ['properties'])
+          || !databaseSettingProperties(setting, 'PUT', operation.body.properties, undefined, expression))) {
+          return providerFailure({ code: 'BadRequest', message: 'Invalid database setting name or properties.' });
+        }
         const zoneError = computeZoneError(type, operation.apiVersion, location, operation.zones);
         if (zoneError) return providerFailure(zoneError);
         if (type.toLowerCase() === 'microsoft.authorization/locks') {

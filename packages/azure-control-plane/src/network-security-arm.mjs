@@ -145,8 +145,8 @@ function ruleError(ruleId, properties) {
       if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) {
         return gap(`${side}${kind} lists must be arrays of strings.`);
       }
-      if (kind === 'AddressPrefix' && single === '' && (given(list) || given(properties[`${side}ApplicationSecurityGroups`]))) {
-        delete properties[`${side}AddressPrefix`];
+      if (single === '' && (given(list) || kind === 'AddressPrefix' && given(properties[`${side}ApplicationSecurityGroups`]))) {
+        delete properties[`${side}${kind}`];
         continue;
       }
       if (!given(single) || !given(list)) continue;

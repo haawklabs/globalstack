@@ -842,12 +842,17 @@ export class ResourceStore {
         body.properties = { ...body.properties, reserved: false };
       }
     }
+    if (['Microsoft.ServiceBus/namespaces/queues', 'Microsoft.ServiceBus/namespaces/topics',
+      'Microsoft.ServiceBus/namespaces/topics/subscriptions'].includes(type)) {
+      const properties = Object.fromEntries(Object.entries(body.properties ?? {}).filter(([, value]) => value !== null));
+      body = { ...body, properties: { status: existing?.properties.status ?? 'Active', ...properties } };
+    }
     if (type === 'Microsoft.ServiceBus/namespaces/queues' && !existing) {
       const namespace = this.resources.get(key.slice(0, key.lastIndexOf('/queues/')));
       if (String(namespace?.sku?.name ?? namespace?.sku?.tier).toLowerCase() === 'basic') {
         body = { ...body, properties: {
           maxDeliveryCount: 10, maxSizeInMegabytes: 1024, lockDuration: 'PT1M', defaultMessageTimeToLive: 'P14D',
-          deadLetteringOnMessageExpiration: false, requiresSession: false, enablePartitioning: false, status: 'Active',
+          deadLetteringOnMessageExpiration: false, requiresSession: false, enablePartitioning: false,
           ...body.properties,
         } };
       }

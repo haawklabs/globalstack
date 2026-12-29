@@ -22,13 +22,29 @@ export const databaseSettings = {
   },
 };
 
-export function databaseSettingProperties(setting, method, sent, stored) {
+export function databaseSetting(route) {
+  if (route.providerNamespace !== 'Microsoft.Sql') return;
+  const [servers, , databases, , setting, , extra] = route.typePath.split('/');
+  if (servers === 'servers' && databases === 'databases' && !extra && Object.hasOwn(databaseSettings, setting)) return setting;
+}
+
+export function validDatabaseSettingName(setting, name) {
+  return name.toLowerCase() === databaseSettings[setting].name.toLowerCase();
+}
+
+export function normalizedSettingProperties(setting, sent) {
+  // Policies read a field in any case, so the key is dropped in any case.
+  return Object.fromEntries(Object.entries(sent ?? {})
+    .filter(([key]) => setting !== 'securityAlertPolicies' || key.toLowerCase() !== 'storageaccountaccesskey'));
+}
+
+export function databaseSettingProperties(setting, method, sent, stored, defer) {
   const { defaults, checks } = databaseSettings[setting];
   if (method === 'GET') return stored ?? defaults;
+  if (defer?.(sent)) return sent;
   if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return null;
-  const properties = { ...sent };
-  if (setting === 'securityAlertPolicies') delete properties.storageAccountAccessKey;
+  const properties = normalizedSettingProperties(setting, sent);
   const keys = Object.keys(properties);
-  if (!keys.length || !keys.every(key => Object.hasOwn(checks, key) && checks[key](properties[key]))) return null;
+  if (!keys.length || !keys.every(key => Object.hasOwn(checks, key) && (defer?.(properties[key]) || checks[key](properties[key])))) return null;
   return method === 'PATCH' ? { ...(stored ?? defaults), ...properties } : properties;
 }

@@ -253,7 +253,6 @@ test('denied SQL setting writes preserve stored properties', async t => {
   const geo = db + '/geoBackupPolicies/Default';
   const short = db + '/backupShortTermRetentionPolicies/default';
   assert.equal((await sql('PUT', geo, { state: 'Disabled' })).status, 200);
-  assert.equal((await sql('PUT', short, { retentionDays: 14 })).status, 200);
   const type = 'Microsoft.Sql/servers/databases/geoBackupPolicies';
   assert.equal((await f.definition('remove-state', { mode: 'All', policyRule: {
     if: { field: 'type', equals: type }, then: { effect: 'modify', details: {
@@ -265,6 +264,33 @@ test('denied SQL setting writes preserve stored properties', async t => {
   assert.equal((await sql('PUT', geo, { state: 'Enabled' })).status, 400);
   assert.deepEqual((await sql('GET', geo)).body.properties, { state: 'Disabled' });
   assert.ok((await f.call('DELETE', removal.body.id)).status < 300);
+  const alerts = 'Microsoft.Sql/servers/databases/securityAlertPolicies';
+  assert.equal((await f.definition('missing-key', { mode: 'All', policyRule: {
+    if: { allOf: [{ field: 'type', equals: alerts }, { field: alerts + '/storageAccountAccessKey', exists: 'false' },
+      { field: alerts + '/retentionDays', equals: 7 }] },
+    then: { effect: 'deny' },
+  } })).status, 201);
+  assert.equal((await f.assign(group, 'missing-key', { policyDefinitionId: definitionId('missing-key') })).status, 201);
+  const alert = { type: alerts, name: 'sql1/orders/default', apiVersion: '2023-08-01', properties: {
+    state: 'Enabled', StorageAccountAccessKey: 'ignored-key', retentionDays: `[reference('${short}', '2023-08-01').retentionDays]`,
+  } };
+  const deploy = resources => f.call('PUT', group + '/providers/Microsoft.Resources/deployments/alerts', {
+    properties: { mode: 'Incremental', template: { resources } },
+  }, '2022-09-01');
+  const denied = await deploy([
+    { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: identityApi, name: 'first', location: 'westus2' },
+    { ...alert, properties: { ...alert.properties, retentionDays: 7 } },
+  ]);
+  assert.equal(denied.body.error.code, 'InvalidTemplateDeployment');
+  assert.equal(denied.body.error.details[0].code, 'RequestDisallowedByPolicy');
+  assert.doesNotMatch(JSON.stringify(denied.body.error), /ignored-key/);
+  assert.equal((await f.call('GET', identityPath(group, 'first'), undefined, identityApi)).status, 404);
+  const applied = await deploy([
+    { type: 'Microsoft.Sql/servers/databases/backupShortTermRetentionPolicies', name: alert.name, apiVersion: alert.apiVersion, properties: { retentionDays: 14 } },
+    { ...alert, dependsOn: [short] },
+  ]);
+  assert.equal(applied.body.properties.provisioningState, 'Succeeded');
+  assert.equal((await sql('GET', db + '/securityAlertPolicies/default')).body.properties.retentionDays, 14);
   assert.equal((await f.definition('deny-sql', { mode: 'All', policyRule: {
     if: { field: 'type', like: 'Microsoft.Sql/servers/*' }, then: { effect: 'deny' },
   } })).status, 201);
