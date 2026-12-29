@@ -4,7 +4,7 @@ import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
 // Service Bus and Cosmos DB account shapes were captured from Azure on 2026-12-09.
-// Stored procedure assertions describe local expectations only.
+// SQL script assertions describe local expectations only.
 // Event Hubs shapes follow the published REST reference; they are not captured yet.
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/messaging-check`;
@@ -115,6 +115,31 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
   assert.equal((await call('PUT', database, { properties: { resource: { id: 'appdb' }, options: {} } }, v)).status, 200);
   const putContainer = (path, id) => call('PUT', path, { properties: { resource: { id, partitionKey: { paths: ['/tenantId'], kind: 'Hash' } }, options: {} } }, v);
   assert.equal((await putContainer(container, 'storedProcedures')).status, 200);
+  const children = ['userDefinedFunctions', 'triggers'];
+  for (const child of children) {
+    const list = `${container}/${child}`, item = `${list}/readSettings`;
+    const write = resource => call('PUT', item, { properties: { resource }, options: {} }, v);
+    const record = { id: 'readSettings', body: 'function ...' };
+    if (child === 'triggers') {
+      for (const triggerOperation of ['All', 'Create', 'Update', 'Delete', 'Replace']) {
+        Object.assign(record, { triggerType: triggerOperation === 'All' ? 'Pre' : 'Post', triggerOperation });
+        assert.equal((await write(record)).status, 200);
+        assert.deepEqual((await call('GET', item, undefined, v)).body.properties.resource, record);
+      }
+      for (const invalid of [{ triggerType: undefined }, { triggerOperation: undefined }, { triggerType: 'pre' }, { triggerOperation: 'Read' }]) {
+        assert.equal((await write({ ...record, body: 'changed', ...invalid })).status, 400);
+      }
+    } else assert.equal((await write(record)).status, 200);
+    assert.equal((await write({ ...record, body: '' })).status, 400);
+    assert.equal((await write({ ...record, id: 'other' })).status, 400);
+    for (const method of ['PUT', 'PATCH', 'DELETE']) assert.equal((await call(method, list, {}, v)).status, 405);
+    const saved = (await call('GET', item, undefined, v)).body;
+    assert.deepEqual(saved.properties.resource, record);
+    assert.deepEqual((await call('GET', list, undefined, v)).body.value, [saved]);
+    assert.equal((await call('DELETE', item, undefined, v)).status, 204);
+    assert.equal((await call('GET', item, undefined, v)).status, 404);
+    assert.equal((await write(record)).status, 200);
+  }
   const procedures = `${container}/storedProcedures`, procedure = `${procedures}/readSettings`;
   const put = (body, id = 'readSettings', path = procedure) => call('PUT', path, { properties: { resource: { id, body }, options: {} } }, v);
   const script = '  function readSettings() { return 1; }\n';
@@ -182,5 +207,6 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
     assert.equal(removed.body, null);
   }
   assert.equal((await call('GET', procedure, undefined, v)).status, 404);
+  for (const child of children) assert.equal((await call('GET', `${container}/${child}/readSettings`, undefined, v)).status, 404);
   assert.equal((await call('GET', account, undefined, v)).status, 404);
 });

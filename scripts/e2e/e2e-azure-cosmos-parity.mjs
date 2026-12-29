@@ -256,12 +256,12 @@ function deploymentBody({ accountName, databaseName, containerName, storageName,
             name: `${accountName}/${databaseName}/${containerName}`,
             properties: containerBody(containerName).properties,
           },
-          {
-            type: 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
+          ...['storedProcedures', 'userDefinedFunctions', 'triggers'].map(child => ({
+            type: `Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/${child}`,
             apiVersion: '2024-05-15',
             name: `${accountName}/${databaseName}/${containerName}/readSettings`,
-            properties: { resource: { id: 'readSettings', body: 'function ...' }, options: {} },
-          },
+            properties: { resource: { id: 'readSettings', body: 'function ...', ...(child === 'triggers' ? { triggerType: 'Pre', triggerOperation: 'All' } : {}) }, options: {} },
+          })),
           {
             type: 'Microsoft.Storage/storageAccounts',
             apiVersion: '2023-01-01',
@@ -876,8 +876,8 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('unsupported trigger route fails closed', async () => {
-      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.DocumentDB', `databaseAccounts/${accountName}/sqlDatabases/${databaseName}/containers/${containerName}/triggers/trigger`, '2024-05-15'), { properties: { resource: { id: 'trigger' } } });
+    await record('unsupported client encryption key route fails closed', async () => {
+      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.DocumentDB', `databaseAccounts/${accountName}/sqlDatabases/${databaseName}/clientEncryptionKeys/key1`, '2024-05-15'), { properties: { resource: { id: 'key1' } } });
       assert.equal(result.status, 501);
       assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
       return { status: result.status, errorCode: errorCode(result) };
@@ -907,7 +907,9 @@ async function runControlPlaneMatrix() {
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/databaseAccounts/${deploymentAccount}`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/sqlDatabases/${deploymentDatabase}`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.endsWith(`/containers/${deploymentContainer}`)));
-      assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.endsWith(`/containers/${deploymentContainer}/storedProcedures/readSettings`)));
+      for (const child of ['storedProcedures', 'userDefinedFunctions', 'triggers']) {
+        assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.endsWith(`/containers/${deploymentContainer}/${child}/readSettings`)));
+      }
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/tableServices/default/tables/${deploymentTable}`)));
       return { status: result.status, stepCount: result.body.properties.globalstackDeploymentSteps.length };
     });

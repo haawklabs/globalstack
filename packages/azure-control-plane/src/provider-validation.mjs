@@ -2160,13 +2160,18 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
     }
   }
 
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures') {
+  if (/^Microsoft\.DocumentDB\/databaseAccounts\/sqlDatabases\/containers\/(storedProcedures|userDefinedFunctions|triggers)$/.test(resourceType)) {
+    const label = resourceType.endsWith('/storedProcedures') ? 'Stored procedure' : 'Script';
     const resource = body.properties?.resource;
     if (resource?.id !== providerRoute?.typePath?.split('/').at(-1)) {
-      return envelopedError(400, 'BadRequest', 'Stored procedure properties.resource.id must match the resource name.');
+      return envelopedError(400, 'BadRequest', `${label} properties.resource.id must match the resource name.`);
     }
     if (typeof resource?.body !== 'string' || resource.body.length === 0) {
-      return envelopedError(400, 'BadRequest', 'Stored procedure properties.resource.body must be a nonempty string.');
+      return envelopedError(400, 'BadRequest', `${label} properties.resource.body must be a nonempty string.`);
+    }
+    if (resourceType.endsWith('/triggers') && (!['Pre', 'Post'].includes(resource.triggerType)
+        || !['All', 'Create', 'Update', 'Delete', 'Replace'].includes(resource.triggerOperation))) {
+      return envelopedError(400, 'BadRequest', 'Invalid properties.resource.triggerType or triggerOperation.');
     }
   }
 
