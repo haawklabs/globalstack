@@ -190,3 +190,17 @@ test('only the default connection policy is stored with the server', async t => 
   await f.putServer({});
   assert.equal((await get()).body.properties.connectionType, 'Default');
 });
+
+test('SQL assessment state defaults to Disabled and resets on delete', async t => {
+  const f = await armFixture(t);
+  const call = (method, state) => f.arm(method, f.serverId + '/sqlVulnerabilityAssessments/default',
+    state && { properties: { state } }, '2023-08-01');
+  assert.equal((await call('GET')).status, 404);
+  await f.putServer({});
+  assert.equal((await call('GET')).body.properties.state, 'Disabled');
+  for (const state of ['Disabled', 'Enabled']) assert.equal((await call('PUT', state)).status, 200);
+  assert.equal((await call('PUT', 'Other')).status, 400);
+  assert.equal((await call('GET')).body.properties.state, 'Enabled');
+  assert.equal((await call('DELETE')).status, 200);
+  assert.equal((await call('GET')).body.properties.state, 'Disabled');
+});

@@ -681,7 +681,7 @@ async function runControlPlaneAndDataPlaneMatrix() {
 
       await record('topic delete succeeds', async () => {
         const result = await httpJson(armPort, 'DELETE', providerPath(resourceGroup, 'Microsoft.EventGrid', topicPath));
-        assert.equal(result.status, 200);
+        assert.equal(result.status, 202);
         router.unregisterTopic(topic);
         return { status: result.status };
       });

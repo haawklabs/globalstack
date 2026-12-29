@@ -334,6 +334,7 @@ export async function handleDataFactoryRequest({ method, providerRoute, url, rea
 
   if (!store.getResource(factoryRoute)) return factoryMissing();
   const third = lower(parts[2]);
+  if (method === 'GET' && parts.length === 3 && third === 'managedvirtualnetworks') return { status: 200, body: { value: [] } };
 
   if (parts.length === 3 && ['querypipelineruns', 'querytriggerruns'].includes(third)) {
     if (method !== 'POST') return gap(`${method} is not supported on ${parts[2]}.`);

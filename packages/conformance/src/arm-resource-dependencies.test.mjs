@@ -331,6 +331,21 @@ test('serial resource copies require a positive integer when batchSize is suppli
   for (const name of template.variables.databaseNames) assert.equal((await read(name)).status, 200);
 });
 
+test('a Basic database accepts an empty pool ID', async () => {
+  const send = createReplayTransport(), location = 'northeurope', version = '?api-version=2023-08-01-preview';
+  const server = group + '/providers/Microsoft.Sql/servers/sw-sql-q7sql';
+  await send('PUT', group + '?api-version=2021-04-01', { location });
+  await send('PUT', server + version, { location, properties: {} });
+  const result = await send('PUT', server + '/databases/sw-db-q7sql' + version, { location, properties: {
+    autoPauseDelay: 0, collation: '', createMode: 'Default', elasticPoolId: '', encryptionProtectorAutoRotation: false,
+    highAvailabilityReplicaCount: 0, isLedgerOn: false, licenseType: '',
+    maintenanceConfigurationId: '/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Maintenance/publicMaintenanceConfigurations/SQL_Default',
+    minCapacity: 0, readScale: 'Disabled', requestedBackupStorageRedundancy: 'Geo', sampleName: '', secondaryType: '', zoneRedundant: false,
+  }, sku: { name: 'Basic' }, tags: {} });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.properties.elasticPoolId, null);
+});
+
 test('database copies share a pool on their server and keep it in use', async () => {
   const send = createReplayTransport(), location = 'northeurope', apiVersion = '2023-08-01';
   await send('PUT', group + '?api-version=2021-04-01', { location });

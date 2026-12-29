@@ -93,6 +93,9 @@ test('opt-in authorization keeps the local token as Owner and evaluates other ca
 
   assert.ok((await f.grant(principal, roles.reader)).status < 300);
   assert.equal((await f.call(caller, 'GET', account)).status, 200, 'Reader reads');
+  for (const path of ['Microsoft.Cache/redis/r/listKeys', 'Microsoft.AppConfiguration/configurationStores/s/listKeys', 'Microsoft.Devices/IotHubs/h/listkeys']) {
+    assert.equal((await f.call(caller, 'POST', group + '/providers/' + path)).status, 403);
+  }
   for (const type of ['containerApps', 'jobs']) {
     assert.equal((await f.call(caller, 'POST', `${group}/providers/Microsoft.App/${type}/worker/listSecrets`, undefined, '2025-01-01')).status, 403);
   }

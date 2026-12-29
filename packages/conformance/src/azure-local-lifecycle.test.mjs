@@ -512,6 +512,11 @@ test('endpoint, topic and vault PATCH replace tags and retain omitted properties
     const stored = (await call('GET', path)).body;
     assert.deepEqual(stored.tags, tags);
     assert.deepEqual(stored.properties, updated.body.properties);
+    if (initial.inputSchema) {
+      const deleted = await call('DELETE', path);
+      assert.equal(deleted.status, 202);
+      assert.equal(deleted.body, null);
+    }
   }
 });
 
@@ -1523,5 +1528,178 @@ test('resource reads omit inactive MySQL identities and supply workflow paramete
       { state: 'Updating', until: Date.now() + 60000 });
     const held = await call('GET', cache.id + '?api-version=2024-10-01');
     assert.equal(held.body.properties.resourceState, 'Updating');
+  }
+});
+
+test('service keys survive a saved state and stay out of resource reads', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  const group = subscriptionPath + '/resourceGroups/keys', location = 'eastus';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const policy = { keyName: 'custom', primaryKey: 'YWJj', secondaryKey: 'ZGVm', rights: 'DeviceConnect' };
+  for (const [type, api, body] of [
+    ['Microsoft.Cache/redis/keycache', '2023-08-01', { properties: { sku: { name: 'Basic', family: 'C', capacity: 0 } } }],
+    ['Microsoft.AppConfiguration/configurationStores/keystore', '2023-03-01', { sku: { name: 'Standard' }, properties: {} }],
+    ['Microsoft.Devices/IotHubs/keyhub', '2021-07-02', { sku: { name: 'S1', capacity: 1 }, properties: {} }],
+  ]) {
+    const path = group + '/providers/' + type, version = '?api-version=' + api;
+    const action = path + (type.includes('IotHubs') ? '/listkeys' : '/listKeys') + version;
+    assert.equal((await call('POST', action)).status, 404);
+    assert.ok((await call('PUT', path + version, { location, ...body })).status < 300);
+    const keys = (await call('POST', action)).body;
+    assert.deepEqual((await call('POST', action)).body, keys);
+    const restored = new ResourceStore();
+    restoreState(restored, JSON.stringify(serializeState(store)));
+    assert.deepEqual((await createReplayTransport({ store: restored })('POST', action)).body, keys);
+    if (type.includes('configurationStores')) {
+      const replicas = path + '/replicas';
+      assert.equal((await call('GET', replicas.replace('keystore', 'missing') + version)).status, 404);
+      assert.equal((await call('PUT', replicas + '/west' + version, { location })).status, 501);
+      assert.deepEqual((await call('GET', replicas + version)).body, { value: [] });
+      assert.deepEqual(keys.value.map(k => [k.name, k.readOnly]), [['Primary', false], ['Secondary', false], ['Primary', true], ['Secondary', true]]);
+      for (const k of keys.value) {
+        assert.ok(k.id && k.value && Date.parse(k.lastModified));
+        assert.equal(k.connectionString, `Endpoint=https://keystore.azconfig.io;Id=${k.id};Secret=${k.value}`);
+      }
+    } else {
+      for (const k of keys.value ?? [keys]) assert.ok(k.primaryKey && k.secondaryKey && k.primaryKey !== k.secondaryKey);
+    }
+    if (type.includes('IotHubs')) {
+      assert.deepEqual(keys.value.map(k => k.keyName).sort(), ['device', 'iothubowner', 'registryRead', 'registryReadWrite', 'service']);
+      const put = authorizationPolicies => call('PUT', path + version, { location, ...body, properties: { authorizationPolicies } });
+      await put([policy]);
+      assert.ok(!JSON.stringify((await call('GET', path + version)).body).includes(policy.primaryKey));
+      assert.equal((await put([null])).status, 400);
+      assert.deepEqual((await call('POST', action)).body.value, [policy]);
+      const custom = { keyName: policy.keyName, rights: policy.rights };
+      assert.equal((await put([custom, custom])).status, 400);
+      assert.deepEqual((await call('POST', action)).body.value, [policy]);
+      assert.equal((await put(null)).status, 200);
+      const defaults = (await call('POST', action)).body;
+      assert.deepEqual(defaults.value.map(p => p.keyName), keys.value.map(p => p.keyName));
+      for (let i = 0; i < 2; i++) {
+        assert.equal((await put([])).status, 200);
+        assert.deepEqual((await call('POST', action)).body, defaults);
+      }
+      continue;
+    }
+    const secret = keys.primaryKey ?? keys.value[0].value;
+    assert.ok(!JSON.stringify((await call('GET', path + version)).body).includes(secret));
+  }
+});
+
+test('Redis PATCH validates the merged settings before replacing tags', async () => {
+  const call = createReplayTransport(), group = subscriptionPath + '/resourceGroups/cache', location = 'northeurope';
+  const path = group + '/providers/Microsoft.Cache/redis/sw-redis-q7redis?api-version=2024-11-01';
+  const sku = { capacity: 0, family: 'C', name: 'Basic' }, tags = { team: 'core' };
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const redisConfiguration = { 'rdb-storage-connection-string': 'AccountName=cache;AccountKey=private' };
+  assert.equal((await call('PUT', path, { location, properties: { sku, redisConfiguration, enableNonSslPort: true } })).status, 201);
+  for (let i = 0; i < 3; i++) await call('GET', path);
+  const tagged = await call('PATCH', path, { properties: {}, tags });
+  assert.equal(tagged.status, 200);
+  assert.doesNotMatch(JSON.stringify(tagged.body), /storage-connection-string|AccountKey/);
+  const properties = { disableAccessKeyAuthentication: false, enableNonSslPort: false, minimumTlsVersion: '1.2', sku };
+  const updated = await call('PATCH', path, { properties, tags });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(updated.body.tags, tags);
+  assert.equal(updated.body.properties.enableNonSslPort, false);
+  assert.equal((await call('PATCH', path, { properties: { enableNonSslPort: 1 }, tags: {} })).status, 400);
+  const replacement = { 'rdb-storage-connection-string': 'AccountName=cache;AccountKey=replaced' };
+  const patched = await call('PATCH', path, { properties: { redisConfiguration: replacement } });
+  assert.equal(patched.status, 200);
+  assert.doesNotMatch(JSON.stringify(patched.body), /storage-connection-string|AccountKey/);
+  const retained = (await call('GET', path)).body;
+  assert.deepEqual(retained.tags, tags);
+  assert.deepEqual(retained.properties, { ...updated.body.properties, redisConfiguration: replacement });
+});
+
+test('flexible server and API service PATCH retain omitted settings', async () => {
+  const call = createReplayTransport(), group = subscriptionPath + '/resourceGroups/updates';
+  const location = 'eastus', tags = { team: 'core' };
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  for (const [type, api, sku] of [
+    ['Microsoft.DBforMySQL/flexibleServers', '2023-12-30', { name: 'Standard_B1ms', tier: 'Burstable' }],
+    ['Microsoft.DBforPostgreSQL/flexibleServers', '2022-12-01', { name: 'Standard_B1ms', tier: 'Burstable' }],
+    ['Microsoft.ApiManagement/service', '2022-08-01', { name: 'Developer', capacity: 1 }],
+  ]) {
+    const path = `${group}/providers/${type}/coreapp?api-version=${api}`;
+    const service = type.endsWith('/service');
+    const properties = service ? { publisherName: 'Core', publisherEmail: 'core@example.org' }
+      : { administratorLogin: 'localadmin', administratorLoginPassword: 'LocalPass123!', replicationRole: 'Replica' };
+    if (service) properties.certificates = [{ certificatePassword: 'original', encodedCertificate: 'Y2VydA==' }];
+    const postgres = type.includes('PostgreSQL');
+    const initial = postgres ? { version: '14', authConfig: { activeDirectoryAuth: 'Enabled', passwordAuth: 'Disabled' } } : properties;
+    if (!service) {
+      initial.availabilityZone = '1';
+      initial.highAvailability = { mode: 'ZoneRedundant', standbyAvailabilityZone: '2' };
+    }
+    assert.ok((await call('PUT', path, { location, sku, properties: initial })).status < 300);
+    for (let i = 0; i < 3; i++) await call('GET', path);
+    if (postgres) {
+      const patch = { properties: { ...properties, authConfig: { passwordAuth: 'Enabled' } } };
+      assert.equal((await call('PATCH', path, patch)).status, 202);
+      assert.equal((await call('PATCH', path, patch)).status, 202);
+      assert.deepEqual((await call('GET', path)).body.properties.authConfig, { activeDirectoryAuth: 'Enabled', passwordAuth: 'Enabled' });
+      const replica = { promoteMode: 'Standalone', promoteOption: 'Planned' };
+      assert.equal((await call('PATCH', path, { properties: { replica } })).status, 202);
+      assert.deepEqual((await call('GET', path)).body.properties.replica, replica);
+    }
+    if (!service) {
+      assert.equal((await call('PATCH', path, { properties: { administratorLogin: 'other' } })).status, 501);
+      assert.equal((await call('GET', path)).body.properties.administratorLogin, properties.administratorLogin);
+    }
+    const tagged = await call('PATCH', path, { properties: {}, tags });
+    assert.equal(tagged.status, postgres ? 202 : 200);
+    if (postgres) {
+      const poll = new URL(tagged.headers['azure-asyncoperation']);
+      assert.equal((await call('GET', poll.pathname + poll.search)).body.status, 'Succeeded');
+      assert.equal(tagged.headers.location, poll.origin + path);
+    }
+    assert.deepEqual(tagged.body.tags, tags);
+    if (service) {
+      assert.doesNotMatch(JSON.stringify(tagged.body), /certificatePassword|encodedCertificate|original|Y2VydA==/);
+      assert.deepEqual((await call('GET', path)).body.properties.certificates, properties.certificates);
+      const certificates = [{ certificatePassword: 'private', encodedCertificate: 'bmV3' }];
+      for (const change of [{ developerPortalStatus: 'Disabled' }, { legacyPortalStatus: 'Disabled' }, { apiVersionConstraint: { minApiVersion: '2021-08-01' } }, { certificates },
+        { hostnameConfigurations: certificates }, { certificates: [] }, { hostnameConfigurations: [] }]) {
+        const patched = await call('PATCH', path, { properties: change });
+        assert.equal(patched.status, 200);
+        assert.doesNotMatch(JSON.stringify(patched.body), /certificatePassword|encodedCertificate|private|bmV3/);
+        const field = Object.keys(change)[0];
+        assert.deepEqual((await call('GET', path)).body.properties[field], change[field]);
+      }
+    } else {
+      const dataEncryption = { type: 'SystemManaged' };
+      assert.equal((await call('PATCH', path, { properties: { dataEncryption, replicationRole: 'None' } })).status, postgres ? 202 : 200);
+      const server = (await call('GET', path)).body.properties;
+      assert.deepEqual(server.dataEncryption, dataEncryption);
+      assert.equal(server.replicationRole, 'None');
+      const highAvailability = { mode: 'ZoneRedundant', standbyAvailabilityZone: '1' };
+      const swap = await call('PATCH', path, { properties: { availabilityZone: '2', highAvailability } });
+      assert.equal(swap.status, postgres ? 202 : 200);
+      if (postgres) {
+        const poll = new URL(swap.headers['azure-asyncoperation']);
+        assert.equal((await call('GET', poll.pathname + poll.search)).body.status, 'Succeeded');
+        assert.equal(swap.headers.location, poll.origin + path);
+      }
+      const swapped = (await call('GET', path)).body.properties;
+      assert.equal(swapped.availabilityZone, '2');
+      assert.deepEqual(swapped.highAvailability, highAvailability);
+    }
+    const [field, value] = service ? ['publisherName', 'New'] : postgres ? ['version', '15'] : ['backup', { backupRetentionDays: 10 }];
+    const change = { [field]: value };
+    if (!service && !postgres) change.administratorLogin = properties.administratorLogin;
+    const updated = await call('PATCH', path, { properties: change });
+    assert.equal(updated.status, postgres ? 202 : 200);
+    assert.deepEqual(updated.body.properties[field], value);
+    const invalid = service ? { publisherName: '' } : { administratorLoginPassword: 'short' };
+    if (service) for (const field of ['gatewayUrl', 'developerPortalUrl', 'provisioningState']) {
+      const value = field === 'provisioningState' ? 'Failed' : 'https://changed.example.org';
+      assert.equal((await call('PATCH', path, { properties: { [field]: value }, tags: {} })).status, 501);
+    }
+    assert.equal((await call('PATCH', path, { properties: invalid, tags: {} })).status, 400);
+    const stored = (await call('GET', path)).body;
+    assert.deepEqual(stored.tags, tags);
+    assert.deepEqual(stored.properties, updated.body.properties);
   }
 });
