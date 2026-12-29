@@ -678,7 +678,7 @@ export const tier2Capabilities = [
     knownGaps: [
       'Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.',
       'Requires an operator-enabled native platform and a provisioner-bound source socket.',
-      'No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.',
+      'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.',
       'Subnet route tables and network security groups are explicitly rejected by SQL admission.',
     ],
   },
@@ -1716,7 +1716,7 @@ export const extendedCapabilities = [
       'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted. PATCH replaces tags only. IPv6, zones, the Global tier, ipTags, custom IP prefixes and extended locations are rejected.',
       'Public IP addresses cannot be allocated from a prefix.',
       'Read-only fields echoed from a GET response (ipPrefix, natGateway, resourceGuid, provisioningState, etag) are ignored on PUT, as Azure does.',
-      'A Standard NAT gateway can store no address, one public IP prefix or one static public IPv4 address. SQL egress requires the address.',
+      'A Standard NAT gateway can store up to 16 distinct static public IPv4 addresses or one public IP prefix. SQL egress requires exactly one address.',
     ],
   },
   {

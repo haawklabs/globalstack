@@ -1887,8 +1887,15 @@ function validateApplicationGatewayPayload(resourceType, body) {
 function validateNatGatewayPayload(resourceType, body, providerRoute) {
   if (resourceType !== 'Microsoft.Network/natGateways') return null;
   const p = body.properties ?? {};
-  const one = (list, kind) => Array.isArray(list) && list.length === 1
-    && new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft.Network/${kind}/[^/]+$`, 'i').test(list[0]?.id ?? '');
+  // A client that reads and writes back sends what an answer shows.
+  for (const key of ['provisioningState', 'resourceGuid', 'subnets']) delete p[key];
+  for (const key of ['publicIpAddressesV6', 'publicIpPrefixesV6']) if (Array.isArray(p[key]) && !p[key].length) delete p[key];
+  const valid = (list, kind, limit) => {
+    const pattern = new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft.Network/${kind}/[^/]+$`, 'i');
+    return Array.isArray(list) && list.length <= limit
+      && list.every(ref => typeof ref?.id === 'string' && pattern.test(ref.id))
+      && new Set(list.map(ref => ref.id.toLowerCase())).size === list.length;
+  };
   const none = list => list === undefined || Array.isArray(list) && list.length === 0;
   if (body.sku?.name && !['Standard', 'StandardV2'].includes(body.sku.name)) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
@@ -1897,12 +1904,12 @@ function validateNatGatewayPayload(resourceType, body, providerRoute) {
     && (body.zones === undefined || Array.isArray(body.zones) && body.zones.length === 0)
     && typeof body.properties === 'object' && !Array.isArray(body.properties)
     && (none(p.publicIpAddresses) && none(p.publicIpPrefixes)
-      || one(p.publicIpAddresses, 'publicIPAddresses') && none(p.publicIpPrefixes)
-      || none(p.publicIpAddresses) && one(p.publicIpPrefixes, 'publicIPPrefixes'))
+      || valid(p.publicIpAddresses, 'publicIPAddresses', 16) && none(p.publicIpPrefixes)
+      || none(p.publicIpAddresses) && valid(p.publicIpPrefixes, 'publicIPPrefixes', 1))
     && (p.idleTimeoutInMinutes === undefined || Number.isInteger(p.idleTimeoutInMinutes))
     && Object.keys(p).every(key => ['publicIpAddresses', 'publicIpPrefixes', 'idleTimeoutInMinutes'].includes(key));
   if (!supported) return envelopedError(501, 'GlobalStackNatConfigurationNotSupported',
-    'Standard NAT supports no address, one public IPv4 address or one public IP prefix, an integer idle timeout and no zones.');
+    'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. The idle timeout must be an integer. Zones are unsupported.');
   if (p.idleTimeoutInMinutes < 4 || p.idleTimeoutInMinutes > 120) {
     return envelopedError(400, 'NatGatewayIdleTimeoutIsOutOfRange',
       `NAT Gateway ${providerRoute?.typePath.split('/').at(-1)} has invalid Idle Timeout. The value must be between 4 and 120 minutes.`);

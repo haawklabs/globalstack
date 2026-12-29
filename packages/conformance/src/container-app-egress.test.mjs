@@ -82,7 +82,7 @@ test('SQL admission uses NAT address and denies broken wiring on fresh connectio
 
 test('unsupported NAT configurations fail closed', () => {
   const f = fixture();
-  f.nat.properties.publicIpAddresses.push({ id: f.ip.id });
+  f.nat.properties.publicIpAddresses.push({ id: f.ip.id + '2' });
   assert.throws(() => f.resolve('172.20.0.2'), /Exactly one/);
   f.nat.properties.publicIpAddresses.pop();
   f.nat.properties.publicIpPrefixes = [{ id: 'unsupported' }];

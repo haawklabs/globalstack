@@ -296,3 +296,46 @@ test('a Standard gateway can acquire and release a public address', async t => {
     assert.deepEqual(properties.publicIpAddresses ?? [], publicIpAddresses ?? []);
   }
 });
+
+test('a Standard NAT gateway checks and releases each public IP', async t => {
+  const { call, done, ready } = await fixture(t);
+  const gateway = network('natGateways/nat'), other = network('natGateways/other');
+  const [a, b] = ['a', 'b'].map(name => network(`publicIPAddresses/${name}`));
+  const standard = { location: 'eastus', sku: { name: 'Standard' } };
+  const nat = (...ids) => ({ ...standard, properties: { publicIpAddresses: ids.map(id => ({ id })) } });
+  for (const id of [a, b]) {
+    await done('PUT', id, { ...standard, properties: { publicIPAllocationMethod: 'Static' } });
+    await ready(id);
+  }
+  await done('PUT', gateway, nat(a, b));
+  await ready(gateway);
+  for (const id of [a, b]) assert.equal((await done('GET', id)).properties.natGateway.id, gateway);
+  for (const scope of [group, `/subscriptions/${subscriptionId}`]) {
+    const { value } = await done('GET', `${scope}/providers/Microsoft.Network/publicIPAddresses`);
+    assert.deepEqual(value.map(ip => ip.properties.natGateway.id), [gateway, gateway]);
+  }
+  assert.equal((await call('DELETE', b)).status, 501);
+  assert.equal((await done('PUT', b, await done('GET', b))).properties.natGateway.id, gateway);
+  await ready(b);
+  const missing = await call('PUT', gateway, nat(a, network('publicIPAddresses/missing')));
+  assert.deepEqual([missing.status, missing.body.error.code], [404, 'NotFound']);
+  assert.deepEqual((await done('GET', gateway)).properties.publicIpAddresses, [{ id: a }, { id: b }]);
+  await done('PUT', gateway, nat(a));
+  await ready(gateway);
+  assert.deepEqual((await done('GET', gateway)).properties.publicIpAddresses, [{ id: a }]);
+  assert.equal((await done('GET', b)).properties.natGateway, undefined);
+  const detached = await done('PUT', b, { ...standard, properties: { publicIPAllocationMethod: 'Static' } });
+  assert.equal(detached.properties.natGateway, undefined);
+  await ready(b);
+  const read = await done('GET', gateway);
+  await done('PUT', gateway, { ...read, properties: { ...read.properties, resourceGuid: 'sent', subnets: [], publicIpAddressesV6: [] } });
+  await ready(gateway);
+  assert.deepEqual(await done('GET', gateway), read);
+  assert.equal((await call('PUT', gateway, { ...read, properties: { ...read.properties, publicIpAddressesV6: [{ id: b }] } })).status, 501);
+  await done('PUT', other, nat(b));
+  await ready(other);
+  for (const second of [a, b]) {
+    const refused = await call('PUT', gateway, nat(a, second));
+    assert.deepEqual([refused.status, refused.body.error.code], [501, 'GlobalStackNatConfigurationNotSupported']);
+  }
+});

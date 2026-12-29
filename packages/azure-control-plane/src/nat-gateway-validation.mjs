@@ -13,14 +13,22 @@ export function validateNatReference(store, route, body) {
   }
   const prefixId = body.properties?.publicIpPrefixes?.[0]?.id;
   if (prefixId) return validateNatPrefixReference(store, route, body, prefixId);
-  const id = body.properties?.publicIpAddresses?.[0]?.id;
-  if (!id && body.properties && !existing?.properties?.publicIpPrefixes?.length) {
+  const addresses = body.properties?.publicIpAddresses;
+  if (!addresses?.length && body.properties && !existing?.properties?.publicIpPrefixes?.length) {
     // SQL egress reads this reference from the stored gateway on each request.
     if (existing?.properties?.publicIpAddresses?.length) body.properties.publicIpAddresses = [];
     return null;
   }
   if (!existing && body.properties === null && body.sku?.name === 'Standard') return null;
-  if (!id) return gap('A deployed public IP reference is required for SQL egress.');
+  if (!addresses?.length) return gap('A deployed public IP reference is required for SQL egress.');
+  for (const { id } of addresses) {
+    const error = validateNatAddressReference(store, route, body, id);
+    if (error) return error;
+  }
+  return null;
+}
+
+function validateNatAddressReference(store, route, body, id) {
   const missing = missingNetworkReference(store, id, 'publicIPAddresses');
   if (missing) return missing;
   const ip = store.resources.get(lower(id));

@@ -960,7 +960,7 @@
       "knownGaps": [
         "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
         "Requires an operator-enabled native platform and a provisioner-bound source socket.",
-        "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+        "Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.",
         "Subnet route tables and network security groups are explicitly rejected by SQL admission."
       ],
       "implementationKind": "facade-plus-local-runtime",
@@ -5534,7 +5534,7 @@
         "knownGaps": [
           "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
           "Requires an operator-enabled native platform and a provisioner-bound source socket.",
-          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.",
           "Subnet route tables and network security groups are explicitly rejected by SQL admission."
         ]
       },
@@ -5550,7 +5550,7 @@
         "knownGaps": [
           "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
           "Requires an operator-enabled native platform and a provisioner-bound source socket.",
-          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.",
           "Subnet route tables and network security groups are explicitly rejected by SQL admission."
         ]
       },
@@ -5566,7 +5566,7 @@
         "knownGaps": [
           "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
           "Requires an operator-enabled native platform and a provisioner-bound source socket.",
-          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.",
           "Subnet route tables and network security groups are explicitly rejected by SQL admission."
         ]
       },
@@ -5582,7 +5582,7 @@
         "knownGaps": [
           "Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.",
           "Requires an operator-enabled native platform and a provisioner-bound source socket.",
-          "No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.",
+          "Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.",
           "Subnet route tables and network security groups are explicitly rejected by SQL admission."
         ]
       }

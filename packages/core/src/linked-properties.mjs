@@ -5,6 +5,7 @@ const leaf = name => name.split('/').at(-1);
 const items = value => (Array.isArray(value) ? value : []);
 const parentId = id => lower(id).split('/').slice(0, -2).join('/');
 const subnetType = 'Microsoft.Network/virtualNetworks/subnets', endpointType = 'Microsoft.Network/privateEndpoints';
+const natType = 'Microsoft.Network/natGateways', addressType = 'Microsoft.Network/publicIPAddresses';
 // The list of these is there also when it is empty. For a storage account that is captured.
 const alwaysListed = new Set(['Microsoft.Storage/storageAccounts', 'Microsoft.Web/staticSites']);
 // A private endpoint connects to a top-level resource, and of the network types here only to an application gateway.
@@ -36,11 +37,13 @@ function connectionOf(resource, { endpoint, connection }, copy) {
   };
 }
 
+const natAddresses = gateway => items(gateway.properties?.publicIpAddresses).map(({ id }) => [lower(id), { id: gateway.id }]);
 const inlineSubnet = ({ id, name, type, properties }) => ({ id, name: leaf(name), type, properties });
 
 /** What a stored record adds to the lists of others, for a size. */
 export function linkedEntries(record) {
   if (record.type === subnetType) return [inlineSubnet(record)];
+  if (record.type === natType) return natAddresses(record).map(([, gateway]) => gateway);
   if (record.type !== endpointType) return [];
   return endpointConnections(record).map(([id, each]) => connectionOf({ id, name: leaf(id), type: id.split('/').slice(6, 8).join('/') }, each, value => value));
 }
@@ -48,22 +51,29 @@ export function linkedEntries(record) {
 /** Takes off a record what is not stored, because other resources decide it. */
 export function withoutLinkedProperties(record) {
   if (record.type === 'Microsoft.Network/virtualNetworks') delete record.properties?.subnets;
+  if (record.type === addressType) delete record.properties?.natGateway;
   delete record.properties?.privateEndpointConnections;
   return record;
 }
 
 /**
  * For the reads of one answer: a function that fills in, on a copy of a stored resource, what other resources decide.
- * These are the inline subnets of a virtual network and the private endpoint connections of a target.
+ * These are the inline subnets of a virtual network, the NAT gateway of a public address and the private endpoint connections of a target.
  * With another `copy`, what it fills in can share values with the store, for a reader that only looks.
  */
 export function linkedProperties(resources, copy = structuredClone) {
-  let subnets, connections;
+  let subnets, gateways, connections;
   return resource => {
     if (resource.type === 'Microsoft.Network/virtualNetworks') {
       subnets ??= group(resources.ofType(subnetType).map(subnet => [parentId(subnet.id), subnet]));
       const inline = (subnets.get(lower(resource.id)) ?? []).map(subnet => copy(inlineSubnet(subnet)));
       resource.properties = { ...resource.properties, subnets: inline };
+      return resource;
+    }
+    if (resource.type === addressType) {
+      gateways ??= new Map(resources.ofType(natType).flatMap(natAddresses));
+      const natGateway = gateways.get(lower(resource.id));
+      if (natGateway) resource.properties = { ...resource.properties, natGateway: { ...natGateway } };
       return resource;
     }
     if (!canBeTarget(resource.type)) return resource;
