@@ -346,3 +346,51 @@ test('database settings deploy as dependent resources', async () => {
   assert.equal((await call('PUT', path + version, body)).body.properties.provisioningState, 'Failed');
   assert.equal((await call('GET', id + '?api-version=' + apiVersion)).body.properties.retentionDays, 14);
 });
+
+test('server audit settings store separate records and omit the storage key', async () => {
+  const call = createReplayTransport(), group = `/subscriptions/${subscription}/resourceGroups/g`;
+  const server = group + '/providers/Microsoft.Sql/servers/sql1', location = 'eastus', apiVersion = '2023-08-01';
+  const version = '?api-version=' + apiVersion, arm = '?api-version=2022-09-01';
+  await call('PUT', group + arm, { location });
+  for (const kind of ['auditingSettings', 'extendedAuditingSettings']) {
+    const collection = server + '/' + kind, id = collection + '/default';
+    const get = () => call('GET', id + version);
+    const put = (properties, name = 'default') => call('PUT', collection + '/' + name + version, { properties });
+    if (kind === 'auditingSettings') {
+      assert.equal((await get()).status, 404);
+      assert.equal((await put({ state: 'Enabled' })).status, 404);
+      assert.equal((await call('GET', collection + version)).status, 404);
+      await call('PUT', server + version, { location, properties: {} });
+      assert.equal((await put({ state: 'Enabled', predicateExpression: '' })).status, 400);
+    }
+    assert.deepEqual((await get()).body.properties, { state: 'Disabled' });
+    assert.deepEqual((await call('GET', collection + version)).body.value, []);
+    const properties = { state: 'Enabled', storageEndpoint: 'https://unused.invalid/', storageAccountSubscriptionId: subscription,
+      isStorageSecondaryKeyInUse: false, isAzureMonitorTargetEnabled: true, isManagedIdentityInUse: false,
+      retentionDays: 3285, auditActionsAndGroups: ['BATCH_COMPLETED_GROUP'], queueDelayMs: 1000,
+      ...(kind === 'extendedAuditingSettings' && { predicateExpression: 'duration > 100' }) };
+    const sent = { ...properties, storageAccountAccessKey: 'private' };
+    const saved = await put(sent);
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body.properties, { ...properties, provisioningState: 'Succeeded' });
+    assert.equal((await call('PUT', id + version, { properties: { state: 'Disabled' }, tags: { team: 'ops' } })).status, 400);
+    assert.deepEqual((await get()).body, saved.body);
+    assert.equal((await put({})).status, 400);
+    for (const invalid of [{ state: 'Other' }, { storageEndpoint: 1 }, { storageAccountSubscriptionId: false },
+      { isStorageSecondaryKeyInUse: 0 }, { isAzureMonitorTargetEnabled: 'true' }, { isManagedIdentityInUse: null }, { predicateExpression: 1 }, { retentionDays: -1 }, { retentionDays: 3286 }, { retentionDays: 1.5 },
+      { auditActionsAndGroups: [1] }, { queueDelayMs: '1' }, { storageAccountAccessKey: false }, { extra: true }]) {
+      assert.equal((await put({ state: 'Disabled', ...invalid })).status, 400);
+    }
+    assert.equal((await put({ state: 'Disabled' }, 'other')).status, 400);
+    assert.deepEqual((await get()).body, saved.body);
+    assert.deepEqual((await call('GET', collection + version)).body.value, [saved.body]);
+    const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+      contentVersion: '1.0.0.0', resources: [{ type: 'Microsoft.Sql/servers/' + kind, name: 'sql1/default', apiVersion,
+        properties: { ...sent, retentionDays: 0 } }], outputs: {
+        audit: { type: 'object', value: `[reference('${id}', '${apiVersion}')]` },
+        full: { type: 'object', value: `[reference('${id}', '${apiVersion}', 'Full').properties]` } } };
+    const result = await call('PUT', group + '/providers/Microsoft.Resources/deployments/' + kind + arm,
+      { properties: { mode: 'Incremental', template } });
+    for (const key of ['audit', 'full']) assert.deepEqual(result.body.properties.outputs[key].value, { ...saved.body.properties, retentionDays: 0 });
+  }
+});

@@ -369,3 +369,20 @@ test('denied SQL setting writes preserve stored properties', async t => {
   assert.deepEqual((await sql('GET', geo)).body.properties, { state: 'Disabled' });
   assert.deepEqual((await sql('GET', short)).body.properties, { retentionDays: 14 });
 });
+
+test('policies on a stored SQL audit setting and references do not see its key', async t => {
+  const f = await policyFixture(t), group = f.group('policy-rg'), api = '2023-08-01';
+  const server = group + '/providers/Microsoft.Sql/servers/sql1', id = server + '/auditingSettings/default';
+  const type = 'Microsoft.Sql/servers/auditingSettings';
+  await f.call('PUT', server, { location: 'westus2', properties: {} }, api);
+  assert.equal((await f.call('PUT', id, { properties: { state: 'Enabled', storageAccountAccessKey: 'private' } }, api)).status, 200);
+  await f.definition('key', { mode: 'All', policyRule: {
+    if: { allOf: [{ field: 'type', equals: type }, { field: type + '/storageAccountAccessKey', exists: 'true' }] }, then: { effect: 'audit' } } });
+  await f.assign(group, 'key', { policyDefinitionId: definitionId('key') });
+  assert.equal((await f.states(id)).body.value.find(row => row.policyDefinitionName === 'key').complianceState, 'Compliant');
+  const deployment = await f.call('PUT', group + '/providers/Microsoft.Resources/deployments/read', { properties: { mode: 'Incremental',
+    template: { resources: [], outputs: { audit: { type: 'object', value: `[reference('${id}', '${api}')]` } } } } }, '2022-09-01');
+  assert.equal(deployment.body.properties.outputs.audit.value.state, 'Enabled');
+  assert.doesNotMatch(JSON.stringify(deployment.body), /private/);
+  assert.equal(f.store.resources.get(id.toLowerCase()).properties.storageAccountAccessKey, 'private');
+});

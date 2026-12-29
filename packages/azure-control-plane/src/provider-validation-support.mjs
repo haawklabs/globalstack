@@ -116,6 +116,8 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.Sql/servers/firewallRules', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/administrators', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/sqlVulnerabilityAssessments', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/auditingSettings', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/extendedAuditingSettings', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/connectionPolicies', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/azureADOnlyAuthentications', 'ParentResourceNotFound'],
 ]);
