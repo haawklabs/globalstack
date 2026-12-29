@@ -21,7 +21,7 @@ const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackNetwor
 const resourceNotFound = (type, name, group) => armError(404, 'ResourceNotFound',
   `The Resource '${type}/${name}' under resource group '${group}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix`);
 const notFound = id => fail(404, 'NotFound', `Resource ${id} not found.`);
-const sameLocation = (left, right) => lower(left).replace(/\s+/g, '') === lower(right).replace(/\s+/g, '');
+export const sameLocation = (left, right) => lower(left).replace(/\s+/g, '') === lower(right).replace(/\s+/g, '');
 const locationRequired = () => armError(400, 'LocationRequired', 'The location property is required for this definition.');
 const locationConflict = (name, existing, group, requested) => armError(409, 'InvalidResourceLocation',
   `The resource '${name}' already exists in location '${existing}' in resource group '${group}'. A resource with the same name cannot be created in location '${requested}'. Please select a new resource name.`);
@@ -36,7 +36,10 @@ const nsgType = 'Microsoft.Network/networkSecurityGroups';
 const prefixType = 'Microsoft.Network/publicIPPrefixes';
 const tableType = 'Microsoft.Network/routeTables';
 const asgType = 'Microsoft.Network/applicationSecurityGroups';
-const types = [nsgType, prefixType, tableType, asgType];
+const policyType = 'Microsoft.Network/serviceEndpointPolicies';
+const definitions = 'serviceEndpointPolicyDefinitions';
+const storageScope = /^\/subscriptions\/[^/\s]+(?:\/resourceGroups\/[^/\s]+(?:\/providers\/Microsoft\.Storage\/storageAccounts\/[^/\s]+)?)?$/i;
+const types = [nsgType, prefixType, tableType, asgType, policyType];
 const contract = 'Microsoft.WindowsAzure.Networking.Nrp.Frontend.Contract.Csm.Public';
 const namePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,78}[A-Za-z0-9_])?$/;
 const protocols = ['Icmp', 'Tcp', 'Udp', 'Esp', 'Ah', 'Icmpv6', '*'];
@@ -272,6 +275,22 @@ export function usesApplicationGroup(item, ids) {
   return groupLists(item.type, item.properties).some(list => Array.isArray(list) && list.some(ref => ids.has(lower(ref?.id))));
 }
 
+const childKey = type => type === tableType ? 'routes' : type === policyType ? definitions : null;
+const invalidDefinition = () => fail(400, 'InvalidRequestFormat', 'Invalid service endpoint policy definition.');
+function definitionError(name, entry) {
+  const fields = entry?.properties;
+  if (entry?.name !== undefined && entry.name !== name) return invalidDefinition();
+  if (typeof name !== 'string' || !namePattern.test(name) || !plain(fields)
+    || Object.keys(entry).some(key => entry[key] !== undefined && ![...echoedKeys, 'properties'].includes(key))
+    || Object.keys(fields).some(key => !['service', 'serviceResources', 'description', 'provisioningState'].includes(key))) return invalidDefinition();
+  const { service, serviceResources, description } = fields;
+  const scope = service === 'Microsoft.Storage' ? storageScope : service === 'Global' ? /^\/services\/Azure[\w.-]+$/ : null;
+  if (!scope || !Array.isArray(serviceResources) || !serviceResources.length
+    || serviceResources.some(value => typeof value !== 'string' || !scope.test(value))
+    || description !== undefined && (typeof description !== 'string' || description.length > 140)) return invalidDefinition();
+  return null;
+}
+
 function routeError(name, body, includeName = false) {
   if (typeof name !== 'string' || !namePattern.test(name)) return gap('Invalid route name.');
   if (!plain(body) || !plain(body.properties)) return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.');
@@ -457,58 +476,61 @@ export function createNetworkSecurityPlane({ store }) {
     return { status: index >= 0 ? 200 : 201, body: rule, operation: true, retryAfter: changed };
   }
 
-  function tableSubnets() {
+  function networkSubnets() {
     const targets = new Map();
     for (const subnet of store.resources.ofType('Microsoft.Network/virtualNetworks/subnets')) {
-      const key = lower(subnet.properties?.routeTable?.id);
-      if (!key) continue;
-      if (!targets.has(key)) targets.set(key, []);
-      targets.get(key).push(upperNames(subnet.id));
+      const refs = [subnet.properties.routeTable, ...(subnet.properties.serviceEndpointPolicies ?? [])];
+      for (const key of new Set(refs.map(ref => lower(ref?.id)))) {
+        if (!key) continue;
+        if (!targets.has(key)) targets.set(key, []);
+        targets.get(key).push(upperNames(subnet.id));
+      }
     }
     return targets;
   }
 
-  const subnetsFor = (id, targets = tableSubnets()) => targets.get(lower(id))?.sort().map(id => ({ id }));
+  const subnetsFor = (id, targets = networkSubnets()) => targets.get(lower(id))?.sort().map(id => ({ id }));
 
   function networkView(resource, provisioningState = 'Succeeded', subnets) {
     const { name, id, etag, type, location, tags } = resource;
     const properties = clone(resource.properties);
     properties.provisioningState = provisioningState;
-    if (type === tableType) {
-      for (const item of properties.routes) item.properties.provisioningState = provisioningState;
+    const key = childKey(type);
+    if (key) {
+      for (const item of properties[key]) item.properties.provisioningState = provisioningState;
       if (subnets) properties.subnets = subnets;
     }
     return { name, id, etag, type, location, ...(resource.globalstack?.tagsOmitted ? {} : { tags }), properties };
   }
 
   function networkList(resources) {
-    const targets = resources[0]?.type === tableType && tableSubnets();
+    const targets = childKey(resources[0]?.type) && networkSubnets();
     return resources.map(item => networkView(item, 'Succeeded', targets && subnetsFor(item.id, targets)));
   }
 
-  function tableBody(table, routes) {
-    return { location: table.location, tags: table.tags, properties: { ...table.properties, routes } };
+  function parentBody({ location, tags, properties, type }, entries) {
+    return { location, tags, properties: { ...properties, [childKey(type)]: entries } };
   }
 
   function putNetwork(route, body, validateOnly = false) {
     const [kind, name, collection, child, ...rest] = route.typePath.split('/');
-    const type = lower(kind) === 'routetables' ? tableType : asgType;
+    const type = types.find(item => lower(item) === 'microsoft.network/' + lower(kind));
     const existing = stored(resourceId(route, kind + '/' + name));
-    const table = type === tableType && existing;
-    const path = type.split('/')[1] + '/' + (table ? table.name : name);
+    const key = childKey(type);
+    const path = type.split('/')[1] + '/' + (key && existing ? existing.name : name);
     const id = resourceId(route, path);
     let position, replacing;
     if (collection) {
-      if (type !== tableType || lower(collection) !== 'routes' || !child || rest.length) return unsupported(route);
-      const error = routeError(child, body, !validateOnly);
+      if (!key || lower(collection) !== lower(key) || !child || rest.length) return unsupported(route);
+      const error = key === definitions ? definitionError(child, body) : routeError(child, body, !validateOnly);
       if (error || validateOnly) return error;
-      if (!existing) return resourceNotFound(tableType, name, route.resourceGroupName);
-      const routes = existing.properties.routes.slice();
-      const index = routes.findIndex(item => lower(item.name) === lower(child));
+      if (!existing) return resourceNotFound(type, name, route.resourceGroupName);
+      const entries = existing.properties[key].slice();
+      const index = entries.findIndex(item => lower(item.name) === lower(child));
       replacing = index >= 0;
-      position = replacing ? index : routes.length;
-      routes[position] = { ...body, name: routes[position]?.name ?? child };
-      body = tableBody(existing, routes);
+      position = replacing ? index : entries.length;
+      entries[position] = { ...body, name: entries[position]?.name ?? child };
+      body = parentBody(existing, entries);
     }
     if (!name) return unsupported(route);
     const invalid = envelopeError(body, name, existing, route, id, type, ['location', 'tags', 'properties']);
@@ -517,9 +539,27 @@ export function createNetworkSecurityPlane({ store }) {
     if (invalidHeader) return invalidHeader;
     checkTags(type, body.tags);
     const p = body.properties ?? {};
-    const allowed = type === tableType ? ['resourceGuid', 'routes', 'subnets', 'disableBgpRoutePropagation'] : [];
+    const allowed = type === policyType ? ['resourceGuid', 'subnets', definitions]
+      : type === tableType ? ['resourceGuid', 'routes', 'subnets', 'disableBgpRoutePropagation'] : [];
     if (Object.keys(p).some(key => key !== 'provisioningState' && !allowed.includes(key))) return gap('Unsupported network property.');
     const properties = { provisioningState: 'Succeeded' };
+    if (type === policyType) {
+      const { serviceEndpointPolicyDefinitions: entries = [] } = p;
+      if (!Array.isArray(entries)) return invalidDefinition();
+      const names = new Set();
+      properties.resourceGuid = existing?.properties.resourceGuid ?? guidFor('globalstack:policy:' + lower(id));
+      properties[definitions] = [];
+      for (const entry of entries) {
+        const name = entry?.name;
+        const error = definitionError(name, entry);
+        if (error) return error;
+        if (names.has(lower(name))) return invalidDefinition();
+        names.add(lower(name));
+        const { service, serviceResources, description } = entry.properties;
+        properties[definitions].push({ name, id: id + '/' + definitions + '/' + name, type: type + '/' + definitions,
+          properties: { provisioningState: 'Succeeded', service, serviceResources, ...(description !== undefined && { description }) } });
+      }
+    }
     if (type === tableType) {
       const { routes = [], disableBgpRoutePropagation = false } = p;
       if (!Array.isArray(routes) || typeof disableBgpRoutePropagation !== 'boolean') return gap('Invalid route table properties.');
@@ -540,12 +580,12 @@ export function createNetworkSecurityPlane({ store }) {
     }
     if (validateOnly) return null;
     const etag = etagFor(id, { properties, tags: body.tags ?? {} });
-    for (const item of properties.routes ?? []) item.etag = etag;
-    const content = p => [p.disableBgpRoutePropagation, p.routes?.map(item => [item.name, item.properties])];
+    for (const item of properties[key] ?? []) item.etag = etag;
+    const content = p => [p.disableBgpRoutePropagation, p[key]?.map(item => [item.name, item.properties])];
     const changed = !existing || JSON.stringify(content(existing.properties)) !== JSON.stringify(content(properties));
     const resource = save(route, path, type, { location: existing?.location ?? body.location, tags: body.tags, properties, etag });
     const provisioningState = changed ? 'Updating' : 'Succeeded';
-    const view = child ? clone(resource.properties.routes[position]) : networkView(resource, provisioningState);
+    const view = child ? clone(resource.properties[key][position]) : networkView(resource, provisioningState);
     if (child) view.properties.provisioningState = provisioningState;
     return { status: (child ? replacing : existing) ? 200 : 201, operation: true, retryAfter: changed, body: view };
   }
@@ -671,7 +711,7 @@ export function createNetworkSecurityPlane({ store }) {
     const route = { ...providerRoute, apiVersion };
     const parts = providerRoute.typePath.split('/');
     const kind = parts.filter((_, index) => index % 2 === 0).map(lower).join('/');
-    if (['routetables', 'applicationsecuritygroups'].includes(lower(parts[0]))) return putNetwork(route, body);
+    if (['routetables', 'applicationsecuritygroups', 'serviceendpointpolicies'].includes(lower(parts[0]))) return putNetwork(route, body);
     if (kind === 'loadbalancers/backendaddresspools' && parts.length === 4) return putPool(route, parts[1], parts[3], body);
     if (kind === 'networksecuritygroups' && parts.length === 2) return putGroup(route, parts[1], body);
     if (kind === 'networksecuritygroups/securityrules' && parts.length === 4) return putRule(route, parts[1], parts[3], body);
@@ -696,7 +736,10 @@ export function createNetworkSecurityPlane({ store }) {
   }
 
   function deletionBlock(resource) {
-    if (resource.type === tableType && tableSubnets().has(lower(resource.id))) {
+    if (resource.type === policyType && networkSubnets().has(lower(resource.id))) {
+      return fail(400, 'InUseServiceEndpointPolicyCannotBeDeleted', 'A subnet uses this service endpoint policy.');
+    }
+    if (resource.type === tableType && networkSubnets().has(lower(resource.id))) {
       return fail(400, 'InUseRouteTableCannotBeDeleted', `Route table ${resource.id} is in use by a subnet.`);
     }
     if (resource.type === asgType) {
@@ -734,7 +777,8 @@ export function createNetworkSecurityPlane({ store }) {
     if (kind === 'loadbalancers' && method !== 'GET' && !(parts[3] && ['PUT', 'DELETE'].includes(method))) {
       return send(armError(501, 'GlobalStackResourceTypeNotEmulated', 'Unsupported backend pool operation.'));
     }
-    const supportsTags = type === tableType || type === asgType;
+    const key = childKey(type);
+    const supportsTags = key || type === asgType;
     const group = providerRoute.resourceGroupName;
     if (!store.getResourceGroup(providerRoute.subscriptionId, group)) {
       return send(armError(404, 'ResourceGroupNotFound', `Resource group '${group}' could not be found.`));
@@ -742,11 +786,11 @@ export function createNetworkSecurityPlane({ store }) {
     let body = method === 'PUT' || method === 'PATCH' ? await readBody(req) : null;
     const top = parts[1] && stored(resourceId(providerRoute, parts.slice(0, 2).join('/')));
     const view = supportsTags ? networkView : type === prefixType ? prefixView : groupView;
-    const routes = type === tableType && lower(parts[2]) === 'routes' && parts.length <= 4;
-    const item = routes && top?.properties.routes.find(entry => lower(entry.name) === lower(parts[3]));
-    if (method === 'PATCH' && (supportsTags || type === prefixType) && (parts.length === 2 || routes && parts.length === 4)) {
+    const children = key && lower(parts[2]) === lower(key) && parts.length <= 4;
+    const item = children && top?.properties[key].find(entry => lower(entry.name) === lower(parts[3]));
+    if (method === 'PATCH' && (supportsTags || type === prefixType) && (parts.length === 2 || children && type === tableType && parts.length === 4)) {
       if (!top) return send(resourceNotFound(type, parts[1], group));
-      if (routes && !item) return send(notFound(resourceId(providerRoute, providerRoute.typePath)));
+      if (children && !item) return send(notFound(resourceId(providerRoute, providerRoute.typePath)));
       if (!plain(body) || !plain(body.tags) || Object.keys(body).some(key => key !== 'tags')) return send(gap('Only tag updates are supported.'));
       body = { tags: body.tags, properties: (item || top).properties, ...(item ? {} : { location: top.location }) };
       if (type === prefixType) body.sku = top.sku;
@@ -758,7 +802,7 @@ export function createNetworkSecurityPlane({ store }) {
       if (invalid) return send(invalid);
     }
     if (method === 'PUT') {
-      const subnets = type === tableType && parts.length === 2 && subnetsFor(resourceId(providerRoute, providerRoute.typePath));
+      const subnets = key && parts.length === 2 && subnetsFor(resourceId(providerRoute, providerRoute.typePath));
       const result = write(body);
       if (!result.operation) return send({ status: result.status, body: result.body });
       if (subnets) result.body.properties.subnets = subnets;
@@ -785,22 +829,23 @@ export function createNetworkSecurityPlane({ store }) {
       res.writeHead(202, { ...operationHeaders(req, providerRoute, location, apiVersion, { result: true }), 'content-length': 0 });
       return res.end();
     }
-    if (routes && ['GET', 'DELETE'].includes(method)) {
+    if (children && ['GET', 'DELETE'].includes(method)) {
       if (!top) return send(resourceNotFound(type, parts[1], group));
       if (method === 'GET') {
-        if (!parts[3]) return sendJson(res, 200, { value: top.properties.routes });
+        if (!parts[3]) return sendJson(res, 200, { value: top.properties[key] });
         return item ? sendJson(res, 200, item, { etag: item.etag }) : send(notFound(resourceId(providerRoute, providerRoute.typePath)));
       }
       if (!parts[3]) return send(unsupported(providerRoute));
+      if (!item && type === policyType) return send(notFound(resourceId(providerRoute, providerRoute.typePath)));
       if (!item) { res.writeHead(204); return res.end(); }
-      const result = putNetwork({ ...providerRoute, apiVersion, typePath: `routeTables/${top.name}` },
-        tableBody(top, top.properties.routes.filter(entry => entry !== item)));
+      const result = putNetwork({ ...providerRoute, apiVersion, typePath: `${parts[0]}/${top.name}` },
+        parentBody(top, top.properties[key].filter(entry => entry !== item)));
       if (!result.operation) return send(result);
       res.writeHead(202, { ...operationHeaders(req, providerRoute, top.location, apiVersion, { result: true }), 'content-length': 0 });
       return res.end();
     }
     if (parts.length === 2 && method === 'GET') {
-      return top ? sendJson(res, 200, view(top, 'Succeeded', type === tableType && subnetsFor(top.id)), { etag: top.etag }) : send(resourceNotFound(type, parts[1], group));
+      return top ? sendJson(res, 200, view(top, 'Succeeded', key && subnetsFor(top.id)), { etag: top.etag }) : send(resourceNotFound(type, parts[1], group));
     }
     if (parts.length === 2 && method === 'DELETE') {
       if (!top) { res.writeHead(204); return res.end(); }
