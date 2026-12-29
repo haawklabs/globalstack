@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 
 async function setup(t) {
   const subscription = '00000000-0000-0000-0000-000000000000';
@@ -67,4 +68,27 @@ test('local deployments infer the only supported version and preserve it after a
   assert.equal(unknown.status, 400);
   assert.doesNotMatch(unknown.body.error.message, /undefined/);
   assert.deepEqual((await request('GET', path)).body.properties.model, model);
+});
+
+test('purge refuses a live account and has no work after deletion', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(store.subscriptionId, 'ai-group', { location: 'swedencentral' });
+  const call = createReplayTransport({ store });
+  const account = `/subscriptions/${store.subscriptionId}/resourceGroups/ai-group/providers/Microsoft.CognitiveServices/accounts/aoai1?api-version=2024-10-01`;
+  const purge = `/subscriptions/${store.subscriptionId}/providers/Microsoft.CognitiveServices/locations/swedencentral/resourceGroups/ai-group/deletedAccounts/aoai1?api-version=2026-03-01`;
+  await call('PUT', account, { location: 'swedencentral', kind: 'OpenAI', sku: { name: 'S0' } });
+  const before = structuredClone([...store.resources]);
+  async function checkMissing() {
+    const read = await call('GET', purge);
+    assert.equal(read.status, 404);
+    assert.equal(read.body.error.code, 'ResourceNotFound');
+  }
+  await checkMissing();
+  assert.equal((await call('DELETE', purge)).status, 409);
+  assert.deepEqual([...store.resources], before);
+  await call('DELETE', account);
+  const result = await call('DELETE', purge);
+  assert.equal(result.status, 204);
+  assert.equal(result.body, null);
+  await checkMissing();
 });

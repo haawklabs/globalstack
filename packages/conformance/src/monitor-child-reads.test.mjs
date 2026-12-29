@@ -64,3 +64,11 @@ test('deleted workspace lists are empty at subscription and group scope', async 
     assert.deepEqual(result.body, { value: [] });
   }
 });
+
+test('the 2025 deleted workspace list is empty at subscription scope', async () => {
+  const store = new ResourceStore();
+  const path = `/subscriptions/${store.subscriptionId}/providers/Microsoft.OperationalInsights/deletedWorkspaces?api-version=2025-07-01`;
+  const result = await createReplayTransport({ store })('GET', path);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { value: [] });
+});

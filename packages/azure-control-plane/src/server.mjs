@@ -12,6 +12,7 @@ import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgr
 import { validateContainerEnvironment } from './container-environment-validation.mjs';
 import { createServer, STATUS_CODES } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { URL } from 'node:url';
 import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
@@ -526,6 +527,7 @@ export function createArmRequestHandler({
   }
   const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
   const patchableAccounts = {
+    'Microsoft.ContainerService/managedClusters': { label: 'managed cluster', keys: ['tags'], fields: [] },
     'Microsoft.Sql/servers/databases': { label: 'SQL database', fields: '*', keys: ['tags', 'properties', 'sku'] },
     'Microsoft.AppConfiguration/configurationStores': { label: 'configuration store', fields: '*', keys: ['tags', 'properties', 'sku', 'identity'] },
     'Microsoft.Cache/redis': { label: 'Redis cache', fields: [
@@ -583,6 +585,18 @@ export function createArmRequestHandler({
       disableLocalAuth: value => typeof value === 'boolean',
     } },
   };
+  function withoutClusterCredentials({ properties }) {
+    const credentials = { serviceprincipalprofile: ['secret'], windowsprofile: ['adminpassword'], aadprofile: ['serverappsecret'] };
+    for (const [name, profile] of Object.entries(properties)) {
+      for (const [key, value] of Object.entries(profile ?? {})) {
+        if (credentials[name.toLowerCase()]?.includes(key.toLowerCase())) delete profile[key];
+        if (name.toLowerCase() === 'httpproxyconfig' && /^https?proxy$/i.test(key) && typeof value === 'string') {
+          profile[key] = value.replace(/^(\s*(?:(?:[a-z][a-z0-9+.-]*:)?\/\/)?)[^/?#]*@/i, '$1');
+        }
+      }
+    }
+  }
+
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
     const entry = patchableAccounts[resourceType];
     const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = entry;
@@ -600,10 +614,14 @@ export function createArmRequestHandler({
     const configurationStore = resourceType === 'Microsoft.AppConfiguration/configurationStores';
     const keys = entry.keys ?? (fields ? ['tags', 'properties']
       : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])]);
-    if (!plain(body) || !Object.keys(body).every(key => keys.includes(key))) {
+    const cluster = resourceType === 'Microsoft.ContainerService/managedClusters';
+    if (!plain(body) || !Object.keys(body).every(key => keys.includes(key)) || (cluster && !Object.hasOwn(body, 'tags'))) {
+      if (cluster) return gap('Managed cluster PATCH supports only tags.');
       return gap(fields && !entry.keys ? `Local ${label} PATCH supports only tags and properties.`
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
+    // Policy evaluation shows the values it reads.
+    if (cluster) withoutClusterCredentials(existing);
     if (fields && body.properties !== undefined && !plain(body.properties)) return gap('PATCH properties must be an object.');
     const postgres = resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers';
     const allowLogin = (postgres && !existing.properties.administratorLogin)
@@ -655,6 +673,7 @@ export function createArmRequestHandler({
     } });
     if (result.status >= 400) return result;
     const updated = store.getResource(providerRoute);
+    if (cluster) withoutClusterCredentials(updated);
     if (resourceType === 'Microsoft.Cache/redis') {
       const config = updated.properties.redisConfiguration;
       for (const key of Object.keys(config ?? {})) if (/storage-connection-string/i.test(key)) delete config[key];
@@ -822,10 +841,26 @@ export function createArmRequestHandler({
       body = { ...body, location };
     }
     const resourceId = `${providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`;
-    const gate = policyGate({ id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), apiVersion,
-      body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body });
+    const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
+      body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
+    const clusterTags = policyBase && resourceType === 'Microsoft.ContainerService/managedClusters';
+    if (clusterTags) {
+      const preview = policyGate({ ...write, apiVersion, dryRun: true });
+      // The real evaluation records a denial.
+      if (preview.error && preview.error.status !== 403) return preview.error;
+      if (preview.changed && !isDeepStrictEqual({ ...policy.viewForWrite(write), tags: null }, { ...preview.view, tags: null })) {
+        return { status: 501, body: { error: { code: 'GlobalStackPolicyEffectNotSupported', message: 'A policy changes more than the tags of this managed cluster, which a tag PATCH does not support.' } } };
+      }
+    }
+    const gate = policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed) body = policy.bodyFromView(body, gate.view);
+    if (clusterTags) {
+      // A full cluster write also replaces agent pool tags.
+      store.change(store.resources.get(policyBase.id.toLowerCase()), { tags: body.tags });
+      policyAfterWrite({ ...policyBase, tags: body.tags }, resourceType);
+      return { status: 200 };
+    }
     if (isStaticSiteType(resourceType)) return putStaticSiteResource({ store, providerRoute, body, apiVersion, onResourcePut });
     if (computePlane.owns(resourceType)) {
       const result = computePlane.put({ providerRoute, apiVersion, body });
@@ -2126,6 +2161,17 @@ export function createArmRequestHandler({
         return sendJson(res, 200, taken
           ? { nameAvailable: false, reason: 'AlreadyExists', message: `A hub named '${name}' already exists.` }
           : { nameAvailable: true });
+      }
+
+      if (['GET', 'DELETE'].includes(method) && lowered.length === 10 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
+        && lowered[3] === 'microsoft.cognitiveservices' && lowered[4] === 'locations' && lowered[6] === 'resourcegroups'
+        && lowered[8] === 'deletedaccounts' && url.searchParams.get('api-version') === '2026-03-01') {
+        if (method === 'GET') return sendError(res, 404, 'ResourceNotFound', 'The deleted account was not found.');
+        if (store.hasResource({ subscriptionId: rawSegments[1], resourceGroupName: rawSegments[7],
+          providerNamespace: 'Microsoft.CognitiveServices', typePath: `accounts/${rawSegments[9]}` })) {
+          return sendError(res, 409, 'Conflict', 'The account still exists in this resource group.');
+        }
+        return sendJson(res, 204);
       }
 
       const deletedVault = deletedVaultResponse({ store, method, segments: rawSegments, origin: facadeOrigin(req), apiVersion: url.searchParams.get('api-version') });
@@ -3978,6 +4024,14 @@ export function createArmRequestHandler({
           const validation = capturedProviderValidation({ method, resourceType, providerRoute });
           if (validation) return sendJson(res, validation.status, validation.body);
           const storageParent = storageAccountParentRoute(providerRoute);
+          if (storageParent && resourceType === 'Microsoft.Storage/storageAccounts/accountMigrations'
+            && providerRoute.typePath.endsWith('/accountMigrations/default')) {
+            const account = store.resources.get(operationId({ kind: 'resource', providerRoute: storageParent }).toLowerCase());
+            if (account) return sendJson(res, 200, {
+              id: `${account.id}/accountMigrations/default`, name: 'default', type: resourceType,
+              properties: { targetSkuName: account.sku?.name ?? null },
+            });
+          }
           const storageParentState = storageParent ? store.resourceProvisioningState(storageParent) : null;
           if (storageParent && resourceType !== 'Microsoft.Storage/storageAccounts' && storageParentState && storageParentState !== 'Succeeded') {
             return sendJson(res, 409, storageAccountNotProvisioned().body);
@@ -4233,7 +4287,7 @@ export function createArmRequestHandler({
         if (!namespace) {
           return sendJson(res, 404, { error: { code: 'InvalidResourceNamespace', message: `The resource namespace '${rawSegments[3]}' is invalid.` } });
         }
-        if (apiVersion === '2023-09-01' && lowered[3] === 'microsoft.operationalinsights' && lowered[4] === 'deletedworkspaces') return sendJson(res, 200, { value: [] });
+        if (['2023-09-01', '2025-07-01'].includes(apiVersion) && lowered[3] === 'microsoft.operationalinsights' && lowered[4] === 'deletedworkspaces') return sendJson(res, 200, { value: [] });
         const type = namespace.resourceTypes.find(item => item.resourceType.toLowerCase() === lowered[4]);
         if (!type) {
           return sendJson(res, 404, { error: { code: 'InvalidResourceType', message: `The resource type could not be found in the namespace '${namespace.namespace}' for api version '${apiVersion}'.` } });

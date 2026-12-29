@@ -115,6 +115,51 @@ test('SQL connection policies keep tags added by modify', async t => {
   assert.deepEqual((await f.call('GET', path, undefined, api)).body.tags, { env: 'dev' });
 });
 
+test('a managed cluster tag PATCH refuses a policy change outside the tags', async t => {
+  const f = await policyFixture(t);
+  const type = 'Microsoft.ContainerService/managedClusters', api = '2024-02-01';
+  const path = `${f.group('policy-rg')}/providers/${type}/orders`;
+  assert.equal((await f.call('PUT', path, { location: 'westus2', identity: { type: 'SystemAssigned' }, properties: { dnsPrefix: 'orders', disableLocalAccounts: false,
+    ServicePrincipalProfile: { clientId: 'orders', Secret: 'synthetic' },
+    httpProxyConfig: { httpProxy: '//orders:synthetic@proxy.example:8080', httpsProxy: 'socks5://orders:synthetic@proxy.example:8080/path@x' },
+    agentPoolProfiles: [{ name: 'systempool', mode: 'System', count: 1, vmSize: 'Standard_DS2_v2', osType: 'Linux' }] } }, api)).status, 201);
+  for (let reads = 0; reads < 3; reads += 1) await f.call('GET', path, undefined, api);
+  const modify = async (name, field, value) => {
+    assert.equal((await f.definition(name, { mode: 'All', policyRule: { if: { field: 'type', equals: type },
+      then: { effect: 'modify', details: { roleDefinitionIds: [contributor], operations: [{ operation: 'addOrReplace', field, value }] } } } })).status, 201);
+    assert.equal((await f.assign(subscriptionScope, name, { policyDefinitionId: definitionId(name) }, managedIdentity)).status, 201);
+  };
+  await modify('owner', "tags['owner']", 'platform');
+  const tagged = await f.call('PATCH', path, { tags: { env: 'dev' } }, api);
+  assert.equal(tagged.status, 200);
+  assert.deepEqual(tagged.body.tags, { env: 'dev', owner: 'platform' });
+  assert.ok(!JSON.stringify(tagged.body).includes('synthetic'));
+  assert.equal((await f.definition('secret', { mode: 'All', policyRule: { if: { allOf: [
+    { field: 'type', equals: type }, { field: "tags['env']", equals: 'secret' },
+    { field: `${type}/servicePrincipalProfile.secret`, exists: false },
+    { field: `${type}/httpProxyConfig.httpProxy`, equals: '//proxy.example:8080' },
+    { field: `${type}/httpProxyConfig.httpsProxy`, equals: 'socks5://proxy.example:8080/path@x' }] }, then: { effect: 'deny' } } })).status, 201);
+  assert.equal((await f.assign(subscriptionScope, 'secret', { policyDefinitionId: definitionId('secret') })).status, 201);
+  const denied = await f.call('PATCH', path, { tags: { env: 'secret' } }, api);
+  assert.equal(denied.status, 403);
+  assert.ok(!JSON.stringify(denied.body).includes('synthetic'));
+  await modify('accounts', `${type}/disableLocalAccounts`, true);
+  const events = async () => (await f.call('GET', '/_globalstack/policy/events')).body.value.length;
+  const before = await events();
+  const refused = await f.call('PATCH', path, { tags: { env: 'test' } }, api);
+  assert.equal(await events(), before);
+  assert.equal(refused.status, 501);
+  assert.equal(refused.body.error.code, 'GlobalStackPolicyEffectNotSupported');
+  const stored = (await f.call('GET', path, undefined, api)).body;
+  assert.deepEqual([stored.tags, stored.properties.disableLocalAccounts], [{ env: 'dev', owner: 'platform' }, false]);
+  assert.equal((await f.definition('range', { mode: 'All', policyRule: { if: { allOf: [{ field: 'type', equals: type },
+    { value: "[ipRangeContains('2001:db8::/32', '2001:db8::1')]", equals: true }] }, then: { effect: 'audit' } } })).status, 201);
+  assert.equal((await f.assign(subscriptionScope, 'range', { policyDefinitionId: definitionId('range') })).status, 201);
+  const count = await events();
+  assert.equal((await f.call('PATCH', path, { tags: { env: 'test' } }, api)).status, 501);
+  assert.equal(await events(), count);
+});
+
 test('modify adds, replaces and removes tags and aliases before the write', async t => {
   const f = await policyFixture(t);
   assert.equal((await f.definition('tags-and-tls', { mode: 'Indexed', parameters: { tagValue: { type: 'String' } },

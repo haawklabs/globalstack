@@ -102,6 +102,8 @@ test('signed Key Vault secret reads follow deployed scopes and role removal', as
   assert.equal(response.status, 200); assert.equal(response.body.value, 'synthetic-test-value');
   const versionPath = new URL(response.body.id).pathname + '?api-version=7.4';
   assert.equal((await f.send(versionPath, token)).status, 200);
+  assert.equal((await f.send('///secrets/database-password/?api-version=7.4', token)).status, 200);
+  assert.equal((await f.send('//secrets/unrelated/?api-version=7.4', token)).status, 403);
   assert.equal((await f.send('/secrets/unrelated?api-version=7.4', token)).status, 403);
   assert.equal((await f.send(path, token, { host: 'tokenvaultother.vault.azure.net' })).status, 403);
   await f.management('DELETE', role, undefined, '2022-04-01');

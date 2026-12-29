@@ -1497,10 +1497,24 @@ test('Redis and managed cluster creates return provisioning resources and pollin
     agentPoolProfiles: [{ name: 'systempool', mode: 'System', count: 2, vmSize: 'Standard_DS2_v2', osType: 'Linux' }],
   };
   const identity = { type: 'SystemAssigned' };
-  const cluster = await call('PUT', url, { location: 'eastus', identity, properties });
+  const cluster = await call('PUT', url, { location: 'eastus', identity, properties, tags: { old: 'tag' } });
   assert.equal(cluster.status, 201);
   assert.ok(cluster.headers['azure-asyncoperation']);
   assert.equal(cluster.body.properties.provisioningState, 'Creating');
+  const poll = new URL(cluster.headers['azure-asyncoperation']);
+  await call('GET', poll.pathname + poll.search);
+  function resource(body) {
+    delete body.globalstack?.lifecycleState?.readCount;
+    return body;
+  }
+  const before = resource((await call('GET', url)).body);
+  const tags = { env: 'dev' };
+  assert.equal((await call('PATCH', url, { tags, properties: {} })).status, 501);
+  assert.deepEqual(resource((await call('GET', url)).body), before);
+  const patched = await call('PATCH', url, { tags });
+  assert.equal(patched.status, 200);
+  assert.deepEqual(resource(patched.body), { ...before, tags });
+  assert.deepEqual(resource((await call('GET', url)).body), patched.body);
   const update = await call('PUT', url, { location: 'eastus', identity, properties: { ...properties, networkProfile: { networkPlugin: 'invalid' } } });
   assert.equal(update.status, 202);
   assert.equal(update.body.properties.provisioningState, 'Updating');
@@ -1508,6 +1522,59 @@ test('Redis and managed cluster creates return provisioning resources and pollin
   const deleted = await call('DELETE', url);
   assert.equal(deleted.status, 202);
   assert.equal(deleted.body, null);
+});
+
+test('managed cluster tag PATCH omits credentials and preserves them in storage', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  const group = subscriptionPath + '/resourceGroups/rg-principal';
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  const url = group + '/providers/Microsoft.ContainerService/managedClusters/orders?api-version=2024-02-01';
+  const httpProxyConfig = { httpProxy: 'http://user:synthetic-password@proxy.example:8080',
+    httpsProxy: 'https://user:synthetic-password@proxy.example:8443', noProxy: ['internal'] };
+  const created = await call('PUT', url, { location: 'eastus', properties: {
+    dnsPrefix: 'orders', httpProxyConfig, servicePrincipalProfile: { clientId: 'orders', secret: 'synthetic' },
+    windowsProfile: { adminUsername: 'orders', adminPassword: 'synthetic-password' },
+    aadProfile: { serverAppId: 'orders', serverAppSecret: 'synthetic-secret' },
+    agentPoolProfiles: [{ name: 'systempool', mode: 'System', count: 2, vmSize: 'Standard_DS2_v2', osType: 'Linux' }],
+  } });
+  await call('GET', operationPath(created.headers['azure-asyncoperation']));
+  const patched = await call('PATCH', url, { tags: { env: 'dev' } });
+  assert.equal(patched.status, 200);
+  const stored = store.resources.get(created.body.id.toLowerCase()).properties;
+  assert.deepEqual(stored.httpProxyConfig, httpProxyConfig);
+  assert.deepEqual(patched.body.properties.httpProxyConfig, {
+    httpProxy: 'http://proxy.example:8080', httpsProxy: 'https://proxy.example:8443', noProxy: ['internal'],
+  });
+  for (const [profile, field, value] of [
+    ['servicePrincipalProfile', 'secret', 'synthetic'],
+    ['windowsProfile', 'adminPassword', 'synthetic-password'],
+    ['aadProfile', 'serverAppSecret', 'synthetic-secret'],
+  ]) {
+    const { [field]: credential, ...visible } = stored[profile];
+    assert.equal(credential, value);
+    assert.deepEqual(patched.body.properties[profile], visible);
+  }
+});
+
+test('managed cluster tag PATCH triggers deployIfNotExists', async () => {
+  const call = createReplayTransport(), group = subscriptionPath + '/resourceGroups/rg-policy';
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  const url = group + '/providers/Microsoft.ContainerService/managedClusters/orders?api-version=2024-02-01';
+  const created = await call('PUT', url, { location: 'eastus', identity: { type: 'SystemAssigned' }, properties: { dnsPrefix: 'orders',
+    agentPoolProfiles: [{ name: 'systempool', mode: 'System', count: 2, vmSize: 'Standard_DS2_v2', osType: 'Linux' }] } });
+  await call('GET', operationPath(created.headers['azure-asyncoperation']));
+  const auth = subscriptionPath + '/providers/Microsoft.Authorization', policyDefinitionId = auth + '/policyDefinitions/dev';
+  const type = 'Microsoft.ManagedIdentity/userAssignedIdentities', name = 'dev', apiVersion = '2023-01-31';
+  await call('PUT', policyDefinitionId + '?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
+    if: { allOf: [{ field: 'type', equals: created.body.type }, { field: 'tags[env]', equals: 'dev' }] },
+    then: { effect: 'deployIfNotExists', details: { type, name, roleDefinitionIds: ['/x'],
+      deployment: { properties: { mode: 'incremental', template: { resources: [{ type, name, apiVersion, location: 'eastus' }] } } } } },
+  } } });
+  await call('PUT', auth + '/policyAssignments/dev?api-version=2023-04-01', {
+    location: 'eastus', identity: { type: 'SystemAssigned' }, properties: { policyDefinitionId } });
+  assert.equal((await call('PATCH', url, { tags: { env: 'dev' } })).status, 200);
+  assert.equal((await call('GET', group + '/providers/' + type + '/dev?api-version=' + apiVersion)).status, 200);
+  assert.ok((await call('GET', '/_globalstack/policy/events')).body.value.some(event => event.kind === 'deployIfNotExists'));
 });
 
 test('resource reads omit inactive MySQL identities and supply workflow parameters and cache state', async () => {
