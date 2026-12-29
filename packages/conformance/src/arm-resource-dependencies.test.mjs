@@ -523,3 +523,70 @@ test('identity credentials and firewall rules stay with their parent', async () 
     assert.equal((await call('GET', id)).status, 404);
   }
 });
+
+for (const type of ['containerApps', 'jobs']) {
+  test(`${type} keeps values outside the resource and returns them through listSecrets`, async () => {
+    const store = new ResourceStore();
+    store.putResourceGroup(subscription, 'dependency-check');
+    const base = group + '/providers/Microsoft.App/';
+    const managedEnvironmentId = base + 'managedEnvironments/env';
+    const id = base + type + '/worker', action = id + '/listSecrets';
+    const replay = createReplayTransport({ store, recordDeploymentBodies: true });
+    const call = (method, path, body) => replay(method, path + '?api-version=2025-01-01', body);
+    await call('PUT', managedEnvironmentId, { location: 'eastus', properties: {} });
+    const template = { containers: [{ name: 'worker', image: 'example' }] };
+    const body = secrets => ({ location: 'eastus', properties: { managedEnvironmentId, template, configuration: { secrets } } });
+    const literal = { name: 'key', value: 'privateValue' };
+    const vault = { name: 'ref', keyVaultUrl: 'https://vault.example/secrets/key', identity: 'system' };
+    const resources = [{ type: 'Microsoft.App/' + type, name: 'worker', apiVersion: '2025-01-01',
+      ...body([literal, { ...vault, value: 'ignored' }]) }];
+    const outputs = { names: { type: 'array', value: `[reference('${id}', '2025-01-01').configuration.secrets]` } };
+    const result = await replay('PUT', deployment, { properties: { mode: 'Incremental', template: { resources, outputs } } });
+    assert.deepEqual(result.body.properties.outputs.names.value, [{ name: 'key' }, vault]);
+    assert.ok(!JSON.stringify(graderResources(store)).includes(literal.value));
+    const before = (await call('GET', id)).body;
+    assert.deepEqual(before.properties.configuration.secrets, [{ name: 'key' }, vault]);
+    assert.deepEqual((await call('POST', action)).body, { value: [literal, vault] });
+    assert.ok(!JSON.stringify([store.exportSnapshot(), (await call('GET', base + type)).body]).includes(literal.value));
+    if (type === 'containerApps') {
+      const invalid = body([{ name: 'key', value: 'changed' }]);
+      invalid.properties.template = { containers: [] };
+      assert.equal((await call('PATCH', id, invalid)).status, 400);
+      assert.deepEqual((await call('GET', id)).body, before);
+      assert.deepEqual((await call('POST', action)).body.value, [literal, vault]);
+    }
+    await call('PUT', id, body([{ ...literal, keyVaultUrl: '' }]));
+    assert.deepEqual((await call('POST', action)).body.value, [literal]);
+    await call('PUT', id, body([{ name: 'key' }]));
+    assert.deepEqual((await call('POST', action)).body.value, [literal]);
+    const patch = secrets => call('PATCH', id, { properties: { configuration: { secrets } } });
+    assert.equal((await patch([{ name: 'key', value: null }])).status, 200);
+    assert.deepEqual((await call('POST', action)).body.value, [literal]);
+    await patch([{ ...vault, name: 'key' }]);
+    assert.ok(!JSON.stringify(serializeState(store)).includes(literal.value));
+    const tags = { stage: 'next' };
+    await call('PATCH', id, { tags, properties: { configuration: { secrets: [literal] },
+      template: { containers: [{ name: 'worker', image: 'updated' }] } } });
+    const updated = (await call('GET', id)).body;
+    assert.deepEqual(updated.tags, tags);
+    assert.equal(updated.properties.template.containers[0].image, 'updated');
+    assert.deepEqual((await call('POST', action)).body.value, [literal]);
+    assert.equal((await call('PUT', id, body())).status, 200);
+    assert.equal((await call('GET', id)).body.properties.configuration.secrets, undefined);
+    assert.deepEqual((await call('POST', action)).body, { value: [] });
+    const repeated = [literal, { name: 'key', value: 'second' }, { ...vault, name: 'key' }];
+    await call('PUT', id, body(repeated));
+    assert.deepEqual((await call('POST', action)).body.value, repeated);
+    const metadata = (await call('GET', id)).body.properties.configuration.secrets;
+    assert.equal((await patch(metadata)).status, 200);
+    assert.deepEqual((await call('POST', action)).body.value, repeated);
+    const unrelated = { location: 'eastus', properties: { managedEnvironmentId, template } };
+    assert.equal((await call('PUT', id, unrelated)).status, 200);
+    assert.deepEqual((await call('POST', action)).body.value, repeated);
+    restoreState(store, JSON.stringify(serializeState(store)));
+    assert.deepEqual((await call('POST', action)).body.value, repeated);
+    await call('DELETE', id);
+    assert.equal((await call('POST', action)).status, 404);
+    assert.ok(!JSON.stringify(serializeState(store)).includes(literal.value));
+  });
+}
