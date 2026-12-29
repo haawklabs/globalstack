@@ -511,6 +511,16 @@ export function createArmRequestHandler({
     return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const patchableAccounts = {
+    'Microsoft.Cdn/profiles/afdEndpoints': { label: 'endpoint', fields: ['enabledState'] },
+    'Microsoft.EventGrid/topics': { label: 'topic', fields: [
+      'inputSchema', 'inputSchemaMapping', 'publicNetworkAccess', 'inboundIpRules', 'disableLocalAuth',
+      'dataResidencyBoundary', 'minimumTlsVersionAllowed', 'eventTypeInfo',
+    ] },
+    'Microsoft.KeyVault/vaults': { label: 'vault', fields: [
+      'tenantId', 'sku', 'accessPolicies', 'enableRbacAuthorization', 'enabledForDeployment',
+      'enabledForDiskEncryption', 'enabledForTemplateDeployment', 'enableSoftDelete', 'softDeleteRetentionInDays',
+      'enablePurgeProtection', 'networkAcls', 'publicNetworkAccess',
+    ] },
     'Microsoft.EventHub/namespaces': { label: 'Event Hubs namespace', identity: true, properties: {
       disableLocalAuth: value => typeof value === 'boolean',
       isAutoInflateEnabled: value => typeof value === 'boolean',
@@ -544,9 +554,9 @@ export function createArmRequestHandler({
     } },
   };
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
-    const { label, skus, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
+    const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = patchableAccounts[resourceType];
     const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackRouteNotImplemented', message, details: [{
-      code: 'ExplicitGap', message: `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
+      code: 'ExplicitGap', message: fields ? `Unsupported local ${label} PATCH request.` : `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
     // Reuse the PUT path's API-version error; it returns before any mutation.
     if (!apiVersion) return putProviderResource({ providerRoute, apiVersion, body: {} });
     const existing = store.getResource(providerRoute);
@@ -556,9 +566,16 @@ export function createArmRequestHandler({
     }
     if (store.resourceProvisioningState(providerRoute) !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
     const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    if (!plain(body) || !Object.keys(body).every(key => ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])].includes(key))) {
-      return gap(`Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
+    const keys = fields ? ['tags', 'properties'] : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])];
+    if (!plain(body) || !Object.keys(body).every(key => keys.includes(key))) {
+      return gap(fields ? `Local ${label} PATCH supports only tags and properties.`
+        : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
+    if (fields && body.properties !== undefined && (!plain(body.properties) || Object.keys(body.properties).some(key => !fields.includes(key)))) {
+      return gap(`Local ${label} PATCH supports only ${fields.join(', ')}.`);
+    }
+    if (resourceType === 'Microsoft.Cdn/profiles/afdEndpoints' && body.properties?.enabledState !== undefined
+      && !['Enabled', 'Disabled'].includes(body.properties.enabledState)) return gap('Endpoint enabledState must be Enabled or Disabled.');
     if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH tags must be an object of string values.`);
     }
@@ -571,15 +588,20 @@ export function createArmRequestHandler({
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
-    const properties = body.properties ?? {};
-    if (!plain(properties) || !Object.entries(properties).every(([key, value]) => Object.hasOwn(allowed, key) && allowed[key](value))) {
+    const properties = fields ? { ...existing.properties, ...body.properties } : body.properties ?? {};
+    if (resourceType === 'Microsoft.KeyVault/vaults') {
+      const conflict = deletedVaultConflict(store, resourceType, existing.name, body);
+      if (conflict) return conflict;
+    }
+    if (!fields && (!plain(properties) || !Object.entries(properties).every(([key, value]) => Object.hasOwn(allowed, key) && allowed[key](value)))) {
       return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH supports only ${Object.keys(allowed).join(', ')} with valid values.`);
     }
     // The store keeps omitted properties, but resend location, SKU and kind so
     // an update cannot clear them. Data-plane state is keyed by account and kept.
     const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
       location: existing.location, tags: body.tags ?? existing.tags, kind: existing.kind, properties,
-      sku: namespace && body.sku ? { ...existing.sku, ...body.sku }
+      sku: resourceType === 'Microsoft.KeyVault/vaults' ? properties.sku
+        : namespace && body.sku ? { ...existing.sku, ...body.sku }
         : skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });

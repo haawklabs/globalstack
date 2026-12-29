@@ -46,7 +46,7 @@ test('deny rejects a resource PUT with 403 RequestDisallowedByPolicy and the pol
   assert.ok((await f.call('PUT', identityPath(group, 'west'), { location: 'westus2' }, identityApi)).status < 300);
 
   const message = await f.assign(subscriptionScope, 'locations', { ...assignment.properties, nonComplianceMessages: [{ message: 'Use West US 2.' }] });
-  assert.equal(message.status, 200);
+  assert.equal(message.status, 201);
   const reasons = await f.call('PUT', identityPath(group, 'east'), { location: 'eastus' }, identityApi);
   assert.equal(reasons.body.error.message, "Resource 'east' was disallowed by policy. Reasons: 'Use West US 2.'. See error details for policy resource IDs.");
 

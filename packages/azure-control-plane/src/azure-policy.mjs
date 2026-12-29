@@ -669,7 +669,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       .map(key => [key, { principalId: existing?.identity?.userAssignedIdentities?.[key]?.principalId ?? randomUUID(), clientId: existing?.identity?.userAssignedIdentities?.[key]?.clientId ?? randomUUID() }])) };
     else if (identityType === 'none') identity = { type: 'None' };
     return { properties: { displayName: properties.displayName, policyDefinitionId: target.id, scope: info.scope, notScopes: properties.notScopes ?? [],
-      parameters: properties.parameters ?? {}, description: properties.description, metadata: metadataFor(properties.metadata, existing), enforcementMode,
+      ...(properties.parameters !== undefined ? { parameters: properties.parameters } : {}), description: properties.description, metadata: metadataFor(properties.metadata, existing), enforcementMode,
       ...(properties.nonComplianceMessages ? { nonComplianceMessages: properties.nonComplianceMessages } : {}) },
     id: draft.id, type: 'Microsoft.Authorization/policyAssignments', name, ...(body.location ? { location: body.location } : {}), ...(identity ? { identity } : {}), systemData: systemData(existing) };
   }
@@ -730,7 +730,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       const resource = builders[collection.segment](info, name, body, existing);
       map.set(key, { scope: info.scope, body: resource });
       revision += 1;
-      return { status: existing ? 200 : 201, body: clone(resource) };
+      return { status: existing && collection.segment !== 'policyAssignments' ? 200 : 201, body: clone(resource) };
     } catch (error) {
       if (!(error instanceof PolicyRequestError) && !(error.code && error.status)) throw error;
       return errorResult(error.status, error.code, error.message);
