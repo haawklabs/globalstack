@@ -1,4 +1,4 @@
-import { usesApplicationGroup, missingNetworkReference, missingPrivateLinkReference } from './network-security-arm.mjs';
+import { usesApplicationGroup, sameLocation, missingNetworkReference, missingPrivateLinkReference } from './network-security-arm.mjs';
 import { envelopedError } from './provider-validation-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -131,16 +131,31 @@ export function validateEgressMutation(store, type, route, body) {
   }
   const subnets = type === 'Microsoft.Network/virtualNetworks' ? body.properties?.subnets ?? []
     : type === 'Microsoft.Network/virtualNetworks/subnets' ? [body] : [];
-  const routeSubnets = type === 'Microsoft.Network/virtualNetworks' && body.properties?.subnets == null
+  let routeSubnets = type === 'Microsoft.Network/virtualNetworks' && body.properties?.subnets == null
     && Array.isArray(body.subnets) ? body.subnets : subnets;
+  const parentLocation = store.resources.get(target.replace(/\/subnets\/[^/]+$/, ''))?.location;
+  const region = type === 'Microsoft.Network/virtualNetworks' ? body.location ?? parentLocation : parentLocation;
+  if (type === 'Microsoft.Network/virtualNetworks' && existing && !sameLocation(existing.location, region)
+    && !Array.isArray(body.properties?.subnets ?? body.subnets)) {
+    routeSubnets = store.resources.ofType('Microsoft.Network/virtualNetworks/subnets')
+      .filter(subnet => lower(subnet.id).startsWith(`${target}/subnets/`))
+      .map(({ properties }) => ({ serviceEndpointPolicies: properties.serviceEndpointPolicies }));
+  }
   for (const subnet of routeSubnets) {
-    const table = (subnet?.properties ?? subnet)?.routeTable;
+    const { routeTable: table, serviceEndpointPolicies = [] } = subnet?.properties ?? subnet ?? {};
+    if (!Array.isArray(serviceEndpointPolicies)) return envelopedError(400, 'InvalidRequestFormat', 'Expected a list of policies.');
+    for (const ref of serviceEndpointPolicies) {
+      const policy = typeof ref?.id === 'string' && store.resources.get(lower(ref.id));
+      if (policy?.type !== 'Microsoft.Network/serviceEndpointPolicies' || !sameLocation(policy.location, region)) {
+        return envelopedError(400, 'InvalidResourceReference', 'A subnet requires an existing policy in the network region.');
+      }
+    }
     if (table != null) {
       const error = missingNetworkReference(store, table.id, 'routeTables', referrer);
       if (error) return error;
     }
   }
-  const networkLocation = body.location ?? store.resources.get(target.replace(/\/subnets\/[^/]+$/, ''))?.location;
+  const networkLocation = body.location ?? parentLocation;
   for (const subnet of subnets) {
     const securityGroup = subnet.properties?.networkSecurityGroup;
     if (securityGroup) {
@@ -218,6 +233,9 @@ export function rejectExternalEgressReferences(store, removed) {
   for (const item of store.resources.values()) {
     if (ids.has(lower(item.id))) continue;
     const type = lower(item.type);
+    if (type === 'microsoft.network/virtualnetworks/subnets' && item.properties.serviceEndpointPolicies?.some(ref => ids.has(lower(ref?.id)))) {
+      return gap('Detach external subnets before deleting the service endpoint policy resource group.');
+    }
     if (type === 'microsoft.network/virtualnetworks/subnets' && ids.has(lower(item.properties?.routeTable?.id))) {
       return gap('Detach external subnets before deleting the route table resource group.');
     }

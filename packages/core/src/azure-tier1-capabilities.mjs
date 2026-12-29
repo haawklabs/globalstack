@@ -1686,17 +1686,19 @@ export const extendedCapabilities = [
     id: 'route-tables',
     tier: null,
     awsAnalogue: 'VPC route tables and security groups',
-    azureEquivalent: 'Azure Route Tables and Application Security Groups',
-    resourceTypes: ['Microsoft.Network/routeTables', 'Microsoft.Network/routeTables/routes', 'Microsoft.Network/applicationSecurityGroups'],
+    azureEquivalent: 'Route Tables, Application Security Groups and Service Endpoint Policies',
+    resourceTypes: ['Microsoft.Network/routeTables', 'Microsoft.Network/routeTables/routes', 'Microsoft.Network/applicationSecurityGroups', 'Microsoft.Network/serviceEndpointPolicies',
+      'Microsoft.Network/serviceEndpointPolicies/serviceEndpointPolicyDefinitions'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: [],
-    implementedOperations: ['RouteTables', 'Routes', 'ApplicationSecurityGroups'].flatMap(type =>
-      ['CreateOrUpdate', 'Get', 'List', 'UpdateTags', 'Delete'].map(operation => type + '.' + operation)),
+    implementedOperations: ['RouteTables', 'Routes', 'ApplicationSecurityGroups', 'ServiceEndpointPolicies', 'ServiceEndpointPolicyDefinitions'].flatMap(type =>
+      ['CreateOrUpdate', 'Get', 'List', ...(type === 'ServiceEndpointPolicyDefinitions' ? [] : ['UpdateTags']), 'Delete'].map(operation => type + '.' + operation)),
     contractTested: false,
     cloudValidated: false,
     realAzureCaptureRequired: ['updates', 'tag changes', 'reference errors', 'deletion conflicts', 'subscription lists'],
     knownGaps: [
       'Routes are stored and validated, not applied to traffic. Effective routes are unavailable.',
+      'Service endpoint policies record subnet associations and accept definitions inline or as child resources. Policies do not allow or block storage traffic.',
       'Routes accept IPv4 network prefixes. Application security group references are metadata only.',
     ],
   },

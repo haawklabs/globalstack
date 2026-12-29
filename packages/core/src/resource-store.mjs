@@ -68,7 +68,7 @@ function cosmosAccountLocations(accountName, requested, accountLocation) {
 
 // Each subnet PUT replaces its address range and associations. A scalar prefix
 // takes precedence when both representations are supplied.
-function retainedSubnetProperties({ networkSecurityGroup, routeTable, natGateway, addressPrefix, addressPrefixes, ...retained } = {}) {
+function retainedSubnetProperties({ networkSecurityGroup, routeTable, serviceEndpointPolicies, natGateway, addressPrefix, addressPrefixes, ...retained } = {}) {
   return retained;
 }
 

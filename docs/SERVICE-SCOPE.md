@@ -73,7 +73,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | databricks | EMR / Glue | Azure Databricks | Microsoft.Databricks/workspaces<br>Microsoft.Databricks/accessConnectors | facade-plus-local-runtime | globalstack-databricks-workspace-runtime<br>apache-spark-local-container | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | data-factory | AWS Glue / Data Pipeline | Azure Data Factory | Microsoft.DataFactory/factories<br>Microsoft.DataFactory/factories/linkedservices<br>Microsoft.DataFactory/factories/datasets<br>Microsoft.DataFactory/factories/pipelines<br>Microsoft.DataFactory/factories/triggers<br>Microsoft.DataFactory/factories/integrationRuntimes | facade-plus-local-runtime | globalstack-data-factory-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 10 |
 | network-security-groups | VPC security groups / network ACLs | Azure Network Security Groups | Microsoft.Network/networkSecurityGroups<br>Microsoft.Network/networkSecurityGroups/securityRules | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 6 |
-| route-tables | VPC route tables and security groups | Azure Route Tables and Application Security Groups | Microsoft.Network/routeTables<br>Microsoft.Network/routeTables/routes<br>Microsoft.Network/applicationSecurityGroups | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
+| route-tables | VPC route tables and security groups | Route Tables, Application Security Groups and Service Endpoint Policies | Microsoft.Network/routeTables<br>Microsoft.Network/routeTables/routes<br>Microsoft.Network/applicationSecurityGroups<br>Microsoft.Network/serviceEndpointPolicies<br>Microsoft.Network/serviceEndpointPolicies/serviceEndpointPolicyDefinitions | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 | public-ip-prefixes | Elastic IP address pools | Azure Public IP Prefix | Microsoft.Network/publicIPPrefixes | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 6 |
 | container-instances | ECS tasks on Fargate | Azure Container Instances | Microsoft.ContainerInstance/containerGroups | facade-plus-local-runtime | globalstack-container-group-docker-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 
@@ -406,6 +406,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### route-tables
 
 - Routes are stored and validated, not applied to traffic. Effective routes are unavailable.
+- Service endpoint policies record subnet associations and accept definitions inline or as child resources. Policies do not allow or block storage traffic.
 - Routes accept IPv4 network prefixes. Application security group references are metadata only.
 
 ### public-ip-prefixes

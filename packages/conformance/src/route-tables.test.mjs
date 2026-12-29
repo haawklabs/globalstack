@@ -221,3 +221,109 @@ test('routes retain service tags and reject invalid networks', async () => {
   assert.equal((await put('10.0.0.0/33')).status, 400);
   assert.deepEqual((await call('GET', child + version)).body, saved);
 });
+
+test('service endpoint policies keep inline definitions through tag updates and lists', async () => {
+  const { call, deploy } = await fixture();
+  const path = network + '/serviceEndpointPolicies/storage';
+  const storage = { name: 'accounts', properties: { service: 'Microsoft.Storage', description: 'x'.repeat(140),
+    serviceResources: [subscription, group, group + '/providers/Microsoft.Storage/storageAccounts/uncreated'] } };
+  const alias = { name: 'alias', properties: { service: 'Global', serviceResources: ['/services/AzureMonitor'] } };
+  const put = serviceEndpointPolicyDefinitions => call('PUT', path, { location, properties: { serviceEndpointPolicyDefinitions } });
+  const created = await put([]);
+  assert.equal(created.status, 201);
+  assert.equal(created.body.properties.provisioningState, 'Updating');
+  assert.equal((await call('GET', created.headers['azure-asyncoperation'])).body.status, 'Succeeded');
+  const updated = await put([storage, alias]);
+  assert.equal(updated.status, 200);
+  const repeated = await put([storage, { name: 'alias', properties: { serviceResources: ['/services/AzureMonitor'], service: 'Global' } }]);
+  assert.equal(repeated.body.etag, updated.body.etag);
+  assert.equal(repeated.body.properties.provisioningState, 'Succeeded');
+  const tagged = (await call('PATCH', path, { tags: { team: 'app' } })).body;
+  assert.deepEqual(tagged.tags, { team: 'app' });
+  assert.ok(tagged.etag && tagged.etag !== updated.body.etag);
+  assert.ok(tagged.properties.resourceGuid);
+  assert.equal(tagged.properties.resourceGuid, created.body.properties.resourceGuid);
+  assert.deepEqual(tagged.properties.serviceEndpointPolicyDefinitions.map(d => d.properties),
+    [storage, alias].map(d => ({ ...d.properties, provisioningState: 'Succeeded' })));
+  for (const scope of [group, subscription]) {
+    assert.deepEqual((await call('GET', scope + '/providers/Microsoft.Network/serviceEndpointPolicies')).body.value, [tagged]);
+  }
+  for (const change of [{ service: 'Other' }, { serviceResources: [] }, { serviceResources: [network + '/virtualNetworks/app'] },
+    { service: 'Global' }, { description: 'x'.repeat(141) }, { extra: true }]) {
+    assert.equal((await put([{ ...storage, properties: { ...storage.properties, ...change } }])).status, 400);
+  }
+  assert.equal((await put([{ ...storage, name: { toString: 42 } }])).status, 400);
+  assert.equal((await put([storage, { ...alias, name: 'ACCOUNTS' }])).status, 400);
+  assert.deepEqual((await call('GET', path)).body, tagged);
+  assert.deepEqual((await call('GET', path + '/serviceEndpointPolicyDefinitions')).body.value, tagged.properties.serviceEndpointPolicyDefinitions);
+  assert.equal((await call('DELETE', path)).status, 202);
+  const result = await deploy([{ type: 'Microsoft.Network/serviceEndpointPolicies', apiVersion, location, name: 'storage',
+    properties: { serviceEndpointPolicyDefinitions: [storage] } }]);
+  assert.equal(result.body.properties.provisioningState, 'Succeeded');
+});
+
+test('policy definition requests update the inline list and policy etag', async () => {
+  const { call, deploy } = await fixture();
+  const type = 'Microsoft.Network/serviceEndpointPolicies';
+  const policy = network + '/serviceEndpointPolicies/storage';
+  const list = policy + '/serviceEndpointPolicyDefinitions';
+  const id = list + '/accounts';
+  const properties = { service: 'Microsoft.Storage', serviceResources: [group] };
+  assert.equal((await call('PUT', id, { properties })).status, 404);
+  const parent = { type, name: 'storage', location, apiVersion };
+  const item = { type: type + '/serviceEndpointPolicyDefinitions', name: 'storage/accounts', apiVersion, properties, dependsOn: [policy] };
+  assert.equal((await deploy([parent, { ...item, properties: {} }])).status, 400);
+  assert.equal((await call('GET', policy)).status, 404);
+  const created = await call('PUT', policy, { location });
+  const put = await call('PUT', id, { properties });
+  assert.equal(put.status, 201);
+  assert.equal(put.body.properties.provisioningState, 'Updating');
+  assert.equal((await call('GET', put.headers['azure-asyncoperation'])).body.status, 'Succeeded');
+  const read = (await call('GET', id)).body;
+  assert.equal(read.id, id);
+  assert.deepEqual(read.properties, { ...properties, provisioningState: 'Succeeded' });
+  const saved = (await call('GET', policy)).body;
+  assert.notEqual(saved.etag, created.body.etag);
+  assert.deepEqual(saved.properties.serviceEndpointPolicyDefinitions, [read]);
+  assert.equal((await call('PUT', id, { properties: { ...properties, serviceResources: [] } })).status, 400);
+  assert.deepEqual((await call('GET', policy)).body, saved);
+  assert.equal((await call('PUT', id, { properties: { service: 'Global', serviceResources: ['/services/AzureMonitor'] } })).status, 200);
+  const removed = await call('DELETE', id);
+  assert.equal(removed.status, 202);
+  assert.equal((await call('GET', removed.headers.location)).status, 204);
+  assert.deepEqual((await call('GET', list)).body.value, []);
+  for (const method of ['GET', 'DELETE']) assert.equal((await call(method, id)).status, 404);
+  assert.equal((await deploy([parent, item])).body.properties.provisioningState, 'Succeeded');
+  assert.deepEqual((await call('GET', id)).body.properties, read.properties);
+});
+
+test('subnets require local policies and protect both associations', async () => {
+  const { call, store } = await fixture();
+  const vnet = network + '/virtualNetworks/app';
+  const subnet = vnet + '/subnets/backend';
+  const [first, second, remote] = ['one', 'two', 'remote'].map(name => network + '/serviceEndpointPolicies/' + name);
+  const properties = (...ids) => ({ addressPrefix: '10.20.1.0/24', serviceEndpointPolicies: ids.map(id => ({ id })) });
+  const addressSpace = { addressPrefixes: ['10.20.0.0/16'] };
+  const detached = { addressPrefix: '10.20.1.0/24' };
+  const put = (props = properties(first, second, first)) => call('PUT', vnet, { location, properties: {
+    addressSpace, subnets: [{ name: 'backend', properties: props }] } });
+  await call('PUT', first, { location });
+  assert.equal((await put()).status, 400);
+  assert.equal((await call('GET', vnet)).status, 404);
+  await call('PUT', second, { location });
+  await call('PUT', remote, { location: 'westus' });
+  assert.equal((await put()).status, 201);
+  const before = structuredClone([...store.resources]);
+  assert.equal((await call('PUT', subnet, { properties: properties(first, remote) })).status, 400);
+  assert.equal((await call('PUT', vnet, { location: 'westus', properties: { addressSpace } })).status, 400);
+  for (const path of [first, second]) {
+    assert.deepEqual((await call('GET', path)).body.properties.subnets.map(s => s.id.toLowerCase()), [subnet.toLowerCase()]);
+    assert.equal((await call('DELETE', path)).status, 400);
+  }
+  assert.deepEqual([...store.resources], before);
+  assert.equal((await put(detached)).status, 200);
+  assert.equal((await call('DELETE', second)).status, 202);
+  assert.equal((await call('PUT', subnet, { properties: properties(first) })).status, 200);
+  assert.equal((await call('PUT', subnet, { properties: detached })).status, 200);
+  assert.equal((await call('DELETE', first)).status, 202);
+});
