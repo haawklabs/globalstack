@@ -1,4 +1,4 @@
-import { serverAudit, validAudit, validVirtualNetworkRule, databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
+import { sqlAudit, validAudit, validVirtualNetworkRule, databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
@@ -1003,8 +1003,8 @@ export function createArmRequestHandler({
       }
       body = { properties: { virtualNetworkSubnetId: id, ignoreMissingVnetServiceEndpoint: ignore, state: 'Ready' } };
     }
-    if (serverAudit[resourceType] && !validAudit(resourceType, providerRoute.typePath.split('/').at(-1), body)) {
-      return envelopedError(400, 'BadRequest', 'Invalid server audit setting name or properties.');
+    if (sqlAudit[resourceType] && !validAudit(resourceType, providerRoute.typePath.split('/').at(-1), body)) {
+      return envelopedError(400, 'BadRequest', 'Invalid SQL audit setting name or properties.');
     }
     if (resourceType === 'Microsoft.Sql/servers/sqlVulnerabilityAssessments') {
       if (!/\/sqlVulnerabilityAssessments\/default$/i.test(providerRoute.typePath)) {
@@ -1376,7 +1376,6 @@ export function createArmRequestHandler({
     const createdOkTypes = new Set([
       'microsoft.sql/servers/sqlvulnerabilityassessments',
       'microsoft.sql/servers/connectionpolicies',
-      'microsoft.sql/servers/auditingsettings', 'microsoft.sql/servers/extendedauditingsettings',
       'microsoft.apimanagement/service/apiversionsets',
       'microsoft.app/managedenvironments/daprcomponents',
       'microsoft.containerservice/managedclusters/maintenanceconfigurations',
@@ -1410,7 +1409,7 @@ export function createArmRequestHandler({
       'microsoft.insights/metricalerts',
     ]);
     const postgresCreate = result.created && postgresTypes.has(resourceType);
-    const createdStatus = postgresCreate ? 202 : serviceSettings || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
+    const createdStatus = postgresCreate ? 202 : serviceSettings || sqlAudit[resourceType] || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([
       ...(result.created ? ['Microsoft.Cache/redis', 'Microsoft.ContainerService/managedClusters'] : []),
       'Microsoft.ApiManagement/service',
@@ -2521,8 +2520,8 @@ export function createArmRequestHandler({
           const result = databaseSettingRequest(providerRoute, setting, method, body, apiVersion);
           return sendJson(res, result.status, result.body);
         }
-        if (serverAudit[resourceType] && !['GET', 'PUT'].includes(method)) {
-          return sendError(res, 405, 'MethodNotAllowed', 'Server audit settings support GET and PUT.');
+        if (sqlAudit[resourceType] && !['GET', 'PUT'].includes(method)) {
+          return sendError(res, 405, 'MethodNotAllowed', 'SQL audit settings support GET and PUT.');
         }
         if (resourceType === 'Microsoft.Sql/servers/connectionPolicies' && !['GET', 'PUT'].includes(method)) {
           return sendError(res, 405, 'MethodNotAllowed', 'Connection policies support GET and PUT.');
@@ -4000,12 +3999,12 @@ export function createArmRequestHandler({
         }
 
         if (method === 'GET') {
-          if (serverAudit[resourceType] && !isCollectionRoute(providerRoute)) {
-            if (!providerRoute.typePath.endsWith('/default')) return sendError(res, 400, 'BadRequest', 'The server audit setting name must be default.');
-            const server = store.getResource(nearestCapabilityParentRoute(providerRoute));
-            if (!server) return sendError(res, 404, 'ResourceNotFound', 'The server was not found.');
+          if (sqlAudit[resourceType] && !isCollectionRoute(providerRoute)) {
+            if (!providerRoute.typePath.endsWith('/default')) return sendError(res, 400, 'BadRequest', 'The SQL audit setting name must be default.');
+            const parent = store.getResource(nearestCapabilityParentRoute(providerRoute));
+            if (!parent) return sendError(res, 404, 'ResourceNotFound', 'The parent was not found.');
             return sendJson(res, 200, store.getResource(providerRoute) ?? {
-              id: server.id + '/' + resourceType.split('/').at(-1) + '/default', name: 'default', type: resourceType, properties: { state: 'Disabled' },
+              id: parent.id + '/' + resourceType.split('/').at(-1) + '/default', name: 'default', type: resourceType, properties: { state: 'Disabled' },
             });
           }
           if (resourceType === 'Microsoft.Sql/servers/sqlVulnerabilityAssessments' && !isCollectionRoute(providerRoute)) {

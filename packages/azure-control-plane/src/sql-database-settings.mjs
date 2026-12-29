@@ -8,13 +8,16 @@ const flag = value => typeof value === 'boolean';
 const auditChecks = { state, storageEndpoint: text, storageAccountAccessKey: text, storageAccountSubscriptionId: text,
   isStorageSecondaryKeyInUse: flag, isAzureMonitorTargetEnabled: flag, isManagedIdentityInUse: flag,
   retentionDays: integer(0, 3285), auditActionsAndGroups: strings, queueDelayMs: Number.isInteger };
-export const serverAudit = {
+const extendedAuditChecks = { ...auditChecks, predicateExpression: text };
+export const sqlAudit = {
   'Microsoft.Sql/servers/auditingSettings': auditChecks,
-  'Microsoft.Sql/servers/extendedAuditingSettings': { ...auditChecks, predicateExpression: text },
+  'Microsoft.Sql/servers/extendedAuditingSettings': extendedAuditChecks,
+  'Microsoft.Sql/servers/databases/auditingSettings': auditChecks,
+  'Microsoft.Sql/servers/databases/extendedAuditingSettings': extendedAuditChecks,
 };
 
 export function validAudit(type, name, body, defer) {
-  const values = body?.properties, checks = serverAudit[type];
+  const values = body?.properties, checks = sqlAudit[type];
   return name === 'default' && Object.keys(body ?? {}).every(key => key === 'properties')
     && (defer?.(values) || (values && Object.hasOwn(values, 'state') && Object.keys(values).every(key =>
       Object.hasOwn(checks, key) && (defer?.(values[key]) || checks[key](values[key])))));

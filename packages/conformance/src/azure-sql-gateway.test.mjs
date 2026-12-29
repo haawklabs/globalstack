@@ -347,21 +347,37 @@ test('database settings deploy as dependent resources', async () => {
   assert.equal((await call('GET', id + '?api-version=' + apiVersion)).body.properties.retentionDays, 14);
 });
 
-test('server audit settings store separate records and omit the storage key', async () => {
+for (const scope of ['server', 'database']) test(`${scope} audit settings store separate records and omit the storage key`, async () => {
   const call = createReplayTransport(), group = `/subscriptions/${subscription}/resourceGroups/g`;
   const server = group + '/providers/Microsoft.Sql/servers/sql1', location = 'eastus', apiVersion = '2023-08-01';
   const version = '?api-version=' + apiVersion, arm = '?api-version=2022-09-01';
   await call('PUT', group + arm, { location });
-  for (const kind of ['auditingSettings', 'extendedAuditingSettings']) {
-    const collection = server + '/' + kind, id = collection + '/default';
+  const database = scope === 'database', parent = database ? server + '/databases/orders' : server;
+  const create = () => call('PUT', parent + version, { location, properties: {} });
+  const kinds = ['auditingSettings', 'extendedAuditingSettings'];
+  if (database) {
+    assert.equal((await call('GET', parent + '/auditingSettings/default' + version)).status, 404);
+    await call('PUT', server + version, { location, properties: {} });
+  }
+  for (const kind of kinds) {
+    const collection = parent + '/' + kind, id = collection + '/default' + version;
+    assert.equal((await call('GET', id)).status, 404);
+    const missing = await call('PUT', id, { properties: { state: 'Enabled' } });
+    assert.equal(missing.status, 404);
+    assert.equal((await call('GET', collection + version)).status, 404);
+  }
+  await create();
+  for (const kind of kinds) {
+    const collection = parent + '/' + kind, id = collection + '/default';
     const get = () => call('GET', id + version);
     const put = (properties, name = 'default') => call('PUT', collection + '/' + name + version, { properties });
-    if (kind === 'auditingSettings') {
-      assert.equal((await get()).status, 404);
-      assert.equal((await put({ state: 'Enabled' })).status, 404);
-      assert.equal((await call('GET', collection + version)).status, 404);
-      await call('PUT', server + version, { location, properties: {} });
-      assert.equal((await put({ state: 'Enabled', predicateExpression: '' })).status, 400);
+    if (kind === 'auditingSettings') assert.equal((await put({ state: 'Enabled', predicateExpression: '' })).status, 400);
+    if (kind === 'extendedAuditingSettings' && !database) {
+      for (const old of ['2014-04-01', '2015-05-01-preview']) {
+        const refused = await call('PUT', id + '?api-version=' + old, { properties: { state: 'Enabled' } });
+        assert.equal(refused.status, 400);
+        assert.equal(refused.body.error.code, 'NoRegisteredProviderFound');
+      }
     }
     assert.deepEqual((await get()).body.properties, { state: 'Disabled' });
     assert.deepEqual((await call('GET', collection + version)).body.value, []);
@@ -375,6 +391,9 @@ test('server audit settings store separate records and omit the storage key', as
     assert.deepEqual(saved.body.properties, { ...properties, provisioningState: 'Succeeded' });
     assert.equal((await call('PUT', id + version, { properties: { state: 'Disabled' }, tags: { team: 'ops' } })).status, 400);
     assert.deepEqual((await get()).body, saved.body);
+    assert.equal((await call('PATCH', id + version, { properties: { state: 'Disabled' } })).status, 405);
+    assert.equal((await call('DELETE', id + version)).status, 405);
+    assert.deepEqual((await get()).body, saved.body);
     assert.equal((await put({})).status, 400);
     for (const invalid of [{ state: 'Other' }, { storageEndpoint: 1 }, { storageAccountSubscriptionId: false },
       { isStorageSecondaryKeyInUse: 0 }, { isAzureMonitorTargetEnabled: 'true' }, { isManagedIdentityInUse: null }, { predicateExpression: 1 }, { retentionDays: -1 }, { retentionDays: 3286 }, { retentionDays: 1.5 },
@@ -384,14 +403,26 @@ test('server audit settings store separate records and omit the storage key', as
     assert.equal((await put({ state: 'Disabled' }, 'other')).status, 400);
     assert.deepEqual((await get()).body, saved.body);
     assert.deepEqual((await call('GET', collection + version)).body.value, [saved.body]);
+    const inventory = await call('GET', group + '/resources' + arm);
+    assert.deepEqual(inventory.body.value.find(item => item.id === id), saved.body);
+    const type = 'Microsoft.Sql/servers/' + (database ? 'databases/' : '') + kind;
     const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
-      contentVersion: '1.0.0.0', resources: [{ type: 'Microsoft.Sql/servers/' + kind, name: 'sql1/default', apiVersion,
+      contentVersion: '1.0.0.0', resources: [{ type, name: database ? 'sql1/orders/default' : 'sql1/default', apiVersion,
         properties: { ...sent, retentionDays: 0 } }], outputs: {
         audit: { type: 'object', value: `[reference('${id}', '${apiVersion}')]` },
         full: { type: 'object', value: `[reference('${id}', '${apiVersion}', 'Full').properties]` } } };
-    const result = await call('PUT', group + '/providers/Microsoft.Resources/deployments/' + kind + arm,
-      { properties: { mode: 'Incremental', template } });
+    const deployment = group + '/providers/Microsoft.Resources/deployments/' + kind;
+    const body = { properties: { mode: 'Incremental', template } };
+    const result = await call('PUT', deployment + arm, body);
     for (const key of ['audit', 'full']) assert.deepEqual(result.body.properties.outputs[key].value, { ...saved.body.properties, retentionDays: 0 });
+    template.resources[0].properties.queueDelayMs = '1';
+    assert.equal((await call('POST', deployment + '/validate' + arm, body)).status, 400);
+    assert.equal((await get()).body.properties.queueDelayMs, 1000);
+  }
+  await call('DELETE', parent + version);
+  await create();
+  for (const kind of kinds) {
+    assert.deepEqual((await call('GET', parent + '/' + kind + '/default' + version)).body.properties, { state: 'Disabled' });
   }
 });
 
