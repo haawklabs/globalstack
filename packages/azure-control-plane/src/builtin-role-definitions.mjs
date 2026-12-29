@@ -16,6 +16,17 @@ export function isBuiltinRole(guid) {
   return builtinRoles().has(guid);
 }
 
+export function customRoleAtScope(store, id, scope) {
+  if (!scope) return null;
+  const key = id.toLowerCase(), target = scope.toLowerCase();
+  const role = store?.resources.get(key);
+  if (role?.type !== 'Microsoft.Authorization/roleDefinitions' || key.split('/')[2] !== target.split('/')[2]) return null;
+  return role.properties.assignableScopes?.some(value => {
+    const root = value.toLowerCase();
+    return target === root || target.startsWith(root + '/');
+  }) ? role : null;
+}
+
 // The stable API projects four action lists. Keep the preview conditions in the catalog.
 const actionLists = ({ actions, notActions, dataActions, notDataActions }) =>
   ({ actions, notActions, dataActions, notDataActions });

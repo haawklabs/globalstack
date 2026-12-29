@@ -186,3 +186,40 @@ test('a filter the list does not implement is refused at every scope', async t =
   assert.equal(assignedTo.status, 501);
   assert.match(assignedTo.body.error.message, /atScope\(\).*principalId eq/);
 });
+
+test('custom assignments stay within the defining group and prevent deletion', async () => {
+  let now = Date.UTC(2026, 0, 1);
+  const store = new ResourceStore({ clock: { now: () => now } }), request = createReplayTransport({ store });
+  for (const name of ['rg-a', 'rg-ab']) store.putResourceGroup(sub.split('/')[2], name, { location: 'westus2' });
+  const definitions = '/providers/Microsoft.Authorization/roleDefinitions/';
+  const suffix = definitions + randomUUID(), version = '?api-version=2022-04-01';
+  const path = group + suffix + version;
+  const definition = { properties: { roleName: 'Reader A', assignableScopes: [group],
+    permissions: [{ actions: ['Microsoft.Resources/subscriptions/resourceGroups/read'] }] } };
+  const created = store.nowIso();
+  Object.assign(definition.properties, { createdOn: 'ignored', updatedOn: 'ignored' });
+  for (const description of ['Initial', 'Updated']) {
+    definition.properties.description = description;
+    const put = await request('PUT', path, definition);
+    assert.equal(put.status, 201);
+    assert.equal(put.body.properties.createdOn, created);
+    assert.equal(put.body.properties.updatedOn, store.nowIso());
+    assert.deepEqual((await request('GET', sub + suffix + version)).body, put.body);
+    now += 1000;
+  }
+  const assign = (scope, subscription, extra = {}) => request('PUT', collectionOf(scope) + '/' + randomUUID() + version,
+    { properties: { principalId: alice, roleDefinitionId: subscription + suffix, ...extra } });
+  assert.equal((await assign(group, sub, { condition: "ActionMatches{'Microsoft.Storage/storageAccounts/read'}", conditionVersion: '2.0' })).status, 501);
+  assert.equal((await assign(sibling, sub)).status, 501);
+  assert.equal((await assign(group, '/subscriptions/' + randomUUID())).status, 501);
+  assert.equal(store.resources.size, 1);
+  assert.equal((await assign(group, sub)).status, 201);
+  for (const id of [suffix, definitions + catalog.roles[0].id]) {
+    const read = await request('GET', sub + id + version);
+    assert.equal(read.status, 200);
+    assert.deepEqual(read.body, (await request('GET', group + id + version)).body);
+  }
+  assert.equal((await request('GET', sub + definitions + randomUUID() + version)).status, 404);
+  assert.equal((await request('DELETE', path)).status, 400);
+  assert.equal((await request('GET', path)).status, 200);
+});

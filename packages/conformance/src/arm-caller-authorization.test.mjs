@@ -5,7 +5,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
-import { armRequestAction, evaluateDelegationCondition } from '../../azure-control-plane/src/arm-authorization.mjs';
+import { createArmAuthorizer, armRequestAction, evaluateDelegationCondition } from '../../azure-control-plane/src/arm-authorization.mjs';
 
 const sub = localIdentity.subscriptionId, tenant = localIdentity.tenantId, issuer = 'https://login.example.test/tenant/v2.0';
 const role = guid => `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${guid}`;
@@ -69,7 +69,7 @@ test('action patterns match by wildcard only and fail closed past the length bou
 
   // A stored custom role and its assignment, as a restored state could hold them; the management API refuses a wildcard or notActions on the canonical path.
   const f = await fixture(t), custom = randomUUID();
-  const define = permissions => f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { permissions } });
+  const define = permissions => f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { assignableScopes: [group], permissions } });
   const as = async permissions => {
     define(permissions);
     const principal = randomUUID(), id = `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
@@ -80,6 +80,23 @@ test('action patterns match by wildcard only and fail closed past the length bou
   assert.equal(await as([{ actions: ['*/read'], notActions: ['Microsoft.Resources/*'] }]), 403);
   assert.equal(await as([{ actions: ['*/read'], notActions: [`Microsoft.Compute/${'x'.repeat(240)}`] }]), 403, 'an over-long exclusion takes access away');
   assert.equal(await as([{ actions: [star], notActions: [] }]), 403, 'an over-long action grants nothing');
+});
+
+test('a custom group reader can read the group but cannot change it', async t => {
+  const f = await fixture(t), principal = randomUUID(), caller = await f.token(principal);
+  const guid = randomUUID(), definition = `${group}/providers/Microsoft.Authorization/roleDefinitions/${guid}`;
+  assert.ok((await f.admin('PUT', definition, { properties: { roleName: 'Group reader', assignableScopes: [group],
+    permissions: [{ actions: ['Microsoft.Resources/subscriptions/resourceGroups/read'] }] } }, '2022-04-01')).status < 300);
+  assert.ok((await f.grant(principal, guid)).status < 300);
+  for (const path of [definition, role(guid), role(roles.reader)]) {
+    assert.equal((await f.call(caller, 'GET', path, undefined, '2022-04-01')).status, 403);
+  }
+  const request = (method, body) => f.call(caller, method, group, body, '2021-04-01');
+  const before = await request('GET');
+  assert.equal(before.status, 200);
+  assert.equal((await request('PUT', { location: 'westus2', tags: { changed: 'yes' } })).status, 403);
+  assert.deepEqual(await request('GET'), before);
+  assert.equal((await f.call(caller, 'GET', account)).status, 403);
 });
 
 test('opt-in authorization keeps the local token as Owner and evaluates other callers by role assignment', async t => {
@@ -216,7 +233,7 @@ test('an encoded slash changes neither the action nor the scope a request is aut
   };
   // A stored custom role, as a restored state could hold it: writes to what is below a storage account, and not to the account.
   const custom = randomUUID();
-  f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { permissions: [{ actions: ['Microsoft.Storage/storageAccounts/*/write'], notActions: [] }] } });
+  f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { assignableScopes: [group], permissions: [{ actions: ['Microsoft.Storage/storageAccounts/*/write'], notActions: [] }] } });
   const nobody = await f.token(randomUUID()), onAccount = await assign(account, roles.contributor), below = await assign(group, custom);
 
   const keys = [...spellings(`${account}/listKeys`), `${account}%2FlistKeys`, `${accounts}%2Fauthzdata%2FlistKeys`];
@@ -355,4 +372,18 @@ test('deleted resources and global name checks', async t => {
   assert.equal(taken.body.reason, 'AlreadyExists');
   assert.ok(taken.body.message);
   assert.deepEqual(await head(), { status: 200, length: '0' });
+});
+
+test('repeated assignments scan custom actions once per request', () => {
+  const store = new ResourceStore(), roleDefinitionId = role(randomUUID()), principal = randomUUID();
+  let scans = 0;
+  const actions = ['Microsoft.Resources/subscriptions/resourceGroups/read'];
+  store.resources.set(roleDefinitionId.toLowerCase(), { type: 'Microsoft.Authorization/roleDefinitions',
+    properties: { assignableScopes: [group], permissions: [{ get actions() { scans++; return actions; } }] } });
+  for (let i = 0; i < 100; i++) store.resources.set(randomUUID(), { type: 'Microsoft.Authorization/roleAssignments',
+    properties: { scope: group, principalId: principal, roleDefinitionId } });
+  const { allowed } = createArmAuthorizer({ store });
+  assert.equal(allowed({ principal }, group, armRequestAction('PUT', group).action), false);
+  assert.equal(scans, 1);
+  assert.equal(allowed({ principal }, group, actions[0]), true);
 });

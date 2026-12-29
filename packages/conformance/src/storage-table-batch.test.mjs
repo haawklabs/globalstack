@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
@@ -125,4 +126,89 @@ test('Table batch errors use a server-selected JSON type and a stable diagnostic
   assert.equal(result.headers['x-content-type-options'], 'nosniff');
   assert.equal(JSON.parse(result.body)['odata.error'].code, 'InvalidInput');
   assert.doesNotMatch(result.body, /invalid batch marker/);
+});
+
+test('table ACLs round trip signed identifiers and clear empty lists', async t => {
+  const { router, request } = await setup(t);
+  router.registerTable({ accountName: account, tableName: 'Records' });
+  const acl = (method, body, table = 'Records') => request({ method, body, path: `/${table}?comp=acl`,
+    headers: { host: `${account}.table.localhost`, 'content-type': 'application/xml', accept: 'application/xml' } });
+  const wrap = entries => `<SignedIdentifiers>${entries}</SignedIdentifiers>`;
+  const access = '<AccessPolicy><Start>1</Start><Expiry>2</Expiry><Permission>&lt;r&gt;</Permission></AccessPolicy>';
+  const entry = (id, extra = access) => `<SignedIdentifier><Id>${id}</Id>${extra}</SignedIdentifier>`;
+  const six = wrap(Array.from('123456', id => entry(id)).join(''));
+  assert.equal((await acl('PUT', six)).status, 204);
+  assert.equal((await acl('GET')).body, six);
+  const partial = wrap(entry('a', '') + entry('b', '<AccessPolicy><Permission>r</Permission></AccessPolicy>')
+    + entry('c', '<AccessPolicy></AccessPolicy>') + entry('d', '<AccessPolicy><Start></Start></AccessPolicy>'));
+  assert.equal((await acl('PUT', partial)).status, 204);
+  assert.equal((await acl('GET')).body, partial);
+  const references = wrap(entry('&#65;', access.replace('r&gt;', '&#x72;&gt;')) + entry('&amp;#65;') + entry('<![CDATA[<!doctype]]>'));
+  assert.equal((await acl('PUT', references)).status, 204);
+  assert.equal((await acl('GET')).body, wrap(entry('A') + entry('&amp;#65;') + entry('&lt;!doctype')));
+  const policy = wrap(entry('001') + entry('a&amp;b'));
+  assert.equal((await acl('PUT', '<?xml version="1.0"?>' + policy)).status, 204);
+  assert.equal((await acl('GET')).body, policy);
+  assert.deepEqual(router.account(account).tables.get('records').acl,
+    ['001', 'a&b'].map(Id => ({ Id, AccessPolicy: { Start: '1', Expiry: '2', Permission: '<r>' } })));
+  for (const invalid of [
+    '<Wrong/>', '<Wrong/>' + policy, wrap('<Wrong/>'), 'plain text', '<SignedIdentifiers>',
+    '<!DOCTYPE SignedIdentifiers [<!ENTITY a "abc">]>' + wrap(entry('&a;')),
+    wrap('<SignedIdentifier/>'), wrap(entry('a', '<Wrong/>')),
+    Buffer.from(wrap(entry('\xff')), 'latin1'),
+    wrap(`<SignedIdentifier>${access}</SignedIdentifier>`), wrap(entry('')),
+    wrap(entry('a', access.replace('<Start>', '<Wrong/><Start>'))),
+    wrap(entry('a', access.replace('1', '<Nested/>'))),
+  ]) {
+    const refused = await acl('PUT', invalid);
+    assert.equal(refused.status, 400, invalid);
+    assert.match(refused.body, /<Error>/);
+    assert.equal((await acl('GET')).body, policy);
+  }
+  router.authorizeToken = () => ({ ok: true });
+  for (const method of ['GET', 'PUT']) {
+    const req = { method, url: '/Records?comp=acl', headers: { host: `${account}.table.localhost`, authorization: 'Bearer local' } };
+    const res = { writeHead(status) { this.status = status; }, end(body) { this.body = String(body); } };
+    await router.tableHandler()(req, res);
+    assert.equal(res.status, 403);
+    assert.match(res.body, /<Error>/);
+  }
+  router.limits.servicePropertiesBytes = 16;
+  assert.equal((await acl('PUT', '<SignedIdentifiers/>')).status, 413);
+  assert.equal((await acl('GET')).body, policy);
+  router.limits.servicePropertiesBytes = policy.length;
+  for (const empty of ['', '<SignedIdentifiers/>', '<SignedIdentifiers xmlns="urn:example"/>']) {
+    assert.equal((await acl('PUT', policy)).status, 204);
+    const result = await acl('PUT', empty);
+    assert.equal(result.status, 204, JSON.stringify(empty) + result.body);
+    assert.match((await acl('GET')).body, /<SignedIdentifiers\s*(?:\/>|><\/SignedIdentifiers>)/);
+  }
+  for (const method of ['GET', 'PUT']) {
+    const missing = await acl(method, '', 'Missing');
+    assert.equal(missing.status, 404);
+    assert.match(missing.body, /<Error><Code>TableNotFound<\/Code>/);
+  }
+});
+
+for (const replace of ['table', 'account']) test(`table ACL PUT refuses a replaced ${replace} during upload`, async () => {
+  const router = createStorageDataPlaneRouter(), table = { accountName: account, tableName: 'Records' };
+  const storage = { accountName: account, accountKey: Buffer.alloc(64).toString('base64') };
+  router.registerStorageAccount(storage);
+  router.registerTable(table);
+  const date = new Date().toUTCString(), url = '/Records?comp=acl';
+  const signature = createHmac('sha256', Buffer.alloc(64)).update(`${date}\n/${account}${url}`).digest('base64');
+  const req = { method: 'PUT', url,
+    headers: { host: `${account}.table.localhost`, date, authorization: `SharedKeyLite ${account}:${signature}`, 'content-type': 'application/xml' },
+    async *[Symbol.asyncIterator]() {
+      if (replace === 'account') {
+        router.unregisterStorageAccount(account);
+        router.registerStorageAccount(storage);
+      } else router.unregisterTable(table);
+      router.registerTable(table);
+      yield Buffer.from('<SignedIdentifiers/>');
+    } };
+  const res = { writeHead(status) { this.status = status; }, end() {} };
+  await router.tableHandler()(req, res);
+  assert.equal(res.status, 404);
+  assert.equal(router.account(account).tables.get('records').acl, undefined);
 });

@@ -146,7 +146,7 @@ test('an automatic connection needs the permission to approve on the target', as
   const definition = `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleDefinitions`, custom = `${definition}/${randomUUID()}`;
   // A custom role and its assignment, as a restored state could hold them. The management API takes only roles that read.
   store.resources.set(custom.toLowerCase(), { id: custom, name: custom.split('/').at(-1), type: 'Microsoft.Authorization/roleDefinitions',
-    properties: { permissions: [{ actions: ['Microsoft.Network/privateEndpoints/write', 'Microsoft.Resources/deployments/write'] }] } });
+    properties: { assignableScopes: [group], permissions: [{ actions: ['Microsoft.Network/privateEndpoints/write', 'Microsoft.Resources/deployments/write'] }] } });
   const given = `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
   store.resources.set(given.toLowerCase(), { id: given, type: 'Microsoft.Authorization/roleAssignments',
     properties: { scope: group, principalId: principal, roleDefinitionId: custom } });

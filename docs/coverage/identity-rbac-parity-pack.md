@@ -2,7 +2,7 @@
 
 This pack is the local acceptance suite for Microsoft Entra ID token facade, Azure Managed Identity metadata, and Azure RBAC request-shape behavior before the capability moves closer to Azure parity. It does not replace live Azure capture for full OAuth flows, token claims, role assignment success, custom role creation, deny assignments, conditional access, Microsoft Graph, managed identity endpoint behavior, propagation delays, or exact authorization decisions.
 
-Every built-in role can be assigned. Only roles listed in `arm-authorization.mjs` or the relevant service authorization checks grant local permissions.
+Every built-in role can be assigned. Only roles listed in `arm-authorization.mjs` or the relevant service authorization checks grant local permissions. Custom roles grant only their listed management reads within the assigned scope.
 
 ## What It Tests
 
@@ -42,9 +42,9 @@ The Identity/RBAC matrix covers these deployment states:
 - Invalid Managed Identity locations fail with `400 InvalidResourceLocation`.
 - Unsupported Managed Identity actions fail closed instead of returning invented success.
 - Role assignment collection reads and gets preserve the current captured `RoleAssignmentNotFound` behavior.
-- Role assignment empty and populated create requests preserve captured validation rejection instead of claiming success.
-- Role definition collection reads and gets preserve the current captured `RoleDefinitionDoesNotExist` behavior.
-- Role definition empty and populated create requests preserve captured validation rejection instead of claiming success.
+- Role assignments reject empty requests and group form definition IDs. A custom definition can be assigned without conditions at its group or below.
+- GET by subscription path returns a stored custom definition or a catalog entry, or `404` for an unknown GUID.
+- Group role definitions accept explicit read actions and cannot be deleted while assigned.
 - Missing role assignment and role definition deletes return `204`, matching the local captured delete-not-found policy.
 - An ARM-template deployment can create a user-assigned managed identity through the GlobalStack ARM deployment endpoint.
 

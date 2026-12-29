@@ -9,11 +9,18 @@ export const cognitiveModels = new Map([
 
 export const cognitiveAccountKinds = new Set(['openai', 'contentsafety', 'textanalytics']);
 
+export function deploymentModel(model = {}) {
+  if (model.version !== undefined) return model;
+  const matches = [...cognitiveModels.keys()].map(key => key.split('/'))
+    .filter(([format, name]) => format === String(model.format).toLowerCase() && name === model.name);
+  return matches.length === 1 ? { ...model, version: matches[0][2] } : model;
+}
+
 export function cognitiveModel(model = {}) {
   return cognitiveModels.get(`${String(model.format ?? '').toLowerCase()}/${model.name}/${model.version}`) ?? null;
 }
 
 export function deploymentModelNotSupported(model = {}) {
   return { code: 'DeploymentModelNotSupported',
-    message: `The model 'Format:${model.format},Name:${model.name},Version:${model.version}' of account deployment is not supported.` };
+    message: `The model 'Format:${model.format},Name:${model.name}${model.version === undefined ? '' : `,Version:${model.version}`}' of account deployment is not supported.` };
 }

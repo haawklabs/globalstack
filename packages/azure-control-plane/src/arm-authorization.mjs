@@ -1,3 +1,4 @@
+import { customRoleAtScope } from './builtin-role-definitions.mjs';
 import { normalizeProviderRoute, parseProviderRoute, segments, settledPath } from './server-support.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { isVaultNameCheck } from './key-vault-management.mjs';
@@ -139,11 +140,10 @@ export function evaluateDelegationCondition(condition, request) {
 
 const roleGuid = id => /\/roleDefinitions\/([0-9a-f-]{36})$/i.exec(String(id ?? ''))?.[1]?.toLowerCase() ?? null;
 
-function rolePermissions(store, roleDefinitionId) {
+function rolePermissions(store, roleDefinitionId, scope) {
   const guid = roleGuid(roleDefinitionId);
   if (guid && armBuiltinRoles[guid]) return [armBuiltinRoles[guid]];
-  const custom = [...store.resources.values()].find(resource => lower(resource.type) === 'microsoft.authorization/roledefinitions'
-    && (lower(resource.id) === lower(roleDefinitionId) || lower(resource.name) === guid));
+  const custom = guid && customRoleAtScope(store, roleDefinitionId, scope);
   return (custom?.properties?.permissions ?? []).map(item => ({ actions: item.actions ?? [], notActions: item.notActions ?? [] }));
 }
 
@@ -164,14 +164,19 @@ export function createArmAuthorizer({ store, trusts = [], localToken, subscripti
     if (!who?.principal) return false;
     const target = lower(scope);
     const existing = requested?.existingId ? store.resources.get(lower(requested.existingId))?.properties : null;
+    const grantsByRole = new Map();
     let granted = false;
     for (const assignment of store.resources.values()) {
       if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
       const properties = assignment.properties ?? {}, assigned = lower(properties.scope);
       if (lower(properties.principalId) !== who.principal || !assigned || !(target === assigned || target.startsWith(`${assigned}/`))) continue;
-      const permissions = rolePermissions(store, properties.roleDefinitionId);
-      const grants = permissions.some(item => item.actions.some(pattern => matches(pattern, action)) && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action)));
-      if (!grants) continue;
+      const key = JSON.stringify([assigned, lower(properties.roleDefinitionId)]);
+      if (!grantsByRole.has(key)) {
+        const permissions = rolePermissions(store, properties.roleDefinitionId, assigned);
+        grantsByRole.set(key, permissions.some(item => item.actions.some(pattern => matches(pattern, action))
+          && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action))));
+      }
+      if (!grantsByRole.get(key)) continue;
       if (properties.condition) {
         if (String(properties.conditionVersion ?? '2.0') !== '2.0') continue;
         if (!/^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(action)) { granted = true; continue; }
