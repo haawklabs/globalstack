@@ -1709,13 +1709,14 @@ function validateDnsRecordSet(resourceType, body, providerRoute, publicZone) {
       });
     case 'SOA': {
       const record = dnsProperty(properties, 'SOARecord', 'soaRecord');
-      const integerFields = ['serialNumber', 'refreshTime', 'retryTime', 'expireTime', 'minimumTTL'];
+      const integerFields = ['serialNumber', 'refreshTime', 'retryTime', 'expireTime'];
       if (
         !record
         || typeof record.host !== 'string'
         || record.host === ''
         || typeof record.email !== 'string'
         || record.email === ''
+        || !Number.isInteger(dnsProperty(record, 'minimumTTL', 'minimumTtl'))
         || integerFields.some(field => !Number.isInteger(record[field]))
       ) {
         return envelopedError(400, 'InvalidSoaRecord', 'SOA record sets require host, email, serialNumber, refreshTime, retryTime, expireTime, and minimumTTL.');
@@ -1876,11 +1877,14 @@ function validateNatGatewayPayload(resourceType, body, providerRoute) {
   }
   const supported = body.sku?.name === 'Standard'
     && (body.zones === undefined || Array.isArray(body.zones) && body.zones.length === 0)
-    && (body.properties === null || one(p.publicIpAddresses, 'publicIPAddresses') && none(p.publicIpPrefixes) || none(p.publicIpAddresses) && one(p.publicIpPrefixes, 'publicIPPrefixes'))
+    && typeof body.properties === 'object' && !Array.isArray(body.properties)
+    && (none(p.publicIpAddresses) && none(p.publicIpPrefixes)
+      || one(p.publicIpAddresses, 'publicIPAddresses') && none(p.publicIpPrefixes)
+      || none(p.publicIpAddresses) && one(p.publicIpPrefixes, 'publicIPPrefixes'))
     && (p.idleTimeoutInMinutes === undefined || Number.isInteger(p.idleTimeoutInMinutes))
     && Object.keys(p).every(key => ['publicIpAddresses', 'publicIpPrefixes', 'idleTimeoutInMinutes'].includes(key));
   if (!supported) return envelopedError(501, 'GlobalStackNatConfigurationNotSupported',
-    'Standard NAT is supported with one public IPv4 address, or one public IP prefix as metadata only, an integer idle timeout and no zones.');
+    'Standard NAT supports no address, one public IPv4 address or one public IP prefix, an integer idle timeout and no zones.');
   if (p.idleTimeoutInMinutes < 4 || p.idleTimeoutInMinutes > 120) {
     return envelopedError(400, 'NatGatewayIdleTimeoutIsOutOfRange',
       `NAT Gateway ${providerRoute?.typePath.split('/').at(-1)} has invalid Idle Timeout. The value must be between 4 and 120 minutes.`);
@@ -2440,7 +2444,11 @@ function wafSizeProblem(rules, maxConditions) {
 function validateWafPayload(resourceType, body) {
   if (resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies') {
     const policyLabel = 'Application Gateway WAF';
-    const policySettings = body.properties?.policySettings ?? body.policySettings;
+    let policySettings = body.properties?.policySettings ?? body.policySettings;
+    if (body.properties && typeof body.properties === 'object' && !Array.isArray(body.properties)
+      && body.properties.policySettings === undefined && body.policySettings === undefined) {
+      policySettings = { state: 'Enabled', mode: 'Detection' };
+    }
     if (!policySettings || typeof policySettings !== 'object' || Array.isArray(policySettings)) {
       return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} policies require properties.policySettings.`);
     }
@@ -2685,6 +2693,10 @@ function isFunctionAppKind(kind) {
 
 function validateFunctionAppPayload(resourceType, body, options = {}) {
   if (resourceType === 'Microsoft.Web/serverfarms') {
+    const p = body.properties;
+    if (['Y1', 'FC1'].includes(body.sku?.name) && Object.keys(body.sku).length === 1 && body.kind === undefined
+      && p?.reserved === true && Object.keys(p).every(key => key === 'reserved'
+        || ['elasticScaleEnabled', 'hyperV', 'perSiteScaling', 'zoneRedundant'].includes(key) && p[key] === false)) return null;
     if (body.sku?.name !== 'Y1') return validateWebPlan(body, options.providerRoute?.typePath?.split('/').at(-1));
     const reserved = body.properties?.reserved ?? body.reserved;
     const localSupportedConsumptionPlan =

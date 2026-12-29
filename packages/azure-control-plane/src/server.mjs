@@ -33,7 +33,7 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
-import { envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
+import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
 import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
@@ -965,6 +965,16 @@ export function createArmRequestHandler({
         body = write.body;
       }
     }
+    if (['Microsoft.Network/privateDnsZones/SOA', 'Microsoft.Network/dnsZones/SOA'].includes(resourceType)
+      && providerRoute.typePath.endsWith('/@')) {
+      const stored = store.getResource(providerRoute) ?? publicDnsRead(store, providerRoute)?.body;
+      const prior = stored?.properties?.SOARecord ?? stored?.properties?.soaRecord;
+      const record = body.properties?.SOARecord ?? body.properties?.soaRecord;
+      if (prior && record && typeof record === 'object' && !Array.isArray(record)) {
+        if (record.host === undefined) record.host = prior.host;
+        if (record.serialNumber === undefined) record.serialNumber = prior.serialNumber;
+      }
+    }
     const validation = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
@@ -977,9 +987,12 @@ export function createArmRequestHandler({
     if (validation) return validation;
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       const previous = store.getResource(providerRoute)?.properties.policies;
-      const policies = body.properties?.policies === undefined ? previous : body.properties.policies;
-      const retention = policies?.retentionPolicy;
-      if (retention !== undefined && (body.sku.name !== 'Premium' || !Number.isInteger(retention?.days)
+      const inherited = body.properties?.policies === undefined;
+      const policies = inherited ? previous : body.properties.policies;
+      const retention = policyBase && body.sku.name === 'Basic' && emptyObject(policies?.retentionPolicy)
+        ? previous?.retentionPolicy : policies?.retentionPolicy;
+      if (retention !== undefined && !((inherited || body.sku.name === 'Basic') && emptyObject(retention))
+        && (body.sku.name !== 'Premium' || !Number.isInteger(retention?.days)
         || retention.days < 0 || retention.days > 365 || !['enabled', 'disabled'].includes(retention.status)
         || (retention.type !== undefined && retention.type !== 'UntaggedManifests')
         || Object.keys(retention).some(key => !['days', 'status', 'type'].includes(key)))) {

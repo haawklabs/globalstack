@@ -280,3 +280,19 @@ test('the limits on size count the lists that are made for an answer', async t =
     assert.ok(added < 1.4 * counted, `${name}: ${added} characters, ${counted} counted`);
   }
 });
+
+test('a Standard gateway can acquire and release a public address', async t => {
+  const { call, done, ready } = await fixture(t);
+  const gateway = network('natGateways/empty'), id = network('publicIPAddresses/out');
+  const body = { location: 'northeurope', properties: { idleTimeoutInMinutes: 4 }, sku: { name: 'Standard' }, tags: {} };
+  await done('PUT', id, { ...body, properties: { publicIPAllocationMethod: 'Static' } });
+  await ready(id);
+  for (const publicIpAddresses of [undefined, [{ id }], undefined]) {
+    await done('PUT', gateway, { ...body, properties: { ...body.properties, publicIpAddresses } });
+    await ready(gateway);
+    if (publicIpAddresses) assert.equal((await call('PUT', gateway, { ...body, zones: ['1'] })).status, 501);
+    const { properties } = await done('GET', gateway);
+    assert.equal(properties.idleTimeoutInMinutes, 4);
+    assert.deepEqual(properties.publicIpAddresses ?? [], publicIpAddresses ?? []);
+  }
+});

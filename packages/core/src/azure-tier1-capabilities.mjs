@@ -1689,7 +1689,7 @@ export const extendedCapabilities = [
       'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted; IPv6, zones, the Global tier, ipTags, custom IP prefixes, extended locations and PATCH are rejected.',
       'Public IP addresses cannot be allocated from a prefix.',
       'Read-only fields echoed from a GET response (ipPrefix, natGateway, resourceGuid, provisioningState, etag) are ignored on PUT, as Azure does.',
-      'A NAT gateway may reference exactly one prefix and no public IP addresses, as metadata only; SQL egress admission still requires a single static public IP address.',
+      'A Standard NAT gateway can store no address, one public IP prefix or one static public IPv4 address. SQL egress requires the address.',
     ],
   },
   {
@@ -1712,7 +1712,7 @@ export const extendedCapabilities = [
       'container exec and attach', 'API versions other than 2023-05-01'],
     knownGaps: [
       'Responses, defaults and validation errors follow Azure captures taken in westus2 with API version 2023-05-01. A property outside those captures, or one that is not implemented, is rejected with 501 GlobalStackContainerGroupShapeNotSupported naming the property; Azure ignores unknown property names instead.',
-      'A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. More containers, init containers, volumes, probes, subnets, diagnostics, zones, GPUs and other skus answer 501.',
+      'A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. Empty lists for init containers, volumes and zones are accepted. Additional containers, populated lists for those features, probes, subnets, diagnostics, GPUs and other SKUs return 501.',
       'Without GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a group is a record only: provisioningState is Succeeded, the instance view state stays Pending (Stopped after stop) and names the reason under globalstack.runtime, and the logs action answers 501.',
       'With Docker workloads enabled the container runs on its own Docker network with the requested CPU and memory limits and restart policy. State, exit code, start and finish times and logs come from Docker.',
       'The image is pulled by the local Docker daemon with its own credentials. imageRegistryCredentials are validated and stored without the password but are not used, and an image that does not exist fails after the PUT is accepted, as provisioningState Failed, instead of 400 InaccessibleImage.',
