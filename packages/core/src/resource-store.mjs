@@ -868,6 +868,7 @@ export class ResourceStore {
       : !existing
         ? (createSequence === undefined ? asyncLifecycleSequence(type) : createSequence)
         : null;
+    const { encryption = existing?.properties?.encryption } = body.properties ?? {};
     let resource = {
       id,
       name,
@@ -1366,7 +1367,8 @@ export class ResourceStore {
               provisioningState: lifecycleSequence ? 'Creating' : existing?.properties?.provisioningState ?? 'Succeeded',
               creationDate: existing?.properties?.creationDate ?? this.nowIso(),
               disableLocalAuth: body.properties?.disableLocalAuth ?? existing?.properties?.disableLocalAuth ?? false,
-              publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',
+              publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? null,
+              encryption: { ...encryption, keyVaultProperties: Object.keys(encryption?.keyVaultProperties ?? {}).length ? encryption.keyVaultProperties : null },
           }
           : {}),
         ...(type === 'Microsoft.DurableTask/schedulers'
@@ -1573,6 +1575,7 @@ export class ResourceStore {
         : {}),
       globalstack: {
         ...(type === 'Microsoft.App/containerApps' ? { syntheticIngress: !ingress } : {}),
+        ...(existing?.globalstack?.databaseSettings ? { databaseSettings: existing.globalstack.databaseSettings } : {}),
         ...(existing?.globalstack?.rootRuleDeleted ? { rootRuleDeleted: true } : {}),
         ...(type === 'Microsoft.Insights/components' && existing?.globalstack?.billingFeatures ? { billingFeatures: existing.globalstack.billingFeatures } : {}),
         supportLevel: type === 'Microsoft.Web/serverfarms' ? 'globalstack-facade' : supportLevel,

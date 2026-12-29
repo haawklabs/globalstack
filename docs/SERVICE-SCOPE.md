@@ -240,7 +240,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### app-configuration-parameters
 
-- The local router serves App Configuration REST. Deleted stores are not retained.
+- The local router serves App Configuration REST. Stores support PATCH and return an empty replica list. Deleted stores are not retained.
 - App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.
 - No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.
 
@@ -259,7 +259,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### azure-sql-database
 
 - The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.
-- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan.
+- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan. Database PATCH accepts tags, SKU and properties. Database encryption, backup retention, geo backup and security alert settings are stored without local effects.
 - Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.
 - CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.
 
