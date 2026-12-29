@@ -582,11 +582,29 @@ for (const type of ['containerApps', 'jobs']) {
     assert.deepEqual((await call('POST', action)).body.value, repeated);
     const unrelated = { location: 'eastus', properties: { managedEnvironmentId, template } };
     assert.equal((await call('PUT', id, unrelated)).status, 200);
+    if (type === 'containerApps') {
+      assert.ok((await call('GET', id)).body.properties.configuration.ingress == null);
+      assert.equal(store.resources.get(id.toLowerCase()).properties.configuration.ingress.fqdn, 'worker.dependency-check.globalstack.local');
+      const legacy = structuredClone(serializeState(store));
+      delete legacy.resources.find(entry => entry.key === id.toLowerCase()).value.globalstack.syntheticIngress;
+      restoreState(store, legacy);
+      assert.ok((await call('GET', id)).body.properties.configuration.ingress == null);
+      assert.equal((await call('PUT', id, unrelated)).status, 200);
+      assert.ok((await call('GET', id)).body.properties.configuration.ingress == null);
+    }
     assert.deepEqual((await call('POST', action)).body.value, repeated);
     restoreState(store, JSON.stringify(serializeState(store)));
     assert.deepEqual((await call('POST', action)).body.value, repeated);
     await call('DELETE', id);
     assert.equal((await call('POST', action)).status, 404);
     assert.ok(!JSON.stringify(serializeState(store)).includes(literal.value));
+    if (type === 'containerApps') {
+      const ingress = { external: true, transport: 'http', targetPort: 8080 };
+      await call('PUT', id, { ...unrelated, properties: { managedEnvironmentId, template, configuration: { ingress } } });
+      assert.equal((await call('PUT', id, unrelated)).status, 200);
+      assert.equal((await call('PUT', id, { ...unrelated, properties: { managedEnvironmentId, template, configuration: { ingress: null } } })).status, 200);
+      assert.deepEqual((await call('GET', id)).body.properties.configuration.ingress,
+        { ...ingress, fqdn: 'worker.dependency-check.globalstack.local' });
+    }
   });
 }

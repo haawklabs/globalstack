@@ -29,6 +29,38 @@ async function fixture(t, { appServiceRouter = null } = {}) {
   return { store, calls, send, plan };
 }
 
+test('config/web merges settings and updates the worker only on success', async () => {
+  for (const sku of ['Y1', 'FC1', 'B1']) {
+    const calls = [], store = new ResourceStore();
+    store.putResourceGroup(subscriptionId, group, { location: 'eastus' });
+    const replay = createReplayTransport({ store, onResourcePut: e => calls.push(e.resource) });
+    const call = (method, path, body) => replay(method, base + '/' + path + api, body);
+    await call('PUT', 'serverfarms/plan', { location: 'eastus', sku: { name: sku }, properties: { reserved: true } });
+    await call('PUT', 'sites/shop', { location: 'eastus', kind: sku === 'B1' ? 'app,linux' : 'functionapp,linux',
+      properties: { serverFarmId: base + '/serverfarms/plan', siteConfig: { http20Enabled: true } } });
+    const path = 'sites/shop/config/web';
+    const properties = { alwaysOn: false, appSettings: [{ name: 'MODE', value: 'local' }], ftpsState: 'Disabled' };
+    if (sku !== 'B1') {
+      const config = (await call('GET', path)).body;
+      const linuxFxVersion = 'DOTNET-ISOLATED|8.0';
+      const put = await call('PUT', path, { properties: { linuxFxVersion } });
+      assert.deepEqual(put.body.properties, { linuxFxVersion, provisioningState: 'Succeeded' });
+      const patch = await call('PATCH', path, { properties });
+      assert.equal(patch.status, 200);
+      assert.deepEqual(patch.body.properties, { ...put.body.properties, ...properties });
+      assert.deepEqual((await call('GET', path)).body, config);
+      assert.deepEqual((await call('GET', 'sites/shop')).body.properties.siteConfig, { http20Enabled: true });
+      continue;
+    }
+    assert.equal((await call('PATCH', path, { properties })).status, 200, sku);
+    assert.deepEqual(calls.at(-1).properties.siteConfig.appSettings, properties.appSettings);
+    const count = calls.length;
+    assert.equal((await call('PATCH', path, { properties: { appSettings: [{ name: 'MODE', value: 1 }] } })).status, 400);
+    assert.equal(calls.length, count);
+    assert.deepEqual((await call('GET', path)).body.properties, { http20Enabled: true, ...properties });
+  }
+});
+
 const linuxApp = (fx, extra = {}) => ({ location: 'swedencentral', kind: 'app,linux',
   properties: { serverFarmId: `${base}/serverfarms/plan`, httpsOnly: true, siteConfig: { linuxFxVersion: fx, ...extra } } });
 

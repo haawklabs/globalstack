@@ -100,7 +100,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### api-management
 
-- The local proxy supports basic routes and backend metadata. Deleted services are not retained.
+- The local proxy supports basic routes and backend metadata. Deleted service records support lookup and purge. Recreating the service clears the record.
 - No complete APIM policy engine, developer portal, product, subscription, or transform parity.
 
 ### identity-rbac

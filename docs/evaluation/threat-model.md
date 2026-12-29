@@ -102,7 +102,7 @@ The resolved step bodies for the grader are not counted. They have a limit of 32
 
 In the memory scope described above the process survived, and the run could be sealed and read in full, after each of these: 21 storage accounts of 248,000 small objects each (peak 211 MiB), a full store with 120 lists that nobody reads (up to 246 MiB), 960 such lists sent ahead on 60 connections (up to 229 MiB), 120 unread answers to writes of 7 MiB (302 MiB), and a full store, full step bodies, a full log and 60 unread lists together (405 MiB). Honest requests got `503` until those clients lost their connections, about 30 to 45 seconds.
 
-Not limited: management locks, policy objects, soft-deleted vaults and everything data planes store.
+Not limited: management locks, policy objects, soft-deleted vaults, deleted API Management services and everything data planes store.
 
 ### Data Factory runs
 

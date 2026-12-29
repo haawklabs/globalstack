@@ -232,7 +232,7 @@ export const tier1Capabilities = [
     backingEngines: ['globalstack-http-router'],
     implementedOperations: [
       'ApiManagementService.CreateOrUpdate',
-      'ApiManagementService.Get', 'DeletedServices.Get',
+      'ApiManagementService.Get', 'DeletedServices.Get', 'DeletedServices.Purge',
       'ApiManagementService.List',
       'ApiManagementService.Delete',
       'Apis.CreateOrUpdate',
@@ -251,7 +251,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['policy validation', 'product/subscription failures', 'custom domain and certificate errors'],
     knownGaps: [
-      'The local proxy supports basic routes and backend metadata. Deleted services are not retained.',
+      'The local proxy supports basic routes and backend metadata. Deleted service records support lookup and purge. Recreating the service clears the record.',
       'No complete APIM policy engine, developer portal, product, subscription, or transform parity.',
     ],
   },
@@ -1751,6 +1751,7 @@ export const storedChildResourceTypes = new Set(storedChildResourceTypeNames.map
 // Types a handler serves that are neither a capability's own type nor a stored child: read-only views, sub-resources kept
 // inside their parent, and the Resource Manager's own types. Listed so that every type the server reads has one spelling.
 const handledResourceTypeNames = [
+  'Microsoft.ApiManagement/deletedServices',
   'Microsoft.Authorization/locks', 'Microsoft.CognitiveServices/accounts/models', 'Microsoft.CognitiveServices/accounts/raiPolicies',
   'Microsoft.CognitiveServices/accounts/usages', 'Microsoft.Compute/virtualMachineScaleSets/virtualMachines', 'Microsoft.Compute/virtualMachines/extensions',
   'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks',
