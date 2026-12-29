@@ -361,24 +361,33 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
-    await record('diagnostic setting create succeeds at resource group scope', async () => {
-      const result = await httpJson(armPort, 'PUT', diagnosticPath(resourceGroup, diagnosticName), diagnosticBody(workspaceResourceId));
-      assert.equal(result.status, 201);
+    const topicId = providerPathWithoutApiVersion(resourceGroup, 'Microsoft.EventGrid', `systemTopics/${systemTopicName}`);
+    const settingPath = `${topicId}/providers/Microsoft.Insights/diagnosticSettings/${diagnosticName}?api-version=2021-05-01-preview`;
+    await record('diagnostic setting create succeeds on the system topic', async () => {
+      const result = await httpJson(armPort, 'PUT', settingPath, diagnosticBody(workspaceResourceId));
+      assert.equal(result.status, 200);
       assert.equal(result.body.name, diagnosticName);
       assert.equal(result.body.type, 'Microsoft.Insights/diagnosticSettings');
       assert.equal(result.body.properties.workspaceId, workspaceResourceId);
       return { status: result.status, workspaceId: result.body.properties.workspaceId };
     });
 
-    await record('diagnostic setting empty body is rejected before resource-group-scope create', async () => {
+    await record('diagnostic setting create is refused at resource group scope', async () => {
+      const result = await httpJson(armPort, 'PUT', diagnosticPath(resourceGroup, diagnosticName), diagnosticBody(workspaceResourceId));
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'ResourceTypeNotSupported');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
+
+    await record('diagnostic setting empty body is rejected at resource group scope', async () => {
       const result = await httpJson(armPort, 'PUT', diagnosticPath(resourceGroup, diagnosticName), {});
       assert.equal(result.status, 400);
       assert.equal(errorCode(result), 'BadRequest');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('diagnostic setting get succeeds at resource group scope', async () => {
-      const result = await httpJson(armPort, 'GET', diagnosticPath(resourceGroup, diagnosticName));
+    await record('diagnostic setting get succeeds on the system topic', async () => {
+      const result = await httpJson(armPort, 'GET', settingPath);
       assert.equal(result.status, 200);
       assert.equal(result.body.name, diagnosticName);
       assert.equal(result.body.properties.workspaceId, workspaceResourceId);
@@ -539,7 +548,7 @@ function markdown(report) {
   lines.push('');
   lines.push('## Claim Boundary');
   lines.push('');
-  lines.push('This run proves local GlobalStack handling for Azure Event Grid system-topic ARM lifecycle, local administrative activity-log emission/query checks, stricter parameter rejection, supported resource-group-scoped diagnostic-setting lifecycle, unsupported audit child/action routes failing closed, ARM-template deployment path, and all-platform runner deployment paths. It does not mark Activity Log, tenant audit retention, diagnostic fanout, Event Grid delivery, RBAC, policy integration, immutable storage, throttling, or exact Azure event schema behavior as cloudValidated.');
+  lines.push('This run proves local GlobalStack handling for Azure Event Grid system-topic ARM lifecycle, local administrative activity-log emission/query checks, stricter parameter rejection, diagnostic settings on a system topic, unsupported audit child/action routes failing closed, ARM-template deployment path, and all-platform runner deployment paths. It does not mark Activity Log, tenant audit retention, diagnostic fanout, Event Grid delivery, RBAC, policy integration, immutable storage, throttling, or exact Azure event schema behavior as cloudValidated.');
   lines.push('');
   return `${lines.join('\n')}\n`;
 }

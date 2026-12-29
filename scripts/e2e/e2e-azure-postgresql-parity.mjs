@@ -463,7 +463,7 @@ async function runControlPlaneMatrix() {
 
     await record('database create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', databasePath(resourceGroup, serverName, databaseName), databaseBody());
-      assert.equal(result.status, 201);
+      assert.equal(result.status, 202);
       assert.equal(result.body.name, databaseName);
       assert.ok(result.body.id.endsWith(`/${databaseName}`));
       return { status: result.status };
@@ -590,7 +590,7 @@ async function runControlPlaneMatrix() {
 
     await record('database delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', databasePath(resourceGroup, serverName, databaseName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 
@@ -620,7 +620,7 @@ async function runControlPlaneMatrix() {
 
     await record('server delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', serverPath(resourceGroup, serverName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 

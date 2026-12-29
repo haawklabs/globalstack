@@ -26,6 +26,33 @@ function withoutStoreFields(value) {
   return rest;
 }
 
+export function resourceResponse(body) {
+  return Array.isArray(body?.value) && !body.id
+    ? { ...body, value: body.value.map(resourceBody) }
+    : resourceBody(body);
+}
+
+function resourceBody(value) {
+  if (typeof value?.id !== 'string' || !value.id.startsWith('/subscriptions/')) return value;
+  const type = String(value.type).toLowerCase();
+  if (type === 'microsoft.dbformysql/flexibleservers') {
+    const { identity, ...resource } = value;
+    return !identity?.type || identity.type === 'None' ? resource : value;
+  }
+  const { properties } = value;
+  if (!properties) return value;
+  if (type === 'microsoft.cache/redisenterprise' || type === 'microsoft.cache/redisenterprise/databases') {
+    const state = properties.provisioningState;
+    return { ...value, properties: { ...properties, resourceState: state === 'Succeeded' ? 'Running' : state } };
+  }
+  if (type === 'microsoft.logic/workflows' && properties.definition) {
+    const { definition, parameters } = properties;
+    return { ...value, properties: { ...properties, parameters: parameters ?? {},
+      definition: { ...definition, parameters: definition.parameters ?? {} } } };
+  }
+  return value;
+}
+
 function withoutWriteOnly(value) {
   if (!value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
   const field = writeOnlyProperties.get(String(value.type).toLowerCase());

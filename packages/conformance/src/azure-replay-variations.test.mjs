@@ -58,6 +58,26 @@ test('PostgreSQL region controls distinguish initial rejection from deferred fai
   assert.equal((await call({ requiresStorageSize: true })).errorCode, 'InvalidParameterValue');
 });
 
+test('polling a completed PostgreSQL create leaves a replacement server alone', async () => {
+  const send = createReplayTransport({ postgresRegions: { eastus: { requiresStorageSize: true } } });
+  const servers = base + 'Microsoft.DBforPostgreSQL/flexibleServers';
+  const path = servers + '/pg-alt?api-version=2024-08-01';
+  const properties = { version: '16', authConfig: { activeDirectoryAuth: 'Enabled', passwordAuth: 'Disabled' } };
+  const create = async storage => {
+    const put = await send('PUT', path, { location, sku: { name: 'Standard_B1ms', tier: 'Burstable' }, properties: { ...properties, storage } });
+    assert.equal(put.status, 202);
+    return operationPath(put.headers['azure-asyncoperation']);
+  };
+  await send('PUT', `/subscriptions/${subscriptionId}/resourceGroups/variation?api-version=2022-09-01`, { location });
+  const first = await create({ storageSizeGB: 32 });
+  assert.equal((await send('GET', first)).body.status, 'Succeeded');
+  await send('DELETE', path);
+  const second = await create();
+  assert.equal((await send('GET', first)).body.status, 'Succeeded');
+  assert.equal((await send('GET', second)).body.status, 'Failed');
+  assert.equal((await send('GET', servers + '?api-version=2024-08-01')).body.value[0].properties.provisioningState, 'Failed');
+});
+
 test('replay only accepts request paths and same-origin operation links', async () => {
   const send = createReplayTransport();
   for (const target of ['https://example.invalid/resource', '//example.invalid/resource', '/bad\npath']) {

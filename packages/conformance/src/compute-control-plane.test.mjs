@@ -171,11 +171,12 @@ test('managed disks attach and detach through the VM model', async t => {
   await f.nic('nic1');
   await f.nic('nic2');
   const empty = await f.call('PUT', f.disk('data1'), { location: 'westus2', sku: { name: 'Premium_LRS' }, properties: { creationData: { createOption: 'Empty' }, diskSizeGB: 64 } });
-  assert.equal(empty.status, 201);
+  assert.equal(empty.status, 200);
   assert.equal(empty.body.properties.diskState, 'Unattached');
   assert.equal(empty.body.properties.tier, 'P6');
   assert.equal(empty.body.sku.tier, 'Premium');
   assert.equal(errorCode(await f.call('PUT', f.disk('nosize'), { location: 'westus2', properties: { creationData: { createOption: 'Empty' } } })), 'InvalidParameter');
+  assert.equal((await f.call('GET', f.disk('nosize'))).status, 404);
   assert.equal((await f.call('PUT', f.disk('copy'), { location: 'westus2', properties: { creationData: { createOption: 'Copy', sourceResourceId: f.disk('data1') }, diskSizeGB: 4 } })).status, 501);
 
   await f.ok('PUT', f.vm('vm1'), vmBody({ dataDisks: [{ lun: 0, createOption: 'Attach', managedDisk: { id: f.disk('data1') } },

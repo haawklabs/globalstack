@@ -832,6 +832,8 @@ export class ResourceStore {
       || type === 'Microsoft.Web/sites' && String(body.properties?.serverFarmId ?? existing.properties?.serverFarmId).toLowerCase()
         !== String(existing.properties?.serverFarmId).toLowerCase())) this.#webGenerations.set(key, this.random.uuid());
     const supportLevel = capability.primaryModes.join('+');
+    const identity = type === 'Microsoft.DBforMySQL/flexibleServers' && Object.hasOwn(body, 'identity')
+      ? body.identity : body.identity ?? existing?.identity;
     const deferredProvisioningError = provisioningError ?? aksDeferredProvisioningError(type, body);
     const lifecycleSequence = deferredProvisioningError
       ? [existing ? 'Updating' : 'Creating', 'Failed']
@@ -864,7 +866,7 @@ export class ResourceStore {
       kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux'
         : type === 'Microsoft.Web/serverfarms' && body.sku?.name !== 'Y1'
           && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
-      identity: materializeIdentity(body.identity ?? existing?.identity, id),
+      identity: materializeIdentity(identity, id),
       properties: {
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? retainedSubnetProperties(existing?.properties) : existing?.properties ?? {}),
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties) : body.properties),

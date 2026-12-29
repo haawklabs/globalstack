@@ -329,9 +329,9 @@ async function runControlPlaneMatrix() {
       });
     }
 
-    await record('redis create returns async Azure shape', async () => {
+    await record('redis create returns provisioning resource', async () => {
       const result = await httpJson(armPort, 'PUT', redisPath(resourceGroup, redisName), redisBody());
-      assert.equal(result.status, 202);
+      assert.equal(result.status, 201);
       assert.ok(result.headers['azure-asyncoperation']);
       return { status: result.status };
     });

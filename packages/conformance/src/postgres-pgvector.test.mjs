@@ -42,7 +42,7 @@ test('the control plane accepts the azure.extensions server parameter', async t 
   const server = await put(`${group}/providers/Microsoft.DBforPostgreSQL/flexibleServers/insightsdb?api-version=2024-08-01`, {
     location: 'eastus', sku: { name: 'Standard_B1ms', tier: 'Burstable' },
     properties: { version: '16', storage: { storageSizeGB: 32 }, authConfig: { activeDirectoryAuth: 'Enabled', passwordAuth: 'Disabled' } } });
-  assert.ok([200, 201].includes(server.status), JSON.stringify(server.body));
+  assert.equal(server.status, 202, JSON.stringify(server.body));
   const configured = await put(`${group}/providers/Microsoft.DBforPostgreSQL/flexibleServers/insightsdb/configurations/azure.extensions?api-version=2024-08-01`,
     { properties: { value: 'VECTOR', source: 'user-override' } });
   assert.ok([200, 201].includes(configured.status), JSON.stringify(configured.body));

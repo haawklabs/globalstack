@@ -1,5 +1,5 @@
 import { azureErrorText } from './arm-error-text.mjs';
-import { armResponseReplacer, withoutBillingFeatures } from './arm-response.mjs';
+import { armResponseReplacer, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
 import { within } from './management-locks.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
@@ -84,7 +84,7 @@ export function sendJson(res, status, body, headers = {}) {
     const message = azureErrorText({ method: res.req.method, url: res.req.url, rawBody: rawBodies.get(res.req), error: body.error, resourceExists: res.req.armResourceExists });
     if (message !== body.error.message) body = { ...body, error: { ...body.error, message } };
   }
-  const payload = body === undefined ? '' : JSON.stringify(body, responseReplacers.get(res) ?? armResponseReplacer, 2);
+  const payload = body === undefined ? '' : JSON.stringify(resourceResponse(body), responseReplacers.get(res) ?? armResponseReplacer, 2);
   res.writeHead(status, {
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(payload),
