@@ -31,7 +31,9 @@ function rejects(changes, code, wrapper = 'ValidationForResourceFailed') {
 
 test('Container Apps validates environment IDs only at provider level', () => {
   rejects({ managedEnvironmentId: null }, 'ContainerAppMustContainOneEnv');
+  rejects({ environmentId: "[resourceId('Microsoft.App/managedEnvironments', 'other')]" }, 'InvalidEnvironmentId');
   rejects({ managedEnvironmentId: '/bogus/environment' }, 'InvalidEnvironmentId');
+  rejects({ environmentId: [environmentId] }, 'InvalidEnvironmentId');
   assert.equal(check({ managedEnvironmentId: 'bad' }, 'Template').status, 200);
   assert.equal(check({ managedEnvironmentId: null, environmentId }).status, 200);
   assert.equal(check({ environmentId }).status, 200);

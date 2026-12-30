@@ -3205,7 +3205,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
     );
   }
 
-  if (resourceType === 'Microsoft.App/containerApps' && !body.properties?.managedEnvironmentId) {
+  if (resourceType === 'Microsoft.App/containerApps' && !body.properties?.managedEnvironmentId && !body.properties?.environmentId) {
     return envelopedError(
       400,
       'ContainerAppMustContainOneEnv',

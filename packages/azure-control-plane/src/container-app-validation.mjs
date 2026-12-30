@@ -4,16 +4,18 @@ function failure(code, message, wrapper = 'ValidationForResourceFailed') {
   return { code: wrapper, message: 'Container App validation failed.', details: [{ code, message }] };
 }
 
-// ARM preflight has different error envelopes and environment aliases from a direct PUT.
+// ARM preflight has different error envelopes from a direct PUT.
 export function validateContainerAppDeployment(properties, putError) {
   if (properties == null) return putError;
   const { configuration, template } = properties;
   const environment = properties.managedEnvironmentId || properties.environmentId;
   if (!environment) return failure('ContainerAppMustContainOneEnv', 'Specify an environment for the container app.');
-  if (!isDeferredArmReference(environment) && (typeof environment !== 'string'
-    || !/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/[^/]+\/[^/]+\/[^/]+$/i.test(environment))) {
+  if ([properties.managedEnvironmentId, properties.environmentId].some(id => id != null && typeof id !== 'string' && !isDeferredArmReference(id))
+    || (!isDeferredArmReference(environment) && !/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/[^/]+\/[^/]+\/[^/]+$/i.test(environment))) {
     return failure('InvalidEnvironmentId', 'Specify a resource ID for the environment.');
   }
+  if (properties.environmentId && !isDeferredArmReference(properties.environmentId) && !isDeferredArmReference(environment)
+    && properties.environmentId.toLowerCase() !== environment.toLowerCase()) return failure('InvalidEnvironmentId', 'Specify one environment.');
   const containers = template?.containers;
   if (containers == null) {
     return failure('ContainerAppCreateMustContainContainer', 'Provide a container template.', 'ValidationForMultipleResourcesFailed');

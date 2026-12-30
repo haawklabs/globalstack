@@ -94,7 +94,11 @@ export function withoutClusterCredentials(resource) {
 }
 
 /** A stored resource as reads, references and policies see it. */
-export function withoutStoredSecrets(value) {
+export function withoutStoredSecrets(value, type = value.type) {
+  if (String(type).toLowerCase() === 'microsoft.app/managedenvironments/storages' && value.properties?.azureFile) {
+    const { accountKey, ...azureFile } = value.properties.azureFile;
+    return { ...value, properties: { ...value.properties, azureFile } };
+  }
   return withoutClusterCredentials(/^microsoft\.sql\/servers\/(databases\/)?(extended)?auditingsettings$/i.test(value.type) ? withoutWriteOnly(value) : value);
 }
 

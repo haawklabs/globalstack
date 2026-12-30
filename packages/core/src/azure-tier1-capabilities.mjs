@@ -1184,7 +1184,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'Service Discovery / Cloud Map',
     azureEquivalent: 'Azure Private DNS / Container Apps service discovery',
-    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/managedEnvironments/daprComponents', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
+    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/managedEnvironments/daprComponents', 'Microsoft.App/managedEnvironments/storages', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-service-registry', 'globalstack-dns-registry'],
     implementedOperations: [

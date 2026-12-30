@@ -24,7 +24,7 @@ import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpoi
 import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
-import { createArmResponseReplacer, resourceResponse, withoutClusterCredentials } from './arm-response.mjs';
+import { createArmResponseReplacer, resourceResponse, withoutClusterCredentials, withoutStoredSecrets } from './arm-response.mjs';
 import { recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
@@ -417,9 +417,18 @@ export function createArmRequestHandler({
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
   function policyGate({ id, type, name, body, apiVersion = null, dryRun = false }) {
+    if (type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
+    if (type === 'Microsoft.App/containerApps' && (body?.properties?.environmentId || body?.properties?.managedEnvironmentId)) {
+      const { environmentId, managedEnvironmentId } = body.properties;
+      body = { ...body, properties: { ...body.properties, environmentId: environmentId || managedEnvironmentId, managedEnvironmentId: managedEnvironmentId || environmentId } };
+    }
     try {
       const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun });
       if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } } };
+      if (type === 'Microsoft.App/containerApps' && outcome.changed
+        && ['managedEnvironmentId', 'environmentId'].some(name => outcome.view.properties?.[name] !== body?.properties?.[name])) {
+        return { error: envelopedError(501, 'GlobalStackResourceTypeNotEmulated', 'A policy that changes the environment of an app is not supported locally.') };
+      }
       return { changed: outcome.changed, view: outcome.view };
     } catch (error) {
       if (!String(error.code ?? '').startsWith('GlobalStack')) throw error;
@@ -690,6 +699,11 @@ export function createArmRequestHandler({
 
   const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
 
+  function environmentApps(environment) {
+    return store.resources.ofType('Microsoft.App/containerApps').filter(({ properties }) =>
+      (properties.managedEnvironmentId ?? properties.environmentId)?.toLowerCase() === environment.id.toLowerCase());
+  }
+
   function mergeAppPatch(current, patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
     if (!current || typeof current !== 'object' || Array.isArray(current)) return patch;
@@ -859,7 +873,11 @@ export function createArmRequestHandler({
     }
     const gate = policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
-    if (gate.changed) body = policy.bodyFromView(body, gate.view);
+    if (gate.changed) {
+      const accountKey = resourceType === 'Microsoft.App/managedEnvironments/storages' && body.properties?.azureFile?.accountKey;
+      body = policy.bodyFromView(body, gate.view);
+      if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
+    }
     if (clusterTags) {
       // A full cluster write also replaces agent pool tags.
       store.change(store.resources.get(policyBase.id.toLowerCase()), { tags: body.tags });
@@ -894,6 +912,7 @@ export function createArmRequestHandler({
       ({ providerRoute, body } = prepared);
     }
 
+    let keepRevision;
     const validationBeforeParentTypes = new Set([
       'Microsoft.DataMigration/services/projects',
       'Microsoft.NetApp/netAppAccounts/capacityPools/volumes',
@@ -913,7 +932,7 @@ export function createArmRequestHandler({
       if (suffix && history.has(revision) && history.get(revision) !== content) {
         return { status: 400, body: { error: { code: 'ContainerAppOperationError', message: `Failed to provision revision for container app '${providerRoute.typePath.split('/')[1]}'. Error details: The following field(s) are either invalid or missing. Field 'template.revisionsuffix' is invalid with details: 'Invalid value: "${suffix}": revision with suffix ${suffix} already exists.';..` } } };
       }
-      if (suffix) store.onceKept(() => { history.set(revision, content); containerAppRevisions.set(key, history); });
+      if (suffix) keepRevision = () => { history.set(revision, content); containerAppRevisions.set(key, history); };
     }
     // Template deployments write site settings through Microsoft.Web/sites/config children.
     if (/^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType)) {
@@ -1001,6 +1020,7 @@ export function createArmRequestHandler({
     const existenceOnly = [
       'Microsoft.Network/virtualNetworks/subnets',
       'Microsoft.ApiManagement/service/apiVersionSets',
+      'Microsoft.App/managedEnvironments/storages',
       'Microsoft.App/managedEnvironments/daprComponents',
       'Microsoft.ContainerRegistry/registries/scopeMaps',
       'Microsoft.ContainerService/managedClusters/maintenanceConfigurations',
@@ -1067,6 +1087,14 @@ export function createArmRequestHandler({
     if (resourceType === 'Microsoft.ApiManagement/service/apiVersionSets'
       && (!hasText('displayName') || !['Segment', 'Query', 'Header'].includes(fields.versioningScheme))) {
       return { status: 400, body: { error: { code: 'ValidationError', message: 'A version set requires displayName and a versioningScheme of Segment, Query or Header.' } } };
+    }
+    if (resourceType === 'Microsoft.App/managedEnvironments/storages') {
+      const file = fields.azureFile;
+      if (!['ReadOnly', 'ReadWrite'].includes(file?.accessMode)
+        || ![file.accountName, file.accountKey, file.shareName].every(value => typeof value === 'string' && value.trim())) {
+        return envelopedError(400, 'ValidationError', 'Specify accountName, accountKey, shareName and a ReadOnly or ReadWrite accessMode.');
+      }
+      body = withoutStoredSecrets(body, resourceType);
     }
     if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents') {
       if (!hasText('componentType') || !hasText('version')) {
@@ -1145,20 +1173,26 @@ export function createArmRequestHandler({
       if (error) return { status: 400, body: { error } };
     }
 
-    if (resourceType === 'Microsoft.App/containerApps' && body.properties?.managedEnvironmentId) {
-      const environmentRoute = providerRouteFromResourceId(body.properties.managedEnvironmentId);
-      if (!environmentRoute || !store.getResource(environmentRoute)) {
-        return {
-          status: 404,
-          body: {
-            error: {
-              code: 'ManagedEnvironmentNotFound',
-              message: `Environment ${body.properties.managedEnvironmentId} was not found.`,
-              details: [],
-            },
-          },
-        };
+    if (resourceType === 'Microsoft.App/containerApps' && (fields.managedEnvironmentId || fields.environmentId)) {
+      const environmentId = fields.managedEnvironmentId || fields.environmentId;
+      if ([fields.managedEnvironmentId, fields.environmentId].some(id => id != null && typeof id !== 'string')) {
+        return envelopedError(404, 'ManagedEnvironmentNotFound', 'Specify one existing environment.');
       }
+      const key = environmentId.toLowerCase();
+      if (store.resources.get(key)?.type !== 'Microsoft.App/managedEnvironments'
+        || (fields.environmentId && fields.environmentId.toLowerCase() !== key)) {
+        return envelopedError(404, 'ManagedEnvironmentNotFound', fields.environmentId && fields.managedEnvironmentId
+          ? 'Specify one existing environment.' : `Environment ${environmentId} was not found.`);
+      }
+      // A template can write the storage after the app.
+      const volumes = direct && Array.isArray(fields.template?.volumes) ? fields.template.volumes : [];
+      for (const volume of volumes) {
+        if (volume?.storageType === 'AzureFile' && (typeof volume.storageName !== 'string' || !volume.storageName.trim()
+          || !store.resources.has(`${environmentId}/storages/${volume.storageName}`.toLowerCase()))) {
+          return envelopedError(400, 'StorageNotFound', 'The environment does not contain the specified storage.');
+        }
+      }
+      body = { ...body, properties: { ...fields, environmentId, managedEnvironmentId: environmentId } };
     }
 
     if (resourceType === 'Microsoft.EventGrid/systemTopics/eventSubscriptions') {
@@ -1361,6 +1395,10 @@ export function createArmRequestHandler({
       } : null,
       recoverFailedProvisioning: true,
     });
+    if (keepRevision) store.onceKept(keepRevision);
+    if (resourceType === 'Microsoft.App/managedEnvironments/storages') {
+      store.appSecrets.set(result.resource.id.toLowerCase(), [{ name: 'accountKey', value: fields.azureFile.accountKey }]);
+    }
     if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents' && Object.hasOwn(fields, 'secrets')) {
       const key = result.resource.id.toLowerCase();
       const previous = new Map(store.daprSecrets.get(key)?.map(({ name, value }) => [name, value]));
@@ -1422,6 +1460,7 @@ export function createArmRequestHandler({
       'microsoft.sql/servers/sqlvulnerabilityassessments',
       'microsoft.sql/servers/connectionpolicies',
       'microsoft.apimanagement/service/apiversionsets',
+      'microsoft.app/managedenvironments/storages',
       'microsoft.app/managedenvironments/daprcomponents',
       'microsoft.containerservice/managedclusters/maintenanceconfigurations',
       'microsoft.operationalinsights/workspaces/savedsearches',
@@ -1740,6 +1779,7 @@ export function createArmRequestHandler({
             message: `The template deployment '${deploymentName}' was not started, because a policy could not be evaluated within the limits of the emulator. Please see details for more information.`,
             details: [{ ...gate.error.body.error, target: target.name }] } } };
         }
+        if (gate.error?.status === 501 && target.type === 'Microsoft.App/containerApps') return gate.error;
         if (gate.error?.status === 403) {
           return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
             message: `The template deployment '${deploymentName}' failed because of policy violation. Please see details for more information.`,
@@ -1805,7 +1845,7 @@ export function createArmRequestHandler({
       const setting = databaseSetting(operation.providerRoute);
       if (setting) evaluatedBody.properties = normalizedSettingProperties(setting, evaluatedBody.properties);
       evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
-        ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, evaluatedBody));
+        ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, withoutStoredSecrets(evaluatedBody, operationType)));
       if (isPolicyResourceType(operationType)) {
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -2698,6 +2738,12 @@ export function createArmRequestHandler({
             onResourcePut({ store, providerRoute: siteRoute, resourceType: site.type, body: site, apiVersion: url.searchParams.get('api-version'), resource: site });
           }
           res.writeHead(200, { 'content-length': 0 }); return res.end();
+        }
+
+        if (method === 'GET' && resourceType === 'Microsoft.App/managedEnvironments/containerApps' && isCollectionRoute(providerRoute)) {
+          const environment = store.getResource(nearestCapabilityParentRoute(providerRoute));
+          if (!environment) return sendError(res, 404, 'ManagedEnvironmentNotFound', 'The environment was not found.');
+          return sendJson(res, 200, { value: environmentApps(environment) });
         }
 
         // Azure resolves the app before routing these reads, including replica reads under a revision.
@@ -3989,11 +4035,18 @@ export function createArmRequestHandler({
 
         if (method === 'PATCH' && ['Microsoft.App/containerApps', 'Microsoft.App/jobs'].includes(resourceType) && !isCollectionRoute(providerRoute)) {
           const patch = await readBody(req);
-          if (patch?.properties?.configuration?.secrets !== undefined) {
+          if (resourceType === 'Microsoft.App/containerApps' || patch?.properties?.configuration?.secrets !== undefined) {
             const existing = store.getResource(providerRoute);
             if (!existing) return sendError(res, 404, 'ResourceNotFound', 'The app or job was not found.');
+            if (resourceType === 'Microsoft.App/containerApps' && patch?.properties?.configuration?.ingress === null && resourceResponse(existing).properties.configuration?.ingress) {
+              return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated', 'Removing the ingress of an app is not supported locally.');
+            }
+            if (resourceType === 'Microsoft.App/containerApps' && (patch?.properties?.environmentId || patch?.properties?.managedEnvironmentId)) {
+              patch.properties.environmentId ??= patch.properties.managedEnvironmentId;
+              patch.properties.managedEnvironmentId ??= patch.properties.environmentId;
+            }
             const body = mergeAppPatch(resourceResponse(existing), patch);
-            const result = putProviderResource({ providerRoute, apiVersion, body, caller: req.armCaller });
+            const result = putProviderResource({ providerRoute, apiVersion, body, direct: true, caller: req.armCaller });
             return sendJson(res, result.status, result.body);
           }
         }
@@ -4235,6 +4288,9 @@ export function createArmRequestHandler({
             return sendError(res, 405, 'MethodNotAllowed', 'Specify an elastic pool to delete.');
           }
           const deletedResource = store.getResource(providerRoute);
+          if (deletedResource?.type === 'Microsoft.App/managedEnvironments' && environmentApps(deletedResource).length) {
+            return sendError(res, 409, 'ManagedEnvironmentInUse', 'A container app still references this environment.');
+          }
           if (deletedResource?.type === 'Microsoft.ApiManagement/service/apiVersionSets') {
             const id = deletedResource.id.toLowerCase();
             const service = id.slice(0, id.lastIndexOf('/apiversionsets/'));
