@@ -837,8 +837,8 @@ export function createArmRequestHandler({
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
-    // Redis has a provider-specific error for null properties.
-    if (invalidResourceBody(resourceType, body) && !(resourceType === 'Microsoft.Cache/redis' && body?.properties === null)) {
+    // Redis and API Management have their own errors for null properties.
+    if (invalidResourceBody(resourceType, body) && !(['Microsoft.Cache/redis', 'Microsoft.ApiManagement/service'].includes(resourceType) && body?.properties === null)) {
       return envelopedError(400, 'BadRequest', 'The request body and properties must be objects.');
     }
     const outside = profile?.refusedWrite(resourceType, body);

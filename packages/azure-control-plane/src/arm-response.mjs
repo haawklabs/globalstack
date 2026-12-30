@@ -183,7 +183,6 @@ export function createArmResponseReplacer({ storage = null, keyVault = null, dia
     if (!diagnostics && process.env.GLOBALSTACK_ARM_DIAGNOSTICS !== 'include' && (key === 'globalstack' || key === 'globalstackDeploymentSteps')) return undefined;
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
-    if (preview && (key === 'before' || key === 'after')) input = withoutHiddenValues(input);
     input = withoutClusterCredentials(withoutBillingFeatures(input));
     return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(preview && key === 'after' ? input : withoutStoreFields(input))), storage), keyVault);
   };
