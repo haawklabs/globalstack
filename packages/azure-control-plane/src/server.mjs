@@ -38,7 +38,7 @@ import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } f
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
-import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, validateShareWrite } from './provider-validation.mjs';
+import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
@@ -132,7 +132,7 @@ import {
   metricAlertStatusRoute,
   metricQueryExtensionRoute,
   webAppConfigRoute,
-  withInlineTemplate, physicalRegions, regionCatalog,
+  withInlineTemplate, physicalRegions, regionCatalog, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
   deployerKey,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
@@ -632,6 +632,12 @@ export function createArmRequestHandler({
       || (kind === 'storagev2' && zonal.includes(current) && zonal.includes(name));
   }
 
+  // Read as stored: getResource would move the resource on.
+  function storedAsIs(id) {
+    const route = providerRouteFromResourceId(id);
+    return route ? store.resources.get(operationId({ kind: 'resource', providerRoute: route }).toLowerCase()) : undefined;
+  }
+
   // Reads the raw store, so that a check does not advance provisioning lifecycles.
   const storedResource = id => {
     const resource = store.resources.get(String(id).toLowerCase());
@@ -987,6 +993,7 @@ export function createArmRequestHandler({
         return { status: 501, body: { error: { code: 'GlobalStackPolicyEffectNotSupported', message: 'A policy changes more than the tags of this managed cluster, which a tag PATCH does not support.' } } };
       }
     }
+    const namesNoPlan = [undefined, null, ''].includes(body?.properties?.serverFarmId);
     const gate = policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed) {
@@ -1036,24 +1043,28 @@ export function createArmRequestHandler({
     // Policy has seen the request as sent, and may have named a plan.
     // Azure creates a consumption plan for a Function App that names none (captured: `<Region>LinuxDynamicPlan`, Y1, kind functionapp).
     let newPlan = null;
-    const kinds = direct && resourceType === 'Microsoft.Web/sites' && typeof body?.kind === 'string' ? body.kind.toLowerCase().split(',').map(part => part.trim()) : [];
-    if (kinds.includes('functionapp') && (kinds.includes('linux') || [undefined, null, false].includes(body.properties?.reserved))
-      && [undefined, null, ''].includes(body.properties?.serverFarmId)
-      && (body.properties == null || typeof body.properties === 'object' && !Array.isArray(body.properties)) && !store.resources.has(resourceId.toLowerCase())
-      && ['undefined', 'string'].includes(typeof body.identity?.type)
-      && typeof body.location === 'string' && /^\s*[a-z][a-z0-9\s]*$/i.test(body.location)) {
-      const linux = kinds.includes('linux'), compact = value => String(value).replace(/\s/g, '').toLowerCase(), short = compact(body.location);
-      const region = (regionCatalog().find(({ name }) => name === short)?.displayName ?? body.location).replace(/\s/g, '');
-      const planRoute = { ...providerRoute, typePath: `serverfarms/${region}${linux ? 'LinuxDynamic' : ''}Plan` };
+    const isSite = resourceType === 'Microsoft.Web/sites';
+    const site = isSite && store.resources.get(resourceId.toLowerCase());
+    const kind = body?.kind ?? site?.kind;
+    if (isSite && body && typeof kind === 'string' && isFunctionAppKind(kind)) {
+      const error = functionAppPropertiesError(body.properties);
+      if (error) return envelopedError(400, 'ValidationError', error);
+      if (namesNoPlan && canTakePlan(body) && isFunctionAppKind(site?.kind) && site.properties?.serverFarmId && [undefined, null, ''].includes(body.properties?.serverFarmId)) {
+        body = { ...body, properties: { ...body.properties, serverFarmId: site.properties.serverFarmId } };
+      }
+    }
+    const regional = isSite && !site && regionalFunctionPlan(providerRoute, body);
+    if (regional) {
+      const { linux, planRoute, id } = regional;
       // Read as stored: getResource would move the plan on.
-      const id = `/subscriptions/${planRoute.subscriptionId}/resourceGroups/${planRoute.resourceGroupName}/providers/Microsoft.Web/${planRoute.typePath}`;
       const existing = store.resources.get(id.toLowerCase());
       if (!existing) {
         newPlan = { route: planRoute, id,
           body: { location: body.location, kind: 'functionapp', sku: { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }, properties: { reserved: linux } } };
       }
-      // An app without a plan is refused below. A Windows app cannot use another plan that has the name.
-      if (!existing || linux || existing.sku?.name === 'Y1' && !planIsLinux(existing) && typeof existing.location === 'string' && compact(existing.location) === short) {
+      // An app without a plan is refused below. It cannot use another plan that has the name.
+      if (!existing || existing.sku?.name === 'Y1' && planIsLinux(existing) === linux
+        && typeof existing.location === 'string' && existing.location.replace(/\s/g, '').toLowerCase() === regional.short) {
         body = { ...body, properties: { ...(body.properties ?? {}), serverFarmId: existing?.id ?? id } };
       }
     }
@@ -2679,7 +2690,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -2734,7 +2745,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;

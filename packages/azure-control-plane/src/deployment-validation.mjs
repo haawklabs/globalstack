@@ -11,12 +11,12 @@ import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
   parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
-  deployerKey,
+  deployerKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
-import { capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
+import { isFunctionAppKind, capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
@@ -462,7 +462,7 @@ export function validateDeployment(request) {
   return withTemplateMeter(() => validateMeteredDeployment(request), request.evaluationMode);
 }
 
-function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false, storedResource = () => undefined }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -663,6 +663,12 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
         const planId = isSite ? operation.body?.properties?.serverFarmId : null;
         const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
         const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
+        const isDeferred = value => typeof value === 'string' && hasDeferredExpression(value);
+        // A Function App without a plan makes the regional one, which a later app can name.
+        const regional = isSite && !storedResource(id) && regionalFunctionPlan(route, operation.body, isDeferred);
+        if (regional && !plans.has(regional.id.toLowerCase()) && !storedResource(regional.id)) {
+          plans.set(regional.id.toLowerCase(), { location, kind: 'functionapp', sku: { name: 'Y1', tier: 'Dynamic' }, properties: { reserved: regional.linux } });
+        }
         if (isSite && operation.apiVersion === '2023-12-01' && operation.body.kind === undefined
           && typeof serverFarm?.sku?.name === 'string' && /^[BSP]/i.test(serverFarm.sku.name) && serverFarm.properties?.reserved !== true) {
           operation.body = { ...operation.body, kind: 'app' };
@@ -686,13 +692,16 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
         if (type.toLowerCase() === 'microsoft.web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
+          if (operation.body.sku?.name != null && typeof operation.body.sku.name !== 'string') invalid('The plan SKU name must be a string.', 'properties.template.resources');
           const preflight = preflightWebPlanSku(operation);
           if (preflight?.error) return providerFailure(preflight.error);
           if (preflight) {
             recordResource(id, type, operation);
             continue;
           }
-          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route });
+          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route,
+            isDeferred: value => typeof value === 'string' && hasDeferredExpression(value) });
+          if (planError?.status === 400 && planError.body.error) return providerFailure(planError.body.error);
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
@@ -720,11 +729,17 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
           const properties = operation.body?.properties;
           const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
-          const isDeferred = value => typeof value === 'string' && hasDeferredExpression(value);
+          // A write that names no plan keeps the plan of an existing Function App.
+          const site = isSite && [undefined, null, ''].includes(properties?.serverFarmId) && storedResource(id);
+          const kind = operation.body.kind === undefined ? site?.kind : operation.body.kind;
+          const kept = site && isFunctionAppKind(site.kind) && typeof kind === 'string' && isFunctionAppKind(kind) && canTakePlan(operation.body, isDeferred) && site.properties?.serverFarmId;
+          const invalidSite = kept && functionAppPropertiesError(properties, isDeferred);
+          if (invalidSite) return providerFailure({ code: 'ValidationError', message: invalidSite });
+          const plan = kept || regional?.id;
+          const body = plan ? { ...operation.body, kind, properties: { ...properties, serverFarmId: plan } } : operation.body;
           const share = type.toLowerCase() === 'microsoft.storage/storageaccounts/fileservices/shares';
-          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred)
-            || capturedProviderValidation({ method: 'PUT', resourceType, body: operation.body ?? {}, providerRoute: route, isDeferred,
-            serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred) || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
+            isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
           if (isContainerApp) {
