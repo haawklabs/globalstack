@@ -264,9 +264,26 @@ test('tags of a resource group and a resource are read, replaced, merged and del
   assert.deepEqual((await call('GET', scope)).body, { id: `${base}/resourceGroups/tag-rg/providers/Microsoft.Resources/tags/default`, name: 'default',
     type: 'Microsoft.Resources/tags', properties: { tags: { purpose: 'test' } } });
   assert.deepEqual((await call('PUT', scope, { properties: { tags: { env: 'dev' } } })).body.properties.tags, { env: 'dev' });
-  assert.deepEqual((await call('PATCH', scope, { operation: 'Merge', properties: { tags: { team: 'a' } } })).body.properties.tags, { env: 'dev', team: 'a' });
-  assert.deepEqual((await call('PATCH', scope, { operation: 'Delete', properties: { tags: { env: '' } } })).body.properties.tags, { team: 'a' });
-  assert.deepEqual((await call('GET', `${base}/resourcegroups/tag-rg?api-version=2022-09-01`)).body.tags, { team: 'a' });
+  const patch = async (operation, tags, expected) => {
+    const { status, body } = await call('PATCH', scope, { operation, properties: { tags } });
+    assert.equal(status, 200);
+    assert.deepEqual(body.properties.tags, expected);
+  };
+  await patch('Merge', { team: 'a' }, { env: 'dev', team: 'a' });
+  await patch('Delete', { ENV: null }, { team: 'a' });
+  for (const team of ['dev', 'A', '']) await patch('Delete', { team }, { team: 'a' });
+  await patch('Merge', { Team: 'b' }, { team: 'b' });
+  for (const [method, operation] of [['PATCH', 'Replace'], ['PATCH', 'Merge'], ['PUT', 'Delete']]) {
+    assert.equal((await call(method, scope, { operation, properties: { tags: { team: null } } })).status, 400);
+    assert.deepEqual((await call('GET', scope)).body.properties.tags, { team: 'b' });
+  }
+  for (const [operation, tags] of [[['Delete'], { team: null }], [{ toString: 0 }, null], [{ toString: 0 }, {}]]) {
+    assert.equal((await call('PATCH', scope, { operation, properties: { tags } })).status, 400);
+    assert.deepEqual((await call('GET', scope)).body.properties.tags, { team: 'b' });
+  }
+  await patch('Merge', { blank: '' }, { team: 'b', blank: '' });
+  await patch('Delete', { BLANK: '', TEAM: 'B' }, { team: 'b' });
+  assert.deepEqual((await call('GET', `${base}/resourcegroups/tag-rg?api-version=2022-09-01`)).body.tags, { team: 'b' });
   assert.equal((await call('PATCH', scope, { operation: 'Shuffle', properties: { tags: {} } })).status, 400);
   assert.equal((await call('PUT', scope, { properties: { tags: { n: 1 } } })).status, 400);
   assert.equal((await call('DELETE', scope)).status, 200);
