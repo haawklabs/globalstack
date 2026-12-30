@@ -53,8 +53,12 @@ export function withoutLinkedProperties(record) {
   if (record.type === 'Microsoft.Network/virtualNetworks') delete record.properties?.subnets;
   if (record.type === addressType) delete record.properties?.natGateway;
   delete record.properties?.privateEndpointConnections;
+  if (record.type === 'Microsoft.ContainerRegistry/registries') delete record.properties?.dataEndpointHostNames;
   return record;
 }
+
+/** The login server of a registry or, with a region, its data endpoint there. */
+export const registryHost = (name, region) => region ? `${name}.${region}.data.azurecr.io`.toLowerCase().replaceAll(' ', '') : `${name}.azurecr.io`;
 
 /**
  * For the reads of one answer: a function that fills in, on a copy of a stored resource, what other resources decide.
@@ -64,6 +68,11 @@ export function withoutLinkedProperties(record) {
 export function linkedProperties(resources, copy = structuredClone) {
   let subnets, gateways, connections;
   return resource => {
+    if (resource.type === 'Microsoft.ContainerRegistry/registries') {
+      const { anonymousPullEnabled = false, dataEndpointEnabled = false } = resource.properties;
+      resource.properties = { ...resource.properties, anonymousPullEnabled, dataEndpointEnabled, dataEndpointHostNames: dataEndpointEnabled && typeof resource.location === 'string'
+        ? [registryHost(resource.name, resource.location)] : [] };
+    }
     if (resource.type === 'Microsoft.Network/virtualNetworks') {
       subnets ??= group(resources.ofType(subnetType).map(subnet => [parentId(subnet.id), subnet]));
       const inline = (subnets.get(lower(resource.id)) ?? []).map(subnet => copy(inlineSubnet(subnet)));

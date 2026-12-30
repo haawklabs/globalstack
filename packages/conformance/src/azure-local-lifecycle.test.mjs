@@ -563,6 +563,60 @@ test('registry PATCH changes SKU and settings and rejects an invalid SKU atomica
   assert.equal((await call('PATCH', path, { sku })).status, 200);
 });
 
+test('registry data endpoints follow the resulting SKU and ignore supplied host names', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = `${subscriptionPath}/resourceGroups/rg-acr`;
+  const path = `${group}/providers/Microsoft.ContainerRegistry/registries/MyImages?api-version=2023-07-01`;
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  const put = (properties, name = 'Premium') => call('PUT', path, { location: 'eastus', sku: { name }, properties });
+  const enabled = { dataEndpointEnabled: true }, supplied = { dataEndpointHostNames: ['ignored'] };
+  const check = ({ body }, expected) => {
+    assert.equal(body.properties.dataEndpointEnabled, expected);
+    assert.deepEqual(body.properties.dataEndpointHostNames, expected ? ['myimages.eastus.data.azurecr.io'] : []);
+  };
+  const created = await put(supplied, 'Basic');
+  check(created, false);
+  const stored = store.resources.get(created.body.id.toLowerCase()).properties;
+  delete stored.dataEndpointEnabled;
+  delete stored.dataEndpointHostNames;
+  check(await call('GET', path), false);
+  assert.equal((await put(enabled, 'Basic')).status, 400);
+  assert.equal((await call('PATCH', path, { properties: enabled })).status, 400);
+  assert.equal((await put({ dataEndpointEnabled: null })).status, 400);
+  assert.equal((await call('PATCH', path, { properties: { dataEndpointEnabled: 'true' } })).status, 501);
+  check(await call('PATCH', path, { sku: { name: 'Premium' }, properties: { ...enabled, ...supplied } }), true);
+  const before = await call('GET', path);
+  check(before, true);
+  const sku = { name: 'Standard' };
+  assert.equal((await call('PATCH', path, { sku, tags: { changed: 'yes' } })).status, 400);
+  assert.deepEqual((await call('GET', path)).body, before.body);
+  assert.equal((await put({}, 'Standard')).status, 400);
+  check(await call('PATCH', path, { sku, properties: { dataEndpointEnabled: false } }), false);
+  check(await put({ ...enabled, ...supplied }), true);
+  assert.equal(store.resources.get(created.body.id.toLowerCase()).properties.dataEndpointHostNames, undefined);
+  check(await call('PATCH', path, { properties: { dataEndpointEnabled: false } }), false);
+  check(await call('PATCH', path, { properties: enabled }), true);
+  check(await put({}), true);
+  const pull = async anonymousPullEnabled => call('PATCH', path, { properties: { anonymousPullEnabled } });
+  assert.equal(before.body.properties.anonymousPullEnabled, false);
+  assert.equal((await pull(true)).body.properties.anonymousPullEnabled, true);
+  assert.equal((await pull('true')).status, 501);
+  assert.equal((await call('PATCH', path, { sku: { name: 'Basic' }, properties: { dataEndpointEnabled: false } })).status, 400);
+  assert.equal((await call('GET', path)).body.properties.anonymousPullEnabled, true);
+  assert.equal((await pull(false)).body.properties.anonymousPullEnabled, false);
+  assert.equal((await put({ dataEndpointEnabled: false, anonymousPullEnabled: true }, 'Basic')).status, 400);
+  assert.equal((await put({ dataEndpointEnabled: false, anonymousPullEnabled: true }, 'Standard')).status, 200);
+  assert.equal((await put({}, 'Standard')).body.properties.anonymousPullEnabled, true);
+  const odd = path.replace('MyImages', 'OddImages');
+  await call('PUT', odd, { location: { toString: 'eastus' }, sku: { name: 'Premium' }, properties: enabled });
+  assert.ok((await call('GET', odd)).status < 500);
+  const policy = `${subscriptionPath}/providers/Microsoft.Authorization/policyDefinitions/denyEndpoints`, version = '?api-version=2023-04-01';
+  const policyRule = { if: { field: 'Microsoft.ContainerRegistry/registries/dataEndpointEnabled', equals: true }, then: { effect: 'deny' } };
+  assert.equal((await call('PUT', policy + version, { properties: { mode: 'All', policyRule } })).status, 201);
+  assert.equal((await call('PUT', `${group}/providers/Microsoft.Authorization/policyAssignments/denyEndpoints${version}`, { properties: { policyDefinitionId: policy } })).status, 201);
+  assert.equal((await put({ ...enabled, ...supplied, anonymousPullEnabled: false })).status, 403);
+  assert.equal((await call('PATCH', path, { properties: enabled })).status, 403);
+});
+
 test('user-assigned identity reads include deterministic principal, client, and tenant ids', async () => {
   await withServer(async (port) => {
     await httpJson(port, 'PUT', `${subscriptionPath}/resourceGroups/rg-mi?api-version=2021-04-01`, { location: 'eastus' });
