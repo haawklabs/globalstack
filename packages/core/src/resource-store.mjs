@@ -882,6 +882,8 @@ export class ResourceStore {
       // A subnet has no location of its own (captured).
       location: type === 'Microsoft.Network/virtualNetworks/subnets' ? undefined : body.location ?? existing?.location ?? 'global',
       tags: body.tags ?? existing?.tags ?? {},
+      // A restored store can draw the same random values again, so each tag builds on the last one and on the content.
+      ...(type === 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies' ? { etag: `"${deterministicGuid(`${existing?.etag}|${this.random.uuid()}|${JSON.stringify(body.properties)}`)}"` } : {}),
       sku:
         type === 'Microsoft.Cache/redis'
           ? undefined

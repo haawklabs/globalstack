@@ -216,7 +216,7 @@
       ],
       "knownGaps": [
         "No full Azure Storage RBAC parity in MVP.",
-        "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+        "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
         "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
       ],
       "implementationKind": "official-emulator-backed-local",
@@ -1715,7 +1715,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1730,7 +1730,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1745,7 +1745,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1760,7 +1760,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1775,7 +1775,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1790,7 +1790,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1805,7 +1805,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1820,7 +1820,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1835,7 +1835,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1850,7 +1850,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1865,7 +1865,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1880,7 +1880,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       },
@@ -1895,7 +1895,7 @@
         ],
         "knownGaps": [
           "No full Azure Storage RBAC parity in MVP.",
-          "No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.",
+          "Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. Large file shares support quotas up to 102400 GiB. Container immutability policies are management records only. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.",
           "Azurite covers data-plane behavior only; GlobalStack models ARM resources around it."
         ]
       }
