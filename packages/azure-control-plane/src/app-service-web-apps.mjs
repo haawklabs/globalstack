@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { appServicePublishingCredentials, connectionStringTypes, isWebAppKind, swapSiteConfigs, webAppHostNames } from '../../core/src/app-service-sites.mjs';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { appServiceError, envelopedError } from './provider-validation-support.mjs';
@@ -52,6 +53,37 @@ function slotLimit(plan) {
   return 20;
 }
 
+export function preserveSiteSettings(config, stored, webApp) {
+  // A client can send back the null placeholders from a GET. Empty arrays explicitly clear the settings.
+  for (const key of ['appSettings', 'connectionStrings']) {
+    if (config[key] != null) continue;
+    // A list that an earlier version stored malformed is not carried over, as before.
+    if (stored?.[key] != null && (webApp === undefined || !validateSiteSettings({ [key]: stored[key] }, webApp))) config[key] = stored[key]; else delete config[key];
+  }
+}
+
+export function validateSiteSettings(config, webApp = false) {
+  if (!object(config)) return badRequest('The parameter SiteConfig has an invalid value.');
+  for (const key of ['appSettings', 'connectionStrings']) {
+    if (config[key] != null && !(Array.isArray(config[key]) && config[key].every(object))) {
+      return badRequest(`The parameter ${key} has an invalid value.`);
+    }
+  }
+  if (!webApp) return null;
+  if (config.appSettings && !config.appSettings.every(item => typeof item.name === 'string' && item.name.length > 0 && typeof item.value === 'string')) {
+    return badRequest('The parameter AppSettings has an invalid value.');
+  }
+  if (config.appSettings && new Set(config.appSettings.map(item => lower(item.name))).size !== config.appSettings.length) {
+    return badRequest('The parameter AppSettings has duplicate names.');
+  }
+  if (config.connectionStrings && !config.connectionStrings.every(item => typeof item.name === 'string' && item.name.length > 0
+    && typeof item.connectionString === 'string' && (item.type == null
+      || typeof item.type === 'string' && connectionStringTypes.some(type => lower(type) === lower(item.type))))) {
+    return badRequest('The parameter ConnectionStrings has an invalid value.');
+  }
+  return null;
+}
+
 export function validateSiteConfig(config) {
   if (config === undefined || config === null) return null;
   if (!object(config)) return badRequest('The parameter SiteConfig has an invalid value.');
@@ -59,18 +91,8 @@ export function validateSiteConfig(config) {
     && !(typeof config.linuxFxVersion === 'string' && /^[A-Za-z]+\|\S+$/.test(config.linuxFxVersion.trim()))) {
     return badRequest('The parameter LinuxFxVersion has an invalid value.');
   }
-  if (config.appSettings !== undefined && config.appSettings !== null && !(Array.isArray(config.appSettings)
-    && config.appSettings.every(item => object(item) && typeof item.name === 'string' && item.name.length > 0 && typeof item.value === 'string'))) {
-    return badRequest('The parameter AppSettings has an invalid value.');
-  }
-  if (config.appSettings && new Set(config.appSettings.map(item => lower(item.name))).size !== config.appSettings.length) {
-    return badRequest('The parameter AppSettings has duplicate names.');
-  }
-  if (config.connectionStrings !== undefined && config.connectionStrings !== null && !(Array.isArray(config.connectionStrings)
-    && config.connectionStrings.every(item => object(item) && typeof item.name === 'string' && item.name.length > 0
-      && typeof item.connectionString === 'string' && (item.type === undefined || connectionStringTypes.some(type => lower(type) === lower(item.type)))))) {
-    return badRequest('The parameter ConnectionStrings has an invalid value.');
-  }
+  const error = validateSiteSettings(config, true);
+  if (error) return error;
   if (config.healthCheckPath !== undefined && config.healthCheckPath !== null && config.healthCheckPath !== ''
     && !(typeof config.healthCheckPath === 'string' && /^\/(?![/\\])/.test(config.healthCheckPath))) {
     return badRequest('The parameter HealthCheckPath has an invalid value.');
@@ -164,6 +186,39 @@ function webAppTarget(store, providerRoute) {
     target: store.resources.get(`${base}/${targetPath}`.toLowerCase()), site: store.resources.get(`${base}/sites/${parts[1]}`.toLowerCase()) };
 }
 
+/** The body as policy has to see it: a site or config/web write keeps the stored lists that it leaves out or sends as null. */
+export function withKeptSiteSettings(store, providerRoute, body) {
+  const route = object(body?.properties) && providerRoute.providerNamespace.toLowerCase() === 'microsoft.web' && /^sites\//i.test(providerRoute.typePath)
+    ? webAppTarget(store, { ...providerRoute, typePath: providerRoute.typePath.split('/').length === 2 ? `${providerRoute.typePath}/` : providerRoute.typePath }) : null;
+  if (!route) return body;
+  const { target, slotted, site } = route, rest = route.rest.filter(Boolean).join('/');
+  if (rest === '') {
+    if (!object(body.properties.siteConfig)) return body;
+    const siteConfig = { ...body.properties.siteConfig };
+    preserveSiteSettings(siteConfig, target?.properties?.siteConfig);
+    return { ...body, properties: { ...body.properties, siteConfig } };
+  }
+  if (rest !== 'config/web') return body;
+  const stored = slotted || isWebAppKind(site?.kind) ? target?.properties?.siteConfig
+    : target && store.resources.get(`${target.id}/config/web`.toLowerCase())?.properties;
+  const properties = { ...body.properties };
+  preserveSiteSettings(properties, stored);
+  return { ...body, properties };
+}
+
+/** Takes out again what withKeptSiteSettings added, unless a policy changed it. The write restores those lists itself. */
+export function withoutKeptSiteSettings(body, sent, seen) {
+  if (!object(body?.properties)) return body;
+  const lists = ['appSettings', 'connectionStrings'];
+  const strip = (now, before, view) => ({ ...Object.fromEntries(Object.entries(now).filter(([key, value]) =>
+    !lists.includes(key) || before?.[key] != null || view?.[key] == null || !isDeepStrictEqual(value, view[key]))),
+  // A list that a policy took out is cleared, not kept.
+  ...Object.fromEntries(lists.filter(key => view?.[key] != null && now[key] == null).map(key => [key, []])) });
+  const properties = strip(body.properties, sent?.properties, seen?.properties);
+  if (object(properties.siteConfig)) properties.siteConfig = strip(properties.siteConfig, sent?.properties?.siteConfig, seen?.properties?.siteConfig);
+  return { ...body, properties };
+}
+
 const configWrites = new Set(['appsettings', 'connectionstrings', 'web', 'slotconfignames']);
 // Config documents shared by web apps and Function Apps.
 const sharedSiteConfig = new Set(['connectionstrings', 'publishingcredentials', 'slotconfignames']);
@@ -178,11 +233,19 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
   const route = webAppTarget(store, providerRoute);
   if (!route || route.rest.length !== 2 || route.rest[0] !== 'config' || !configWrites.has(route.rest[1]) || !['PUT', 'PATCH'].includes(method)) return null;
   const { target, site, slotted, rest, parts, targetRoute } = route;
-  if (!slotted && !isWebAppKind(site?.kind) && !sharedSiteConfig.has(route.rest[1])) return null;
+  if (!slotted && !isWebAppKind(site?.kind) && !sharedSiteConfig.has(rest[1])) {
+    if (rest[1] !== 'web') return null;
+    if (!target) return missing(providerRoute, route.targetPath);
+    if (!object(body?.properties)) return badRequest('The parameter SiteConfig has an invalid value.');
+    const stored = store.resources.get((target.id + '/config/web').toLowerCase());
+    const error = validateSiteSettings(body.properties);
+    if (!error) preserveSiteSettings(body.properties, stored?.properties, false);
+    return error;
+  }
   if (!target) return missing(providerRoute, route.targetPath);
   const name = rest[1], config = target.properties?.siteConfig ?? {};
-  const update = siteConfig => {
-    const error = validateSiteConfig(siteConfig);
+  const update = (siteConfig, sent = siteConfig) => {
+    const error = validateSiteConfig(sent);
     if (error) return error;
     store.change(target, { properties: { ...target.properties, siteConfig } });
     if (typeof onResourcePut === 'function') onResourcePut({ store, providerRoute: targetRoute, resourceType: target.type, body: target, apiVersion, resource: structuredClone(target) });
@@ -205,10 +268,11 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
   }
   if (name === 'web') {
     if (!object(body?.properties)) return badRequest('The parameter SiteConfig has an invalid value.');
-    const next = method === 'PATCH' ? { ...config, ...body.properties }
-      : { appSettings: config.appSettings, connectionStrings: config.connectionStrings, ...body.properties };
-    for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
-    return update(next) ?? ok(configResource(target, 'web', target.properties.siteConfig));
+    const { appSettings, connectionStrings } = body.properties;
+    const next = { ...(method === 'PATCH' ? config : {}), ...body.properties, appSettings, connectionStrings };
+    preserveSiteSettings(next, config, isWebAppKind(target.kind));
+    // Only the lists that were sent are checked here.
+    return update(next, { ...next, appSettings, connectionStrings }) ?? ok(configResource(target, 'web', target.properties.siteConfig));
   }
   if (name === 'slotconfignames' && method === 'PUT' && !slotted) {
     const p = body?.properties;

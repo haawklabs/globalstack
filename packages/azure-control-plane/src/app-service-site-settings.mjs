@@ -50,6 +50,10 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
   const isBackup = rest[0] === 'config' && rest[1] === 'backup';
   const isConfig = rest[0] === 'config' && configNames.has(rest[1]);
   if (!isPolicy && !isBackup && !isConfig) return null;
+  const dictionary = ['metadata', 'azurestorageaccounts'].includes(rest[1]);
+  if (method === 'GET' && rest.length === 2 && (isBackup || dictionary)) {
+    return { status: 405, body: { error: { code: 'MethodNotAllowed', message: `Use POST config/${rest[1]}/list to read this configuration.` } } };
+  }
   const siteId = `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.Web/${sitePath}`;
   const site = store.resources.get(siteId.toLowerCase());
   if (!site) {
@@ -64,7 +68,7 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
     if (!plain || !properties) return properties?.document;
     // State saved by an earlier version holds a provisioning state among the entries.
     const { provisioningState, ...document } = properties;
-    return isBackup || ['metadata', 'azurestorageaccounts'].includes(rest[1]) ? document : { ...defaults[canonical[rest[1]]], ...document };
+    return isBackup || dictionary ? document : { ...defaults[canonical[rest[1]]], ...document };
   };
   const save = (path, document) => store.putResource({ ...providerRoute, typePath: `${sitePath}/${path}`, apiVersion,
     body: { properties: { document } }, capability: capabilityForResourceType(`${siteType}/config`) });
@@ -100,7 +104,6 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
   if (method !== 'PUT') return null;
   const requested = (await readBody())?.properties;
   if (!object(requested)) return appServiceError(400, 'BadRequest', "Missing 'properties'");
-  const dictionary = ['metadata', 'azurestorageaccounts'].includes(name);
   // Dictionaries are replaced whole; the structured documents keep defaults for what the request leaves out.
   const document = dictionary ? requested : { ...defaults[name], ...requested };
   save(path, document);
