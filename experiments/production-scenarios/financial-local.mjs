@@ -53,10 +53,18 @@ try {
     rateLimitCalls: { value: 60 } };
   const modelsTemplate = JSON.parse(await readFile(new URL('./financial-infra/compiled/models.json', import.meta.url), 'utf8'));
   const modelParameters = { runId: { value: 'local' }, serviceName: { value: service } };
-  const modelsDeployed = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/financial-models`, { properties: { mode: 'Incremental', template: modelsTemplate, parameters: modelParameters } }, '2024-03-01');
+  async function deployTemplate(name, template, parameters) {
+    const id = `${base}/providers/Microsoft.Resources/deployments/${name}`;
+    const response = await arm('PUT', id, { properties: { mode: 'Incremental', template, parameters } }, '2024-03-01');
+    if (response.body?.properties?.provisioningState !== 'Accepted') return response;
+    const saved = await arm('GET', response.body.id, undefined, '2024-03-01');
+    assert.equal(saved.status, 200, `Deployment GET returned ${saved.status}`);
+    return { ...response, body: saved.body };
+  }
+  const modelsDeployed = await deployTemplate('financial-models', modelsTemplate, modelParameters);
   check('RAG.lifecycle.deploy:models', modelsDeployed.status < 300 && modelsDeployed.body?.properties?.provisioningState === 'Succeeded', { status: modelsDeployed.status, error: modelsDeployed.body?.error ?? modelsDeployed.body?.properties?.error });
   const started = Date.now();
-  const deployed = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/financial`, { properties: { mode: 'Incremental', template, parameters } }, '2024-03-01');
+  const deployed = await deployTemplate('financial', template, parameters);
   check('RAG.lifecycle.deploy:arm', deployed.status < 300 && deployed.body?.properties?.provisioningState === 'Succeeded', { status: deployed.status, error: deployed.body?.error ?? deployed.body?.properties?.error, ms: Date.now() - started });
   const outputs = Object.fromEntries(Object.entries(deployed.body.properties.outputs).map(([key, value]) => [key, value.value]));
   const call = (host, method, path, { auth, body, headers = {}, timeoutMs = 600000 } = {}) => httpExchange(`http://127.0.0.1:${host.port}${path}`,
@@ -114,14 +122,14 @@ try {
     async deploy(overrides = {}) {
       const started = Date.now();
       const merged = { ...parameters, ...Object.fromEntries(Object.entries(overrides).map(([key, value]) => [key, { value }])) };
-      const response = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/financial-${deployments++}`, { properties: { mode: 'Incremental', template, parameters: merged } }, '2024-03-01');
+      const response = await deployTemplate(`financial-${deployments++}`, template, merged);
       await env.runtime.containerAppRouter.lifecycle.settle();
       return { status: response.status, state: response.body?.properties?.provisioningState ?? (response.status < 300 ? 'Succeeded' : 'Failed'),
         error: response.body?.error ?? response.body?.properties?.error, ms: Date.now() - started };
     },
     async deployModels(overrides = {}) {
       const merged = { ...modelParameters, ...Object.fromEntries(Object.entries(overrides).map(([key, value]) => [key, { value }])) };
-      const response = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/financial-models-${deployments++}`, { properties: { mode: 'Incremental', template: modelsTemplate, parameters: merged } }, '2024-03-01');
+      const response = await deployTemplate(`financial-models-${deployments++}`, modelsTemplate, merged);
       return { status: response.status, state: response.body?.properties?.provisioningState ?? (response.status < 300 ? 'Succeeded' : 'Failed'), error: response.body?.error ?? response.body?.properties?.error };
     },
     async restartApp() {

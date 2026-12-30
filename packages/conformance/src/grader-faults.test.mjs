@@ -350,9 +350,10 @@ test('slow and failed provisioning are seen through polling as a client sees the
       { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'deployed-last', location: 'westus2', dependsOn: ['quotastore02'] },
     ] } } });
   assert.equal(deployment.status, 201, deployment.text);
-  assert.equal(deployment.json.properties.provisioningState, 'Failed');
-  assert.equal(deployment.json.properties.error.code, 'DeploymentFailed');
-  assert.deepEqual(deployment.json.properties.error.details, [quota]);
+  const poll = await arm('GET', operationPath(deployment));
+  assert.equal(poll.json.status, 'Failed');
+  assert.equal(poll.json.error.code, 'DeploymentFailed');
+  assert.deepEqual(poll.json.error.details, [quota]);
   assert.equal((await arm('GET', identity('deployed-first'))).status, 200, 'what was deployed before the failure stays');
   assert.equal((await arm('GET', identity('deployed-last'))).status, 404, 'what came after it was not started');
   const operations = await arm('GET', `${group}/providers/Microsoft.Resources/deployments/part-way/operations?api-version=2021-04-01`);

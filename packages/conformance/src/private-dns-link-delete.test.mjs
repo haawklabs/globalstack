@@ -133,7 +133,10 @@ test('a link is written again only after its delete has ended', async t => {
   const accepted = await call('DELETE', link);
   assert.equal((await call('PUT', link, linkBody())).status, 409);
   assert.equal((await call('PUT', link, linkBody(other))).status, 409);
-  for (const id of [vnet, other]) assert.equal((await deploy(id)).body.properties.provisioningState, 'Failed', id);
+  for (const id of [vnet, other]) {
+    const put = await deploy(id);
+    assert.equal((await call('GET', put.headers.get('azure-asyncoperation'))).body.status, 'Failed', id);
+  }
   await finish(run, accepted);
   assert.equal((await deploy(other)).body.properties.provisioningState, 'Succeeded');
   wait(60_000);

@@ -106,6 +106,7 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.ServiceBus/namespaces/queues/authorizationRules', 'ParentResourceNotFound'],
   ['Microsoft.ServiceBus/namespaces/topics/authorizationRules', 'ParentResourceNotFound'],
   ['Microsoft.ServiceBus/namespaces/topics/subscriptions', 'ParentResourceNotFound'],
+  ['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/blobServices/containers', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/fileServices/shares', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/managementPolicies', 'ParentResourceNotFound'],

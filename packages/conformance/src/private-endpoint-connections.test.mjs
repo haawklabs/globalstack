@@ -175,7 +175,8 @@ test('an automatic connection needs the permission to approve on the target', as
   const target = `${group}/providers/Microsoft.Resources/deployments/pe`, other = account.replace('connectedacct', 'otheracct');
   await done('PUT', other, { location: 'eastus', sku: { name: 'Standard_LRS' }, kind: 'StorageV2' });
   const failed = await call('PUT', target, deployment([{ type: 'Microsoft.Network/privateEndpoints', apiVersion: '2023-09-01', name: 'pe', ...body(automatic, other) }]), token);
-  assert.match(JSON.stringify(failed.body), /LinkedAuthorizationFailed/);
+  assert.equal(failed.body.properties.provisioningState, 'Accepted');
+  assert.match(JSON.stringify((await done('GET', target)).properties.error), /LinkedAuthorizationFailed/);
   assert.deepEqual(listed(await done('GET', account)), [[endpoint, 'Approved']]);
 });
 

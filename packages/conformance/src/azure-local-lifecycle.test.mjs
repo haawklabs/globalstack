@@ -401,6 +401,50 @@ test('service bus namespace listKeys supports encoded authorization rule names',
   });
 });
 
+test('Service Bus subscription rules survive reload and follow their subscription', async () => {
+  const store = new ResourceStore(), replay = createReplayTransport({ store });
+  const call = (method, id, properties) => replay(method, id + '?api-version=2021-11-01', properties && { properties });
+  store.putResourceGroup(store.subscriptionId, 'demo', { location: 'eastus' });
+  const ns = subscriptionPath + '/resourceGroups/demo/providers/Microsoft.ServiceBus/namespaces/ordersbus';
+  const topic = ns + '/topics/orders', sub = topic + '/subscriptions/audit', rules = sub + '/rules';
+  const rule = rules + '/region', initial = rules + '/$Default';
+  const sql = { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } };
+  await replay('PUT', ns + '?api-version=2021-11-01', { location: 'eastus', sku: { name: 'Standard' } });
+  await call('PUT', topic, {});
+  assert.equal((await call('PUT', rule, sql)).status, 404);
+  await call('PUT', sub, {});
+  assert.deepEqual((await call('GET', rules)).body.value.map(r => r.name), ['$Default']);
+  const old = serializeState(store);
+  old.resources = old.resources.filter(r => r.value.id !== initial);
+  restoreState(store, old);
+  const defaults = (await call('GET', initial)).body.properties;
+  assert.equal(defaults.filterType, 'SqlFilter');
+  assert.equal(defaults.sqlFilter.sqlExpression, '1=1');
+  assert.equal((await call('DELETE', initial)).status, 200);
+  restoreState(store, serializeState(store));
+  assert.deepEqual((await call('GET', rules)).body.value, []);
+  const correlationFilter = { correlationId: 'c1', label: 'order', properties: { region: 'eu' } };
+  const properties = { filterType: 'CorrelationFilter', correlationFilter, action: { sqlExpression: 'SET seen = 1' } };
+  const created = await call('PUT', rule, properties);
+  assert.equal(created.status, 200);
+  assert.equal(created.body.type, 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules');
+  assert.deepEqual(created.body.properties.correlationFilter, correlationFilter);
+  assert.deepEqual(created.body.properties.action, properties.action);
+  for (const bad of [{ filterType: 'Other' }, { correlationFilter: { properties: { region: 1 } } },
+    { correlationFilter: { label: false } }, { action: [] }, { ...sql, sqlFilter: { sqlExpression: 1 } }]) {
+    assert.equal((await call('PUT', rule, { ...properties, ...bad })).status, 400);
+  }
+  assert.deepEqual((await call('GET', rule)).body, created.body);
+  assert.equal((await call('PUT', rule, sql)).status, 200);
+  const [updated] = (await call('GET', rules)).body.value;
+  assert.deepEqual(updated.properties.sqlFilter, sql.sqlFilter);
+  assert.equal(updated.properties.correlationFilter, undefined);
+  assert.equal(updated.properties.action, undefined);
+  await call('DELETE', sub);
+  assert.equal((await call('GET', rules)).status, 404);
+  assert.equal((await call('GET', rule)).status, 404);
+});
+
 test('service bus child resources normalize generic Ansible resource path shape', async () => {
   await withServer(async (port) => {
     await httpJson(port, 'PUT', `${subscriptionPath}/resourceGroups/rg-sb-ansible?api-version=2021-04-01`, { location: 'eastus' });
@@ -561,6 +605,60 @@ test('registry PATCH changes SKU and settings and rejects an invalid SKU atomica
   assert.equal((await call('GET', path)).body.properties.networkRuleSet, undefined);
   assert.deepEqual((await put({})).body.properties.networkRuleSet, tiered.body.properties.networkRuleSet);
   assert.equal((await call('PATCH', path, { sku })).status, 200);
+});
+
+test('registry data endpoints follow the resulting SKU and ignore supplied host names', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = `${subscriptionPath}/resourceGroups/rg-acr`;
+  const path = `${group}/providers/Microsoft.ContainerRegistry/registries/MyImages?api-version=2023-07-01`;
+  await call('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  const put = (properties, name = 'Premium') => call('PUT', path, { location: 'eastus', sku: { name }, properties });
+  const enabled = { dataEndpointEnabled: true }, supplied = { dataEndpointHostNames: ['ignored'] };
+  const check = ({ body }, expected) => {
+    assert.equal(body.properties.dataEndpointEnabled, expected);
+    assert.deepEqual(body.properties.dataEndpointHostNames, expected ? ['myimages.eastus.data.azurecr.io'] : []);
+  };
+  const created = await put(supplied, 'Basic');
+  check(created, false);
+  const stored = store.resources.get(created.body.id.toLowerCase()).properties;
+  delete stored.dataEndpointEnabled;
+  delete stored.dataEndpointHostNames;
+  check(await call('GET', path), false);
+  assert.equal((await put(enabled, 'Basic')).status, 400);
+  assert.equal((await call('PATCH', path, { properties: enabled })).status, 400);
+  assert.equal((await put({ dataEndpointEnabled: null })).status, 400);
+  assert.equal((await call('PATCH', path, { properties: { dataEndpointEnabled: 'true' } })).status, 501);
+  check(await call('PATCH', path, { sku: { name: 'Premium' }, properties: { ...enabled, ...supplied } }), true);
+  const before = await call('GET', path);
+  check(before, true);
+  const sku = { name: 'Standard' };
+  assert.equal((await call('PATCH', path, { sku, tags: { changed: 'yes' } })).status, 400);
+  assert.deepEqual((await call('GET', path)).body, before.body);
+  assert.equal((await put({}, 'Standard')).status, 400);
+  check(await call('PATCH', path, { sku, properties: { dataEndpointEnabled: false } }), false);
+  check(await put({ ...enabled, ...supplied }), true);
+  assert.equal(store.resources.get(created.body.id.toLowerCase()).properties.dataEndpointHostNames, undefined);
+  check(await call('PATCH', path, { properties: { dataEndpointEnabled: false } }), false);
+  check(await call('PATCH', path, { properties: enabled }), true);
+  check(await put({}), true);
+  const pull = async anonymousPullEnabled => call('PATCH', path, { properties: { anonymousPullEnabled } });
+  assert.equal(before.body.properties.anonymousPullEnabled, false);
+  assert.equal((await pull(true)).body.properties.anonymousPullEnabled, true);
+  assert.equal((await pull('true')).status, 501);
+  assert.equal((await call('PATCH', path, { sku: { name: 'Basic' }, properties: { dataEndpointEnabled: false } })).status, 400);
+  assert.equal((await call('GET', path)).body.properties.anonymousPullEnabled, true);
+  assert.equal((await pull(false)).body.properties.anonymousPullEnabled, false);
+  assert.equal((await put({ dataEndpointEnabled: false, anonymousPullEnabled: true }, 'Basic')).status, 400);
+  assert.equal((await put({ dataEndpointEnabled: false, anonymousPullEnabled: true }, 'Standard')).status, 200);
+  assert.equal((await put({}, 'Standard')).body.properties.anonymousPullEnabled, true);
+  const odd = path.replace('MyImages', 'OddImages');
+  await call('PUT', odd, { location: { toString: 'eastus' }, sku: { name: 'Premium' }, properties: enabled });
+  assert.ok((await call('GET', odd)).status < 500);
+  const policy = `${subscriptionPath}/providers/Microsoft.Authorization/policyDefinitions/denyEndpoints`, version = '?api-version=2023-04-01';
+  const policyRule = { if: { field: 'Microsoft.ContainerRegistry/registries/dataEndpointEnabled', equals: true }, then: { effect: 'deny' } };
+  assert.equal((await call('PUT', policy + version, { properties: { mode: 'All', policyRule } })).status, 201);
+  assert.equal((await call('PUT', `${group}/providers/Microsoft.Authorization/policyAssignments/denyEndpoints${version}`, { properties: { policyDefinitionId: policy } })).status, 201);
+  assert.equal((await put({ ...enabled, ...supplied, anonymousPullEnabled: false })).status, 403);
+  assert.equal((await call('PATCH', path, { properties: enabled })).status, 403);
 });
 
 test('user-assigned identity reads include deterministic principal, client, and tenant ids', async () => {

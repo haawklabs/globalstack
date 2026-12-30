@@ -132,7 +132,7 @@ import {
   metricAlertStatusRoute,
   metricQueryExtensionRoute,
   webAppConfigRoute,
-  withInlineTemplate,
+  withInlineTemplate, physicalRegions, regionCatalog,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
@@ -318,7 +318,7 @@ export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
     const sent = rest.find(item => item && typeof item === 'object') ?? {};
     for (const [name, value] of Object.entries(sent)) {
       const operation = /^(azure-asyncoperation|location)$/i.test(name) && /\/operationStatuses\/([^/?]+)/i.exec(String(value));
-      if (operation) issuedOperations.add(operation[1].toLowerCase());
+      if (operation && !/\/Microsoft\.Resources\/deployments\//i.test(value)) issuedOperations.add(operation[1].toLowerCase());
     }
     if (!res.headersSent && !isLocalRoute(req.url)) {
       const correlation = req.headers['x-ms-correlation-request-id'];
@@ -558,6 +558,9 @@ export function createArmRequestHandler({
     } },
     'Microsoft.ContainerRegistry/registries/scopeMaps': { label: 'scope map', keys: ['properties'], fields: ['description', 'actions'] },
     'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
+      anonymousPullEnabled: value => typeof value === 'boolean',
+      dataEndpointEnabled: value => typeof value === 'boolean',
+      dataEndpointHostNames: () => true,
       networkRuleSet: () => true, // Validate with the resulting SKU on the shared write path.
       adminUserEnabled: value => typeof value === 'boolean',
       policies: value => value != null && Object.hasOwn(value, 'retentionPolicy') && Object.keys(value).length === 1,
@@ -841,6 +844,11 @@ export function createArmRequestHandler({
     const resourceId = `${providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`;
     const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
+    if (resourceType === 'Microsoft.ContainerRegistry/registries') {
+      // Computed on read, like the login server.
+      const { dataEndpointHostNames: supplied, ...properties } = write.body.properties ?? {};
+      if (supplied !== undefined) write.body = { ...write.body, properties };
+    }
     const clusterTags = policyBase && resourceType === 'Microsoft.ContainerService/managedClusters';
     if (clusterTags) {
       write.body = withoutClusterCredentials({ ...write.body, type: resourceType });
@@ -1243,6 +1251,12 @@ export function createArmRequestHandler({
       const stored = store.getResource(providerRoute)?.properties;
       const previous = stored?.policies;
       const rules = stored?.networkRuleSet;
+      if (body.sku.name !== 'Premium' && stored?.dataEndpointEnabled && body.properties?.dataEndpointEnabled === undefined) {
+        return envelopedError(400, 'InvalidRequestBody', 'Disable data endpoints before leaving Premium.');
+      }
+      if (body.sku.name === 'Basic' && stored?.anonymousPullEnabled && body.properties?.anonymousPullEnabled === undefined) {
+        return envelopedError(400, 'InvalidRequestBody', 'Disable anonymous pull before moving to Basic.');
+      }
       if (body.sku.name !== 'Premium' && (rules?.defaultAction === 'Deny' || rules?.ipRules?.length)) {
         return envelopedError(400, 'InvalidRequestBody', 'Reset network rules before leaving Premium.');
       }
@@ -1459,6 +1473,7 @@ export function createArmRequestHandler({
       'microsoft.servicebus/namespaces/queues',
       'microsoft.servicebus/namespaces/topics',
       'microsoft.servicebus/namespaces/topics/subscriptions',
+      'microsoft.servicebus/namespaces/topics/subscriptions/rules',
       'microsoft.eventhub/namespaces/eventhubs',
       'microsoft.eventhub/namespaces/eventhubs/consumergroups',
       'microsoft.eventhub/namespaces/eventhubs/authorizationrules',
@@ -1513,6 +1528,17 @@ export function createArmRequestHandler({
     const record = keyVaultRouter?.vaults.get(vaultName.toLowerCase())?.secrets.get(reference.secretName.toLowerCase());
     const selected = reference.secretVersion ? record?.versions?.get(String(reference.secretVersion)) : record;
     return selected && selected.attributes?.enabled !== false && typeof selected.value === 'string' ? selected.value : null;
+  }
+
+  function sendDeployment(req, res, url, { status, body }) {
+    if (status >= 400 || body?.properties?.provisioningState !== 'Failed') return sendJson(res, status, body);
+    const version = encodeURIComponent(url.searchParams.get('api-version') ?? '');
+    const path = body.id.split('/').map(encodeURIComponent).join('/');
+    const poll = `${facadeOrigin(req)}${path}/operationStatuses/${randomUUID()}?api-version=${version}`;
+    // The store returns a copy. Keep the failure in history for the poll.
+    body.properties.provisioningState = 'Accepted';
+    delete body.properties.error;
+    return sendJson(res, status, body, { 'azure-asyncoperation': poll, 'retry-after': '0' });
   }
 
   // Room for the record of a failed deployment without its steps is set aside first, so that what it wrote has a record.
@@ -1964,6 +1990,9 @@ export function createArmRequestHandler({
     try {
       const requestPath = armRequestPath(req.url), { url } = requestPath;
       pathname = requestPath.pathname;
+      // Authorize a status read at the deployment itself, including under a profile.
+      const deploymentPoll = method === 'GET' && /^(\/subscriptions\/[^/]+(?:\/resourceGroups\/[^/]+)?\/providers\/Microsoft\.Resources\/deployments\/[^/]+)\/operationStatuses\/[^/]+$/i.exec(pathname);
+      if (deploymentPoll) pathname = deploymentPoll[1];
       if (armAuthorizer && !isPublicArmRoute(method, pathname)) {
         req.armCaller = await armAuthorizer.caller(req);
         if (!req.armCaller) return sendJson(res, 401, { error: { code: 'InvalidAuthenticationToken', message: 'The access token is invalid.' } });
@@ -1992,6 +2021,13 @@ export function createArmRequestHandler({
           return sendJson(res, 400, { code: 'BadRequest', message: `The specified subscription ${localIdentity.subscriptionId} does not exist` });
         }
         return sendError(res, 404, 'SubscriptionNotFound', `The subscription '${localIdentity.subscriptionId}' could not be found.`);
+      }
+      if (deploymentPoll) {
+        const route = parseResourceGroupDeploymentRoute(pathname) ?? parseSubscriptionDeploymentRoute(pathname);
+        const deployment = store.getDeployment(route);
+        if (!deployment) return sendError(res, 404, 'DeploymentNotFound', `Deployment '${route.deploymentName}' could not be found.`);
+        const { provisioningState: status, error } = deployment.properties;
+        return sendJson(res, 200, { status, error });
       }
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
@@ -2314,7 +2350,7 @@ export function createArmRequestHandler({
             name: subscriptionDeploymentRoute.deploymentName,
           },
         });
-        return sendJson(res, result.status, result.body);
+        return sendDeployment(req, res, url, result);
       }
 
       const resourceGroupDeploymentRoute = parseResourceGroupDeploymentRoute(pathname);
@@ -2425,7 +2461,7 @@ export function createArmRequestHandler({
             name: resourceGroupDeploymentRoute.deploymentName,
           },
         });
-        return sendJson(res, result.status, result.body);
+        return sendDeployment(req, res, url, result);
       }
 
       const rgRoute = parseResourceGroupRoute(pathname);
@@ -4442,12 +4478,10 @@ function storageNameAvailability(store, body) {
 
 // Runtime stacks App Service and Functions offer, as Azure published them on 2026-12-09 (api-version 2025-05-01).
 const stackCatalogs = new Map();
-let locationCatalog;
 // Azure's region list as captured on 2026-12-09. Zone mappings differ per subscription in Azure; here logical zone n is physical zone n.
 function subscriptionLocations(subscriptionId) {
-  locationCatalog ??= JSON.parse(readFileSync(new URL('./data/locations.json', import.meta.url), 'utf8'));
   const id = name => `/subscriptions/${subscriptionId}/locations/${name}`;
-  return locationCatalog.map(({ name, type, displayName, regionalDisplayName, metadata, zones }) => ({
+  return regionCatalog().map(({ name, type, displayName, regionalDisplayName, metadata, zones }) => ({
     id: id(name), name, type, displayName, regionalDisplayName,
     metadata: { ...metadata, ...(metadata.pairedRegion ? { pairedRegion: metadata.pairedRegion.map(paired => ({ name: paired, id: id(paired) })) } : {}) },
     ...(zones ? { availabilityZoneMappings: Array.from({ length: zones }, (_, index) => ({ logicalZone: String(index + 1), physicalZone: `${name}-az${index + 1}` })) } : {}),
@@ -4499,9 +4533,9 @@ function webStackCatalog(kind) {
   return stackCatalogs.get(kind);
 }
 
-// Regions App Service offers, in the shape Azure lists them (api-version 2025-05-01). The capability list is shortened.
+// The physical regions, in the shape Azure lists them (api-version 2025-05-01). The capability list is shortened.
 function webGeoRegions(subscriptionId) {
-  return [['East US', 'eastus'], ['East US 2', 'eastus2'], ['West US 2', 'westus2'], ['West Europe', 'westeurope']].map(([name, short]) => ({
+  return physicalRegions().map(({ displayName: name, name: short }) => ({
     id: `/subscriptions/${subscriptionId}/providers/Microsoft.Web/geoRegions/${name}`, name, type: 'Microsoft.Web/geoRegions',
     properties: { name, description: null, displayName: name, sortOrder: 2147483647, isContinental: false, isActiveBackupEnabled: false,
       orgDomain: 'PUBLIC;FUNCTIONS;DYNAMIC;LINUX;LINUXDYNAMIC;ELASTICPREMIUM;ELASTICLINUX;LINUXV3;LINUXP0V3', regionalConstraintLevel: 0,

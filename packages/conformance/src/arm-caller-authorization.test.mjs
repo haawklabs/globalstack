@@ -44,6 +44,10 @@ test('request paths map to Azure RBAC actions and scopes', () => {
   const table = group + '/providers/Microsoft.DocumentDB/databaseAccounts/acct/tables/orders';
   assert.deepEqual(armRequestAction('PUT', table), { scope: table, action: 'Microsoft.DocumentDB/databaseAccounts/tables/write' });
   assert.equal(armRequestAction('PUT', table + '/throughputSettings/default').action, 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings/write');
+  const sub = `${group}/providers/Microsoft.ServiceBus/namespaces/ordersbus/topics/orders/subscriptions/audit`;
+  const type = 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  assert.deepEqual(armRequestAction('GET', sub + '/rules'), { scope: sub, action: type + '/read' });
+  assert.deepEqual(armRequestAction('PUT', sub + '/rules/region'), { scope: sub + '/rules/region', action: type + '/write' });
   assert.equal(armRequestAction('DELETE', group).action, 'Microsoft.Resources/subscriptions/resourceGroups/delete');
 });
 

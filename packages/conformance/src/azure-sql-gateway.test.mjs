@@ -335,7 +335,8 @@ test('database settings deploy as dependent resources', async () => {
   retention.name = 'sql1/orders/default';
   retention.properties.retentionDays = '[[literal]';
   assert.equal(await validate(), 200);
-  assert.equal((await call('PUT', path + version, body)).body.properties.provisioningState, 'Failed');
+  assert.equal((await call('PUT', path + version, body)).body.properties.provisioningState, 'Accepted');
+  assert.equal((await call('GET', path + version)).body.properties.provisioningState, 'Failed');
   retention.properties = { retentionDays: 36, diffBackupIntervalInHours: '[[literal]' };
   assert.equal(await validate(), 400);
   template.resources = [{ ...settings[4], dependsOn: [], properties: { state: 'Bogus', storageAccountAccessKey: '[[literal]' } }];
@@ -343,7 +344,8 @@ test('database settings deploy as dependent resources', async () => {
   template.resources = [retention];
   retention.properties = { retentionDays: 36 };
   assert.equal(await validate(), 400);
-  assert.equal((await call('PUT', path + version, body)).body.properties.provisioningState, 'Failed');
+  assert.equal((await call('PUT', path + version, body)).body.properties.provisioningState, 'Accepted');
+  assert.equal((await call('GET', path + version)).body.properties.provisioningState, 'Failed');
   assert.equal((await call('GET', id + '?api-version=' + apiVersion)).body.properties.retentionDays, 14);
 });
 
@@ -446,14 +448,16 @@ test('SQL virtual network rules check the subnet only on write', async () => {
   const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
     contentVersion: '1.0.0.0', resources: [{ type: 'Microsoft.Sql/servers/virtualNetworkRules', name: 'sql1/app',
       apiVersion, dependsOn: [network], properties: rule }, net] };
-  const deploy = () => call('PUT', group + '/providers/Microsoft.Resources/deployments/net' + arm,
+  const path = group + '/providers/Microsoft.Resources/deployments/net' + arm;
+  const deploy = () => call('PUT', path,
     { properties: { mode: 'Incremental', template } });
   await deploy();
   const saved = (await call('GET', id)).body;
   assert.deepEqual(saved.properties, { ...rule, ignoreMissingVnetServiceEndpoint: false, state: 'Ready', provisioningState: 'Succeeded' });
   assert.deepEqual((await call('GET', collection + version)).body.value, [saved]);
   properties.serviceEndpoints = [];
-  assert.equal((await deploy()).body.properties.error.details[0].code, 'VirtualNetworkRuleBadRequest');
+  await deploy();
+  assert.equal((await call('GET', path)).body.properties.error.details[0].code, 'VirtualNetworkRuleBadRequest');
   const rejected = await put(rule);
   assert.equal(rejected.status, 400);
   assert.equal(rejected.body.error.code, 'VirtualNetworkRuleBadRequest');

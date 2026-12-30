@@ -283,6 +283,13 @@ test('the Azure CLI gets local storage and vault endpoints, default network rule
   assert.deepEqual((await call('GET', `${base}/providers/Microsoft.KeyVault/deletedManagedHSMs?api-version=2026-02-01`)).body, { value: [] });
   const regions = (await call('GET', `${base}/providers/Microsoft.Web/geoRegions?api-version=2025-05-01&sku=Dynamic`)).body.value;
   assert.deepEqual(regions.find(region => region.name === 'East US').properties.displayName, 'East US');
+  const listed = (await call('GET', `${base}/locations?api-version=2022-12-01`)).body.value;
+  const physical = listed.filter(({ metadata }) => metadata.regionType === 'Physical');
+  assert.deepEqual(regions.map(region => region.name), physical.map(region => region.displayName));
+  const app = (await call('GET', `${base}/providers/Microsoft.App?api-version=2022-09-01`)).body;
+  const { locations } = app.resourceTypes.find(({ resourceType }) => resourceType === 'managedEnvironments');
+  assert.deepEqual(locations, regions.map(region => region.name));
+  assert.ok(locations.includes('North Europe'));
   for (const [catalog, names] of [['webAppStacks', ['dotnet', 'node', 'python', 'php', 'java', 'javacontainers']], ['functionAppStacks', ['dotnet', 'node', 'python', 'go', 'rust', 'java', 'powershell', 'custom']]]) {
     assert.deepEqual((await call('GET', `/providers/Microsoft.Web/${catalog}?api-version=2025-05-01`)).body.value.map(stack => stack.name), names);
   }

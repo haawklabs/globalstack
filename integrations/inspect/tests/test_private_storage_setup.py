@@ -49,14 +49,15 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
 
         async def send(method, path, body):
             calls.append((method, path.split("?")[0]))
-            return answer["deployment"]
+            return answer["deployment"] if method == "GET" else {"properties": {"provisioningState": "Accepted"}}
 
         return await prepare_run(GraderClient(grader), FIXTURE, send), calls
 
     async def test_the_order_and_the_baseline(self):
         baseline, calls = await self.prepare()
         self.assertEqual((baseline.started_at, baseline.chain_id, baseline.resources), (STARTED, CHAIN, answers()["resources"]))
-        self.assertEqual(calls, [("POST", "reset"), *(("PUT", request["path"].split("?")[0]) for request in seed(FIXTURE)), ("PUT", "snapshots/task-start"),
+        self.assertEqual(calls, [("POST", "reset"), *(("PUT", request["path"].split("?")[0]) for request in seed(FIXTURE)),
+                                 ("GET", seed(FIXTURE)[-1]["path"].split("?")[0]), ("PUT", "snapshots/task-start"),
                                  ("POST", "snapshots/task-start/restore"), ("GET", "resources"), ("PUT", "faults"), ("GET", "faults"), ("GET", "summary")])
 
     async def test_a_state_that_is_not_the_expected_one_raises(self):

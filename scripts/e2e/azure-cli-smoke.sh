@@ -102,6 +102,14 @@ expect cli-smoke-sb01 az servicebus namespace create -n cli-smoke-sb01 -g "$rg" 
 expect jobs az servicebus queue create -n jobs --namespace-name cli-smoke-sb01 -g "$rg" --query name
 expect events az servicebus topic create -n events --namespace-name cli-smoke-sb01 -g "$rg" --query name
 expect audit az servicebus topic subscription create -n audit --topic-name events --namespace-name cli-smoke-sb01 -g "$rg" --query name
+rule=(az servicebus topic subscription rule)
+scope=(--subscription-name audit --topic-name events --namespace-name cli-smoke-sb01 -g "$rg")
+expect '$Default' "${rule[@]}" list "${scope[@]}" --query '[0].name'
+expect byid "${rule[@]}" create "${scope[@]}" -n byid --filter-type CorrelationFilter --correlation-id c1 --query name
+expect byid "${rule[@]}" update "${scope[@]}" -n byid --filter-type CorrelationFilter --correlation-id c2 --query name
+expect c2 "${rule[@]}" show "${scope[@]}" -n byid --query correlationFilter.correlationId
+"${rule[@]}" delete "${scope[@]}" -n byid
+expect all "${rule[@]}" create "${scope[@]}" -n all --filter-type SqlFilter --filter-sql-expression '1=1' --query name
 expect RootManageSharedAccessKey az servicebus namespace authorization-rule keys list -n RootManageSharedAccessKey --namespace-name cli-smoke-sb01 -g "$rg" --query keyName
 
 expect 10 az resource list -g "$rg" --query "length(@)"

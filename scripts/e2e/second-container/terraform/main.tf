@@ -33,3 +33,28 @@ resource "azurerm_storage_container" "data" {
 output "blob_endpoint" {
   value = azurerm_storage_account.main.primary_blob_endpoint
 }
+
+resource "azurerm_servicebus_namespace" "main" {
+  name                = "gsctfbus01"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  sku                 = "Standard"
+}
+
+resource "azurerm_servicebus_topic" "orders" {
+  name         = "orders"
+  namespace_id = azurerm_servicebus_namespace.main.id
+}
+
+resource "azurerm_servicebus_subscription" "audit" {
+  name               = "audit"
+  topic_id           = azurerm_servicebus_topic.orders.id
+  max_delivery_count = 10
+}
+
+resource "azurerm_servicebus_subscription_rule" "all" {
+  name            = "all"
+  subscription_id = azurerm_servicebus_subscription.audit.id
+  filter_type     = "SqlFilter"
+  sql_filter      = "1=1"
+}

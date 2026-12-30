@@ -164,11 +164,12 @@ test('a structural error in a later resource leaves earlier resources unwritten'
 });
 
 test('a resource that fails at run time still leaves earlier resources in place', async t => {
-  const { deploy, stored } = await fixture(t);
-  const result = await deploy('runtime-failure', template([
+  const { deploy, stored, request } = await fixture(t);
+  await deploy('runtime-failure', template([
     account('preflightrun01'),
     container('absentaccount01/default/data', { dependsOn: ["[resourceId('Microsoft.Storage/storageAccounts', 'preflightrun01')]"] }),
   ]));
+  const result = await request('GET', deployment('runtime-failure'));
   assert.equal(result.body.properties.provisioningState, 'Failed', JSON.stringify(result.body));
   assert.equal(result.body.properties.error.code, 'DeploymentFailed');
   assert.deepEqual(await stored(), ['preflightrun01']);
@@ -355,6 +356,16 @@ test('a write while a failure is still pending does not cancel it', () => {
   assert.deepEqual(store.resources.get(`${accounts}/preflightstore01`.toLowerCase()).properties.error, failure);
 });
 
+test('registry template deployment enables the regional data endpoint', async t => {
+  const { deploy, request } = await fixture(t);
+  const type = 'Microsoft.ContainerRegistry/registries', apiVersion = '2023-07-01';
+  const registry = { type, apiVersion, name: 'images', location: 'West US 2', sku: { name: 'Premium' },
+    properties: { dataEndpointEnabled: true } };
+  assert.equal((await deploy('endpoints', template([registry]))).status, 201);
+  const result = await request('GET', `${group}/providers/${type}/images?api-version=${apiVersion}`);
+  assert.deepEqual(result.body.properties.dataEndpointHostNames, ['images.westus2.data.azurecr.io']);
+});
+
 test('registry network rules can reference other resources during validation', async t => {
   const { request } = await fixture(t);
   const source = { type: 'Microsoft.ContainerRegistry/registries', name: 'myregistry', apiVersion: '2023-07-01',
@@ -387,7 +398,8 @@ test('vault access policies can depend on a new identity', async t => {
   assert.equal((await request('GET', path)).status, 404);
   vault.properties.accessPolicies = `[if(empty(reference(${id}, '2023-01-31').principalId), json('[]'), 'invalid')]`;
   assert.equal((await validate()).status, 200);
-  const failed = (await deploy('invalid-policies', plan)).body.properties;
+  await deploy('invalid-policies', plan);
+  const failed = (await request('GET', deployment('invalid-policies'))).body.properties;
   assert.equal(failed.provisioningState, 'Failed');
   assert.match(failed.error.details[0].message, /accessPolicies must be an array/);
   assert.equal((await request('GET', path)).status, 404);

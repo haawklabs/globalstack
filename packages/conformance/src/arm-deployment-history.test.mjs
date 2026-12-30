@@ -1,4 +1,4 @@
-import { createReplayTransport } from './arm-replay-transport.mjs';
+import { createReplayTransport, operationPath } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -28,6 +28,40 @@ async function fixture(t, deploymentQueueMs = 0) {
   return { request, store };
 }
 
+test('failure polls read deployment history at both scopes', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
+  store.putResourceGroup(subscriptionId, '東京café', { location: 'westus2' });
+  const request = createReplayTransport({ store });
+  const bad = { type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name: groupName, location: 'eastus' };
+  for (const [id, version, template] of [
+    [deployment.replace(groupName, encodeURIComponent('東京café')), '2025-04-01', { resources: [], outputs: { broken: { type: 'bool', value: '[div(1,0)]' } } }],
+    [deployment.replace('/resourceGroups/' + groupName, ''), '2022-09-01', { resources: [bad] }],
+  ]) {
+    const path = id + '?api-version=' + version;
+    const put = await request('PUT', path, { location: 'eastus', properties: { template } });
+    assert.equal(put.status, 201, JSON.stringify(put.body));
+    const saved = (await request('GET', path)).body;
+    const { error, ...properties } = saved.properties;
+    assert.equal(properties.provisioningState, 'Failed');
+    assert.ok(error);
+    assert.deepEqual(put.body, { ...saved, properties: { ...properties, provisioningState: 'Accepted' } });
+    assert.equal(put.headers['retry-after'], '0');
+    const poll = operationPath(put.headers['azure-asyncoperation']);
+    assert.match(poll, /\/operationStatuses\/[^/?]+\?/);
+    assert.equal(poll.replace(/\/operationStatuses\/[^/?]+\?/, '?'), path);
+    assert.equal(put.headers['azure-asyncoperation'], 'http://127.0.0.1:4566' + poll);
+    const restarted = createReplayTransport({ store });
+    const result = await restarted('GET', poll);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { status: 'Failed', error });
+    await restarted('PUT', path, { location: 'eastus', properties: { template: { resources: [] } } });
+    assert.deepEqual((await restarted('GET', poll)).body, { status: 'Succeeded' });
+    await restarted('DELETE', path);
+    assert.equal((await restarted('GET', poll)).status, 404);
+  }
+});
+
 test('an unsupported deployment mode cannot record a successful incremental deployment', async t => {
   const { request } = await fixture(t);
   const template = { resources: [] };
@@ -56,13 +90,12 @@ test('failed Event Grid deployments retain successful and failed operations and 
   child.dependsOn = child.dependsOn.filter(value => !value.includes('roleAssignments'));
   const accepted = await request('PUT', deployment, { properties: { template: missingRole, parameters } });
   assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
-  assert.equal(accepted.body.properties.provisioningState, 'Failed');
-  assert.equal(accepted.body.properties.error.code, 'DeploymentFailed');
-  const failed = { body: { error: accepted.body.properties.error.details[0] } };
-  assert.equal(failed.body.error.code, 'Managed Identity Authorization Error');
+  assert.equal(accepted.body.properties.provisioningState, 'Accepted');
   const history = await request('GET', deployment);
   assert.equal(history.body.properties.provisioningState, 'Failed');
-  assert.deepEqual(history.body.properties.error, accepted.body.properties.error);
+  assert.equal(history.body.properties.error.code, 'DeploymentFailed');
+  const failed = history.body.properties.error.details[0];
+  assert.equal(failed.code, 'Managed Identity Authorization Error');
   const records = (await request('GET', `${deployment}/operations`)).body.value;
   assert.equal(records.length, 3);
   assert.deepEqual(records.map(record => record.properties.provisioningState), ['Succeeded', 'Succeeded', 'Failed']);
@@ -70,7 +103,7 @@ test('failed Event Grid deployments retain successful and failed operations and 
   assert.equal(rejected.properties.statusCode, 'Conflict');
   assert.equal(rejected.properties.targetResource.resourceType, 'Microsoft.EventGrid/systemTopics/eventSubscriptions');
   assert.equal(rejected.properties.targetResource.resourceName, 'history-topic/blob-arrivals');
-  assert.deepEqual(rejected.properties.statusMessage.error, failed.body.error);
+  assert.deepEqual(rejected.properties.statusMessage.error, failed);
   assert.equal((await request('GET', rejected.properties.targetResource.id)).status, 404);
   for (const record of records) assert.deepEqual((await request('GET', record.id)).body, record);
   assert.equal((await request('GET', `${deployment}/operations/unknown`)).status, 404);
@@ -114,9 +147,9 @@ test('deferred provider failures cannot become successful deployment history', a
     location: 'westus2', identity: { type: 'SystemAssigned' }, properties: { servicePrincipalProfile: { clientId: 'msi' }, dnsPrefix: 'history', agentPoolProfiles: [{ name: 'agentpool', count: 1, vmSize: 'Standard_DS2_v2', mode: 'System' }], networkProfile: { networkPlugin: 'invalid' } } };
   const result = await request('PUT', deployment, { properties: { template: { resources: [resource] } } });
   assert.equal(result.status, 201, JSON.stringify(result.body));
-  assert.equal(result.body.properties.provisioningState, 'Failed');
-  assert.equal(result.body.properties.error.details[0].code, 'InvalidParameter');
-  assert.equal((await request('GET', deployment)).body.properties.provisioningState, 'Failed');
+  const saved = (await request('GET', deployment)).body.properties;
+  assert.equal(saved.provisioningState, 'Failed');
+  assert.equal(saved.error.details[0].code, 'InvalidParameter');
   const records = (await request('GET', `${deployment}/operations`)).body.value;
   assert.equal(records.length, 1);
   assert.equal(records[0].properties.provisioningState, 'Failed');
@@ -134,15 +167,24 @@ test('nullable outputs retain null alongside other outputs', async () => {
     other: { type: 'string', value: 'kept' },
   } };
   const deploy = mode => request('PUT', path, { properties: { mode, template } });
-  assert.equal((await deploy('Complete')).status, 501);
+  const refused = await deploy('Complete');
+  assert.equal(refused.status, 501);
+  assert.equal(refused.headers['azure-asyncoperation'], undefined);
+  assert.equal(refused.headers['retry-after'], undefined);
   assert.equal(store.deployments.size, 0);
-  assert.equal((await deploy('Incremental')).body.properties.provisioningState, 'Succeeded');
+  const success = await deploy('Incremental');
+  assert.equal(success.body.properties.provisioningState, 'Succeeded');
+  assert.equal(success.headers['azure-asyncoperation'], undefined);
+  assert.equal(success.headers['retry-after'], undefined);
   const empty = { type: 'String', value: null };
   assert.deepEqual((await request('GET', path)).body.properties.outputs, {
     literal: empty, conditional: empty, other: { type: 'String', value: 'kept' },
   });
   delete template.outputs.literal.nullable;
-  const failed = (await deploy('Incremental')).body.properties;
+  const update = await deploy('Incremental');
+  assert.equal(update.status, 200);
+  assert.equal(update.body.properties.provisioningState, 'Accepted');
+  const failed = (await request('GET', path)).body.properties;
   assert.equal(failed.provisioningState, 'Failed');
   assert.equal(failed.error.code, 'DeploymentOutputEvaluationFailed');
 });
@@ -195,11 +237,10 @@ test('unwrapped provider errors retain failed history instead of reporting succe
     location: 'westus2', properties: {} };
   const result = await request('PUT', deployment, { properties: { template: { resources: [resource] } } });
   assert.equal(result.status, 201);
-  const inner = result.body.properties.error.details[0];
-  assert.equal(inner.code, 'InvalidParameter', 'an unwrapped provider error becomes the inner detail');
   const history = (await request('GET', deployment)).body;
+  const inner = history.properties.error.details[0];
+  assert.equal(inner.code, 'InvalidParameter', 'an unwrapped provider error becomes the inner detail');
   assert.equal(history.properties.provisioningState, 'Failed');
-  assert.deepEqual(history.properties.error, result.body.properties.error);
   const records = (await request('GET', `${deployment}/operations`)).body.value;
   assert.equal(records[0].properties.provisioningState, 'Failed');
   assert.deepEqual(records[0].properties.statusMessage.error, inner);
@@ -352,9 +393,10 @@ for (const type of ['SpecificDeployment', 'LastSuccessful']) {
     assert.equal(await version(), 'latest');
     const bad = release([network('web', 'broken'), network('extra', 'retained'), network('bad', 'error', '1900-01-01')], option);
     const result = await request('PUT', deployment, bad);
-    assert.equal(result.body.properties?.provisioningState, 'Failed', JSON.stringify(result.body));
+    assert.equal(result.body.properties?.provisioningState, 'Accepted', JSON.stringify(result.body));
     const wanted = type === 'LastSuccessful' ? 'latest' : 'stable';
     const saved = (await request('GET', deployment)).body.properties;
+    assert.equal(saved.provisioningState, 'Failed');
     assert.equal(saved.onErrorDeployment.type, type);
     assert.equal(saved.onErrorDeployment.provisioningState, 'Succeeded');
     assert.ok(saved.onErrorDeployment.deploymentName.startsWith(wanted));

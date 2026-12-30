@@ -230,8 +230,10 @@ test('a subscription deployment creates policy definitions and assignments', asy
   assert.equal(assignment.body.properties.policyDefinitionId, definitionId('allowed-locations'));
   assert.equal((await f.call('PUT', identityPath(f.group('policy-rg'), 'east'), { location: 'eastus' }, '2023-01-31')).status, 403);
 
-  const invalid = await f.call('PUT', `${subscriptionScope}/providers/Microsoft.Resources/deployments/invalid`, { location: 'westus2', properties: { mode: 'Incremental', template: { ...template,
+  const path = `${subscriptionScope}/providers/Microsoft.Resources/deployments/invalid`;
+  await f.call('PUT', path, { location: 'westus2', properties: { mode: 'Incremental', template: { ...template,
     resources: [{ type: 'Microsoft.Authorization/policyAssignments', apiVersion: '2023-04-01', name: 'orphan', properties: { policyDefinitionId: definitionId('nope') } }] } } }, '2021-04-01');
+  const invalid = await f.call('GET', path, undefined, '2021-04-01');
   assert.equal(invalid.body.properties.provisioningState, 'Failed');
   assert.equal(invalid.body.properties.error.details[0].code, 'PolicyDefinitionNotFound');
 });

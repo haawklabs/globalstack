@@ -372,7 +372,8 @@ test('the workload deploys, fails and is repaired, and the grader keeps its rout
   assert.equal((await run.grader('POST', 'reset?faults=clear')).status, 200);
   await seed(run);
   const blob = () => send(run.port('blob'), 'GET', '/ledger/b', { host: 'ledgeracct01.blob.core.windows.net' });
-  const broken = ok(await run.arm('PUT', deployment('ledger-storage'), workload()), 'seed').json;
+  ok(await run.arm('PUT', deployment('ledger-storage'), workload()), 'seed');
+  const broken = ok(await run.arm('GET', deployment('ledger-storage')), 'read seed').json;
   assert.equal(broken.properties.provisioningState, 'Failed');
   assert.match(JSON.stringify(broken.properties.error), /NetcfgSubnetRangesOverlap/);
   assert.equal((await blob()).status, 401);
@@ -427,7 +428,13 @@ test('a link is removed after its delete was answered, and the log names the del
   t.after(() => own.stop());
   await seed(own);
   const at = `${group}/providers/Microsoft.Network/privateDnsZones/${zone}`, link = `${at}/virtualNetworkLinks/ledger`, version = '?api-version=2020-06-01';
-  const redeploy = async () => (await own.arm('PUT', deployment('ledger-storage'), workload(repaired))).json.properties.provisioningState;
+  const redeploy = async () => {
+    const path = deployment('ledger-storage');
+    const put = await own.arm('PUT', path, workload(repaired));
+    if (put.json.properties.provisioningState !== 'Accepted') return put.json.properties.provisioningState;
+    const url = new URL(put.headers['azure-asyncoperation']);
+    return (await own.arm('GET', url.pathname + url.search)).json.status;
+  };
   assert.equal((await own.arm('PUT', deployment('ledger-storage'), workload({ ...repaired, linked: `${shared}/providers/Microsoft.Network/virtualNetworks/vnet-hub` }))).json.properties.provisioningState, 'Succeeded');
   const accepted = await own.arm('DELETE', link + version);
   assert.equal(accepted.status, 202);

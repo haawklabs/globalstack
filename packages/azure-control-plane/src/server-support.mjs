@@ -6,6 +6,7 @@ import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/stora
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
@@ -323,7 +324,18 @@ export function providerOperations() {
   };
 }
 
+let regions;
+export function regionCatalog() {
+  return regions ??= JSON.parse(readFileSync(new URL('./data/locations.json', import.meta.url), 'utf8'));
+}
+
+export function physicalRegions() {
+  return regionCatalog().filter(({ metadata }) => metadata.regionType === 'Physical');
+}
+
 export function providerNamespaces(subscriptionId = localIdentity.subscriptionId) {
+  // Azure CLI looks for the display names of geoRegions here.
+  const locations = physicalRegions().map(({ displayName }) => displayName);
   const grouped = new Map();
   for (const capability of supportedCapabilities) {
     for (const resourceType of capability.resourceTypes) {
@@ -340,7 +352,7 @@ export function providerNamespaces(subscriptionId = localIdentity.subscriptionId
     registrationState: 'Registered',
     resourceTypes: [...resourceTypes].map(resourceType => ({
       resourceType,
-      locations: ['eastus', 'eastus2', 'westus2', 'westeurope'],
+      locations,
       apiVersions: ['2025-04-01', '2024-01-01', '2023-05-01', '2023-03-01', '2023-01-01', '2022-09-01', '2022-06-15', '2021-11-01'],
       capabilities: 'SupportsTags,SupportsLocation',
     })),

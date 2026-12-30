@@ -156,7 +156,10 @@ def contracted(name):
     for request in requests(FIXTURE, name):
         status, answer = gone(request["path"]) if request.get("wait") else call(request["method"], request["path"], request.get("body"))
         assert status == request["status"] if "status" in request else status < 300, (name, status, answer)
-        assert answer["properties"]["provisioningState"] == request["state"] if "state" in request else True, (name, answer)
+        if "state" in request:
+            if answer["properties"]["provisioningState"] == "Accepted":
+                status, answer = call("GET", request["path"])
+            assert status < 300 and answer["properties"]["provisioningState"] == request["state"], (name, answer)
 
 
 def manual_connection():
