@@ -868,11 +868,14 @@ export class ResourceStore {
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) {
       const preservePlatform = body.sku.name === 'Y1' && body.sku.tier === 'Dynamic';
       body = { ...body, sku: canonicalPlanSku(body.sku) };
+      if (body.sku.name === 'Y1' && body.sku.capacity === undefined) body.sku.capacity = 0;
       const dedicated = body.kind === undefined && body.properties?.reserved === undefined && /^[BSP]/i.test(body.sku.name);
       if (body.properties?.reserved == null && (body.reserved === undefined || dedicated)) {
         const { reserved, ...properties } = body.properties ?? {};
         body.properties = preservePlatform && existing?.properties?.reserved === true ? properties : { ...properties, reserved: false };
       }
+      // Azure answers functionapp for a Consumption plan. A kind that alone names Linux stays, since nothing else would.
+      if (body.sku.name === 'Y1' && ((body.properties?.reserved === undefined ? existing?.properties?.reserved : body.properties.reserved) === true || !/(^|,)\s*linux\s*(,|$)/i.test(body.kind))) body.kind = 'functionapp';
     }
     if (['Microsoft.ServiceBus/namespaces/queues', 'Microsoft.ServiceBus/namespaces/topics',
       'Microsoft.ServiceBus/namespaces/topics/subscriptions'].includes(type)) {

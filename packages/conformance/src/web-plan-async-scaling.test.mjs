@@ -66,7 +66,7 @@ test('Linux consumption plans retain false scaling flags', async () => {
     assert.equal((await put({ ...properties, hyperV: true })).status, 501);
     const saved = (await call('GET', path)).body;
     assert.equal(saved.sku.tier, tier);
-    assert.equal(saved.kind, 'linux');
+    assert.equal(saved.kind, name === 'Y1' ? 'functionapp' : 'linux');
     for (const [key, value] of Object.entries(properties)) assert.equal(saved.properties[key], value);
   }
 });
