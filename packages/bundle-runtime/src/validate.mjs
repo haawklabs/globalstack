@@ -184,8 +184,8 @@ if (!hybridCoverageText) {
   if (hybridCoverage._meta?.tier1CapabilityCount !== 15) {
     errors.push('hybrid coverage should include 15 Tier 1 capabilities');
   }
-  if (hybridCoverage._meta?.tier2CapabilityCount !== 15) {
-    errors.push('hybrid coverage should include 15 Tier 2 capabilities');
+  if (hybridCoverage._meta?.tier2CapabilityCount !== 16) {
+    errors.push('hybrid coverage should include 16 Tier 2 capabilities');
   }
   for (const capability of hybridCoverage.capabilities ?? []) {
     if (capability.realAzureApiComplete !== false) {
@@ -297,8 +297,8 @@ if (!liveApiCatalogText) {
   errors.push('missing Azure live API catalog; run npm run conformance:catalog');
 } else {
   const liveApiCatalog = JSON.parse(liveApiCatalogText);
-  if (liveApiCatalog._meta?.capabilityCount !== 30) {
-    errors.push('Azure live API catalog should include all 30 Tier 1/Tier 2 capabilities');
+  if (liveApiCatalog._meta?.capabilityCount !== 31) {
+    errors.push('Azure live API catalog should include all 31 Tier 1/Tier 2 capabilities');
   }
   if ((liveApiCatalog._meta?.callCount ?? 0) < 120) {
     errors.push('Azure live API catalog should include lifecycle calls for each registered resource type');
