@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { test } from 'node:test';
 import { updatedAccessPolicies } from '../../azure-control-plane/src/key-vault-management.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -42,4 +43,18 @@ test('a malformed access policy update returns 400 and leaves the vault unchange
   }
   assert.deepEqual((await call('GET', vault)).body.properties.accessPolicies, accessPolicies);
   assert.equal((await call('PUT', `${vault}/accessPolicies/add`, { properties: { accessPolicies: [policy({ secrets: ['get'] })] } })).status, 200);
+});
+
+test('a vault stored with its SKU name as a list still takes a tag PATCH', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  const vault = `/subscriptions/${store.subscriptionId}/resourceGroups/vault-shapes/providers/Microsoft.KeyVault/vaults/kv-shape-check02`, path = `${vault}?api-version=2023-07-01`;
+  await call('PUT', `${vault.split('/providers/')[0]}?api-version=2021-04-01`, { location: 'eastus' });
+  await call('PUT', path, { location: 'eastus', properties: { tenantId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
+  for (let read = 0; read < 4; read += 1) await call('GET', path);
+  const stored = store.resources.get(vault.toLowerCase());
+  store.change(stored, { properties: { ...stored.properties, sku: { family: 'A', name: ['standard'] } } });
+  const tagged = await call('PATCH', path, { tags: { team: 'ops' } });
+  assert.equal(tagged.status, 200, JSON.stringify(tagged.body));
+  assert.deepEqual(store.resources.get(vault.toLowerCase()).properties.sku, { family: 'A', name: ['standard'] });
+  assert.equal((await call('PATCH', path, { properties: { sku: { family: 'A', name: ['standard'] } } })).status, 400);
 });

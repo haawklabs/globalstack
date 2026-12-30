@@ -537,14 +537,21 @@ export function createArmRequestHandler({
     return null;
   }
 
-  // az storage account network-rule add/remove sends the whole networkAcls object.
   function validStorageNetworkAcls(value) {
-    if (!plain(value) || !['Allow', 'Deny'].includes(value.defaultAction)) return false;
+    if (!plain(value)) return false;
+    // A partial update names at least one setting that is known here. A whole object has its default action.
+    const partial = !Object.hasOwn(value, 'defaultAction') && Object.keys(value).length > 0
+      && Object.keys(value).every(key => ['bypass', 'ipRules', 'ipv6Rules', 'virtualNetworkRules', 'resourceAccessRules'].includes(key));
+    const access = value.resourceAccessRules;
+    if (partial && access !== undefined && !(Array.isArray(access) && access.every(rule => plain(rule) && typeof rule.resourceId === 'string' && rule.resourceId
+      && (rule.tenantId == null || typeof rule.tenantId === 'string')))) return false;
+    if (partial && Array.isArray(value.virtualNetworkRules) && value.virtualNetworkRules.some(rule => rule?.state != null && typeof rule.state !== 'string')) return false;
+    if (!partial && !['Allow', 'Deny'].includes(value.defaultAction)) return false;
     if (value.bypass !== undefined && !(typeof value.bypass === 'string'
       && value.bypass.split(',').every(item => ['None', 'AzureServices', 'Logging', 'Metrics'].includes(item.trim())))) return false;
     const rules = (list, field) => list === undefined || (Array.isArray(list) && list.every(rule => plain(rule) && typeof rule[field] === 'string' && rule[field]
       && (rule.action === undefined || rule.action === 'Allow')));
-    return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
+    return rules(value.ipRules, 'value') && (!partial || rules(value.ipv6Rules, 'value')) && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
   const immutabilityPolicy = 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies';
@@ -625,6 +632,12 @@ export function createArmRequestHandler({
       || (kind === 'storagev2' && zonal.includes(current) && zonal.includes(name));
   }
 
+  // Reads the raw store, so that a check does not advance provisioning lifecycles.
+  const storedResource = id => {
+    const resource = store.resources.get(String(id).toLowerCase());
+    return resource ? store.linked()(structuredClone(resource)) : null;
+  };
+
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
     const entry = patchableAccounts[resourceType];
     const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = entry;
@@ -632,73 +645,121 @@ export function createArmRequestHandler({
       code: 'ExplicitGap', message: fields ? `Unsupported local ${label} PATCH request.` : `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
     // Reuse the PUT path's API-version error; it returns before any mutation.
     if (!apiVersion) return putProviderResource({ providerRoute, apiVersion, body: {} });
-    const existing = store.getResource(providerRoute);
-    if (!existing) {
-      const notFound = azureNotFoundFor({ method: 'GET', resourceType, providerRoute, store });
-      return { status: notFound.status, body: { error: { code: notFound.code, message: notFound.message, details: [] } } };
-    }
-    if (store.resourceProvisioningState(providerRoute) !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
+    const vault = resourceType === 'Microsoft.KeyVault/vaults';
+    const invalid = (message, vaultCode) => envelopedError(400, vault && vaultCode ? vaultCode : 'InvalidRequestBody', message);
+    if (!plain(body)) return invalid('PATCH requires a JSON object.', body === null ? 'InvalidResource' : 'InvalidRequestContent');
     const storageError = validateAzureFilesPayload(resourceType, body);
     if (storageError) return storageError;
-    const configurationStore = resourceType === 'Microsoft.AppConfiguration/configurationStores';
     const keys = entry.keys ?? (fields ? ['tags', 'properties']
       : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])]);
+    // Members that are ignored when they are null. Any other null member is refused below.
+    const ignored = [...(resourceType === 'Microsoft.Storage/storageAccounts' ? ['sku'] : []), ...(fields ? [] : ['properties'])];
+    body = Object.fromEntries(Object.entries(body).filter(([key, value]) => value !== null || !ignored.includes(key)));
+    if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
+      return invalid('PATCH tags must be an object of string values.');
+    }
+    for (const key of ['properties', 'sku', 'identity']) {
+      if (body[key] !== undefined && !plain(body[key])) {
+        return invalid(`PATCH ${key} must be an object.`, key === 'properties' ? 'InvalidRequestContent' : undefined);
+      }
+    }
+    for (const key of ['location', 'kind']) {
+      if (body[key] !== undefined && typeof body[key] !== 'string') return invalid(`PATCH ${key} must be a string.`);
+    }
+    const cleared = Object.keys(body).find(key => body[key] === null);
+    if (cleared !== undefined) return invalid(`PATCH ${cleared} must not be null.`);
     const cluster = resourceType === 'Microsoft.ContainerService/managedClusters';
     const sqlDatabase = resourceType === 'Microsoft.Sql/servers/databases';
     const shareError = validateShareBody(resourceType, body);
     if (shareError) return shareError;
-    if (!plain(body) || !Object.keys(body).every(key => keys.includes(key)) || (cluster && !Object.hasOwn(body, 'tags'))) {
+    if (!Object.keys(body).every(key => keys.includes(key)) || (cluster && !Object.hasOwn(body, 'tags'))) {
       if (cluster) return gap('Managed cluster PATCH supports only tags.');
       if (label === 'file share') return gap('Local file share PATCH supports only properties.');
       return gap(fields && !entry.keys ? `Local ${label} PATCH supports only tags and properties.`
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
-    if (fields && label !== 'file share' && body.properties !== undefined && !plain(body.properties)) return gap('PATCH properties must be an object.');
+    body.properties ??= {};
+    if (vault) {
+      const withoutNulls = value => Array.isArray(value) ? value.map(withoutNulls)
+        : plain(value) ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null).map(([key, item]) => [key, withoutNulls(item)])) : value;
+      const sent = body.properties;
+      body.properties = withoutNulls(sent);
+      // One that held only nulls changes nothing.
+      for (const key of ['networkAcls', 'sku']) {
+        if (plain(sent[key]) && Object.keys(sent[key]).length && !Object.keys(body.properties[key]).length) delete body.properties[key];
+      }
+    }
+    if (!fields) {
+      for (const [key, value] of Object.entries(body.properties)) {
+        if (!Object.hasOwn(allowed, key)) return gap(`Local ${label} PATCH supports only ${Object.keys(allowed).join(', ')}.`);
+        if (allowed[key](value)) continue;
+        return value === null ? gap(`Clearing ${key} by ${label} PATCH is not implemented.`) : invalid(`Invalid ${label} PATCH property '${key}'.`);
+      }
+    }
+    let existing = storedResource(operationId({ kind: 'resource', providerRoute }));
+    if (!existing) {
+      const notFound = azureNotFoundFor({ method: 'GET', resourceType, providerRoute, store });
+      return { status: notFound.status, body: { error: { code: notFound.code, message: notFound.message, details: [] } } };
+    }
+
     const postgres = resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers';
     const allowLogin = (postgres && !existing.properties.administratorLogin)
       || ((postgres || resourceType === 'Microsoft.DBforMySQL/flexibleServers')
-        && body.properties?.administratorLogin === existing.properties.administratorLogin);
-    if (fields && fields !== '*' && Object.keys(body.properties ?? {}).some(key =>
+        && body.properties.administratorLogin === existing.properties.administratorLogin);
+    if (fields && fields !== '*' && Object.keys(body.properties).some(key =>
       !fields.includes(key) && !(allowLogin && key === 'administratorLogin'))) {
       return gap(`Local ${label} PATCH supports only ${fields.join(', ')}.`);
     }
-    if (resourceType === 'Microsoft.Cdn/profiles/afdEndpoints' && body.properties?.enabledState !== undefined
-      && !['Enabled', 'Disabled'].includes(body.properties.enabledState)) return gap('Endpoint enabledState must be Enabled or Disabled.');
-    if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
-      return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH tags must be an object of string values.`);
+    if (resourceType === 'Microsoft.Cdn/profiles/afdEndpoints' && body.properties.enabledState !== undefined
+      && !['Enabled', 'Disabled'].includes(body.properties.enabledState)) {
+      return (body.properties.enabledState === null ? gap : invalid)('Endpoint enabledState must be Enabled or Disabled.');
     }
     if (body.location !== undefined && body.location !== existing.location) return gap(`Changing the ${label} location by PATCH is not implemented.`);
     const storage = resourceType === 'Microsoft.Storage/storageAccounts';
     const namespace = resourceType === 'Microsoft.EventHub/namespaces';
-    const sku = namespace && plain(body.sku) ? { name: existing.sku?.name, ...body.sku } : body.sku;
-    if (entry.keys && sku !== undefined && !(plain(sku) && Object.entries(sku).every(([key, value]) =>
-      key === 'capacity' ? Number.isInteger(value) && value >= 0 : ['name', 'tier', 'family', 'size'].includes(key) && typeof value === 'string'))) {
+    const sku = namespace && body.sku ? { name: existing.sku?.name, ...body.sku } : body.sku;
+    // A type without a field list may have stored a null SKU member, and sends it back.
+    if (Object.entries(body.sku ?? {}).some(([key, value]) => (entry.keys || value !== null) && (key === 'capacity' ? !Number.isInteger(value)
+      : ['name', 'tier', 'family', 'size'].includes(key) && typeof value !== 'string'))) {
+      return invalid(`Invalid ${label} SKU.`);
+    }
+    if (entry.keys && sku && !Object.entries(sku).every(([key, value]) =>
+      key === 'capacity' ? value >= 0 : ['name', 'tier', 'family', 'size'].includes(key))) {
       return gap(`Invalid ${label} SKU.`);
     }
-    if (!entry.keys && sku !== undefined && !(plain(sku) && 'name' in sku && Object.keys(sku).every(key =>
+    if (!entry.keys && sku && !('name' in sku && Object.keys(sku).every(key =>
       key === 'name' || namespace && key === 'capacity' || (skus || namespace) && key === 'tier' && sku.tier === sku.name
         || storage && key === 'tier' && sku.tier === withTier({ name: sku.name }).tier)
       && (skus ? skus.includes(sku.name) : sku.name === existing.sku?.name || storage && canChangeStorageSku(existing, sku.name)))) {
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
-    const properties = fields ? { ...existing.properties, ...body.properties } : body.properties ?? {};
-    if (configurationStore && body.properties?.encryption !== undefined) {
-      properties.encryption = mergeAppPatch(existing.properties.encryption, body.properties.encryption);
-    }
-    if (postgres && plain(body.properties?.authConfig)) properties.authConfig = { ...existing.properties.authConfig, ...body.properties.authConfig };
-    if (resourceType === 'Microsoft.KeyVault/vaults') {
+    if (vault) {
       const conflict = deletedVaultConflict(store, resourceType, existing.name, body);
       if (conflict) return conflict;
     }
-    if (!fields && (!plain(properties) || !Object.entries(properties).every(([key, value]) => Object.hasOwn(allowed, key) && allowed[key](value)))) {
-      return gap(`${label[0].toUpperCase()}${label.slice(1)} PATCH supports only ${Object.keys(allowed).join(', ')} with valid values.`);
+    const vaultSku = vault ? body.properties?.sku?.name : undefined;
+    if (vaultSku != null && typeof vaultSku !== 'string') return envelopedError(400, 'BadRequest', 'The key vault sku is invalid.');
+    if (vault || resourceType === 'Microsoft.Cache/redis') {
+      const merged = mergePatch(existing.properties, body.properties);
+      const refused = capturedProviderValidation({ store, method: 'PUT', resourceType, providerRoute, apiVersion,
+        body: { location: existing.location, tags: body.tags ?? existing.tags, properties: merged, ...(vault ? { sku: merged.sku } : {}) } });
+      if (refused) return refused;
+    }
+    // Everything above leaves the provisioning of the resource where it is.
+    existing = store.getResource(providerRoute);
+    const state = existing.properties.provisioningState;
+    if (state === 'Failed') return envelopedError(409, 'Conflict', `Cannot PATCH the ${label} because provisioning failed.`);
+    if (state !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
+    const properties = fields ? mergePatch(existing.properties, body.properties) : body.properties;
+    if (storage && properties.networkAcls) {
+      properties.networkAcls = mergePatch(existing.properties.networkAcls, properties.networkAcls);
     }
     // The store keeps omitted properties, but resend location, SKU and kind so
     // an update cannot clear them. Data-plane state is keyed by account and kept.
     const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
       location: existing.location, tags: body.tags ?? existing.tags, kind: existing.kind, properties,
-      sku: resourceType === 'Microsoft.KeyVault/vaults' ? properties.sku
+      sku: vault ? properties.sku
         : entry.keys && sku ? { ...(sku.name === undefined || sku.name === existing.sku?.name || sqlDatabase && sku.name === existing.properties.currentServiceObjectiveName ? existing.sku : {}), ...sku }
         : namespace && body.sku ? { ...existing.sku, ...body.sku }
         : storage ? withTier(body.sku ? { ...existing.sku, ...body.sku } : existing.sku)
@@ -729,11 +790,11 @@ export function createArmRequestHandler({
       (properties.managedEnvironmentId ?? properties.environmentId)?.toLowerCase() === environment.id.toLowerCase());
   }
 
-  function mergeAppPatch(current, patch) {
+  function mergePatch(current, patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
     if (!current || typeof current !== 'object' || Array.isArray(current)) return patch;
     const merged = { ...current, ...patch };
-    for (const key of Object.keys(patch)) merged[key] = mergeAppPatch(current[key], patch[key]);
+    for (const key of Object.keys(patch)) merged[key] = mergePatch(current[key], patch[key]);
     return merged;
   }
 
@@ -1954,11 +2015,6 @@ export function createArmRequestHandler({
       return { status: created ? 201 : 200, body: saveDeployment({ onErrorDeployment, error: { code: 'DeploymentFailed',
         message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
-    // Reads the raw store, so that a check does not advance provisioning lifecycles.
-    const storedResource = id => {
-      const resource = store.resources.get(String(id).toLowerCase());
-      return resource ? store.linked()(structuredClone(resource)) : null;
-    };
     // Checks that run over a set of expanded operations before any of them is applied.
     function preflight(operations) {
       // A template error in any resource is reported before the first resource is written.
@@ -4367,7 +4423,7 @@ export function createArmRequestHandler({
               patch.properties.environmentId ??= patch.properties.managedEnvironmentId;
               patch.properties.managedEnvironmentId ??= patch.properties.environmentId;
             }
-            const body = mergeAppPatch(resourceResponse(existing), patch);
+            const body = mergePatch(resourceResponse(existing), patch);
             const result = putProviderResource({ providerRoute, apiVersion, body, direct: true, caller: req.armCaller });
             return sendJson(res, result.status, result.body);
           }

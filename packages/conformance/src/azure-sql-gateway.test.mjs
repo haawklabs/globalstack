@@ -108,7 +108,7 @@ test('SQL database PATCH keeps what is not sent and replaces a SKU by name', asy
   await call('PATCH', db, { sku: { name: 'S0' } });
   assert.deepEqual((await call('PATCH', db, { sku: { name: 'Standard' } })).body.sku, { name: 'Standard', tier: 'Standard', capacity: 10 });
   assert.deepEqual(scaled.body.tags, { team: 'core' });
-  assert.equal((await call('PATCH', db, { sku: { name: 42 } })).status, 501);
+  assert.equal((await call('PATCH', db, { sku: { name: 42 } })).status, 400);
   assert.equal((await call('PATCH', db, { sku: { bogus: true } })).status, 501);
   const pool = await call('PUT', server + '/elasticPools/pool', { location, sku: { name: 'StandardPool', tier: 'Standard', capacity: 50 } });
   const elasticPoolId = pool.body.id, leave = { properties: { elasticPoolId: '' } };
