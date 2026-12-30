@@ -757,7 +757,9 @@ export function createArmRequestHandler({
     }
     const capability = capabilityForResourceType(resourceType);
     // A child type is stored only when it is registered or listed; a known parent does not vouch for an unknown child.
-    if (capability && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
+    const tableType = 'Microsoft.DocumentDB/databaseAccounts/tables';
+    const tableThroughput = resourceType === tableType + '/throughputSettings' && /\/default$/i.test(providerRoute.typePath);
+    if (capability && !tableThroughput && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
       return { status: 501, body: { error: { code: 'GlobalStackResourceTypeNotEmulated',
         message: `GlobalStack does not emulate Azure resource type ${resourceType}.` } } };
     }
@@ -968,6 +970,14 @@ export function createArmRequestHandler({
       const error = validateSearchServiceName(providerRoute.typePath.split('/').at(-1));
       if (error) return { status: 400, body: { error } };
     }
+    if (/^Microsoft\.DocumentDB\/databaseAccounts\/(tables(\/throughputSettings)?|sqlDatabases(\/containers)?)$/.test(resourceType)) {
+      // The Azure CLI sends the throughput as a string.
+      const field = resourceType.endsWith('/throughputSettings') ? 'resource' : 'options';
+      const { throughput } = body?.properties?.[field] ?? {};
+      if (typeof throughput === 'string' && /^\d+$/.test(throughput)) {
+        body = { ...body, properties: { ...body.properties, [field]: { ...body.properties[field], throughput: Number(throughput) } } };
+      }
+    }
     const validationBeforeParent = validationBeforeParentTypes.has(resourceType) && body.properties !== null
       ? capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm })
       : null;
@@ -1007,8 +1017,28 @@ export function createArmRequestHandler({
       'Microsoft.OperationalInsights/workspaces/savedSearches',
     ].includes(resourceType);
     const requiredParent = !putMissingParent || !parent ? null
+      : resourceType === tableType ? store.resources.get(operationId({ kind: 'resource', providerRoute: parent }).toLowerCase())
       : existenceOnly ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
+    const enablesTables = capabilities => Array.isArray(capabilities)
+      && capabilities.some(item => typeof item?.name === 'string' && item.name.toLowerCase() === 'enabletable');
+    const table = tableThroughput && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 11).join('/'));
+    if (tableThroughput && !table) return envelopedError(404, 'ResourceNotFound', 'The table was not found.');
+    const tableAccount = resourceType === tableType ? requiredParent
+      : tableThroughput && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 9).join('/'));
+    if (tableAccount && !enablesTables(tableAccount.properties.capabilities)) {
+      const message = 'Local Cosmos DB tables require an account with EnableTable.';
+      return envelopedError(501, 'GlobalStackResourceTypeNotEmulated', message, [{ code: 'ExplicitGap', message }]);
+    }
+    const sent = tableThroughput && body?.properties?.resource;
+    if (sent?.autoscaleSettings && sent.throughput != null) {
+      // A setting that was read back carries the throughput derived from autoscale.
+      if (!Number.isInteger(sent.throughput)
+        || sent.throughput !== cosmosThroughputResponse({ store, method: 'GET', pathname: resourceId })?.body?.properties?.resource?.throughput) {
+        return envelopedError(400, 'BadRequest', 'Specify either throughput or autoscaleSettings.');
+      }
+      body = { ...body, properties: { ...body.properties, resource: { autoscaleSettings: sent.autoscaleSettings } } };
+    }
     if (resourceType === 'Microsoft.Sql/servers/virtualNetworkRules') {
       if (!validVirtualNetworkRule(body)) return envelopedError(400, 'BadRequest', 'Invalid virtual network rule properties.');
       const { virtualNetworkSubnetId: id, ignoreMissingVnetServiceEndpoint: ignore = false } = body.properties;
@@ -1206,6 +1236,14 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (tableThroughput) {
+      const { throughput: old, autoscaleSettings: oldScale, ...options } = table.properties.options ?? {};
+      const { throughput, autoscaleSettings } = body.properties.resource;
+      store.change(table, { properties: { ...table.properties, options: { ...options, ...(autoscaleSettings ? { autoscaleSettings } : { throughput }) } } });
+      const result = cosmosThroughputResponse({ store, method: 'GET', pathname: resourceId });
+      policyAfterWrite(result.body);
+      return result;
+    }
     if (serverFarm && isWebAppKind(body.kind) && body.properties.reserved === undefined) {
       body = { ...body, properties: { ...body.properties, reserved: planIsLinux(serverFarm) } };
     }
@@ -1443,6 +1481,7 @@ export function createArmRequestHandler({
       'microsoft.servicebus/namespaces/queues/authorizationrules',
       'microsoft.servicebus/namespaces/topics/authorizationrules',
       // These writes complete immediately.
+      'microsoft.documentdb/databaseaccounts/tables',
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers/storedprocedures',
@@ -3803,7 +3842,7 @@ export function createArmRequestHandler({
 
         const eventHubsKeys = eventHubsListKeysResponse({ store, method, pathname });
         if (eventHubsKeys) return sendJson(res, eventHubsKeys.status, eventHubsKeys.body);
-        if (/^Microsoft\.DocumentDB\/databaseAccounts\/sqlDatabases\/containers\/(storedProcedures|userDefinedFunctions|triggers)$/.test(resourceType)
+        if (/^Microsoft\.DocumentDB\/databaseAccounts\/(tables|sqlDatabases\/containers\/(storedProcedures|userDefinedFunctions|triggers))$/.test(resourceType)
             && isCollectionRoute(providerRoute) && ['DELETE', 'PUT', 'PATCH'].includes(method)) {
           return sendError(res, 405, 'MethodNotAllowed', 'Only GET is supported on the collection.');
         }
@@ -3813,6 +3852,7 @@ export function createArmRequestHandler({
         if (
           providerRoute.providerNamespace === 'Microsoft.DocumentDB'
           && resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/')
+          && !(method === 'PUT' && resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings')
           && ![
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
@@ -4332,7 +4372,7 @@ export function createArmRequestHandler({
           if (resourceType === 'Microsoft.EventGrid/topics') return sendJson(res, 202);
           if (resourceType === 'Microsoft.ContainerService/managedClusters' || postgresTypes.has(resourceType)) return sendJson(res, 202);
           // The emulator completes these deletes immediately.
-          if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers(\/(storedProcedures|userDefinedFunctions|triggers))?)?)?$/i.test(resourceType)) return sendJson(res, 204);
+          if (/^Microsoft\.DocumentDB\/databaseAccounts(\/tables|\/sqlDatabases(\/containers(\/(storedProcedures|userDefinedFunctions|triggers))?)?)?$/i.test(resourceType)) return sendJson(res, 204);
           // A completed delete has no body on Azure.
           return sendJson(res, 200);
         }

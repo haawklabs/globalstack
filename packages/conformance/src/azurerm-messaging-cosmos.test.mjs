@@ -4,7 +4,7 @@ import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
 // Service Bus and Cosmos DB account shapes were captured from Azure on 2026-12-09.
-// SQL script assertions describe local expectations only.
+// SQL scripts and Cosmos tables have local expectations only.
 // Event Hubs shapes follow the published REST reference; they are not captured yet.
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/messaging-check`;
@@ -209,4 +209,86 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
   assert.equal((await call('GET', procedure, undefined, v)).status, 404);
   for (const child of children) assert.equal((await call('GET', `${container}/${child}/readSettings`, undefined, v)).status, 404);
   assert.equal((await call('GET', account, undefined, v)).status, 404);
+});
+
+test('Cosmos tables require EnableTable and keep throughput on the table record', async t => {
+  const call = await fixture(t), v = '2024-05-15';
+  const account = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/tablecheck`;
+  const tables = account + '/tables', table = tables + '/orders', setting = table + '/throughputSettings/default';
+  const read = path => call('GET', path, undefined, v);
+  const put = (options, id = 'orders') => call('PUT', table, { properties: { resource: { id }, options } }, v);
+  const configure = name => call('PUT', account, { location: 'eastus', properties: { databaseAccountOfferType: 'Standard',
+    locations: [{ locationName: 'eastus', failoverPriority: 0 }], capabilities: [{ name }] } }, v);
+  assert.equal((await put({})).status, 404);
+  for (const body of [{ properties: { resource: { throughput: 400 } } }, {}, { toJSON: () => null }]) assert.equal((await call('PUT', setting, body, v)).status, 404);
+  assert.equal((await call('PUT', table, { toJSON: () => null }, v)).status, 404);
+  assert.equal((await configure('EnableGremlin')).status, 200);
+  const refused = await put({ throughput: 400 });
+  assert.equal(refused.status, 501);
+  assert.equal(refused.body.error.code, 'GlobalStackResourceTypeNotEmulated');
+  assert.equal(refused.body.error.details[0].code, 'ExplicitGap');
+  assert.deepEqual((await read(tables)).body.value, []);
+  assert.equal((await configure('enableTABLE')).status, 200);
+  assert.equal((await put({ throughput: 400 })).status, 200);
+  assert.equal((await call('HEAD', table, undefined, v)).status, 204);
+  const saved = (await read(table)).body;
+  assert.equal(saved.type, 'Microsoft.DocumentDB/databaseAccounts/tables');
+  assert.deepEqual((await read(tables)).body.value, [saved]);
+  assert.deepEqual((await read(account + '/sqlDatabases')).body.value, []);
+  assert.equal((await put({}, 'other')).status, 400);
+  assert.equal((await put({ throughput: 100 })).status, 400);
+  assert.equal((await read(setting)).body.properties.resource.throughput, 400);
+  const autoscaleSettings = { maxThroughput: 4000 };
+  const update = resource => call('PUT', setting, { properties: { resource } }, v);
+  assert.equal((await update({ autoscaleSettings })).status, 200);
+  const scaled = (await read(setting)).body.properties.resource;
+  scaled.autoscaleSettings.maxThroughput = 8000;
+  assert.equal((await update(scaled)).status, 200);
+  assert.equal((await update({ autoscaleSettings: { maxThroughput: 100 } })).status, 200);
+  const low = (await read(setting)).body.properties.resource;
+  low.autoscaleSettings.maxThroughput = 8000;
+  for (const throughput of [false, true, 'bad', '1.5', 0, 1, 800, '800', [100], { toString: 0 }]) assert.equal((await update({ ...low, throughput })).status, 400);
+  assert.equal((await read(setting)).body.properties.resource.autoscaleSettings.maxThroughput, 100);
+  assert.equal((await update(low)).status, 200);
+  assert.deepEqual((await read(table)).body.properties.options, { autoscaleSettings: { maxThroughput: 8000 } });
+  assert.equal((await read(setting)).body.properties.resource.autoscaleSettings.maxThroughput, 8000);
+  assert.equal((await update({ throughput: 400 })).status, 200);
+  for (const maxThroughput of [false, -1, 1000.5]) assert.equal((await update({ autoscaleSettings: { maxThroughput } })).status, 400);
+  assert.equal((await read(setting)).body.properties.resource.throughput, 400);
+  const policyDefinitionId = `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/policyDefinitions/denyThroughput`;
+  const assignment = group + '/providers/Microsoft.Authorization/policyAssignments/denyThroughput';
+  const policyRule = { if: { field: 'type', equals: saved.type + '/throughputSettings' }, then: { effect: 'deny' } };
+  assert.equal((await call('PUT', policyDefinitionId, { properties: { mode: 'All', policyRule } }, '2023-04-01')).status, 201);
+  assert.equal((await call('PUT', assignment, { properties: { policyDefinitionId } }, '2023-04-01')).status, 201);
+  assert.equal((await update({ throughput: 800 })).status, 403);
+  assert.deepEqual((await read(table)).body, saved);
+  assert.equal((await call('DELETE', assignment, undefined, '2023-04-01')).status, 200);
+  assert.equal((await put({ throughput: 400, autoscaleSettings: { maxThroughput: 100 } })).status, 200);
+  assert.equal((await update({ autoscaleSettings })).status, 200);
+  assert.deepEqual((await read(setting)).body.properties.resource.autoscaleSettings, autoscaleSettings);
+  assert.equal((await update({ throughput: 800 })).body.properties.resource.throughput, 800);
+  assert.equal((await update({ throughput: 0 })).status, 400);
+  assert.equal((await update({ throughput: '900' })).body.properties.resource.throughput, 900);
+  assert.equal((await configure('EnableGremlin')).status, 200);
+  assert.equal((await update({ throughput: 1000 })).status, 501);
+  assert.equal((await update({ throughput: 1000, autoscaleSettings })).status, 501);
+  assert.equal((await configure('EnableTable')).status, 200);
+  assert.equal((await read(setting)).body.properties.resource.throughput, 900);
+  const database = account + '/sqlDatabases/shop';
+  assert.equal((await call('PUT', database, { properties: { resource: { id: 'shop' }, options: { throughput: '400' } } }, v)).status, 200);
+  const container = database + '/containers/carts';
+  assert.equal((await call('PUT', container, { properties: { resource: { id: 'carts', partitionKey: { paths: ['/id'] } }, options: { throughput: '500' } } }, v)).status, 200);
+  assert.equal((await put({ throughput: '600' })).status, 200);
+  for (const [path, expected] of [[database, 400], [container, 500], [table, 600]]) {
+    assert.equal((await read(path + '/throughputSettings/default')).body.properties.resource.throughput, expected);
+  }
+  assert.equal((await call('DELETE', table, undefined, v)).status, 204);
+  assert.equal((await read(table)).status, 404);
+  assert.equal((await configure('EnableGremlin')).status, 200);
+  assert.equal((await configure('EnableTable')).status, 200);
+  assert.equal((await put({ autoscaleSettings })).status, 200);
+  assert.deepEqual((await read(setting)).body.properties.resource.autoscaleSettings, autoscaleSettings);
+  assert.equal((await call('DELETE', account, undefined, v)).status, 204);
+  assert.equal((await update({ throughput: 400, autoscaleSettings })).status, 404);
+  assert.equal((await read(setting)).status, 404);
 });
