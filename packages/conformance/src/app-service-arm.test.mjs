@@ -197,6 +197,169 @@ test('B1 refuses fields generated only for P0v3 among dedicated plans', async ()
   assert.equal((await send('GET', path)).status, 404);
 });
 
+test('templates validate without creating regional plans and share them on deployment', async () => {
+  const send = planReplay();
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/regional`;
+  const resources = ['functionapp', 'functionapp, linux'].flatMap((kind, index) => ['one', 'two'].map(suffix => ({
+    type: 'Microsoft.Web/sites', apiVersion: '2024-11-01', name: `app${index}${suffix}`, location: 'eastus', kind,
+    properties: { httpsOnly: true, reserved: null },
+  })));
+  const body = { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources,
+  } } };
+  const validation = await send('POST', path + '/validate?api-version=2025-04-01', body);
+  assert.equal(validation.status, 200, JSON.stringify(validation.body));
+  const plans = ['EastUSPlan', 'EastUSLinuxDynamicPlan'].map(name => base + '/serverfarms/' + name);
+  for (const plan of plans) assert.equal((await send('GET', plan + api)).status, 404);
+  assert.equal((await send('GET', base + '/sites/app0one' + api)).status, 404);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const deployed = await send('PUT', path + '?api-version=2025-04-01', body);
+    assert.equal(deployed.body.properties?.provisioningState, 'Succeeded', JSON.stringify(deployed.body));
+  }
+  for (const [index, plan] of plans.entries()) {
+    const read = (await send('GET', plan + api)).body;
+    assert.deepEqual([read.sku.name, read.properties.reserved], ['Y1', index === 1]);
+    for (const suffix of ['one', 'two']) {
+      assert.equal((await send('GET', base + `/sites/app${index}${suffix}` + api)).body.properties.serverFarmId, plan);
+    }
+  }
+});
+
+for (const [kind, properties, plan] of [
+  ['functionapp', null, 'EastUSPlan'],
+  ['functionapp,linux', { reserved: 'bad' }, 'EastUSLinuxDynamicPlan'],
+]) {
+  test(`template validation and deployment reject ${kind} with properties ${JSON.stringify(properties)}`, async () => {
+    const send = planReplay();
+    const path = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/invalid`;
+    for (const apiVersion of ['2024-11-01', '2023-12-01']) {
+      const site = { type: 'Microsoft.Web/sites', apiVersion, name: 'invalidapp', location: 'eastus', kind, properties };
+      const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+        contentVersion: '1.0.0.0', resources: [site] };
+      const body = { properties: { mode: 'Incremental', template } };
+      for (const [method, suffix] of [['POST', '/validate'], ['PUT', '']]) {
+        const result = await send(method, path + suffix + '?api-version=2025-04-01', body);
+        assert.equal(result.status, 400, JSON.stringify(result.body));
+        assert.equal((await send('GET', base + '/sites/invalidapp' + api)).status, 404);
+        assert.equal((await send('GET', base + '/serverfarms/' + plan + api)).status, 404);
+      }
+    }
+  });
+}
+
+test('Function App updates keep an explicitly chosen plan when no plan is supplied', async () => {
+  const send = planReplay();
+  const serverFarmId = base + '/serverfarms/chosen';
+  const path = base + '/sites/worker' + api;
+  const deployment = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/chosen?api-version=2025-04-01`;
+  const site = { location: 'eastus', kind: 'functionapp' };
+  await send('PUT', serverFarmId + api, { location: 'eastus', sku: { name: 'Y1' } });
+  assert.equal((await send('PUT', path, { ...site, properties: { serverFarmId } })).body.properties.serverFarmId, serverFarmId);
+  for (const properties of [{}, { serverFarmId: null }, { serverFarmId: '' }]) {
+    const result = await send('PUT', path, { ...site, properties });
+    assert.equal(result.body.properties?.serverFarmId, serverFarmId, JSON.stringify(result.body));
+    const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+      contentVersion: '1.0.0.0', resources: [{ ...site, type: 'Microsoft.Web/sites', apiVersion: '2024-11-01', name: 'worker', properties }] };
+    const deployed = await send('PUT', deployment, { properties: { mode: 'Incremental', template } });
+    assert.equal(deployed.body.properties?.provisioningState, 'Succeeded', JSON.stringify(deployed.body));
+    assert.equal((await send('GET', path)).body.properties.serverFarmId, serverFarmId);
+  }
+  assert.equal((await send('GET', base + '/serverfarms/EastUSPlan' + api)).status, 404);
+});
+
+test('a later deployment failure keeps the app and its regional plan', async () => {
+  const send = planReplay();
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/partial`;
+  const site = { type: 'Microsoft.Web/sites', apiVersion: '2023-12-01', location: 'eastus', kind: 'functionapp' };
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0', resources: [
+      { ...site, name: 'first', properties: {} },
+      { ...site, name: 'second', dependsOn: ["[resourceId('Microsoft.Web/sites', 'first')]"],
+        properties: { serverFarmId: base + '/serverfarms/missing' } },
+    ] };
+  await send('PUT', path + '?api-version=2025-04-01', { properties: { mode: 'Incremental', template } });
+  const result = await send('GET', path + '?api-version=2025-04-01');
+  assert.equal(result.body.properties?.provisioningState, 'Failed', JSON.stringify(result.body));
+  const plan = base + '/serverfarms/EastUSPlan';
+  assert.equal((await send('GET', plan + api)).body.sku.name, 'Y1');
+  assert.equal((await send('GET', base + '/sites/first' + api)).body.properties.serverFarmId, plan);
+  assert.equal((await send('GET', base + '/sites/second' + api)).status, 404);
+});
+
+test('validation knows the plan that an earlier app makes and accepts deferred settings again', async () => {
+  const store = new ResourceStore(), send = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, group, { location: 'eastus' });
+  const type = 'Microsoft.Web/sites', apiVersion = '2024-04-01', location = 'eastus', kind = 'functionapp';
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
+    { type: 'Microsoft.Web/serverfarms', apiVersion, name: 'source', location, sku: { name: 'Y1', tier: 'Dynamic' }, properties: { reserved: false } },
+    { type, apiVersion, name: 'first', location, kind, dependsOn: ["[resourceId('Microsoft.Web/serverfarms', 'source')]"],
+      properties: { reserved: "[reference(resourceId('Microsoft.Web/serverfarms', 'source'), '2024-04-01').reserved]" } },
+    { type, apiVersion, name: 'second', location, kind, dependsOn: ["[resourceId('Microsoft.Web/sites', 'first')]"],
+      properties: { serverFarmId: "[resourceId('Microsoft.Web/serverfarms', 'EastUSPlan')]" } }] };
+  const path = base.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/regional', version = '?api-version=2022-09-01';
+  const body = { properties: { mode: 'Incremental', template } };
+  for (let round = 0; round < 2; round += 1) {
+    const before = [...store.resources.keys()];
+    const validated = await send('POST', path + '/validate' + version, body);
+    assert.equal(validated.status, 200, JSON.stringify(validated.body));
+    assert.deepEqual([...store.resources.keys()], before);
+    await send('PUT', path + version, body);
+    assert.equal((await send('GET', path + version)).body.properties.provisioningState, 'Succeeded');
+  }
+  await send('PUT', base + '/serverfarms/WestUSPlan' + api, { location: 'westus', kind: 'functionapp', sku: { name: 'Y1', tier: 'Dynamic' } });
+  const kept = structuredClone([...store.resources]);
+  const check = resource => send('POST', path + '/validate' + version, { properties: { mode: 'Incremental', template: { ...template, resources: [{ apiVersion, ...resource }] } } });
+  assert.equal((await check({ type, name: 'third', location: 'westus', kind })).status, 200);
+  assert.equal((await check({ type, name: 'fourth', location: 'westus', kind, properties: { serverFarmId: base + '/serverfarms/WestUSPlan' } })).status, 200);
+  assert.deepEqual([...store.resources], kept);
+  const encoded = base + '/serverfarms/%57estUSPlan';
+  assert.equal((await check({ type, name: 'fourth', location: 'westus', kind, properties: { serverFarmId: encoded } })).status, 200);
+  store.change(store.resources.get((base + '/sites/second').toLowerCase()), { properties: { serverFarmId: encoded } });
+  assert.equal((await check({ type, name: 'second', location: 'westus', kind })).status, 200);
+  const orphan = { type, name: 'orphan', location, kind };
+  store.change(store.resources.get((base + '/sites/first').toLowerCase()), { properties: { serverFarmId: base + '/serverfarms/gone' } });
+  assert.notEqual((await check({ ...orphan, name: 'first' })).status, 200);
+  assert.equal((await check(orphan)).status, 200);
+  assert.equal((await check({ type: 'Microsoft.Web/serverfarms', name: 'elastic', location, kind: 'elastic', sku: { name: 'EP2', tier: 'ElasticPremium', size: 42, capacity: 1 } })).status, 400);
+});
+
+test('Y1 accepts consumption fields without a tier and invalid SKU names leave the plan unchanged', async () => {
+  const store = new ResourceStore(), send = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, group, { location: 'eastus' });
+  const path = base + '/serverfarms/worker' + api;
+  const sku = { name: 'Y1', family: 'Y', size: 'Y1', capacity: 0 };
+  const linux = path.replace('/worker?', '/linux?');
+  await send('PUT', linux, { location: 'eastus', kind: 'functionapp', sku: { ...sku, tier: 'Dynamic' }, properties: { reserved: true } });
+  assert.equal((await send('PUT', linux, { location: 'eastus', sku })).body.properties.reserved, true);
+  assert.equal((await send('PUT', path, { location: 'eastus', sku })).body.sku.tier, 'Dynamic');
+  assert.equal((await send('PUT', path, { location: 'eastus', sku: { ...sku, family: null, size: null, capacity: null } })).body.sku.capacity, 0);
+  assert.equal((await send('PUT', path.replace('/worker?', '/flex?'), { location: 'eastus', sku: { name: 'FC1', capacity: null }, properties: { reserved: true } })).status, 501);
+  const other = path.replace('/worker?', '/other?');
+  for (const change of [{ name: 'Y1' }, { name: 'Y1', family: null }]) {
+    await send('PUT', other, { location: 'eastus', kind: 'functionapp', sku: { ...sku, tier: 'Dynamic' }, properties: { reserved: true } });
+    assert.equal((await send('PUT', other, { location: 'eastus', sku: change })).body.properties.reserved, false);
+  }
+  const site = { location: 'eastus', kind: 'functionapp', properties: { reserved: true } }, app = base + '/sites/kept' + api, serverFarmId = linux.split('?')[0];
+  assert.equal((await send('PUT', app, { ...site, kind: 'functionapp,linux', properties: { serverFarmId } })).status, 200);
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Web/sites', apiVersion: '2024-04-01', name: 'kept', ...site }] };
+  const stored = structuredClone([...store.resources]);
+  for (const [kind, status, properties = site.properties] of [['functionapp', 200], [undefined, 200], [['functionapp'], 400], [null, 400],
+    [undefined, 400, null], [undefined, 400, []], [undefined, 400, { reserved: 'bad' }]]) {
+    Object.assign(template.resources[0], { kind, properties });
+    const validated = await send('POST', base.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/kept/validate?api-version=2022-09-01',
+      { properties: { mode: 'Incremental', template } });
+    assert.equal(validated.status, status, JSON.stringify(validated.body));
+    assert.deepEqual([...store.resources], stored);
+  }
+  assert.equal((await send('PUT', app, site)).body.properties.serverFarmId, serverFarmId);
+  const before = structuredClone([...store.resources]);
+  for (const name of [['B1'], 1]) {
+    assert.equal((await send('PUT', path, { location: 'eastus', sku: { name } })).status, 400);
+  }
+  assert.deepEqual([...store.resources], before);
+});
+
 test('Elastic Premium plans retain platform and worker limits', async () => {
   const send = planReplay();
   for (const [name, reserved] of [['EP1', true], ['EP1', false], ['EP2', false], ['EP3', false]]) {
@@ -208,7 +371,15 @@ test('Elastic Premium plans retain platform and worker limits', async () => {
     plan.properties.maximumElasticWorkerCount = 101;
     assert.equal((await send('PUT', path, plan)).status, 501);
     const read = (await send('GET', path)).body;
-    assert.deepEqual([read.sku.capacity, read.properties.reserved, read.properties.maximumElasticWorkerCount], [20, reserved, 100]);
+    assert.equal((await send('PUT', path, { ...read, properties: { ...read.properties, numberOfWorkers: 2 } })).status, 501);
+    for (const change of [{ reserved: 'false' }, { sku: { ...read.sku, family: [] } }, { sku: { ...read.sku, size: 42 } }]) {
+      assert.equal((await send('PUT', path, { ...read, ...change, tags: { bad: 'yes' } })).status, 400);
+    }
+    assert.equal((await send('GET', path)).body.tags?.bad, undefined);
+    assert.equal((await send('PUT', path, read)).status, 200);
+    const updated = (await send('GET', path)).body;
+    assert.deepEqual(updated.sku, read.sku);
+    assert.deepEqual([updated.sku.capacity, updated.properties.reserved, updated.properties.maximumElasticWorkerCount], [20, reserved, 100]);
   }
 });
 
@@ -231,6 +402,10 @@ test('an EP1 update to EP2 defaults to Windows and rejects Linux', async () => {
   assert.equal((await send('PUT', path, { ...plan('EP2'), properties })).status, 501);
   const read = (await send('GET', path)).body;
   assert.deepEqual([read.sku.name, read.properties.reserved], ['EP2', false]);
+  for (const identity of ['bad', { type: { toString: 1 } }, { type: 'UserAssigned', userAssignedIdentities: [] }]) {
+    assert.equal((await send('PUT', path, { ...read, identity })).status, 400);
+    assert.deepEqual((await send('GET', path)).body.identity, undefined);
+  }
 });
 
 test('Y1 with only a SKU name replaces a Linux plan with Windows', async () => {
@@ -294,6 +469,8 @@ test('Windows Elastic Premium plans without kind validate and deploy with a func
     const deployed = await send('PUT', path + '?api-version=2025-04-01', body);
     assert.equal(deployed.body.properties.provisioningState, 'Succeeded');
     assert.deepEqual((await send('GET', base + '/sites/orders' + api)).body.properties.siteConfig, siteConfig);
+    const hosting = base + '/serverfarms/hosting' + api;
+    assert.equal((await send('PUT', hosting, (await send('GET', hosting)).body)).status, 200);
   }
 });
 
@@ -517,4 +694,32 @@ test('site child reads distinguish a missing site from a missing slot', async t 
   assert.deepEqual([slots.status, slots.body.value], [200, []]);
   const nested = await send('GET', 'sites/shop/slots/staging/functions');
   assert.deepEqual([nested.status, nested.body.error.code], [404, 'ParentResourceNotFound']);
+});
+
+test('a Function App without a plan refuses a malformed identity and another plan with the regional name', async () => {
+  const send = planReplay();
+  const worker = base + '/sites/worker' + api;
+  const site = { location: 'eastus', kind: 'functionapp,linux', properties: {} };
+  const named = base + '/serverfarms/EastUSLinuxDynamicPlan' + api;
+  await send('PUT', named, { location: 'eastus', sku: { name: 'B1' } });
+  assert.ok((await send('PUT', worker, site)).status >= 400);
+  assert.equal((await send('GET', worker)).status, 404);
+  await send('DELETE', named);
+  assert.equal((await send('PUT', worker, site)).status, 200);
+  const deployment = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/odd?api-version=2025-04-01`;
+  for (const odd of [{ identity: { type: 1 } }, { identity: { type: { toString: 1 } } }, { identity: 'bad' }, { properties: { siteConfig: 42 } },
+    { identity: { type: 'UserAssigned', userAssignedIdentities: 42 } }, { properties: { siteConfig: { appSettings: 123 } } }, { properties: { siteConfig: { connectionStrings: [1] } } }]) {
+    const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+      resources: [{ ...site, ...odd, type: 'Microsoft.Web/sites', apiVersion: '2024-11-01', name: 'odd' }] };
+    assert.notEqual((await send('PUT', deployment, { properties: { mode: 'Incremental', template } })).body.properties?.provisioningState, 'Succeeded');
+    assert.equal((await send('GET', base + '/sites/odd' + api)).status, 404);
+    const result = await send('PUT', worker, { ...site, ...odd, properties: { ...odd.properties, httpsOnly: true } });
+    assert.ok(result.status >= 400 && result.status < 500 || result.status === 501, String(result.status));
+    assert.notEqual((await send('GET', worker)).body.properties.httpsOnly, true);
+  }
+  for (const odd of [{ kind: { toString: 1 } }, { kind: ['functionapp'] }, { identity: 'x' }, { identity: { type: { toString: 1 } } }, { identity: { type: ['SystemAssigned'] } }, { identity: { type: 'UserAssigned', userAssignedIdentities: 42 } }, { reserved: 'bad', properties: { reserved: false } }]) {
+    const path = base + '/serverfarms/odd' + api;
+    assert.equal((await send('PUT', path, { location: 'eastus', ...odd, sku: { name: 'Y1', capacity: 0 } })).status, 400);
+    assert.equal((await send('GET', path)).status, 404);
+  }
 });

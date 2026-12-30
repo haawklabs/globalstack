@@ -397,6 +397,7 @@ test('subnet replacement clears omitted service endpoints and preserves private 
     assert.ok(written.status < 300, JSON.stringify(written.body));
     const { provisioningState, ...kept } = await read();
     assert.deepEqual(kept, { ...flat, serviceEndpoints: kept.serviceEndpoints });
+    assert.deepEqual(kept.serviceEndpoints.map(item => item.service), ['Microsoft.Sql']);
   }
   for (const prefix of [null, 'x', { toString: null }]) {
     const refused = await send('PUT', net + version, { location, properties: { addressSpace }, subnets: [{ name: 'app', properties: { addressPrefix: prefix } }] });

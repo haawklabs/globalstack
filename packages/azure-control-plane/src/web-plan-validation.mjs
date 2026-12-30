@@ -5,6 +5,11 @@ const webAppTiers = [[/^F1$/, 'Free'], [/^B[1-3]$/, 'Basic'], [/^S[1-3]$/, 'Stan
 
 const workerCount = (value, limit) => Number.isInteger(value) && value >= 1 && value <= limit;
 
+function planReadField(key, p, name) {
+  return key === 'name' && p.name === name
+    || ['numberOfWorkers', 'currentNumberOfWorkers'].includes(key) && p[key] === 1;
+}
+
 // Dedicated Linux plans run workers. Windows plans store metadata only.
 function webAppPlan(body, name) {
   const sku = body.sku ?? {}, p = body.properties ?? {};
@@ -22,14 +27,13 @@ function webAppPlan(body, name) {
     && (p.maximumElasticWorkerCount === undefined || Number.isInteger(p.maximumElasticWorkerCount) && p.maximumElasticWorkerCount >= 1)
     && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount', 'elasticScaleEnabled', 'hyperV'].includes(key)
       || tier !== 'Free' && key === 'provisioningState' && ['Creating', 'Ready', 'Succeeded'].includes(p[key])
-      || sku.name === 'P0v3' && (key === 'name' && p.name === name
-        || ['numberOfWorkers', 'currentNumberOfWorkers'].includes(key) && p[key] === 1));
+      || sku.name === 'P0v3' && planReadField(key, p, name));
 }
 
 // Plan metadata support does not provide compute, scaling, quota or network isolation.
 export function validateWebPlan(body, name) {
   const sku = body.sku ?? {};
-  if (typeof sku.name === 'string' && !/^(F1|D1|B[1-3]|S[1-3]|P[1-3]|P[0-5]m?v[234]|EP[1-3]|I[1-6](m?v2)?|Y1|FC1|WS[1-3])$/i.test(sku.name)) {
+  if (sku.name != null && typeof sku.name !== 'string' || typeof sku.name === 'string' && !/^(F1|D1|B[1-3]|S[1-3]|P[1-3]|P[0-5]m?v[234]|EP[1-3]|I[1-6](m?v2)?|Y1|FC1|WS[1-3])$/i.test(sku.name)) {
     const result = appServiceError(400, 'BadRequest', 'The parameter SKU.Name has an invalid value.');
     result.body.Details.push({ ErrorEntity: { MessageTemplate: 'The parameter {0} has an invalid value.',
       Parameters: ['SKU.Name'], Code: 'BadRequest', Message: result.body.Message } });
@@ -43,14 +47,22 @@ export function validateWebPlan(body, name) {
   if (webAppPlan(body, name)) return null;
   const elastic = sku.tier === 'ElasticPremium' && (p.reserved === true
     ? body.kind === 'elastic' && sku.name === 'EP1'
-    : [undefined, false].includes(p.reserved) && (body.kind === 'elastic' || body.kind === undefined && body.reserved === undefined) && ['EP1', 'EP2', 'EP3'].includes(sku.name));
+    : [undefined, false].includes(p.reserved) && ['EP1', 'EP2', 'EP3'].includes(sku.name)
+      && (body.kind === 'elastic' || body.kind === 'app' && p.name === name || body.kind === undefined && body.reserved === undefined));
   const supported = (elastic || p.reserved === true && sku.name === 'P0v3' && ['PremiumV3', 'Premium0V3'].includes(sku.tier) && body.kind === 'linux')
     && (elastic ? workerCount(sku.capacity, 20) : sku.capacity === 1)
     && [undefined, false].includes(p.zoneRedundant) && [undefined, false].includes(p.perSiteScaling)
     && (p.maximumElasticWorkerCount === undefined || workerCount(p.maximumElasticWorkerCount, elastic ? 100 : 1))
     && [undefined, elastic].includes(p.elasticScaleEnabled)
     && (p.asyncScalingEnabled === undefined || typeof p.asyncScalingEnabled === 'boolean')
-    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount', 'elasticScaleEnabled', 'asyncScalingEnabled'].includes(key));
+    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount', 'elasticScaleEnabled', 'asyncScalingEnabled'].includes(key)
+      || elastic && (planReadField(key, p, name)
+        || key === 'provisioningState' && ['Creating', 'Ready', 'Succeeded'].includes(p[key])));
+  // A plan can be written back as it was read, with these fields in their own types.
+  if (elastic && (body.reserved != null && typeof body.reserved !== 'boolean'
+    || ['family', 'size'].some(key => sku[key] != null && typeof sku[key] !== 'string'))) {
+    return envelopedError(400, 'BadRequest', 'The plan has a field of the wrong type.');
+  }
   if (!supported) return envelopedError(501, 'GlobalStackUnsupportedAppServicePlan',
     'This plan configuration is unsupported locally. Zones and per site scaling are unavailable.');
   return null;

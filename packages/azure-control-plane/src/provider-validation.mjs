@@ -2880,24 +2880,36 @@ export function validateAzureFilesPayload(resourceType, body, isDeferred, route,
   return null;
 }
 
-function isFunctionAppKind(kind) {
+export function isFunctionAppKind(kind) {
   return String(kind ?? '').toLowerCase().split(',').map(part => part.trim()).includes('functionapp');
 }
 
 function validateFunctionAppPayload(resourceType, body, options = {}) {
   if (resourceType === 'Microsoft.Web/serverfarms') {
+    if (['Y1', 'EP1', 'EP2', 'EP3'].includes(body.sku?.name)) {
+      const { kind, identity } = body, known = value => value == null || options.isDeferred?.(value);
+      const record = value => typeof value === 'object' && !Array.isArray(value);
+      if (body.sku.name === 'Y1' && !known(body.reserved) && typeof body.reserved !== 'boolean') return envelopedError(400, 'BadRequest', 'The plan setting reserved must be true or false.');
+      if (body.sku.name === 'Y1' && kind != null && typeof kind !== 'string') return envelopedError(400, 'BadRequest', 'The plan kind must be a string.');
+      if (!known(identity) && !(record(identity) && (known(identity.type) || typeof identity.type === 'string')
+        && (known(identity.userAssignedIdentities) || record(identity.userAssignedIdentities)))) {
+        return envelopedError(400, 'BadRequest', 'The plan identity must be an object with a type name and a map of identities.');
+      }
+    }
     const p = body.properties === undefined ? {} : body.properties;
     const modeled = p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(key => key === 'reserved'
       || ['elasticScaleEnabled', 'hyperV', 'perSiteScaling', 'zoneRedundant'].includes(key) && p[key] === false);
-    const linuxConsumption = modeled && body.sku?.name === 'Y1' && body.kind === 'linux' && p.reserved === true && body.reserved === undefined
-      && Object.entries(body.sku).every(([key, value]) => value === { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }[key]);
-    if (modeled && ['Y1', 'FC1'].includes(body.sku?.name) && Object.keys(body.sku).length === 1 && (body.kind === undefined || linuxConsumption)
+    const skuFields = Object.values(body.sku ?? {}).filter(value => value != null).length;
+    const consumptionSku = body.sku?.name === 'Y1'
+      && Object.entries(body.sku).every(([key, value]) => value == null || value === { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }[key]);
+    const linuxConsumption = modeled && consumptionSku && body.kind === 'linux' && p.reserved === true && body.reserved === undefined;
+    if (modeled && ['Y1', 'FC1'].includes(body.sku?.name) && (body.sku.name === 'Y1' ? skuFields : Object.keys(body.sku).length) === 1 && (body.kind === undefined || linuxConsumption)
       && (p.reserved === true || body.sku.name === 'Y1' && body.reserved === undefined && [undefined, false].includes(p.reserved))) return null;
     if (body.sku?.name !== 'Y1') return validateWebPlan(body, options.providerRoute?.typePath?.split('/').at(-1));
     const reserved = body.properties?.reserved ?? body.reserved;
     const localSupportedConsumptionPlan =
       body.sku?.name === 'Y1'
-      && body.sku?.tier === 'Dynamic'
+      && (body.sku.tier === 'Dynamic' || modeled && consumptionSku && skuFields > 1)
       && (body.kind == null || isFunctionAppKind(body.kind) || linuxConsumption)
       && (reserved == null || typeof reserved === 'boolean');
     if (!localSupportedConsumptionPlan) {
@@ -3235,7 +3247,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const aksPayloadValidation = validateAksPayload(resourceType, body);
   if (aksPayloadValidation) return aksPayloadValidation;
 
-  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm, providerRoute });
+  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm, providerRoute, isDeferred });
   if (functionAppPayloadValidation) return functionAppPayloadValidation;
 
   const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body, isDeferred);
