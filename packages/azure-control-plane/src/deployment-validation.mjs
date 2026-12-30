@@ -16,7 +16,7 @@ import {
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
-import { capturedProviderValidation } from './provider-validation.mjs';
+import { capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
@@ -720,8 +720,10 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
           const properties = operation.body?.properties;
           const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: operation.body ?? {}, providerRoute: route,
-            isDeferred: value => typeof value === 'string' && hasDeferredExpression(value),
+          const isDeferred = value => typeof value === 'string' && hasDeferredExpression(value);
+          const share = type.toLowerCase() === 'microsoft.storage/storageaccounts/fileservices/shares';
+          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred)
+            || capturedProviderValidation({ method: 'PUT', resourceType, body: operation.body ?? {}, providerRoute: route, isDeferred,
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
