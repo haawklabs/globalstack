@@ -43,6 +43,9 @@ test('what-if returns a pollable preview without recording a deployment or writi
     assert.equal(full.status, 'Succeeded');
     const { properties, ...fields } = nsg;
     assert.deepEqual(full.properties.changes, [{ resourceId: id, changeType: 'Create', after: { ...fields, id } }]);
+    const input = body([{ ...nsg, tags: { key: "[parameters('key')]" } }]);
+    input.properties.template.parameters = { key: { type: 'string', defaultValue: "[format('Db!{0}Aa9', newGuid())]" } };
+    assert.match((await preview(input)).properties.changes[0].after.tags.key, /^Db![a-f0-9-]{36}Aa9$/);
     const ids = await preview(body([nsg], 'ResourceIdOnly'));
     assert.deepEqual(ids.properties.changes, [{ resourceId: id, changeType: 'Create' }]);
     const failed = await preview(body([{ ...nsg, name: "[parameters('missing')]" }]));
