@@ -123,6 +123,7 @@ export async function replayRequest(expectation, context = contexts.get(expectat
     `/subscriptions/${localSubscriptionId}/resourceGroups/${rg}/providers/Microsoft.Web/serverfarms/plan-${site[1]}`) : raw;
   const payload = body == null ? null : JSON.parse(JSON.stringify(interpolate(JSON.parse(resolved), expectation.location))
     .replaceAll('{subscriptionId}', localSubscriptionId)
+    .replaceAll('{loadBalancersName}', path.split('?')[0].split('/').at(-1))
     .replaceAll('{resourceGroupName}', rg ?? 'rg-local'));
 
   // A redacted password otherwise shifts the reported JSON column. The capture
