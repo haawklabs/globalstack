@@ -50,6 +50,11 @@ try {
     const path = `${base}/providers/Microsoft.Resources/deployments/insights-${file}-${count++}${validateOnly ? '/validate' : ''}`;
     const response = await arm(validateOnly ? 'POST' : 'PUT', path, { properties: { mode: 'Incremental', template: await template(file),
       parameters: Object.fromEntries(Object.entries(parameters).map(([key, value]) => [key, { value }])) } }, '2024-03-01');
+    if (response.body?.properties?.provisioningState === 'Accepted') {
+      const saved = await arm('GET', response.body.id, undefined, '2024-03-01');
+      assert.equal(saved.status, 200, `Deployment GET returned ${saved.status}`);
+      response.body = saved.body;
+    }
     await env.runtime.containerAppRouter?.lifecycle?.settle?.();
     return { status: response.status, state: response.body?.properties?.provisioningState ?? (response.status < 300 ? 'Succeeded' : 'Failed'),
       error: response.body?.error ?? response.body?.properties?.error, ms: Date.now() - started,

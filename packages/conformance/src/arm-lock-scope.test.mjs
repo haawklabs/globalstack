@@ -108,8 +108,11 @@ test('template writes respect a resource lock even when the deployment itself is
   const template = { contentVersion: '1.0.0.0', resources: [{ type: 'Microsoft.Storage/storageAccounts',
     name: 'locktest', apiVersion: '2023-05-01', location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' },
     tags: { applied: 'yes' } }] };
-  const result = await call('PUT', group + '/providers/Microsoft.Resources/deployments/blocked',
+  const path = group + '/providers/Microsoft.Resources/deployments/blocked';
+  const result = await call('PUT', path,
     { properties: { mode: 'Incremental', template } }, '2022-09-01');
-  assert.match(JSON.stringify(result), /ScopeLocked/);
+  assert.equal(result.body.properties.provisioningState, 'Accepted');
+  const saved = await call('GET', path, undefined, '2022-09-01');
+  assert.match(JSON.stringify(saved.body.properties.error), /ScopeLocked/);
   assert.equal((await call('GET', account, undefined, '2023-05-01')).body.tags?.applied, undefined);
 });

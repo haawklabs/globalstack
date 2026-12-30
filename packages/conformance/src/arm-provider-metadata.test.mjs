@@ -80,7 +80,9 @@ test('a template resource is held to the same versions and regions as a direct r
     const path = `${group}/providers/Microsoft.Resources/deployments/${name}?api-version=2021-04-01`;
     const response = await fetch(`${call.origin}${path}`, { method: 'PUT', body: JSON.stringify({ properties: { mode: 'Incremental', template } }),
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } });
-    return { status: response.status, text: await response.text() };
+    const poll = response.headers.get('azure-asyncoperation');
+    const result = poll ? await fetch(poll, { headers: { authorization: 'Bearer globalstack-local-token' } }) : response;
+    return { status: result.status, text: await result.text() };
   };
   const account = { type: 'Microsoft.Storage/storageAccounts', name: 'metatemplate01', location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' } };
   const badVersion = await deploy('bad-version', { ...account, apiVersion: '2001-01-01' });
@@ -90,5 +92,5 @@ test('a template resource is held to the same versions and regions as a direct r
   assert.equal((await call('GET', `${accounts}/metatemplate01?api-version=2023-05-01`)).status, 404);
   const good = await deploy('good', { ...account, apiVersion: '2023-05-01' });
   assert.ok(good.status < 300, good.text);
-  assert.doesNotMatch(good.text, /"provisioningState":"Failed"/);
+  assert.equal(JSON.parse(good.text).properties.provisioningState, 'Succeeded');
 });

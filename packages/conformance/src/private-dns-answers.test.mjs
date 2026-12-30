@@ -32,10 +32,12 @@ test('a private CNAME cannot share a name with an A record in the same zone', as
   const refused = await call('PUT', cname, alias);
   assert.equal(refused.status, 409);
   assert.deepEqual(refused.body, { code: 'Conflict', message: 'The CNAME record could not be created because another record with the same name already exists in this zone.' });
-  const deployment = await call('PUT', group + '/providers/Microsoft.Resources/deployments/alias?api-version=2022-09-01',
+  const path = group + '/providers/Microsoft.Resources/deployments/alias?api-version=2022-09-01';
+  await call('PUT', path,
     { properties: { mode: 'Incremental', template: { resources: [
       { type: 'Microsoft.Network/privateDnsZones/CNAME', name: 'apps.internal/api', apiVersion: '2018-09-01', ...alias },
     ] } } });
+  const deployment = await call('GET', path);
   assert.equal(deployment.body.properties.provisioningState, 'Failed');
   assert.deepEqual(deployment.body.properties.error.details, [refused.body]);
   assert.equal((await call('GET', cname)).status, 404);

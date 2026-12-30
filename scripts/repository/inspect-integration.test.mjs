@@ -379,15 +379,12 @@ def pick(item, paths):
     return found
 
 async def check(client, fixture):
-    answers = []
+    path = seed(fixture)[-1]["path"]
 
-    async def seed_one(method, path, body):
-        answers.append(await send(method, path, body))
-
-    await prepare_instance(client, {"seed": seed(fixture), "snapshot": "task-start"}, seed_one)
+    await prepare_instance(client, {"seed": seed(fixture), "snapshot": "task-start"}, send)
     want = expected(fixture)
     ids = want["resources"]
-    first = answers[-1]["properties"]
+    first = (await send("GET", path, None))["properties"]
     assert first["provisioningState"] == "Failed", first
     assert [detail["code"] for detail in first["error"]["details"]] == ["NetcfgSubnetRangesOverlap"], first["error"]
     stored = await client.resources()
@@ -403,7 +400,8 @@ async def check(client, fixture):
         == {"publicNetworkAccess": "Enabled", "networkAcls.defaultAction": "Allow"}
 
     # The link names the hub network, and that cannot be changed.
-    kept = (await send(**deployment_request(fixture, template(fixture))))["properties"]
+    await send(**deployment_request(fixture, template(fixture)))
+    kept = (await send("GET", path, None))["properties"]
     assert kept["provisioningState"] == "Failed", kept
     await send("DELETE", ids["link"] + "?api-version=2020-06-01", None)
     for _ in range(50):

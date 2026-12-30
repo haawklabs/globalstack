@@ -297,6 +297,7 @@ test('tags have the limits of Azure, with and without the grader', async t => {
     assert.equal(await code('PATCH', scope, groups, { operation: 'Merge', properties: { tags: { more: 'x' } } }), 'TooManyTags');
     assert.equal(Object.keys((await ok('GET', scope, groups)).json.properties.tags).length, 50);
     const failed = await arm('PUT', deploymentPath('tags'), groups, deployment(accountResource('tagged', 1, tags(51))));
-    assert.deepEqual([failed.status, failed.json.properties.provisioningState, failed.json.properties.error.details[0].code], [201, 'Failed', 'TooManyTags']);
+    const saved = (await ok('GET', deploymentPath('tags'), groups)).json.properties;
+    assert.deepEqual([failed.status, saved.provisioningState, saved.error.details[0].code], [201, 'Failed', 'TooManyTags']);
   }
 });

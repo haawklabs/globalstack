@@ -16,8 +16,12 @@ async function refused(f, path, body, status, code) {
   const type = parts.filter((_, index) => index % 2 === 0).join('/');
   const name = parts.filter((_, index) => index % 2 === 1).join('/');
   const template = { resources: [{ type: `Microsoft.Network/${type}`, name, apiVersion, ...body }] };
-  const deployed = await f.call('PUT', `${group}/providers/Microsoft.Resources/deployments/network`,
+  const id = `${group}/providers/Microsoft.Resources/deployments/network`;
+  const put = await f.call('PUT', id,
     { properties: { mode: 'Incremental', template } }, '2022-09-01');
+  assert.ok([200, 201].includes(put.status));
+  assert.equal(put.body.properties.provisioningState, 'Accepted');
+  const deployed = await f.call('GET', id, undefined, '2022-09-01');
   assert.equal(deployed.body.properties.provisioningState, 'Failed');
   assert.equal(deployed.body.properties.error.details[0].code, code);
   assert.deepEqual([...f.store.resources], before);
