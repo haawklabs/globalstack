@@ -76,7 +76,8 @@ function canonicalId(id) {
 const ipToInt = ip => ip.split('.').reduce((total, octet) => total * 256 + Number(octet), 0);
 const intToIp = value => [24, 16, 8, 0].map(shift => Math.floor(value / 2 ** shift) % 256).join('.');
 function subnetRange(subnet) {
-  const prefix = subnet?.properties?.addressPrefix ?? subnet?.properties?.addressPrefixes?.[0];
+  const prefix = subnet?.properties?.addressPrefix
+    ?? subnet?.properties?.addressPrefixes?.find(value => !String(value).includes(':'));
   const match = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(prefix ?? '');
   if (!match || Number(match[2]) > 29) return null;
   const size = 2 ** (32 - Number(match[2]));

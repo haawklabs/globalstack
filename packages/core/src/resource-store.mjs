@@ -606,8 +606,8 @@ export const balancerCollections = ['frontendIPConfigurations', 'backendAddressP
 export function loadBalancerEntry(parentId, collection, entry) {
   if (typeof entry?.name !== 'string' || !entry.name) return entry;
   const id = parentId + '/' + collection + '/' + entry.name;
-  if (collection !== 'backendAddressPools') return { ...entry, id };
-  return { ...entry, id, type: 'Microsoft.Network/loadBalancers/backendAddressPools',
+  if (collection !== 'backendAddressPools' && collection !== 'loadBalancingRules') return { ...entry, id };
+  return { ...entry, id, type: 'Microsoft.Network/loadBalancers/' + collection,
     properties: { ...entry.properties, provisioningState: 'Succeeded' } };
 }
 
