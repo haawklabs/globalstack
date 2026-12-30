@@ -1126,6 +1126,11 @@ function validateKeyVaultPayload(resourceType, body, isDeferred) {
         'The parameter value is not specified.',
       );
     }
+    for (const date of [body.properties.attributes?.exp, body.properties.attributes?.nbf]) {
+      if (date !== undefined && !isDeferred?.(date) && (!Number.isInteger(date) || date < 0)) {
+        return envelopedError(400, 'BadParameter', 'Secret exp and nbf must be nonnegative whole seconds.');
+      }
+    }
     if (Object.hasOwn(body.properties, 'contentType') && typeof body.properties.contentType !== 'string') {
       return envelopedError(
         400,

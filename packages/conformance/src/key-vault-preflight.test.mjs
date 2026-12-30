@@ -84,3 +84,10 @@ test('vault and HSM preflight reject trailing name characters at Template level 
     assert.equal(check(type, {}, { name: 'orders.' }, 'Template'), 'InvalidResourceNameTrailingCharacters');
   }
 });
+
+test('secret dates must be whole seconds on management writes', () => {
+  const result = capturedProviderValidation({ method: 'PUT', resourceType: vault + '/secrets',
+    providerRoute: { typePath: 'vaults/orders/secrets/example' },
+    body: { properties: { value: 'example', attributes: { exp: '1' } } } });
+  assert.equal(result.body.error.code, 'BadParameter');
+});
