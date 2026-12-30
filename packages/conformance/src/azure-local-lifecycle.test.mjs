@@ -401,6 +401,50 @@ test('service bus namespace listKeys supports encoded authorization rule names',
   });
 });
 
+test('Service Bus subscription rules survive reload and follow their subscription', async () => {
+  const store = new ResourceStore(), replay = createReplayTransport({ store });
+  const call = (method, id, properties) => replay(method, id + '?api-version=2021-11-01', properties && { properties });
+  store.putResourceGroup(store.subscriptionId, 'demo', { location: 'eastus' });
+  const ns = subscriptionPath + '/resourceGroups/demo/providers/Microsoft.ServiceBus/namespaces/ordersbus';
+  const topic = ns + '/topics/orders', sub = topic + '/subscriptions/audit', rules = sub + '/rules';
+  const rule = rules + '/region', initial = rules + '/$Default';
+  const sql = { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } };
+  await replay('PUT', ns + '?api-version=2021-11-01', { location: 'eastus', sku: { name: 'Standard' } });
+  await call('PUT', topic, {});
+  assert.equal((await call('PUT', rule, sql)).status, 404);
+  await call('PUT', sub, {});
+  assert.deepEqual((await call('GET', rules)).body.value.map(r => r.name), ['$Default']);
+  const old = serializeState(store);
+  old.resources = old.resources.filter(r => r.value.id !== initial);
+  restoreState(store, old);
+  const defaults = (await call('GET', initial)).body.properties;
+  assert.equal(defaults.filterType, 'SqlFilter');
+  assert.equal(defaults.sqlFilter.sqlExpression, '1=1');
+  assert.equal((await call('DELETE', initial)).status, 200);
+  restoreState(store, serializeState(store));
+  assert.deepEqual((await call('GET', rules)).body.value, []);
+  const correlationFilter = { correlationId: 'c1', label: 'order', properties: { region: 'eu' } };
+  const properties = { filterType: 'CorrelationFilter', correlationFilter, action: { sqlExpression: 'SET seen = 1' } };
+  const created = await call('PUT', rule, properties);
+  assert.equal(created.status, 200);
+  assert.equal(created.body.type, 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules');
+  assert.deepEqual(created.body.properties.correlationFilter, correlationFilter);
+  assert.deepEqual(created.body.properties.action, properties.action);
+  for (const bad of [{ filterType: 'Other' }, { correlationFilter: { properties: { region: 1 } } },
+    { correlationFilter: { label: false } }, { action: [] }, { ...sql, sqlFilter: { sqlExpression: 1 } }]) {
+    assert.equal((await call('PUT', rule, { ...properties, ...bad })).status, 400);
+  }
+  assert.deepEqual((await call('GET', rule)).body, created.body);
+  assert.equal((await call('PUT', rule, sql)).status, 200);
+  const [updated] = (await call('GET', rules)).body.value;
+  assert.deepEqual(updated.properties.sqlFilter, sql.sqlFilter);
+  assert.equal(updated.properties.correlationFilter, undefined);
+  assert.equal(updated.properties.action, undefined);
+  await call('DELETE', sub);
+  assert.equal((await call('GET', rules)).status, 404);
+  assert.equal((await call('GET', rule)).status, 404);
+});
+
 test('service bus child resources normalize generic Ansible resource path shape', async () => {
   await withServer(async (port) => {
     await httpJson(port, 'PUT', `${subscriptionPath}/resourceGroups/rg-sb-ansible?api-version=2021-04-01`, { location: 'eastus' });

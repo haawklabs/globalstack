@@ -1421,6 +1421,7 @@ export function createArmRequestHandler({
       'microsoft.servicebus/namespaces/queues',
       'microsoft.servicebus/namespaces/topics',
       'microsoft.servicebus/namespaces/topics/subscriptions',
+      'microsoft.servicebus/namespaces/topics/subscriptions/rules',
       'microsoft.eventhub/namespaces/eventhubs',
       'microsoft.eventhub/namespaces/eventhubs/consumergroups',
       'microsoft.eventhub/namespaces/eventhubs/authorizationrules',

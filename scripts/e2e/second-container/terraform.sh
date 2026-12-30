@@ -4,6 +4,7 @@ set -eu
 
 arm() { curl -sS -o /dev/null -w '%{http_code}' -H 'authorization: Bearer globalstack-local-token' "$GLOBALSTACK_ENDPOINT$1"; }
 group=/subscriptions/$ARM_SUBSCRIPTION_ID/resourceGroups/gsc-tf-rg
+rule=$group/providers/Microsoft.ServiceBus/namespaces/gsctfbus01/topics/orders/subscriptions/audit/rules/all?api-version=2021-11-01
 container=$group/providers/Microsoft.Storage/storageAccounts/gsctfstore01/blobServices/default/containers/data
 
 mkdir -p /tmp/work && cp /fixtures/terraform/main.tf /tmp/work/ && cd /tmp/work
@@ -18,6 +19,7 @@ provider="$(echo "$raw" | sed -n 's/^+ provider //p')"
 echo "version: $provider"
 terraform plan -input=false -no-color -out=tfplan
 terraform apply -input=false -no-color tfplan
+[ "$(arm "$rule")" = 200 ] || { echo "FAIL: missing subscription rule" >&2; exit 1; }
 [ "$(terraform output -raw blob_endpoint)" = "https://gsctfstore01.blob.core.windows.net/" ] || { echo "FAIL: unexpected blob endpoint" >&2; exit 1; }
 [ "$(arm "$container?api-version=2023-05-01")" = 200 ] || { echo "FAIL: the container is not in the emulator" >&2; exit 1; }
 terraform plan -input=false -no-color -detailed-exitcode
@@ -39,5 +41,6 @@ grep -q ScopeLocked /tmp/refused.log || { cat /tmp/refused.log >&2; exit 1; }
 [ "$(arm "$container?api-version=2023-05-01")" = 200 ] || { echo "FAIL: the locked container is gone" >&2; exit 1; }
 curl -fsS -o /dev/null -X DELETE -H 'authorization: Bearer globalstack-local-token' "$lock"
 terraform destroy -input=false -no-color -auto-approve
+[ "$(arm "$rule")" = 404 ] || { echo "FAIL: subscription rule still exists" >&2; exit 1; }
 [ "$(arm "$group?api-version=2022-12-01")" = 404 ] || { echo "FAIL: the resource group is still there" >&2; exit 1; }
 echo "ok: init, plan, apply, plan without changes, drift repair, refused destroy, destroy"

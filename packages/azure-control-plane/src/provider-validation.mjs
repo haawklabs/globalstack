@@ -82,13 +82,15 @@ function validateServiceBusName(resourceType, providerRoute) {
     }
   }
 
-  if (resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'subscriptions');
+  const rule = resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  if (rule || resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
+    const name = rule ? providerRoute?.typePath?.split('/').at(-1) ?? '' : serviceBusNameFromTypePath(providerRoute?.typePath, 'subscriptions');
+    if (rule && name.toLowerCase() === '$default') return null;
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,48}[A-Za-z0-9])?$/.test(name)) {
       return invalidServiceBusName(
         resourceType,
         name,
-        'Subscription names must be 1 through 50 characters, use alphanumerics, periods, hyphens, and underscores, and start and end with an alphanumeric character.',
+        `${rule ? 'Rule' : 'Subscription'} names must be 1 through 50 characters, use alphanumerics, periods, hyphens, and underscores, and start and end with an alphanumeric character.`,
       );
     }
   }
@@ -100,7 +102,23 @@ function isIso8601Duration(value) {
   return typeof value === 'string' && /^P(?=\d|T\d)(\d+D)?(T(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/.test(value);
 }
 
-function validateServiceBusPayload(resourceType, body) {
+function validateServiceBusPayload(resourceType, body, isDeferred) {
+  if (resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules') {
+    if (isDeferred?.(body.properties)) return null;
+    const { filterType, sqlFilter, correlationFilter, action } = body.properties ?? {};
+    const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const fields = ['contentType', 'correlationId', 'label', 'messageId', 'replyTo', 'replyToSessionId', 'sessionId', 'to'];
+    if ((!isDeferred?.(filterType) && !['SqlFilter', 'CorrelationFilter'].includes(filterType))
+      || ((filterType === 'SqlFilter' || sqlFilter !== undefined) && !isDeferred?.(sqlFilter) && typeof sqlFilter?.sqlExpression !== 'string')
+      || ((filterType === 'CorrelationFilter' || correlationFilter !== undefined) && !isDeferred?.(correlationFilter) && !object(correlationFilter))
+      || fields.some(key => correlationFilter?.[key] !== undefined && typeof correlationFilter[key] !== 'string')
+      || (correlationFilter?.properties !== undefined && !isDeferred?.(correlationFilter.properties) && (!object(correlationFilter.properties)
+        || Object.values(correlationFilter.properties).some(value => typeof value !== 'string')))
+      || (action !== undefined && !isDeferred?.(action) && typeof action?.sqlExpression !== 'string')) {
+      return envelopedError(400, 'BadRequest', 'Invalid Service Bus rule filter or action.');
+    }
+  }
+
   if (resourceType === 'Microsoft.ServiceBus/namespaces/topics') {
     const maxSizeInMegabytes = body.properties?.maxSizeInMegabytes;
     if (maxSizeInMegabytes != null
@@ -3112,7 +3130,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const mysqlPayloadValidation = validateMysqlPayload(resourceType, body, providerRoute);
   if (mysqlPayloadValidation) return mysqlPayloadValidation;
 
-  const serviceBusPayloadValidation = validateServiceBusPayload(resourceType, body);
+  const serviceBusPayloadValidation = validateServiceBusPayload(resourceType, body, isDeferred);
   if (serviceBusPayloadValidation) return serviceBusPayloadValidation;
 
   const cosmosPayloadValidation = validateCosmosPayload(resourceType, body, providerRoute);
