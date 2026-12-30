@@ -23,7 +23,7 @@ function intToIp(value) {
 }
 
 function parsePrimaryPrefix(prefixes = []) {
-  return prefixes.find(prefix => typeof prefix === 'string' && prefix.includes('/')) ?? null;
+  return prefixes.find(prefix => typeof prefix === 'string' && prefix.includes('/') && !prefix.includes(':')) ?? null;
 }
 
 function prefixRange(prefix) {

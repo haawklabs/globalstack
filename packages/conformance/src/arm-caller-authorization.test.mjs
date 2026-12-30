@@ -41,6 +41,9 @@ const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Stan
 test('request paths map to Azure RBAC actions and scopes', () => {
   assert.deepEqual(armRequestAction('PUT', account), { scope: account, action: 'Microsoft.Storage/storageAccounts/write' });
   assert.deepEqual(armRequestAction('POST', `${account}/listKeys`), { scope: account, action: 'Microsoft.Storage/storageAccounts/listKeys/action' });
+  const table = group + '/providers/Microsoft.DocumentDB/databaseAccounts/acct/tables/orders';
+  assert.deepEqual(armRequestAction('PUT', table), { scope: table, action: 'Microsoft.DocumentDB/databaseAccounts/tables/write' });
+  assert.equal(armRequestAction('PUT', table + '/throughputSettings/default').action, 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings/write');
   const sub = `${group}/providers/Microsoft.ServiceBus/namespaces/ordersbus/topics/orders/subscriptions/audit`;
   const type = 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
   assert.deepEqual(armRequestAction('GET', sub + '/rules'), { scope: sub, action: type + '/read' });
@@ -122,6 +125,13 @@ test('opt-in authorization keeps the local token as Owner and evaluates other ca
 
   assert.ok((await f.grant(principal, roles.reader)).status < 300);
   assert.equal((await f.call(caller, 'GET', account)).status, 200, 'Reader reads');
+  const id = group + '/providers/Microsoft.Resources/deployments/example';
+  const before = await f.admin('PUT', id, { properties: { template: { resources: [] } } }, '2025-04-01');
+  assert.equal(before.status, 201);
+  const refused = await f.call(caller, 'POST', id + '/exportTemplate', undefined, '2025-04-01');
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error.message, /Microsoft\.Resources\/deployments\/exportTemplate\/action/);
+  assert.deepEqual((await f.admin('GET', id, undefined, '2025-04-01')).body, before.body);
   for (const path of ['Microsoft.Cache/redis/r/listKeys', 'Microsoft.AppConfiguration/configurationStores/s/listKeys', 'Microsoft.Devices/IotHubs/h/listkeys']) {
     assert.equal((await f.call(caller, 'POST', group + '/providers/' + path)).status, 403);
   }

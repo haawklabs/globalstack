@@ -25,6 +25,7 @@ export const defaultApiVersions = {
   'Microsoft.DBforPostgreSQL/flexibleServers/databases': '2023-06-01-preview',
   'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules': '2024-08-01',
   'Microsoft.DocumentDB/databaseAccounts': '2024-05-15',
+  'Microsoft.DocumentDB/databaseAccounts/tables': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures': '2024-05-15',
@@ -256,7 +257,7 @@ function bodyFor(resourceType) {
     return { properties: { resource: { id: `{${child}Name}`, body: 'function readSettings() {}', ...trigger }, options: {} } };
   }
   if (lower.includes('microsoft.documentdb/databaseaccounts/sqldatabases/containers')) return { properties: { resource: { id: '{containersName}', partitionKey: { paths: ['/pk'], kind: 'Hash' } }, options: { throughput: 400 } } };
-  if (lower.includes('microsoft.documentdb/databaseaccounts/sqldatabases')) return { properties: { resource: { id: '{sqlDatabasesName}' }, options: { throughput: 400 } } };
+  if (lower === 'microsoft.documentdb/databaseaccounts/tables' || lower === 'microsoft.documentdb/databaseaccounts/sqldatabases') return { properties: { resource: { id: `{${resourceType.split('/').at(-1)}Name}` }, options: { throughput: 400 } } };
   if (lower.includes('microsoft.documentdb/databaseaccounts')) return { location: '{location}', kind: 'GlobalDocumentDB', properties: { databaseAccountOfferType: 'Standard', locations: [{ locationName: '{location}', failoverPriority: 0, isZoneRedundant: false }], consistencyPolicy: { defaultConsistencyLevel: 'Session' } } };
   if (lower === 'microsoft.cache/redis') {
     return {
@@ -1243,17 +1244,17 @@ function serviceSpecificVarianceCases(resourceType, createBody) {
     );
   }
 
-  if (lower === 'microsoft.documentdb/databaseaccounts/sqldatabases') {
+  if (lower === 'microsoft.documentdb/databaseaccounts/tables' || lower === 'microsoft.documentdb/databaseaccounts/sqldatabases') {
     cases.push(
       realAzureVariance(
         'mismatched-resource-id',
-        'Create/update with properties.resource.id that does not match the SQL database resource name.',
+        `Create/update with properties.resource.id that does not match the ${lower.endsWith('/tables') ? 'table' : 'SQL database'} resource name.`,
         {
           properties: {
             ...(createBody.properties ?? {}),
             resource: {
               ...(createBody.properties?.resource ?? {}),
-              id: 'wrong-sql-database-id',
+              id: lower.endsWith('/tables') ? 'wrong-table-id' : 'wrong-sql-database-id',
             },
           },
         },
@@ -1757,7 +1758,7 @@ function varianceCases(resourceType, createBody) {
   }
   cases.push(...serviceSpecificVarianceCases(resourceType, createBody));
   const rule = resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
-  if (rule || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+  if (rule || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
     for (const variant of cases) delete variant.expectedAzure;
   }
   return cases;

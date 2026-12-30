@@ -398,13 +398,14 @@ function validateCosmosName(resourceType, providerRoute) {
     }
   }
 
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'sqlDatabases');
+  const databaseOrTable = resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases' || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables';
+  if (databaseOrTable) {
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (!/^[A-Za-z0-9_-]{1,255}$/.test(name)) {
       return invalidCosmosName(
         resourceType,
         name,
-        'SQL database names must be 1 through 255 characters and use alphanumerics, underscore, or hyphen for this local parity surface.',
+        `${resourceType.endsWith('/tables') ? 'Table' : 'SQL database'} names must be 1 through 255 characters and use alphanumerics, underscore, or hyphen for this local parity surface.`,
       );
     }
   }
@@ -1458,23 +1459,48 @@ function invalidPrefix(prefix, id) {
     `Address prefix ${prefix} of resource ${id} is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24.`);
 }
 
+function isIpv6Cidr(value) {
+  const [ip, bits, ...extra] = String(value).split('/');
+  return typeof value === 'string' && !extra.length && !ip.includes('%') && isIP(ip) === 6 && /^\d{1,3}$/.test(bits) && Number(bits) <= 128;
+}
+
+const invalidCidr = prefix => !isIpv4Cidr(prefix) && !isIpv6Cidr(prefix);
+
+function ipv6Number(ip) {
+  const hex = ip.replace(/[\d.]+\.[\d.]+$/, tail => {
+    const value = parseIpv4Address(tail);
+    return (value >>> 16).toString(16) + ':' + (value & 65535).toString(16);
+  });
+  const [left, right = ''] = hex.split('::').map(side => side && side.split(':').map(word => word.padStart(4, '0')).join(''));
+  return BigInt('0x' + left.padEnd(32 - right.length, '0') + right);
+}
+
+const ipv4Required = () => envelopedError(501, 'GlobalStackNetworkShapeNotCaptured',
+  'Local networks and subnets require an IPv4 prefix.', [{ code: 'ExplicitGap', message: 'IPv6 alone is unsupported.' }]);
+
 // Call only after validating CIDR syntax. A subnet must fit in one parent block.
-function validateSubnetRange(prefixes, spaces) {
+function validateSubnetRange(prefixes, spaces, addressPrefix) {
+  if (addressPrefix ? !isIpv4Cidr(addressPrefix) : prefixes.length && !prefixes.some(isIpv4Cidr)) return ipv4Required();
   const address = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
   for (const prefix of prefixes) {
     const [ip, bits] = prefix.split('/');
-    if (address(ip) % 2 ** (32 - Number(bits)) !== 0) {
+    const v6 = isIpv6Cidr(prefix);
+    if (v6 && Number(bits) !== 64) return envelopedError(400, 'NetcfgInvalidIPAddressPrefix', 'An IPv6 subnet requires a /64 prefix.');
+    const start = v6 ? ipv6Number(ip) : address(ip);
+    if (v6 ? BigInt.asUintN(64, start) : start % 2 ** (32 - Number(bits))) {
       return envelopedError(400, 'InvalidCIDRNotation', 'The subnet prefix must start at a network boundary.');
     }
-    if (Number(bits) > 29) {
+    if (!v6 && Number(bits) > 29) {
       return envelopedError(400, 'NetcfgInvalidIPAddressPrefix', 'An IPv4 subnet requires at least eight addresses.');
     }
     if (!Array.isArray(spaces) || !spaces.length) continue;
     const contained = spaces.some(space => {
-      if (!isIpv4Cidr(space)) return false;
+      if (!(v6 ? isIpv6Cidr(space) : isIpv4Cidr(space))) return false;
       const [base, width] = space.split('/');
+      if (Number(bits) < Number(width)) return false;
+      if (v6) return ((start ^ ipv6Number(base)) >> BigInt(128 - width)) === 0n;
       const size = 2 ** (32 - Number(width));
-      return Number(bits) >= Number(width) && Math.floor(address(ip) / size) === Math.floor(address(base) / size);
+      return Math.floor(start / size) === Math.floor(address(base) / size);
     });
     if (!contained) return envelopedError(400, 'NetcfgSubnetRangeOutsideVnet',
       'The subnet address prefix is outside the virtual network address space.');
@@ -1484,11 +1510,19 @@ function validateSubnetRange(prefixes, spaces) {
 
 // Compare half-open intervals so adjacent subnets can share a boundary.
 function subnetOverlap(subnets) {
+  const ipv6 = new Set();
   const blocks = [];
   for (const { properties } of subnets) {
     const prefixes = properties?.addressPrefix ? [properties.addressPrefix] : properties?.addressPrefixes;
     if (!Array.isArray(prefixes)) continue;
     for (const prefix of prefixes) {
+      if (isIpv6Cidr(prefix)) {
+        // All IPv6 subnets are aligned /64 blocks.
+        const start = ipv6Number(prefix.split('/')[0]) >> 64n;
+        if (ipv6.has(start)) return envelopedError(400, 'NetcfgSubnetRangesOverlap', 'Subnet ranges in a virtual network must not overlap.');
+        ipv6.add(start);
+        continue;
+      }
       if (!isIpv4Cidr(prefix)) continue;
       const [ip, width] = String(prefix).split('/');
       const start = ip.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
@@ -1512,9 +1546,10 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
         `Address prefix and ipam pool reference are both empty/null in request payload of resource ${resourcePath(providerRoute, 'virtualNetworks')}. Please provide either address prefix or ipam pool reference.`,
       );
     }
-    if (addressPrefixes.some(prefix => !isIpv4Cidr(prefix))) {
-      return invalidPrefix(addressPrefixes.find(prefix => !isIpv4Cidr(prefix)), resourcePath(providerRoute, 'virtualNetworks'));
+    if (addressPrefixes.some(invalidCidr)) {
+      return invalidPrefix(addressPrefixes.find(invalidCidr), resourcePath(providerRoute, 'virtualNetworks'));
     }
+    if (!addressPrefixes.some(isIpv4Cidr)) return ipv4Required();
     const subnets = body.properties?.subnets ?? [];
     if (!Array.isArray(subnets)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
     for (const subnet of subnets) {
@@ -1532,10 +1567,10 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
           `Address prefix and ipam pool reference are both empty/null in request payload of resource ${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}. Please provide either address prefix or ipam pool reference.`,
         );
       }
-      if (subnetPrefixes.some(prefix => !isIpv4Cidr(prefix))) {
-        return invalidPrefix(subnetPrefixes.find(prefix => !isIpv4Cidr(prefix)), `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`);
+      if (subnetPrefixes.some(invalidCidr)) {
+        return invalidPrefix(subnetPrefixes.find(invalidCidr), `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`);
       }
-      const outside = validateSubnetRange(subnetPrefixes, addressPrefixes);
+      const outside = validateSubnetRange(subnetPrefixes, addressPrefixes, subnet.properties?.addressPrefix);
       if (outside) return outside;
     }
     return subnetOverlap(subnets);
@@ -1549,17 +1584,11 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
     if (prefixes.length === 0) {
       return envelopedError(400, 'NoAddressPrefixOrPoolProvided', 'Provide a subnet address prefix or an IP address pool.');
     }
-    if (Array.isArray(parentSpaces) && parentSpaces.length && parentSpaces.every(isIpv4Cidr)
-      && prefixes.some(prefix => {
-        const [ip, width, ...extra] = String(prefix).split('/');
-        return !extra.length && isIP(ip) === 6 && /^\d{1,3}$/.test(width) && Number(width) <= 128;
-      })) {
-      return envelopedError(400, 'NetcfgSubnetRangeOutsideVnet', 'The subnet address prefix is outside the virtual network address space.');
+    if (prefixes.some(invalidCidr)) {
+      return envelopedError(400, 'InvalidAddressPrefixFormat', prefixes.some(value => String(value).includes(':'))
+        ? 'Subnet address prefixes must be valid CIDR blocks.' : 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
     }
-    if (prefixes.some(prefix => !isIpv4Cidr(prefix))) {
-      return envelopedError(400, 'InvalidAddressPrefixFormat', 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
-    }
-    return validateSubnetRange(prefixes, parentSpaces) ?? subnetOverlap([body, ...(siblings ?? [])]);
+    return validateSubnetRange(prefixes, parentSpaces, body.properties?.addressPrefix) ?? subnetOverlap([body, ...(siblings ?? [])]);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings') {
@@ -1991,7 +2020,7 @@ function validatePublicIpPayload(resourceType, body, providerRoute) {
   return null;
 }
 
-function validateLoadBalancerPayload(resourceType, body) {
+function validateLoadBalancerPayload(resourceType, body, route) {
   if (resourceType !== 'Microsoft.Network/loadBalancers') return null;
 
   const skuName = body.sku?.name;
@@ -2025,8 +2054,23 @@ function validateLoadBalancerPayload(resourceType, body) {
   }
 
   const rules = arrayProp(body, 'loadBalancingRules');
-  if (rules.some(item => !['Tcp', 'Udp', 'All'].includes(item.properties?.protocol) || !isPort(item.properties?.frontendPort) || !isPort(item.properties?.backendPort) || !refId(item.properties?.frontendIPConfiguration) || !refId(item.properties?.backendAddressPool) || !refId(item.properties?.probe))) {
-    return envelopedError(400, 'LoadBalancerRuleInvalid', 'Load Balancer rules require protocol, frontend/backend ports, frontend IP, backend pool, and probe references.');
+  const ruleNames = rules.map(rule => rule?.name).filter(name => name && typeof name === 'string').map(name => name.toLowerCase());
+  if (new Set(ruleNames).size !== ruleNames.length) {
+    return envelopedError(400, 'InvalidRequestFormat', 'Load balancing rules require distinct names.');
+  }
+
+  return validateBalancerRules(rules, probes, resourcePath(route, resourceType));
+}
+
+export function validateBalancerRules(rules, probes, id) {
+  const probeIds = new Set();
+  for (const { name } of probes ?? []) if (typeof name === 'string' && name) probeIds.add((id + '/probes/' + name).toLowerCase());
+  const validProbe = probe => probe == null || (refId(probe) && probeIds.has(probe.id.toLowerCase()));
+  const hasPool = rule => refId(rule.backendAddressPool)
+    || (Array.isArray(rule.backendAddressPools) && rule.backendAddressPools.length > 0 && rule.backendAddressPools.every(refId));
+  if (rules.some(({ properties: rule }) => !['Tcp', 'Udp', 'All'].includes(rule?.protocol) || !isPort(rule.frontendPort)
+    || !isPort(rule.backendPort) || !refId(rule.frontendIPConfiguration) || !hasPool(rule) || !validProbe(rule.probe))) {
+    return envelopedError(400, 'LoadBalancerRuleInvalid', 'Load Balancer rules require protocol, frontend/backend ports, frontend IP and backend pool references. A specified probe must exist.');
   }
 
   return null;
@@ -2189,12 +2233,20 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
     }
   }
 
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'sqlDatabases');
+  const databaseOrTable = resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases' || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables';
+  if (databaseOrTable) {
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (body.properties?.resource?.id !== name) {
-      return envelopedError(400, 'BadRequest', 'Cosmos DB SQL database properties.resource.id must match the resource name.');
+      return envelopedError(400, 'BadRequest', `Cosmos DB ${resourceType.endsWith('/tables') ? 'table' : 'SQL database'} properties.resource.id must match the resource name.`);
     }
-    const throughput = body.properties?.options?.throughput;
+  }
+  const setting = resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings';
+  if (setting || databaseOrTable) {
+    const { throughput, autoscaleSettings } = (setting ? body.properties?.resource : body.properties?.options) ?? {};
+    if (setting && throughput === undefined && autoscaleSettings?.maxThroughput == null) return envelopedError(400, 'BadRequest', 'Throughput is required.');
+    if (setting && autoscaleSettings !== undefined && !(Number.isInteger(autoscaleSettings?.maxThroughput) && autoscaleSettings.maxThroughput > 0)) {
+      return envelopedError(400, 'BadRequest', 'Cosmos DB maxThroughput must be a positive integer.');
+    }
     if (throughput !== undefined && (!Number.isInteger(throughput) || throughput < 400)) {
       return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer of at least 400 RU/s for this local parity surface.');
     }
@@ -3138,7 +3190,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const applicationGatewayPayloadValidation = validateApplicationGatewayPayload(resourceType, body);
   if (applicationGatewayPayloadValidation) return applicationGatewayPayloadValidation;
 
-  const loadBalancerPayloadValidation = validateLoadBalancerPayload(resourceType, body);
+  const loadBalancerPayloadValidation = validateLoadBalancerPayload(resourceType, body, providerRoute);
   if (loadBalancerPayloadValidation) return loadBalancerPayloadValidation;
 
   const postgresqlPayloadValidation = validatePostgresqlPayload(resourceType, body, providerRoute, postgres, missingStorage);

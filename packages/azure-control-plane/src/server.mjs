@@ -771,7 +771,9 @@ export function createArmRequestHandler({
     }
     const capability = capabilityForResourceType(resourceType);
     // A child type is stored only when it is registered or listed; a known parent does not vouch for an unknown child.
-    if (capability && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
+    const tableType = 'Microsoft.DocumentDB/databaseAccounts/tables';
+    const tableThroughput = resourceType === tableType + '/throughputSettings' && /\/default$/i.test(providerRoute.typePath);
+    if (capability && !tableThroughput && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
       return { status: 501, body: { error: { code: 'GlobalStackResourceTypeNotEmulated',
         message: `GlobalStack does not emulate Azure resource type ${resourceType}.` } } };
     }
@@ -987,6 +989,14 @@ export function createArmRequestHandler({
       const error = validateSearchServiceName(providerRoute.typePath.split('/').at(-1));
       if (error) return { status: 400, body: { error } };
     }
+    if (/^Microsoft\.DocumentDB\/databaseAccounts\/(tables(\/throughputSettings)?|sqlDatabases(\/containers)?)$/.test(resourceType)) {
+      // The Azure CLI sends the throughput as a string.
+      const field = resourceType.endsWith('/throughputSettings') ? 'resource' : 'options';
+      const { throughput } = body?.properties?.[field] ?? {};
+      if (typeof throughput === 'string' && /^\d+$/.test(throughput)) {
+        body = { ...body, properties: { ...body.properties, [field]: { ...body.properties[field], throughput: Number(throughput) } } };
+      }
+    }
     const validationBeforeParent = validationBeforeParentTypes.has(resourceType) && body.properties !== null
       ? capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute, referencesExistingServerFarm })
       : null;
@@ -1027,8 +1037,28 @@ export function createArmRequestHandler({
       'Microsoft.OperationalInsights/workspaces/savedSearches',
     ].includes(resourceType);
     const requiredParent = !putMissingParent || !parent ? null
+      : resourceType === tableType ? store.resources.get(operationId({ kind: 'resource', providerRoute: parent }).toLowerCase())
       : existenceOnly ? store.hasResource(parent) : store.getResource(parent);
     if (putMissingParent && !requiredParent) return putMissingParent;
+    const enablesTables = capabilities => Array.isArray(capabilities)
+      && capabilities.some(item => typeof item?.name === 'string' && item.name.toLowerCase() === 'enabletable');
+    const table = tableThroughput && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 11).join('/'));
+    if (tableThroughput && !table) return envelopedError(404, 'ResourceNotFound', 'The table was not found.');
+    const tableAccount = resourceType === tableType ? requiredParent
+      : tableThroughput && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 9).join('/'));
+    if (tableAccount && !enablesTables(tableAccount.properties.capabilities)) {
+      const message = 'Local Cosmos DB tables require an account with EnableTable.';
+      return envelopedError(501, 'GlobalStackResourceTypeNotEmulated', message, [{ code: 'ExplicitGap', message }]);
+    }
+    const sent = tableThroughput && body?.properties?.resource;
+    if (sent?.autoscaleSettings && sent.throughput != null) {
+      // A setting that was read back carries the throughput derived from autoscale.
+      if (!Number.isInteger(sent.throughput)
+        || sent.throughput !== cosmosThroughputResponse({ store, method: 'GET', pathname: resourceId })?.body?.properties?.resource?.throughput) {
+        return envelopedError(400, 'BadRequest', 'Specify either throughput or autoscaleSettings.');
+      }
+      body = { ...body, properties: { ...body.properties, resource: { autoscaleSettings: sent.autoscaleSettings } } };
+    }
     if (resourceType === 'Microsoft.Sql/servers/virtualNetworkRules') {
       if (!validVirtualNetworkRule(body)) return envelopedError(400, 'BadRequest', 'Invalid virtual network rule properties.');
       const { virtualNetworkSubnetId: id, ignoreMissingVnetServiceEndpoint: ignore = false } = body.properties;
@@ -1240,6 +1270,14 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (tableThroughput) {
+      const { throughput: old, autoscaleSettings: oldScale, ...options } = table.properties.options ?? {};
+      const { throughput, autoscaleSettings } = body.properties.resource;
+      store.change(table, { properties: { ...table.properties, options: { ...options, ...(autoscaleSettings ? { autoscaleSettings } : { throughput }) } } });
+      const result = cosmosThroughputResponse({ store, method: 'GET', pathname: resourceId });
+      policyAfterWrite(result.body);
+      return result;
+    }
     if (serverFarm && isWebAppKind(body.kind) && body.properties.reserved === undefined) {
       body = { ...body, properties: { ...body.properties, reserved: planIsLinux(serverFarm) } };
     }
@@ -1482,6 +1520,7 @@ export function createArmRequestHandler({
       'microsoft.servicebus/namespaces/queues/authorizationrules',
       'microsoft.servicebus/namespaces/topics/authorizationrules',
       // These writes complete immediately.
+      'microsoft.documentdb/databaseaccounts/tables',
       'microsoft.documentdb/databaseaccounts/sqldatabases',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers',
       'microsoft.documentdb/databaseaccounts/sqldatabases/containers/storedprocedures',
@@ -1550,8 +1589,22 @@ export function createArmRequestHandler({
     } catch (error) { return refusalAnswer(error); } finally { release?.(); }
   }
 
+  // The namespaces and resource types that a deployment wrote.
+  function deploymentProviders(operations) {
+    const types = new Set(operations.filter(({ properties }) => properties.provisioningOperation === 'Create' && properties.provisioningState === 'Succeeded')
+      .map(({ properties }) => properties.targetResource.resourceType));
+    const found = new Map();
+    for (const type of types) {
+      const [namespace, ...rest] = type.split('/');
+      if (!found.has(namespace)) found.set(namespace, []);
+      found.get(namespace).push({ resourceType: rest.join('/') });
+    }
+    return [...found].map(([namespace, resourceTypes]) => ({ namespace, resourceTypes }));
+  }
+
   // A deployment that a recovery starts while another one writes shares the limits of that one.
   function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }, outermost, releaseRecordRoom) {
+    const originalTemplate = JSON.stringify(body.properties?.template);
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
       ? recoveryTarget(store, { subscriptionId, resourceGroupName, deploymentName: body.name ?? 'deployment' }, body.properties) : null;
@@ -1628,7 +1681,7 @@ export function createArmRequestHandler({
     const existingDeployment = store.getDeployment({ subscriptionId, resourceGroupName, deploymentName });
     function recordStep(step, operationStartedAt) {
       steps.push(step);
-      const route = providerRouteFromResourceId(step.id);
+      const provided = step.id.includes('/providers/');
       // Extension resources use their final provider namespace, not the parent resource type.
       const parts = step.id.split('/providers/').at(-1).split('/');
       const operationId = randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase();
@@ -1638,13 +1691,17 @@ export function createArmRequestHandler({
         statusCode: (STATUS_CODES[step.status] ?? String(step.status)).replaceAll(' ', ''),
         statusMessage: step.error ? { status: 'Failed', error: step.error } : null,
         targetResource: { id: step.id,
-          resourceType: route ? `${parts[0]}/${parts.slice(1).filter((_, i) => i % 2 === 0).join('/')}` : 'Microsoft.Resources/resourceGroups',
-          resourceName: route ? parts.slice(1).filter((_, i) => i % 2 === 1).join('/') : step.id.split('/').at(-1),
+          resourceType: provided ? `${parts[0]}/${parts.slice(1).filter((_, i) => i % 2 === 0).join('/')}` : 'Microsoft.Resources/resourceGroups',
+          resourceName: provided ? parts.slice(1).filter((_, i) => i % 2 === 1).join('/') : step.id.split('/').at(-1),
         },
       } });
     }
     function saveDeployment(outcome) {
       releaseRecordRoom?.();
+      try { return store.atomic(() => saveWithSteps(outcome, originalTemplate)); } catch (error) {
+        if (!(error instanceof StoreRefusal)) throw error;
+      }
+      // The outcome matters more than a template that does not fit.
       try { return store.atomic(() => saveWithSteps(outcome)); } catch (error) {
         if (!(error instanceof StoreRefusal)) throw error;
         store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
@@ -1653,15 +1710,18 @@ export function createArmRequestHandler({
         throw error;
       }
     }
-    function saveWithSteps({ error, outputs, onErrorDeployment } = {}) {
+    function saveWithSteps({ error, outputs, onErrorDeployment } = {}, templateJson) {
+      // The operations of the deployment that this one replaces do not count.
+      store.putDeploymentOperations({ subscriptionId, resourceGroupName, deploymentName, operations: [] });
       const saved = store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
-        id: deploymentId, name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
+        ...(templateJson ? { templateJson } : {}), id: deploymentId, name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
         ...(body.tags ? { tags: body.tags } : {}),
         properties: { provisioningState: error ? 'Failed' : 'Succeeded', mode: body.properties?.mode ?? 'Incremental',
           parameters: responseParameters,
           timestamp: new Date().toISOString(), duration: `PT${(Date.now() - startedAt) / 1000}S`,
           ...(error ? { error } : { outputs }),
           ...(onErrorDeployment ? { onErrorDeployment } : {}),
+          providers: deploymentProviders(operationRecords),
           outputResources: [...new Set(steps.filter(step => !step.error && step.id).map(step => step.id))].map(id => ({ id })),
           globalstackDeploymentSteps: steps,
         },
@@ -2333,7 +2393,7 @@ export function createArmRequestHandler({
       if (method === 'GET' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
         && lowered[3] === 'microsoft.resources' && lowered[4] === 'deployments') {
         const prefix = `/subscriptions/${rawSegments[1]}/providers/microsoft.resources/deployments/`.toLowerCase();
-        return sendJson(res, 200, { value: [...store.deployments.entries()].filter(([key]) => key.startsWith(prefix)).map(([, deployment]) => structuredClone(deployment)) });
+        return sendJson(res, 200, { value: queue.list(prefix) });
       }
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
@@ -2399,6 +2459,20 @@ export function createArmRequestHandler({
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
       const operationOffset = subscriptionDeploymentRoute ? 6 : 8;
       const active = resourceGroupDeploymentRoute && queue.current(resourceGroupDeploymentRoute);
+      if (operationRoute && method === 'POST' && rawSegments.length === operationOffset + 1 && lowered[operationOffset] === 'exporttemplate') {
+        const { subscriptionId, resourceGroupName, deploymentName } = operationRoute;
+        if (resourceGroupName && !store.getResourceGroup(subscriptionId, resourceGroupName)) {
+          return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${resourceGroupName}' could not be found.`);
+        }
+        const template = !active && store.getDeploymentTemplate(operationRoute);
+        if (!template) {
+          if (!active && !store.getDeployment(operationRoute)) return sendError(res, 404, 'DeploymentNotFound', `Deployment '${deploymentName}' could not be found.`);
+          return sendError(res, 404, 'DeploymentTemplateNotFound', 'No template was saved for this deployment.');
+        }
+        // Template fields must survive resource response filtering.
+        setResponseReplacer(res, (key, value) => value);
+        return sendJson(res, 200, { template });
+      }
       if (active && rawSegments.length === 8) {
         if (method === 'GET') return sendJson(res, 200, active.record);
         if (method === 'DELETE') return sendError(res, 409, 'DeploymentActive', 'Cannot delete a queued deployment.');
@@ -3849,7 +3923,7 @@ export function createArmRequestHandler({
 
         const eventHubsKeys = eventHubsListKeysResponse({ store, method, pathname });
         if (eventHubsKeys) return sendJson(res, eventHubsKeys.status, eventHubsKeys.body);
-        if (/^Microsoft\.DocumentDB\/databaseAccounts\/sqlDatabases\/containers\/(storedProcedures|userDefinedFunctions|triggers)$/.test(resourceType)
+        if (/^Microsoft\.DocumentDB\/databaseAccounts\/(tables|sqlDatabases\/containers\/(storedProcedures|userDefinedFunctions|triggers))$/.test(resourceType)
             && isCollectionRoute(providerRoute) && ['DELETE', 'PUT', 'PATCH'].includes(method)) {
           return sendError(res, 405, 'MethodNotAllowed', 'Only GET is supported on the collection.');
         }
@@ -3859,6 +3933,7 @@ export function createArmRequestHandler({
         if (
           providerRoute.providerNamespace === 'Microsoft.DocumentDB'
           && resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/')
+          && !(method === 'PUT' && resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings')
           && ![
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
@@ -4388,7 +4463,7 @@ export function createArmRequestHandler({
           if (resourceType === 'Microsoft.EventGrid/topics') return sendJson(res, 202);
           if (resourceType === 'Microsoft.ContainerService/managedClusters' || postgresTypes.has(resourceType)) return sendJson(res, 202);
           // The emulator completes these deletes immediately.
-          if (/^Microsoft\.DocumentDB\/databaseAccounts(\/sqlDatabases(\/containers(\/(storedProcedures|userDefinedFunctions|triggers))?)?)?$/i.test(resourceType)) return sendJson(res, 204);
+          if (/^Microsoft\.DocumentDB\/databaseAccounts(\/tables|\/sqlDatabases(\/containers(\/(storedProcedures|userDefinedFunctions|triggers))?)?)?$/i.test(resourceType)) return sendJson(res, 204);
           // A completed delete has no body on Azure.
           return sendJson(res, 200);
         }

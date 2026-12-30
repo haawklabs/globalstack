@@ -199,6 +199,30 @@ test('the log names nothing for a write that was taken back, and what the steps 
   assert.deepEqual([status, [...written].sort(), removed], [413, [deploymentPath('partly'), account('fits')].sort(), []]);
 });
 
+test('a deployment whose template does not fit keeps its output and operations', async t => {
+  const { arm, ok } = await emulator(t, { GLOBALSTACK_STORED_RECORD_BYTES: String(64 * kib) });
+  const id = deploymentPath('large');
+  const body = deployment({ type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name: 'nsg', location: 'eastus', properties: {} });
+  const value = 'x'.repeat(30_000);
+  body.properties.template.outputs = { note: { type: 'string', value } };
+  const result = await arm('PUT', id, groups, body);
+  assert.equal(result.status, 201);
+  assert.equal(result.json.properties.provisioningState, 'Succeeded');
+  assert.equal((await ok('GET', id, groups)).json.properties.outputs.note.value, value);
+  assert.deepEqual((await ok('GET', id + '/operations', groups)).json.value.map(op => op.properties.provisioningState), ['Succeeded', 'Succeeded']);
+  assert.equal((await arm('POST', id + '/exportTemplate', groups)).status, 404);
+});
+
+test('the template of a replacement fits once the old operations are gone', async t => {
+  const { ok } = await emulator(t, { GLOBALSTACK_STORED_RECORD_BYTES: '75000' });
+  const id = deploymentPath('again');
+  const group = name => ({ type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name, location: 'eastus', properties: {} });
+  await ok('PUT', id, groups, deployment(group('a'), group('b'), group('c')));
+  const template = { resources: [], metadata: { description: 'x'.repeat(22_000) } };
+  await ok('PUT', id, groups, { properties: { template } });
+  assert.deepEqual((await ok('POST', id + '/exportTemplate', groups)).json, { template });
+});
+
 test('a deployment that does not fit fails at its step and leaves a record', async t => {
   const { arm, ok, grader } = await emulator(t, { GLOBALSTACK_STORED_RECORD_BYTES: String(64 * kib) });
   const failed = await arm('PUT', deploymentPath('large'), groups, deployment(accountResource('fits', kib), accountResource('large', 70 * kib)));
@@ -209,6 +233,7 @@ test('a deployment that does not fit fails at its step and leaves a record', asy
   const record = (await ok('GET', deploymentPath('large'), groups)).json;
   assert.equal(record.properties.provisioningState, 'Failed');
   assert.deepEqual((await ok('GET', `${deploymentPath('large')}/operations`, groups)).json.value.map(({ properties }) => properties.provisioningState), ['Succeeded', 'Failed']);
+  assert.equal((await arm('POST', deploymentPath('large') + '/exportTemplate', groups)).status, 404);
   assert.equal((await grader('/activity')).json.entries.find(entry => entry.status === 413).limit, 'storedRecords');
 
   // The steps fit, and the record with its outputs does not.

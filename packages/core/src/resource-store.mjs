@@ -45,6 +45,10 @@ function canonicalPlanSku(sku) {
   return known ? { ...sku, name, tier: known[1], size: name, family: known[2] } : sku;
 }
 
+export function publicDeployment({ templateJson, ...record }) {
+  return deepClone(record);
+}
+
 function normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName) {
   const scope = resourceGroupName
     ? `${normalizeResourceGroupId(subscriptionId, resourceGroupName)}/providers`
@@ -606,8 +610,8 @@ export const balancerCollections = ['frontendIPConfigurations', 'backendAddressP
 export function loadBalancerEntry(parentId, collection, entry) {
   if (typeof entry?.name !== 'string' || !entry.name) return entry;
   const id = parentId + '/' + collection + '/' + entry.name;
-  if (collection !== 'backendAddressPools') return { ...entry, id };
-  return { ...entry, id, type: 'Microsoft.Network/loadBalancers/backendAddressPools',
+  if (collection !== 'backendAddressPools' && collection !== 'loadBalancingRules') return { ...entry, id };
+  return { ...entry, id, type: 'Microsoft.Network/loadBalancers/' + collection,
     properties: { ...entry.properties, provisioningState: 'Succeeded' } };
 }
 
@@ -793,13 +797,19 @@ export class ResourceStore {
     };
     this.deployments.set(id.toLowerCase(), deployment);
     this.deploymentEvidence?.delete(id.toLowerCase());
-    return deepClone(deployment);
+    return publicDeployment(deployment);
   }
 
   getDeployment({ subscriptionId, resourceGroupName = null, deploymentName }) {
     const id = normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName);
     const deployment = this.deployments.get(id.toLowerCase());
-    return deployment ? deepClone(deployment) : null;
+    return deployment ? publicDeployment(deployment) : null;
+  }
+
+  getDeploymentTemplate({ subscriptionId, resourceGroupName, deploymentName }) {
+    const id = normalizeDeploymentId(subscriptionId, resourceGroupName, deploymentName);
+    const json = this.deployments.get(id.toLowerCase())?.templateJson;
+    return json && JSON.parse(json);
   }
 
   putDeploymentOperations({ subscriptionId, resourceGroupName = null, deploymentName, operations }) {

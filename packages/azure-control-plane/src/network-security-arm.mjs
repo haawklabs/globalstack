@@ -1,3 +1,4 @@
+import { validateBalancerRules } from './provider-validation.mjs';
 import { validateHeaderValue } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { isIPv4 } from 'node:net';
@@ -31,7 +32,8 @@ const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|s
   (_, key, value) => `/${key}/${value.toUpperCase()}`);
 
 const balancerType = 'Microsoft.Network/loadBalancers';
-const poolType = balancerType + '/backendAddressPools';
+const balancerChildren = ['backendAddressPools', 'loadBalancingRules'];
+const balancerChild = part => balancerChildren.find(key => lower(key) === lower(part));
 const nsgType = 'Microsoft.Network/networkSecurityGroups';
 const prefixType = 'Microsoft.Network/publicIPPrefixes';
 const tableType = 'Microsoft.Network/routeTables';
@@ -680,22 +682,28 @@ export function createNetworkSecurityPlane({ store }) {
     }
   }
 
-  function putPool(route, parent, name, body) {
+  function putBalancerChild(route, parent, collection, name, body) {
     const top = stored(resourceId(route, 'loadBalancers/' + parent));
     if (!top) return resourceNotFound(balancerType, parent, route.resourceGroupName);
+    const rule = collection === 'loadBalancingRules';
     if (!plain(body) || !namePattern.test(name) || body.properties !== undefined && !plain(body.properties)) {
-      return fail(400, 'InvalidRequestFormat', 'Invalid backend pool.');
+      return fail(400, 'InvalidRequestFormat', rule ? 'Invalid load balancing rule.' : 'Invalid backend pool.');
     }
     if (body.name !== undefined && (typeof body.name !== 'string' || lower(body.name) !== lower(name))) {
-      return armError(400, 'MismatchingResourceName', 'The pool name must match the request path.');
+      return armError(400, 'MismatchingResourceName', 'The ' + (rule ? 'rule' : 'pool') + ' name must match the request path.');
     }
-    const pools = (top.properties.backendAddressPools ?? []).slice();
-    const index = pools.findIndex(pool => lower(pool?.name) === lower(name));
-    const current = loadBalancerEntry(top.id, 'backendAddressPools', pools[index]);
-    const pool = loadBalancerEntry(top.id, 'backendAddressPools', { ...body, name: current?.name ?? name });
+    if (rule) {
+      const error = validateBalancerRules([body], top.properties.probes, top.id)
+        ?? validatePools(undefined, { loadBalancingRules: [body] });
+      if (error) return error;
+    }
+    const pools = (top.properties[collection] ?? []).slice();
+    const index = pools.findIndex(pool => typeof pool?.name === 'string' && lower(pool.name) === lower(name));
+    const current = loadBalancerEntry(top.id, collection, pools[index]);
+    const pool = loadBalancerEntry(top.id, collection, { ...body, name: current?.name ?? name });
     const changed = !isDeepStrictEqual(current, pool);
     pools[index < 0 ? pools.length : index] = pool;
-    store.change(top, { properties: { ...top.properties, backendAddressPools: pools } });
+    store.change(top, { properties: { ...top.properties, [collection]: pools } });
     const view = clone(pool);
     if (changed) view.properties.provisioningState = 'Updating';
     return { status: index < 0 ? 201 : 200, operation: true, retryAfter: changed, body: view };
@@ -703,7 +711,7 @@ export function createNetworkSecurityPlane({ store }) {
 
   function owns(resourceType) {
     const type = lower(resourceType);
-    return type === lower(poolType) || types.some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
+    return balancerChildren.some(key => type === lower(balancerType + '/' + key)) || types.some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
   }
   const unsupported = route => gap(`The route ${route.typePath} is unsupported.`);
 
@@ -712,7 +720,7 @@ export function createNetworkSecurityPlane({ store }) {
     const parts = providerRoute.typePath.split('/');
     const kind = parts.filter((_, index) => index % 2 === 0).map(lower).join('/');
     if (['routetables', 'applicationsecuritygroups', 'serviceendpointpolicies'].includes(lower(parts[0]))) return putNetwork(route, body);
-    if (kind === 'loadbalancers/backendaddresspools' && parts.length === 4) return putPool(route, parts[1], parts[3], body);
+    if (lower(parts[0]) === 'loadbalancers' && parts.length === 4) return putBalancerChild(route, parts[1], balancerChild(parts[2]), parts[3], body);
     if (kind === 'networksecuritygroups' && parts.length === 2) return putGroup(route, parts[1], body);
     if (kind === 'networksecuritygroups/securityrules' && parts.length === 4) return putRule(route, parts[1], parts[3], body);
     if (kind === 'publicipprefixes' && parts.length === 2) return putPrefix(route, parts[1], body);
@@ -817,15 +825,17 @@ export function createNetworkSecurityPlane({ store }) {
     if (kind === 'loadbalancers') {
       const name = parts[3];
       if (!top) return send(resourceNotFound(balancerType, parts[1], group));
-      const backendAddressPools = top.properties.backendAddressPools ?? [];
-      if (!name) return sendJson(res, 200, { value: backendAddressPools });
-      const pool = backendAddressPools.find(entry => lower(entry?.name) === lower(name));
-      if (method === 'GET') return pool ? sendJson(res, 200, pool) : send(resourceNotFound(poolType, name, group));
+      const collection = balancerChild(parts[2]);
+      const entries = top.properties[collection] ?? [];
+      if (!name) return sendJson(res, 200, { value: entries });
+      const pool = entries.find(entry => typeof entry?.name === 'string' && lower(entry.name) === lower(name));
+      if (method === 'GET') return pool ? sendJson(res, 200, pool) : send(resourceNotFound(balancerType + '/' + collection, name, group));
       if (!pool) { res.writeHead(204); return res.end(); }
-      const properties = { ...top.properties, backendAddressPools: backendAddressPools.filter(entry => entry !== pool) };
+      const properties = { ...top.properties, [collection]: entries.filter(entry => entry !== pool) };
       const error = validatePools(top, { properties });
       if (error) return send(error);
       store.change(top, { properties });
+      if (collection === 'loadBalancingRules') onDelete?.({ providerRoute, resourceType: balancerType + '/' + collection, resource: pool });
       res.writeHead(202, { ...operationHeaders(req, providerRoute, location, apiVersion, { result: true }), 'content-length': 0 });
       return res.end();
     }
