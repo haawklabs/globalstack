@@ -9,8 +9,8 @@ No call in this file is considered Azure-correct until the exact request shape, 
 - Capabilities: 31
 - Tier 1 capabilities: 15
 - Tier 2 capabilities: 16
-- Candidate calls: 420
-- Create/update calls with parameter variance cases: 105
+- Candidate calls: 424
+- Create/update calls with parameter variance cases: 106
 
 ## Validation Policy
 
@@ -116,6 +116,10 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts | Get | GET | 2024-05-15 | 0 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts | ListByResourceGroup | GET | 2024-05-15 | 0 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts | Delete | DELETE | 2024-05-15 | 0 |
+| cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts/tables | CreateOrUpdate | PUT | 2024-05-15 | 9 |
+| cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts/tables | Get | GET | 2024-05-15 | 0 |
+| cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts/tables | ListByResourceGroup | GET | 2024-05-15 | 0 |
+| cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts/tables | Delete | DELETE | 2024-05-15 | 0 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts/sqlDatabases | CreateOrUpdate | PUT | 2024-05-15 | 9 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts/sqlDatabases | Get | GET | 2024-05-15 | 0 |
 | cosmos-nosql-table | DynamoDB | Microsoft.DocumentDB/databaseAccounts/sqlDatabases | ListByResourceGroup | GET | 2024-05-15 | 0 |

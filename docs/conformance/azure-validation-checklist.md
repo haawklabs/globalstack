@@ -12,8 +12,8 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ## Progress
 
-- Candidate calls: 420
-- Candidate create/update calls: 105
+- Candidate calls: 424
+- Candidate create/update calls: 106
 - Real Azure fixtures with verified cleanup: 890
 
 ## Tier 1
@@ -481,6 +481,30 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### cosmos-nosql-table / Microsoft.DocumentDB/databaseAccounts / Delete
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
+
+### cosmos-nosql-table / Microsoft.DocumentDB/databaseAccounts/tables / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+- [ ] `mismatched-resource-id`: pending
+- [ ] `invalid-throughput`: pending
+
+### cosmos-nosql-table / Microsoft.DocumentDB/databaseAccounts/tables / Get
+
+- [ ] `not-found`: pending
+
+### cosmos-nosql-table / Microsoft.DocumentDB/databaseAccounts/tables / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### cosmos-nosql-table / Microsoft.DocumentDB/databaseAccounts/tables / Delete
+
+- [ ] `not-found`: pending
 
 ### cosmos-nosql-table / Microsoft.DocumentDB/databaseAccounts/sqlDatabases / CreateOrUpdate
 

@@ -242,7 +242,13 @@ function deploymentBody({ accountName, databaseName, containerName, storageName,
             name: accountName,
             location: 'eastus',
             kind: 'GlobalDocumentDB',
-            properties: accountBody().properties,
+            properties: { ...accountBody().properties, capabilities: [{ name: 'EnableTable' }] },
+          },
+          {
+            type: 'Microsoft.DocumentDB/databaseAccounts/tables', apiVersion: '2024-05-15',
+            copy: { name: 'tables', count: 2 },
+            name: `[concat('${accountName}/orders', copyIndex())]`,
+            properties: { resource: { id: "[concat('orders', copyIndex())]" }, options: { throughput: 400 } },
           },
           {
             type: 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
@@ -905,6 +911,11 @@ async function runControlPlaneMatrix() {
       assert.equal(result.status, 201);
       assert.equal(result.body.properties.provisioningState, 'Succeeded');
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/databaseAccounts/${deploymentAccount}`)));
+      for (const id of ['orders0', 'orders1']) {
+        assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.endsWith(`/databaseAccounts/${deploymentAccount}/tables/${id}`)));
+        const setting = await httpJson(armPort, 'GET', `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.DocumentDB/databaseAccounts/${deploymentAccount}/tables/${id}/throughputSettings/default?api-version=2024-05-15`);
+        assert.equal(setting.body.properties.resource.throughput, 400);
+      }
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/sqlDatabases/${deploymentDatabase}`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.endsWith(`/containers/${deploymentContainer}`)));
       for (const child of ['storedProcedures', 'userDefinedFunctions', 'triggers']) {

@@ -380,13 +380,14 @@ function validateCosmosName(resourceType, providerRoute) {
     }
   }
 
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'sqlDatabases');
+  const databaseOrTable = resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases' || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables';
+  if (databaseOrTable) {
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (!/^[A-Za-z0-9_-]{1,255}$/.test(name)) {
       return invalidCosmosName(
         resourceType,
         name,
-        'SQL database names must be 1 through 255 characters and use alphanumerics, underscore, or hyphen for this local parity surface.',
+        `${resourceType.endsWith('/tables') ? 'Table' : 'SQL database'} names must be 1 through 255 characters and use alphanumerics, underscore, or hyphen for this local parity surface.`,
       );
     }
   }
@@ -2156,12 +2157,20 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
     }
   }
 
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'sqlDatabases');
+  const databaseOrTable = resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases' || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables';
+  if (databaseOrTable) {
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (body.properties?.resource?.id !== name) {
-      return envelopedError(400, 'BadRequest', 'Cosmos DB SQL database properties.resource.id must match the resource name.');
+      return envelopedError(400, 'BadRequest', `Cosmos DB ${resourceType.endsWith('/tables') ? 'table' : 'SQL database'} properties.resource.id must match the resource name.`);
     }
-    const throughput = body.properties?.options?.throughput;
+  }
+  const setting = resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings';
+  if (setting || databaseOrTable) {
+    const { throughput, autoscaleSettings } = (setting ? body.properties?.resource : body.properties?.options) ?? {};
+    if (setting && throughput === undefined && autoscaleSettings?.maxThroughput == null) return envelopedError(400, 'BadRequest', 'Throughput is required.');
+    if (setting && autoscaleSettings !== undefined && !(Number.isInteger(autoscaleSettings?.maxThroughput) && autoscaleSettings.maxThroughput > 0)) {
+      return envelopedError(400, 'BadRequest', 'Cosmos DB maxThroughput must be a positive integer.');
+    }
     if (throughput !== undefined && (!Number.isInteger(throughput) || throughput < 400)) {
       return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer of at least 400 RU/s for this local parity surface.');
     }

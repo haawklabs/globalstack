@@ -553,12 +553,13 @@ async function seedParents(requestFn, call, variance, replacements) {
     return;
   }
 
-  if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
+  if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
     const accountPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/${replacements.databaseAccountsName}?api-version=2024-05-15`;
     await requestFn('PUT', accountPath, {
       location,
       kind: 'GlobalDocumentDB',
       properties: {
+        ...(call.resourceType.endsWith('/tables') ? { capabilities: [{ name: 'EnableTable' }] } : {}),
         databaseAccountOfferType: 'Standard',
         locations: [{ locationName: location, failoverPriority: 0, isZoneRedundant: false }],
         consistencyPolicy: { defaultConsistencyLevel: 'Session' },
@@ -763,7 +764,9 @@ async function runAzureCase(call, variance) {
   const replacements = valuesFor(call, variance.id, azureCaptureSalt);
   if (sharedResourceGroup) {
     // Parents in the resource path get stable names per capability, so one parent serves every case and run.
-    const stable = valuesFor({ capabilityId: call.capabilityId, resourceType: 'shared-parents' }, 'shared', 'stable');
+    // A table account has the EnableTable capability, so it is not the one of the SQL databases.
+    const parents = call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' ? 'shared-table-parents' : 'shared-parents';
+    const stable = valuesFor({ capabilityId: call.capabilityId, resourceType: parents }, 'shared', 'stable');
     const placeholders = [...call.pathTemplate.matchAll(/\{([^}]+)\}/g)].map(match => match[1])
       .filter(key => !['subscriptionId', 'resourceGroupName'].includes(key));
     for (const key of placeholders.slice(0, -1)) if (stable[key] !== undefined) replacements[key] = stable[key];

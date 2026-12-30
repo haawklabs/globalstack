@@ -363,6 +363,7 @@ export const tier1Capabilities = [
     azureEquivalent: 'Cosmos DB for NoSQL / Table Storage',
     resourceTypes: [
       'Microsoft.DocumentDB/databaseAccounts',
+      'Microsoft.DocumentDB/databaseAccounts/tables',
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
@@ -378,6 +379,7 @@ export const tier1Capabilities = [
       'DatabaseAccounts.Get', 'DatabaseAccountNames.Head',
       'DatabaseAccounts.List',
       'DatabaseAccounts.Delete',
+      'Tables.CreateOrUpdate', 'Tables.Get', 'Tables.List', 'Tables.Delete', 'Tables.GetThroughput', 'Tables.UpdateThroughput',
       'SqlDatabases.CreateOrUpdate',
       'SqlDatabases.Get',
       'SqlDatabases.List',
@@ -399,6 +401,7 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['partition key validation', 'index policy defaults', 'consistency behavior'],
     knownGaps: [
       "The Cosmos endpoint is GlobalStack's own code on PostgreSQL and starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. Microsoft's Cosmos DB emulator is not used.",
+      'Cosmos DB tables and throughput are management records only on EnableTable accounts. There is no Cosmos DB Table data plane and table writes leave NoSQL databases unchanged.',
       'SQL stored procedures, user defined functions and triggers are management records only. Scripts are never parsed or run. The data plane cannot list or execute them.',
       'No exact DynamoDB equivalence.',
       'Cosmos consistency, indexing, throughput, and partition behavior are only subset-mode in MVP.',
@@ -1788,6 +1791,7 @@ const handledResourceTypeNames = [
   'Microsoft.Authorization/locks', 'Microsoft.CognitiveServices/accounts/models', 'Microsoft.CognitiveServices/accounts/raiPolicies',
   'Microsoft.CognitiveServices/accounts/usages', 'Microsoft.Compute/virtualMachineScaleSets/virtualMachines', 'Microsoft.Compute/virtualMachines/extensions',
   'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks',
+  'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings',
   'Microsoft.ContainerService/managedClusters/upgradeProfiles', 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/throughputSettings',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/throughputSettings', 'Microsoft.Insights/metricAlerts/status', 'Microsoft.Insights/metrics',
   'Microsoft.KeyVault/deletedVaults', 'Microsoft.KeyVault/vaults/accessPolicies', 'Microsoft.Logic/workflows/runs', 'Microsoft.Logic/workflows/runs/actions',

@@ -30,6 +30,7 @@ The pack verifies:
 - Cosmos SQL REST-shaped local data-plane behavior for required auth/date/version headers, unknown account host rejection, database/container reads, duplicate rejection, document partition-key validation, document list/read/replace/query/delete behavior, wrong-partition delete non-removal, and post-delete not-found.
 - ARM/data-plane cleanup coupling for SQL containers: once the ARM container is deleted, the local Cosmos SQL data-plane route is no longer available.
 - Storage Table child lifecycle reuse for the Table side of the DynamoDB-equivalent surface.
+- Template loops store Cosmos DB tables and throughput as management records on EnableTable accounts. There is no Cosmos DB Table data plane and table writes leave NoSQL databases unchanged.
 - ARM stores SQL stored procedures, user defined functions and triggers as records only. The data plane cannot list or run them. MongoDB databases and client encryption keys remain unsupported.
 - ARM template deployment can create Cosmos account, SQL database, SQL container, SQL stored procedure, user defined function, trigger, Storage Account, and Storage Table resources.
 - The platform runner matrix still deploys native IaC through the GlobalStack provider route.
