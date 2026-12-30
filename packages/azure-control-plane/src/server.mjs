@@ -132,7 +132,7 @@ import {
   metricAlertStatusRoute,
   metricQueryExtensionRoute,
   webAppConfigRoute,
-  withInlineTemplate,
+  withInlineTemplate, physicalRegions, regionCatalog,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
@@ -4424,12 +4424,10 @@ function storageNameAvailability(store, body) {
 
 // Runtime stacks App Service and Functions offer, as Azure published them on 2026-12-09 (api-version 2025-05-01).
 const stackCatalogs = new Map();
-let locationCatalog;
 // Azure's region list as captured on 2026-12-09. Zone mappings differ per subscription in Azure; here logical zone n is physical zone n.
 function subscriptionLocations(subscriptionId) {
-  locationCatalog ??= JSON.parse(readFileSync(new URL('./data/locations.json', import.meta.url), 'utf8'));
   const id = name => `/subscriptions/${subscriptionId}/locations/${name}`;
-  return locationCatalog.map(({ name, type, displayName, regionalDisplayName, metadata, zones }) => ({
+  return regionCatalog().map(({ name, type, displayName, regionalDisplayName, metadata, zones }) => ({
     id: id(name), name, type, displayName, regionalDisplayName,
     metadata: { ...metadata, ...(metadata.pairedRegion ? { pairedRegion: metadata.pairedRegion.map(paired => ({ name: paired, id: id(paired) })) } : {}) },
     ...(zones ? { availabilityZoneMappings: Array.from({ length: zones }, (_, index) => ({ logicalZone: String(index + 1), physicalZone: `${name}-az${index + 1}` })) } : {}),
@@ -4481,9 +4479,9 @@ function webStackCatalog(kind) {
   return stackCatalogs.get(kind);
 }
 
-// Regions App Service offers, in the shape Azure lists them (api-version 2025-05-01). The capability list is shortened.
+// The physical regions, in the shape Azure lists them (api-version 2025-05-01). The capability list is shortened.
 function webGeoRegions(subscriptionId) {
-  return [['East US', 'eastus'], ['East US 2', 'eastus2'], ['West US 2', 'westus2'], ['West Europe', 'westeurope']].map(([name, short]) => ({
+  return physicalRegions().map(({ displayName: name, name: short }) => ({
     id: `/subscriptions/${subscriptionId}/providers/Microsoft.Web/geoRegions/${name}`, name, type: 'Microsoft.Web/geoRegions',
     properties: { name, description: null, displayName: name, sortOrder: 2147483647, isContinental: false, isActiveBackupEnabled: false,
       orgDomain: 'PUBLIC;FUNCTIONS;DYNAMIC;LINUX;LINUXDYNAMIC;ELASTICPREMIUM;ELASTICLINUX;LINUXV3;LINUXP0V3', regionalConstraintLevel: 0,
