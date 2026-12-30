@@ -194,6 +194,30 @@ test('copyIndex() without a loop name keeps the resource iteration inside a prop
     [['host0-part0', 'host0-part1'], ['host1-part0', 'host1-part1']]);
 });
 
+test('parameter defaults allow nested calls and reuse the result', async t => {
+  const f = await fixture(t);
+  const parameters = { key: { type: 'string', defaultValue: "[format('Db!{0}Aa9', newGuid())]" },
+    year: { type: 'string', defaultValue: "[concat('year', utcNow('yyyy'))]" } };
+  const key = { type: 'string', value: "[parameters('key')]" };
+  const template = { ...schema, parameters, resources: [], outputs: { first: key, second: key, year: { type: 'string', value: "[parameters('year')]" } } };
+  const validate = template => f.call('POST', `${f.group}/providers/Microsoft.Resources/deployments/check/validate?api-version=2022-09-01`,
+    { properties: { mode: 'Incremental', template } });
+  assert.equal((await validate(template)).status, 200);
+  const result = await outputValues(f, 'defaults', template);
+  assert.match(result.first, /^Db![a-f0-9-]{36}Aa9$/);
+  assert.equal(result.first, result.second);
+  assert.match(result.year, /^year[0-9]{4}$/);
+  const nested = { ...schema, resources: [{ type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: 'child',
+    properties: { mode: 'Incremental', template } }] };
+  assert.equal((await validate(nested)).status, 200);
+  assert.equal((await f.deploy('parent', nested)).body.properties.provisioningState, 'Succeeded');
+  parameters.key.defaultValue = '[newGuid(1)]';
+  assert.equal((await outputValues(f, 'given', template, { key: { value: 'given' } })).first, 'given');
+  const bad = await f.deploy('bad', { resources: [identity('untouched', { key: "[format('Db!{0}Aa9', newGuid())]" })] });
+  assert.equal(bad.status, 400);
+  assert.equal(f.store.resources.size, 0);
+});
+
 // template-functions-date#utcnow: default format yyyyMMddTHHmmssZ, .NET standard and custom formats, parameter defaults only.
 test('utcNow() formats the current time and is allowed only in parameter default values', () => {
   const instant = new Date(Date.UTC(2019, 2, 5, 17, 53, 18));
