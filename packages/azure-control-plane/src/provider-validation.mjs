@@ -2848,17 +2848,18 @@ function isFunctionAppKind(kind) {
 function validateFunctionAppPayload(resourceType, body, options = {}) {
   if (resourceType === 'Microsoft.Web/serverfarms') {
     const p = body.properties === undefined ? {} : body.properties;
-    if (['Y1', 'FC1'].includes(body.sku?.name) && Object.keys(body.sku).length === 1 && body.kind === undefined
-      && p && typeof p === 'object' && !Array.isArray(p)
-      && (p.reserved === true || body.sku.name === 'Y1' && body.reserved === undefined && [undefined, false].includes(p.reserved))
-      && Object.keys(p).every(key => key === 'reserved'
-        || ['elasticScaleEnabled', 'hyperV', 'perSiteScaling', 'zoneRedundant'].includes(key) && p[key] === false)) return null;
+    const modeled = p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(key => key === 'reserved'
+      || ['elasticScaleEnabled', 'hyperV', 'perSiteScaling', 'zoneRedundant'].includes(key) && p[key] === false);
+    const linuxConsumption = modeled && body.sku?.name === 'Y1' && body.kind === 'linux' && p.reserved === true && body.reserved === undefined
+      && Object.entries(body.sku).every(([key, value]) => value === { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }[key]);
+    if (modeled && ['Y1', 'FC1'].includes(body.sku?.name) && Object.keys(body.sku).length === 1 && (body.kind === undefined || linuxConsumption)
+      && (p.reserved === true || body.sku.name === 'Y1' && body.reserved === undefined && [undefined, false].includes(p.reserved))) return null;
     if (body.sku?.name !== 'Y1') return validateWebPlan(body, options.providerRoute?.typePath?.split('/').at(-1));
     const reserved = body.properties?.reserved ?? body.reserved;
     const localSupportedConsumptionPlan =
       body.sku?.name === 'Y1'
       && body.sku?.tier === 'Dynamic'
-      && (body.kind == null || isFunctionAppKind(body.kind))
+      && (body.kind == null || isFunctionAppKind(body.kind) || linuxConsumption)
       && (reserved == null || typeof reserved === 'boolean');
     if (!localSupportedConsumptionPlan) {
       return envelopedError(501, 'GlobalStackUnsupportedAppServicePlan', 'This Y1 plan configuration is unsupported locally.');

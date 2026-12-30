@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import { createReplayTransport } from './arm-replay-transport.mjs';
 
 // Tests using fixture(t) assert status codes, default documents and messages captured from Azure on 2026-12-09.
@@ -158,14 +159,33 @@ test('reserved false without kind creates a Windows plan', async () => {
   assert.deepEqual((await call('GET', path)).body, before);
 });
 
-test('a Y1 plan with reserved false keeps kind omitted', async () => {
-  const call = createReplayTransport(), location = 'northeurope', path = plan + '?api-version=' + api;
+test('a Consumption plan answers kind functionapp', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), location = 'northeurope', path = plan + '?api-version=' + api;
   await call('PUT', group + '?api-version=2022-09-01', { location });
-  const body = { location, properties: { reserved: false }, sku: { name: 'Y1', tier: 'Dynamic' } };
-  assert.equal((await call('PUT', path, body)).status, 200);
-  const saved = await call('GET', path);
-  assert.equal(saved.status, 200);
-  assert.equal(saved.body.kind, undefined);
+  for (const [kind, sku] of [['functionapp,non-linux', { name: 'Y1', tier: 'Dynamic' }], [undefined, { name: 'Y1' }], ['linux', { name: 'Y1' }], ['linux', { name: 'Y1', tier: 'Dynamic' }], ['functionapp,linux', { name: 'Y1', tier: 'Dynamic' }]]) {
+    const reserved = Boolean(kind) && !kind.includes('non-'), put = await call('PUT', path, { location, kind, properties: { reserved }, sku });
+    for (const { body } of [put, await call('GET', path)]) assert.deepEqual([body.kind, body.properties.reserved, body.sku.tier, body.sku.capacity], ['functionapp', reserved, 'Dynamic', 0]);
+  }
+  const kept = (await call('PUT', path, { location, kind: 'functionapp,linux', sku: { name: 'Y1', tier: 'Dynamic' } })).body;
+  assert.deepEqual([kept.kind, kept.properties.reserved], ['functionapp', true]);
+  const linux = { location, kind: 'functionapp,linux', sku: { name: 'Y1', tier: 'Dynamic' } };
+  assert.equal((await call('PUT', path, { ...linux, reserved: false, properties: { reserved: null } })).body.kind, linux.kind);
+  await call('PUT', path, { ...linux, properties: { reserved: true } });
+  const saved = structuredClone(store.resources.get(plan.toLowerCase()));
+  for (const properties of [{ reserved: true, zoneRedundant: true }, { reserved: true, maximumElasticWorkerCount: 9 }, { reserved: false }, {}]) {
+    assert.equal((await call('PUT', path, { location, kind: 'linux', properties, sku: { name: 'Y1', tier: 'Dynamic' } })).status, 501);
+  }
+  for (const more of [{ capacity: -1 }, { capacity: 'bad' }, { size: 'Y2' }]) {
+    assert.equal((await call('PUT', path, { location, kind: 'linux', properties: { reserved: true }, sku: { name: 'Y1', tier: 'Dynamic', ...more } })).status, 501);
+  }
+  assert.deepEqual(store.resources.get(plan.toLowerCase()), saved);
+  for (const [kind, reserved, expected] of [[undefined, true, 'functionapp'], ['functionapp,non-linux', false, 'functionapp'], ['functionapp,linux', false, 'functionapp,linux']]) {
+    const older = store.resources.get(plan.toLowerCase());
+    older.kind = kind;
+    older.properties.reserved = reserved;
+    restoreState(store, JSON.stringify(serializeState(store)));
+    assert.equal(store.resources.get(plan.toLowerCase()).kind, expected);
+  }
 });
 
 test('Windows Y1 accepts a function app with reserved false or omitted', async () => {

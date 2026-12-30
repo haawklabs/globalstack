@@ -113,7 +113,10 @@ export function restoreState(store, input) {
             const environmentId = resource.properties?.managedEnvironmentId ?? resource.properties?.environmentId;
             if (environmentId) Object.assign(resource.properties, { environmentId, managedEnvironmentId: environmentId });
           }
-          if (resource.type === 'Microsoft.Web/serverfarms') resource.properties.reserved ??= false;
+          if (resource.type === 'Microsoft.Web/serverfarms') {
+            if (resource.sku?.name === 'Y1' && (resource.properties.reserved === true || !/(^|,)\s*linux\s*(,|$)/i.test(resource.kind))) resource.kind = 'functionapp';
+            resource.properties.reserved ??= false;
+          }
           if (resource.type === 'Microsoft.App/containerApps' && resource.globalstack?.syntheticIngress === undefined) {
             // Older records kept the runtime hostname even when ingress was omitted.
             const ingress = resource.properties?.configuration?.ingress;

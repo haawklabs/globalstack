@@ -240,7 +240,7 @@ test('Y1 with only a SKU name replaces a Linux plan with Windows', async () => {
     assert.equal((await send('PUT', path, linux)).body.properties.reserved, true);
     const updated = await send('PUT', path, { location: 'eastus', sku: { name: 'Y1' } });
     for (const { body } of [updated, await send('GET', path)]) {
-      assert.deepEqual([body.sku.name, body.kind, body.properties.reserved], ['Y1', undefined, false]);
+      assert.deepEqual([body.sku.name, body.kind, body.properties.reserved], ['Y1', 'functionapp', false]);
     }
   }
 });
