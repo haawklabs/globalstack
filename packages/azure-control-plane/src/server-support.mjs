@@ -1,3 +1,4 @@
+import { isFunctionAppKind } from './provider-validation.mjs';
 import { databaseSetting } from './sql-database-settings.mjs';
 import { azureErrorText } from './arm-error-text.mjs';
 import { armResponseReplacer, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
@@ -1433,6 +1434,36 @@ export function dataMigrationTaskCommandRoute(providerRoute) {
     projectName: parts[3],
     taskName: parts[5],
   };
+}
+
+export function functionAppPropertiesError(properties, isDeferred = () => false) {
+  if (properties !== undefined && !isPlainObject(properties)) return 'Function App properties must be an object.';
+  if (properties?.reserved != null && !isDeferred(properties.reserved) && typeof properties.reserved !== 'boolean') return 'Function App properties.reserved must be a boolean.';
+}
+
+/** Whether an app that names no plan can be given one. Anything else gets the answer for a missing plan. */
+export function canTakePlan(body, isDeferred = () => false) {
+  const object = value => value == null || isPlainObject(value) || isDeferred(value);
+  const list = value => value == null || Array.isArray(value) && value.every(isPlainObject) || isDeferred(value);
+  const { identity } = body, config = body.properties?.siteConfig;
+  return object(identity) && ['undefined', 'string'].includes(typeof identity?.type) && object(identity?.userAssignedIdentities)
+    && object(config) && list(config?.appSettings) && list(config?.connectionStrings);
+}
+
+export function regionalFunctionPlan(providerRoute, body, isDeferred) {
+  const kinds = typeof body?.kind === 'string' ? body.kind.toLowerCase().split(',').map(part => part.trim()) : [];
+  if (kinds.includes('functionapp') && (kinds.includes('linux') || [undefined, null, false].includes(body.properties?.reserved) || isDeferred?.(body.properties?.reserved))
+    && [undefined, null, ''].includes(body.properties?.serverFarmId)
+    && (body.properties === undefined || isPlainObject(body.properties))
+    && canTakePlan(body, isDeferred)
+    && typeof body.location === 'string' && /^\s*[a-z][a-z0-9\s]*$/i.test(body.location)) {
+    const linux = kinds.includes('linux'), short = body.location.replace(/\s/g, '').toLowerCase();
+    const region = (regionCatalog().find(({ name }) => name === short)?.displayName ?? body.location).replace(/\s/g, '');
+    const planRoute = { ...providerRoute, typePath: `serverfarms/${region}${linux ? 'LinuxDynamic' : ''}Plan` };
+    const id = `/subscriptions/${planRoute.subscriptionId}/resourceGroups/${planRoute.resourceGroupName}/providers/Microsoft.Web/${planRoute.typePath}`;
+    return { linux, short, planRoute, id };
+  }
+  return null;
 }
 
 export function serverFarmRouteFromId(serverFarmId) {
@@ -3289,6 +3320,11 @@ function expandMeteredTemplate({
       declare(symbolicName, resource.name, id);
       declareTarget(addOperation({ kind: 'link', dependsOn, existing: id }), { ...target, ids: [id], loose: [ownId] });
       return;
+    }
+    if (resource.type === 'Microsoft.Web/sites' && typeof resource.kind === 'string' && isFunctionAppKind(resource.kind)
+      && !hasDeferredExpression(typeof resource.properties === 'string' ? resource.properties : resource.properties?.reserved)) {
+      const error = functionAppPropertiesError(resource.properties);
+      if (error) throw templateError(error);
     }
     let scopeId;
     if (resource.scope !== undefined) {

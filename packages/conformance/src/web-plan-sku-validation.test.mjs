@@ -22,6 +22,7 @@ test('plan preflight checks SKU families without promising that a size can be pr
 });
 
 test('Azure distinguishes unknown SKUs, missing detail codes and shared Linux plans', () => {
+  for (const name of [['B1'], 1]) assert.equal(check(name).status, 400);
   for (const name of ['FakePlan', 'X1', 'B1x', 'Invalid', 'Ibad', 'EP9', 'WS9', 'D1']) {
     const result = check(name);
     assert.equal(result.status, 400, name);

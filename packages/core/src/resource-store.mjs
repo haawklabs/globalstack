@@ -870,8 +870,10 @@ export class ResourceStore {
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (body.tags) checkTags(type, body.tags);
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) {
-      const preservePlatform = body.sku.name === 'Y1' && body.sku.tier === 'Dynamic';
-      body = { ...body, sku: canonicalPlanSku(body.sku) };
+      const preservePlatform = body.sku.name === 'Y1' && (body.sku.tier === 'Dynamic' || Object.values(body.sku).filter(value => value != null).length > 1);
+      // A null field counts as left out.
+      const sku = body.sku.name === 'Y1' ? Object.fromEntries(Object.entries(body.sku).filter(([, value]) => value != null)) : body.sku;
+      body = { ...body, sku: canonicalPlanSku(sku) };
       if (body.sku.name === 'Y1' && body.sku.capacity === undefined) body.sku.capacity = 0;
       const dedicated = body.kind === undefined && body.properties?.reserved === undefined && /^[BSP]/i.test(body.sku.name);
       if (body.properties?.reserved == null && (body.reserved === undefined || dedicated)) {
