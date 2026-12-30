@@ -5,6 +5,7 @@ import { createServer, request } from 'node:http';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
+import { seededRandom } from '../../core/src/world-sources.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { localStorageEndpoints, storageAccountFromHost, storageEndpointSuffix, storageEndpointSuffixFor, storageServiceFromHost } from '../../core/src/storage-endpoints.mjs';
 import { storageExchange } from './support/storage-http.mjs';
@@ -603,6 +604,149 @@ test('Queue CORS reads reflect accepted writes immediately on 2024-01-01', async
     exposedHeaders: ['x-ms-*'], allowedHeaders: ['content-type'], maxAgeInSeconds: 60 }] };
   assert.equal((await arm('PUT', url, { body: { properties: { cors } } })).status, 200);
   assert.deepEqual((await arm('GET', url)).body.properties.cors, cors);
+});
+
+test('large file shares raise the quota permanently', async () => {
+  const store = new ResourceStore(), arm = createReplayTransport({ store });
+  const account = accountPath.replace(groupName, 'fileServices');
+  store.putResourceGroup(subscriptionId, 'fileServices', { location: 'eastus' });
+  const path = account + '?' + api;
+  const set = largeFileSharesState => ({ location: 'eastus', properties: { largeFileSharesState } });
+  const share = shareQuota => arm('PUT', `${account}/fileServices/default/shares/docs?${api}`, { properties: { shareQuota } });
+  await arm('PUT', path, { kind: 'StorageV2', sku: { name: 'Standard_LRS' }, ...set('Disabled') });
+  for (let i = 0; i < 4; i++) await arm('GET', path);
+  assert.equal((await arm('GET', path)).body.properties.largeFileSharesState, 'Disabled');
+  const validate = resources => arm('POST', account.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/files/validate?api-version=2025-04-01',
+    { properties: { mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources } } });
+  const target = { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2025-08-01', name: 'stazurermcheck02',
+    kind: 'StorageV2', sku: { name: 'Standard_LRS' }, ...set(`[reference('${account}', '2025-08-01').largeFileSharesState]`) };
+  const files = { type: target.type + '/fileServices/shares', apiVersion: target.apiVersion, name: accountName + '/default/docs', properties: { shareQuota: 10240 } };
+  assert.equal((await validate([target])).status, 200);
+  assert.equal((await validate([files])).body.error.details[0].code, 'InvalidHeaderValue');
+  assert.equal((await validate([target, { ...files, name: target.name + '/default/docs' }])).status, 200);
+  const whole = { ...target, properties: `[createObject('largeFileSharesState', reference('${account}', '2025-08-01').largeFileSharesState)]` };
+  assert.equal((await validate([whole, { ...files, name: target.name + '/default/docs' }])).status, 200);
+  assert.notEqual((await validate([{ ...target, properties: 'Enabled' }, { ...files, name: target.name + '/default/docs' }])).status, 200);
+  assert.equal((await validate([{ ...target, name: accountName, ...set('Enabled') }, files])).status, 200);
+  assert.equal((await share(10240)).body.error.code, 'InvalidHeaderValue');
+  assert.equal((await arm('PATCH', path, set('Enabled'))).body.properties.largeFileSharesState, 'Enabled');
+  assert.equal((await validate([files])).status, 200);
+  for (const quota of [10240, 102400]) assert.equal((await share(quota)).body.properties.shareQuota, quota);
+  assert.equal((await share(102401)).body.error.code, 'InvalidHeaderValue');
+  for (const method of ['PUT', 'PATCH']) assert.equal((await arm(method, path, set('Disabled'))).status, 400);
+  assert.equal((await arm('GET', path)).body.properties.largeFileSharesState, 'Enabled');
+  const deploy = resources => arm('PUT', account.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/pending?api-version=2025-04-01',
+    { properties: { mode: 'Incremental', template: { resources } } });
+  const first = { ...target, name: 'stazurermcheck04', ...set('Disabled') };
+  const firstId = account.replace(accountName, first.name);
+  assert.equal((await deploy([first])).status, 201);
+  const later = await deploy([{ ...first, ...set('Enabled') },
+    { ...target, name: accountName, dependsOn: [firstId], ...set(`[reference('${firstId}', '2025-08-01').largeFileSharesState]`) }]);
+  assert.equal(later.body.properties?.provisioningState, 'Succeeded', JSON.stringify(later.body));
+  const tagged = state => ({ ...first, name: 'stazurermcheck05', properties: {}, tags: { state } }), taggedId = account.replace(accountName, 'stazurermcheck05');
+  assert.equal((await deploy([tagged('pending')])).status, 200);
+  const byTag = await deploy([tagged('Enabled'), { ...target, name: 'stazurermcheck06', dependsOn: [taggedId],
+    ...set(`[reference('${taggedId}', '2025-08-01', 'Full').tags.state]`) }]);
+  assert.equal(byTag.body.properties?.provisioningState, 'Succeeded', JSON.stringify(byTag.body));
+  const other = { ...target, name: 'stazurermcheck03', ...set('Enabled') };
+  for (const state of ['Disabled', {}, []]) {
+    const refused = await arm('PUT', account.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/files?api-version=2025-04-01',
+      { properties: { mode: 'Incremental', template: { resources: [other, { ...target, name: accountName, ...set(state) }] } } });
+    assert.equal(refused.status, 400);
+    assert.equal((await arm('GET', path.replace(accountName, other.name))).status, 404);
+  }
+});
+
+test('container immutability policies check etags and only extend after locking', async () => {
+  const container = accountPath + '/blobServices/default/containers/docs';
+  const policy = container + '/immutabilityPolicies/default';
+  const call = (method, path, properties, etag) => arm(method, path + '?' + api, properties && { properties }, etag && { 'if-match': etag });
+  const days = immutabilityPeriodSinceCreationInDays => ({ immutabilityPeriodSinceCreationInDays });
+  const flag = async () => (await call('GET', container)).body.properties.hasImmutabilityPolicy;
+  const child = (suffix, name, properties) => ({ type: 'Microsoft.Storage/storageAccounts' + suffix,
+    apiVersion: '2025-08-01', name: accountName + name, properties });
+  const resources = [
+    { ...child('', '', {}), location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } },
+    child('/blobServices', '/default', {}),
+    child('/blobServices/containers', '/default/docs', {}),
+    child('/blobServices/containers/immutabilityPolicies', '/default/docs/default', days(1)),
+  ];
+  const deployment = accountPath.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/docs?api-version=2025-04-01';
+  async function deploy() {
+    const store = new ResourceStore({ random: seededRandom('policy') });
+    store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+    const arm = createReplayTransport({ store });
+    assert.equal((await arm('PUT', deployment, { properties: { template: { resources } } })).status, 201);
+    const record = store.resources.get(container.toLowerCase()), saved = structuredClone(record);
+    assert.equal(store.linked()({ ...record }).properties.hasImmutabilityPolicy, true);
+    assert.deepEqual(record, saved);
+    // The same seed again, as after restoring a saved state.
+    const tags = new Set([store.resources.get(policy.toLowerCase()).etag]);
+    for (let round = 0, saved = serializeState(store); round < 3; round++) {
+      const again = new ResourceStore({ random: seededRandom('policy') });
+      restoreState(again, JSON.stringify(saved));
+      const write = createReplayTransport({ store: again });
+      for (let day = 1; day < 9; day++) tags.add((await write('PUT', policy + '?' + api, { properties: days(day) })).body.etag);
+      saved = serializeState(again);
+    }
+    assert.equal(tags.size, 25);
+    const replaced = new ResourceStore({ random: seededRandom('policy') });
+    restoreState(replaced, JSON.stringify(serializeState(store)));
+    const change = createReplayTransport({ store: replaced });
+    assert.ok((await change('DELETE', policy + '?' + api)).status < 300);
+    for (let i = 0; i < 8; i++) {
+      assert.ok(!tags.has((await change('PUT', policy + '?' + api, { properties: days(55 + i) })).body.etag));
+      await change('DELETE', policy + '?' + api);
+    }
+    return arm;
+  }
+  const arm = await deploy();
+  assert.equal((await call('GET', accountPath)).body.properties.largeFileSharesState, undefined);
+  assert.equal(await flag(), true);
+  const first = (await call('GET', policy)).body;
+  assert.equal(first.properties.state, 'Unlocked');
+  assert.ok(first.etag);
+  const replay = await deploy();
+  assert.equal((await replay('GET', policy + '?' + api)).body.etag, first.etag);
+  assert.ok((await call('DELETE', policy, null, first.etag)).status < 300);
+  assert.equal(await flag(), false);
+  assert.equal((await call('PUT', policy.replace(/default$/, 'other'), days(1))).status, 400);
+  for (const properties of [days(0), days(146001), { ...days(1), allowProtectedAppendWrites: true, allowProtectedAppendWritesAll: true }])
+    assert.equal((await call('PUT', policy, properties)).status, 400);
+  const answer = await call('PUT', policy, { ...days(30), allowProtectedAppendWritesAll: true });
+  assert.equal(answer.status, 200);
+  const created = answer.body;
+  assert.equal((await call('PUT', policy, days(2), first.etag)).status, 412);
+  for (const method of ['GET', 'DELETE']) for (const etag of [first.etag, 'x,*,y']) assert.equal((await call(method, policy, null, etag)).status, 412);
+  assert.equal((await call('GET', policy, null, `${first.etag}, ${created.etag}`)).status, 200);
+  assert.equal((await call('POST', policy + '/lock', null, first.etag)).status, 412);
+  assert.deepEqual((await call('GET', policy)).body, created);
+  const locked = (await call('POST', policy + '/lock', null, created.etag)).body;
+  assert.equal(locked.properties.state, 'Locked');
+  assert.notEqual(locked.etag, created.etag);
+  assert.equal((await call('POST', policy + '/extend', days(31), created.etag)).status, 412);
+  assert.equal((await call('POST', policy + '/extend', days(30), locked.etag)).status, 409);
+  assert.equal((await arm('POST', policy + '/extend?' + api, null, { 'if-match': locked.etag })).status, 400);
+  assert.equal((await call('POST', policy + '/extend', days({ toString: 0 }), locked.etag)).status, 400);
+  assert.equal((await call('POST', policy + '/extend', { ...days(31), allowProtectedAppendWritesAll: false }, locked.etag)).status, 409);
+  assert.equal((await call('DELETE', container + '/immutabilityPolicies')).status, 405);
+  assert.equal((await call('DELETE', accountPath + '/blobServices/default/containers')).status, 405);
+  for (const path of [policy, container])
+    assert.equal((await call('DELETE', path)).status, 409, path);
+  assert.equal(await flag(), true);
+  for (const method of ['PUT', 'PATCH', 'DELETE'])
+    assert.equal((await arm(method, policy + '/providers/Microsoft.Resources/tags/default?api-version=2021-04-01', { operation: 'Merge', properties: { tags: { owner: 'x' } } })).status, 400);
+  assert.equal((await call('PUT', policy, days(2))).status, 409);
+  assert.deepEqual((await call('GET', policy)).body, locked);
+  const extended = (await arm('POST', policy + '/extend?' + api, { tags: { owner: 'x' }, properties: days(146000) }, { 'if-match': locked.etag })).body;
+  assert.deepEqual(extended.tags, {});
+  assert.equal(extended.properties.immutabilityPeriodSinceCreationInDays, 146000);
+  assert.equal(extended.properties.allowProtectedAppendWritesAll, true);
+  for (const path of [accountPath + '/blobServices/default', accountPath, accountPath.split('/providers/')[0]]) {
+    const fresh = await deploy();
+    assert.equal((await fresh('POST', policy + '/lock?' + api)).status, 200);
+    assert.ok((await fresh('DELETE', path + '?' + api)).status < 300, path);
+  }
 });
 
 test('account management policies survive snapshots and follow account deletion', async () => {
