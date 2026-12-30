@@ -867,6 +867,16 @@ export function createArmRequestHandler({
       body = { ...body, location };
     }
     const resourceId = `${providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`;
+    const supportsThroughput = cosmosThroughputTypes.has(resourceType + '/throughputSettings');
+    if (supportsThroughput && body?.properties) {
+      // Options apply at creation: a later write without them keeps what is stored, and policy sees the kept ones.
+      const { options } = body.properties;
+      if (options != null && (typeof options !== 'object' || Array.isArray(options))) return envelopedError(400, 'BadRequest', 'Cosmos DB options must be an object.');
+      if (options?.throughput === undefined && options?.autoscaleSettings == null) {
+        const stored = store.resources.get(resourceId.toLowerCase())?.properties?.options;
+        if (stored) body = { ...body, properties: { ...body.properties, options: stored } };
+      }
+    }
     const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
@@ -1033,7 +1043,7 @@ export function createArmRequestHandler({
     if (resourceType === 'Microsoft.Web/sites/slots/config' && (body?.properties === null || typeof body?.properties !== 'object' || Array.isArray(body.properties))) {
       return envelopedError(400, 'BadRequest', "Missing 'properties'");
     }
-    if (throughputSetting || /^Microsoft\.DocumentDB\/databaseAccounts\/(tables|sqlDatabases(\/containers)?)$/.test(resourceType)) {
+    if (throughputSetting || supportsThroughput) {
       // The Azure CLI sends the throughput as a string.
       const field = throughputSetting ? 'resource' : 'options';
       const { throughput } = body?.properties?.[field] ?? {};
@@ -1088,7 +1098,7 @@ export function createArmRequestHandler({
       && capabilities.some(item => typeof item?.name === 'string' && item.name.toLowerCase() === 'enabletable');
     const throughputParent = throughputSetting && store.resources.get(resourceId.toLowerCase().split('/').slice(0, -2).join('/'));
     if (throughputSetting && !throughputParent) return envelopedError(404, 'ResourceNotFound', 'The parent resource was not found.');
-    if (throughputSetting && body === null) return envelopedError(400, 'BadRequest', "Missing 'properties'");
+    if ((throughputSetting || supportsThroughput) && body === null) return envelopedError(400, 'BadRequest', "Missing 'properties'");
     const tableAccount = resourceType === tableType ? requiredParent
       : throughputParent?.type === tableType && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 9).join('/'));
     if (tableAccount && !enablesTables(tableAccount.properties.capabilities)) {
@@ -4064,8 +4074,10 @@ export function createArmRequestHandler({
             && isCollectionRoute(providerRoute) && ['DELETE', 'PUT', 'PATCH'].includes(method)) {
           return sendError(res, 405, 'MethodNotAllowed', 'Only GET is supported on the collection.');
         }
-        const cosmosThroughput = cosmosThroughputResponse({ store, method, pathname });
-        if (cosmosThroughput) return sendJson(res, cosmosThroughput.status, cosmosThroughput.body);
+        if (method === 'GET' && cosmosThroughputTypes.has(resourceType)) {
+          const cosmosThroughput = cosmosThroughputResponse({ store, method, pathname: operationId({ kind: 'resource', providerRoute }) });
+          if (cosmosThroughput) return sendJson(res, cosmosThroughput.status, cosmosThroughput.body);
+        }
 
         if (
           providerRoute.providerNamespace === 'Microsoft.DocumentDB'
