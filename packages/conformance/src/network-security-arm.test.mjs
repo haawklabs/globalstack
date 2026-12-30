@@ -362,7 +362,7 @@ test('subnet updates replace the previous prefix representation on an IPv4 netwo
   assert.ok((await write({ addressPrefixes })).status < 300);
   assert.equal((await read()).addressPrefix, undefined);
   assert.deepEqual((await read()).addressPrefixes, addressPrefixes);
-  assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/64' })), 'GlobalStackNetworkShapeNotCaptured');
+  assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/64' })), 'NetcfgSubnetRangeOutsideVnet');
   assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/129' })), 'InvalidAddressPrefixFormat');
   assert.deepEqual((await read()).addressPrefixes, addressPrefixes);
   assert.ok((await write({ addressPrefix })).status < 300);
@@ -492,15 +492,24 @@ test('a rule can use a group opposite a prefix in either direction', async () =>
 });
 
 test('dual stack subnets validate each family and preserve prefix text', async t => {
-  const { call } = await fixture(t);
+  const { call, store } = await fixture(t);
   const path = network + '/virtualNetworks/dual';
   const put = (addressPrefixes, subnets = []) => call('PUT', path, { location: 'eastus',
     properties: { addressSpace: { addressPrefixes }, subnets } }, '2023-09-01');
   const spaces = ['10.20.0.0/16', 'fd12:3456:789a::/48'];
   const prefixes = ['10.20.1.0/24', 'fd12:3456:789a:1::/64'];
-  assert.equal((await put(spaces.slice(1))).status, 501);
-  assert.equal((await put([spaces[0]])).status, 201);
+  assert.equal((await put(spaces.slice(1))).status, 201);
+  assert.equal((await put([spaces[0]])).status, 200);
   assert.deepEqual((await put(spaces)).body.properties.addressSpace.addressPrefixes, spaces);
+  const v6 = path + '/subnets/data';
+  const writeV6 = addressPrefix => call('PUT', v6, { properties: { addressPrefix } });
+  const prefix = 'fd12:3456:789a:5::/64';
+  assert.equal((await writeV6(prefix)).status, 201);
+  const badLength = await writeV6('fd12:3456:789a:4::/63');
+  assert.equal(badLength.status, 400);
+  assert.equal(errorCode(badLength), 'InvalidIPv6AddressSpacePrefixLength');
+  assert.equal(badLength.body.error.message, `Invalid address prefix length 63 specified for subnet ${v6}. Prefix length can only be 64 in case of IPv6 address prefixes in subnets.`);
+  assert.equal((await call('GET', v6)).body.properties.addressPrefix, prefix);
   const child = path + '/subnets/app';
   const write = addressPrefixes => call('PUT', child, { properties: { addressPrefixes } }, '2023-09-01');
   assert.equal((await write(prefixes)).status, 201);
@@ -513,11 +522,27 @@ test('dual stack subnets validate each family and preserve prefix text', async t
   assert.deepEqual((await call('GET', child)).body.properties.addressPrefixes, prefixes);
   const app = { name: 'app', properties: { addressPrefixes: [prefixes[1], prefixes[0]] } };
   assert.ok((await put(spaces, [app])).status < 300);
+  const saved = structuredClone([...store.resources]);
+  assert.equal((await put([[spaces[0]]])).status, 400);
+  assert.deepEqual([...store.resources], saved);
+  for (const addressPrefixes of [[spaces[0]], [spaces[1]]]) {
+    const inline = await put(addressPrefixes, [app]);
+    const retained = await call('PUT', path, { location: 'eastus', properties: { addressSpace: { addressPrefixes } } }, '2023-09-01');
+    assert.equal(retained.status, 400);
+    assert.equal(errorCode(retained), 'NetcfgSubnetRangeOutsideVnet');
+    assert.equal(retained.body.error.message, inline.body.error.message);
+    assert.deepEqual([...store.resources], saved);
+  }
   const other = { name: 'other', properties: { addressPrefixes: ['10.20.2.0/24', 'FD12:3456:789A:0001::/64'] } };
   assert.equal(errorCode(await put(spaces, [app, other])), 'NetcfgSubnetRangesOverlap');
   assert.deepEqual((await call('GET', child)).body.properties.addressPrefixes, app.properties.addressPrefixes);
-  const nic = await call('PUT', network + '/networkInterfaces/dual', { location: 'eastus', properties: {
+  const nicPath = network + '/networkInterfaces/dual';
+  const putNic = () => call('PUT', nicPath, { location: 'eastus', properties: {
     ipConfigurations: [{ name: 'ip', properties: { subnet: { id: child } } }],
   } }, '2023-09-01');
+  const nic = await putNic();
   assert.equal(nic.body.properties.ipConfigurations[0].properties.privateIPAddress, '10.20.1.4');
+  assert.ok((await write([prefixes[1]])).status < 300);
+  assert.equal((await putNic()).status, 400);
+  assert.deepEqual((await call('GET', nicPath)).body.properties, nic.body.properties);
 });

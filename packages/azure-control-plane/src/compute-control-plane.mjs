@@ -277,7 +277,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
         }
         if (used.has(address)) return envelopedError(400, 'PrivateIPAddressIsAllocated', `IP configuration ${configId} is using the private IP address ${address} which is already allocated to resource ${used.get(address)}.`);
       } else {
-        address = previous && lower(previous.properties?.subnet?.id) === lower(subnet.id) ? previous.properties.privateIPAddress : allocate(subnet, used);
+        address = previous && lower(previous.properties?.subnet?.id) === lower(subnet.id) && subnetRange(subnet)
+          ? previous.properties.privateIPAddress : allocate(subnet, used);
         if (!address) return fail(400, 'SubnetIsFull', `Subnet ${subnet.name} with address prefix ${subnetRange(subnet)?.prefix ?? 'unknown'} does not have enough capacity for 1 IP addresses.`);
       }
       pending.set(address, configId);
@@ -836,10 +837,24 @@ export function createComputeControlPlane({ store, runtime = null }) {
         if (!subnet || lower(subnet.type) !== 'microsoft.network/virtualnetworks/subnets') {
           return fail(400, 'InvalidResourceReference', `Resource ${ipConfiguration?.properties?.subnet?.id ?? '(null)'} referenced by resource ${id} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`);
         }
-        subnets.push(subnet);
+        subnets.push({ subnet, nic: configuration.name, primary: configuration.properties?.primary ?? true });
       }
     }
     if (!subnets.length) return missing('ipConfigurations');
+    const pending = [];
+    const used = new Map();
+    for (let i = state.scaleSets.get(lower(id))?.instances.size ?? 0; i < capacity; i++) {
+      const addresses = [];
+      for (const { subnet, nic, primary } of subnets) {
+        const key = lower(subnet.id);
+        if (!used.has(key)) used.set(key, usedAddresses(subnet.id));
+        const ip = allocate(subnet, used.get(key));
+        if (!ip) return fail(400, 'SubnetIsFull', `Subnet ${subnet.name} with address prefix ${subnetRange(subnet)?.prefix ?? 'unknown'} does not have enough capacity for 1 IP addresses.`);
+        used.get(key).set(ip, true);
+        addresses.push({ subnetId: subnet.id, ip, nic, primary });
+      }
+      pending.push(addresses);
+    }
     const osProfile = profile.osProfile ?? {};
     if (!existing) {
       if (osProfile.adminPassword) secrets.adminPassword = osProfile.adminPassword;
@@ -880,38 +895,21 @@ export function createComputeControlPlane({ store, runtime = null }) {
     store.touch(resource);
     const scaleSet = scaleSetState(id);
     scaleSet.modelHash = modelHash(scaleSet, properties, secrets);
-    const scaled = scaleTo(resource, capacity);
-    if (scaled) return scaled;
+    scaleTo(resource, capacity, pending);
     return { status: existing ? 200 : 201, body: clone(resource), asyncOperation: true };
   }
 
-  function scaleTo(resource, capacity) {
+  function scaleTo(resource, capacity, pending) {
     const scaleSet = scaleSetState(resource.id);
     const ordered = [...scaleSet.instances.keys()].sort((left, right) => left - right);
     while (ordered.length > capacity) removeInstance(resource, ordered.pop());
-    const configurations = resource.properties.virtualMachineProfile.networkProfile.networkInterfaceConfigurations;
-    while (scaleSet.instances.size < capacity) {
+    for (const addresses of pending) {
       const instanceId = scaleSet.nextId;
-      const addresses = [];
-      for (const configuration of configurations) {
-        for (const ipConfiguration of configuration.properties?.ipConfigurations ?? []) {
-          const subnet = stored(ipConfiguration.properties.subnet.id);
-          const ip = allocate(subnet, usedAddresses(subnet.id));
-          if (!ip) {
-            scaleSet.instances.delete(instanceId);
-            resource.sku.capacity = scaleSet.instances.size;
-            return fail(400, 'SubnetIsFull', `Subnet ${subnet.name} with address prefix ${subnetRange(subnet)?.prefix ?? 'unknown'} does not have enough capacity for 1 IP addresses.`);
-          }
-          addresses.push({ subnetId: subnet.id, ip, nic: configuration.name, primary: configuration.properties?.primary ?? true });
-          scaleSet.instances.set(instanceId, { instanceId, addresses });
-        }
-      }
       scaleSet.nextId += 1;
       scaleSet.instances.set(instanceId, { instanceId, vmId: randomUUID(), power: 'running', addresses, modelHash: scaleSet.modelHash, timeCreated: now(),
         computerName: `${resource.properties.virtualMachineProfile.osProfile.computerNamePrefix}${instanceId.toString(36).padStart(6, '0')}` });
       startInstance(resource, instanceId);
     }
-    return null;
   }
 
   function instanceSpec(resource, instance) {

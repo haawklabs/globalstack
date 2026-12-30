@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeFixture, group, subnetId } from './compute-fixture.mjs';
+import { computeFixture, group, scaleSetBody, subnetId } from './compute-fixture.mjs';
 
 const network = `${group}/providers/Microsoft.Network`;
 const apiVersion = '2024-05-01';
@@ -23,8 +23,10 @@ async function refused(f, path, body, status, code) {
   assert.equal(put.body.properties.provisioningState, 'Accepted');
   const deployed = await f.call('GET', id, undefined, '2022-09-01');
   assert.equal(deployed.body.properties.provisioningState, 'Failed');
+  assert.equal(deployed.body.properties.error.code, 'DeploymentFailed');
   assert.equal(deployed.body.properties.error.details[0].code, code);
   assert.deepEqual([...f.store.resources], before);
+  return { error: result.body.error, deploymentStatus: put.status };
 }
 
 test('a subnet requires its virtual network', async t => {
@@ -42,8 +44,29 @@ test('a subnet stays in use until its interface is deleted', async t => {
   assert.ok(blocked.body.error.message.toLowerCase().includes(nic.body.properties.ipConfigurations[0].id.toLowerCase()));
   assert.deepEqual([...f.store.resources], before);
 
+  const replacement = await refused(f, 'virtualNetworks/vnet', { location: 'westus2', properties: {
+    addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [],
+  } }, 400, blocked.body.error.code);
+  assert.equal(replacement.error.message, blocked.body.error.message);
+  assert.equal(replacement.deploymentStatus, 201);
+
   await f.ok('DELETE', nic.body.id, undefined, apiVersion);
   assert.equal((await f.ok('DELETE', subnetId, undefined, apiVersion)).status, 202);
+});
+
+test('scale sets require enough IPv4 addresses for every instance', async t => {
+  const f = await computeFixture(t);
+  for (const addressPrefix of ['fd12:3456:789a:5::/64', '10.0.0.0/29']) {
+    await f.ok('PUT', `${network}/virtualNetworks/vnet`, { location: 'westus2', properties: {
+      addressSpace: { addressPrefixes: ['10.0.0.0/16', 'fd12:3456:789a::/48'] },
+      subnets: [{ name: 'default', properties: { addressPrefix } }],
+    } }, apiVersion);
+    const before = structuredClone([...f.store.resources]);
+    const result = await f.call('PUT', f.vmss('workers'), scaleSetBody({ capacity: 4 }));
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error.code, 'SubnetIsFull');
+    assert.deepEqual([...f.store.resources], before);
+  }
 });
 
 test('static addresses distinguish allocated, reserved and external addresses', async t => {

@@ -82,9 +82,17 @@ export function withNatGatewaySubnets(store, resource) {
 
 export function validateEgressMutation(store, type, route, body) {
   if (type === 'Microsoft.Network/natGateways') return validateNatReference(store, route, body);
-  const existing = store.getResource(route);
-  const target = lower(existing?.id ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`);
   const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
+  // Check removals before getResource advances the network lifecycle.
+  const inline = body.properties?.subnets ?? body.subnets;
+  if (type === 'Microsoft.Network/virtualNetworks' && Array.isArray(inline) && store.resources.has(lower(referrer))) {
+    const retained = new Set(inline.map(subnet => lower(subnet?.name ?? subnet?.subnetName).trim()));
+    const removed = id => lower(id).startsWith(`${lower(referrer)}/subnets/`) && !retained.has(lower(id).split('/').at(-1));
+    const config = interfaceIn(store, removed);
+    if (config) return subnetInUse(store.resources.get(lower(config.properties.subnet.id))?.id ?? config.properties.subnet.id, config.id);
+  }
+  const existing = store.getResource(route);
+  const target = lower(existing?.id ?? referrer);
   const missingPrivate = missingPrivateLinkReference(store, type, referrer, body);
   if (missingPrivate) return missingPrivate;
   if (type === 'Microsoft.Network/loadBalancers') {
@@ -189,6 +197,16 @@ export function validateEgressMutation(store, type, route, body) {
   return null;
 }
 
+function interfaceIn(store, inUse) {
+  for (const { type, properties } of store.resources.values()) {
+    const config = lower(type) === 'microsoft.network/networkinterfaces' && properties?.ipConfigurations?.find(item => inUse(item.properties?.subnet?.id));
+    if (config) return config;
+  }
+  return null;
+}
+const subnetInUse = (subnetId, configId) => envelopedError(400, 'InUseSubnetCannotBeDeleted',
+  `Subnet ${subnetId.split('/').at(-1)} is in use by ${configId} and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.`);
+
 // Azure conflict codes need live capture. Until then, never report a successful
 // deletion that would leave this supported network graph dangling.
 export function rejectAttachedEgressDeletion(store, resource) {
@@ -199,12 +217,9 @@ export function rejectAttachedEgressDeletion(store, resource) {
     return { status: 400, body: { error: { code: 'CannotDeleteNatGatewayAssociatedToSubnet', details: [],
       message: `NAT Gateway ${resource.id} is still configured on ${count} subnets. Remove NAT Gateway from all referenced subnets and then delete NAT Gateway.` } } };
   }
+  const config = type === 'microsoft.network/virtualnetworks/subnets' && interfaceIn(store, subnetId => lower(subnetId) === id);
+  if (config) return subnetInUse(resource.id, config.id);
   for (const item of store.resources.values()) {
-    if (type === 'microsoft.network/virtualnetworks/subnets' && lower(item.type) === 'microsoft.network/networkinterfaces') {
-      const config = item.properties?.ipConfigurations?.find(config => lower(config.properties?.subnet?.id) === id);
-      if (config) return envelopedError(400, 'InUseSubnetCannotBeDeleted',
-        `Subnet ${resource.id.split('/').at(-1)} is in use by ${config.id} and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.`);
-    }
     if (type === 'microsoft.network/publicipaddresses'
       && lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpAddresses?.some(ref => lower(ref.id) === id)) {
