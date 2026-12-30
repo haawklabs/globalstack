@@ -516,6 +516,117 @@ test('operational insights workspace sharedKeys action returns deterministic key
   });
 });
 
+test('an invalid PATCH leaves provisioning untouched and a failed resource is reported', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store });
+  const group = subscriptionPath + '/resourceGroups/cache', location = 'eastus';
+  const path = group + '/providers/Microsoft.Cache/redis/orders?api-version=2023-08-01';
+  const route = { subscriptionId: subscriptionPath.split('/').at(-1), resourceGroupName: 'cache' };
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const sku = { name: 'Premium', family: 'P', capacity: 1 };
+  const created = await call('PUT', path, { location, properties: { sku } });
+  const record = () => store.resources.get(created.body.id.toLowerCase());
+  const creating = structuredClone(record());
+  assert.equal(creating.properties.provisioningState, 'Creating');
+  for (const body of [{ toJSON: () => null }, [], { properties: false }, { tags: [] }, { properties: { sku: false } }]) {
+    assert.equal((await call('PATCH', path, body)).status, 400);
+    assert.deepEqual(record(), creating);
+  }
+  store.holdProvisioning({ ...route, providerNamespace: 'Microsoft.Cache', typePath: 'redis/orders' },
+    { state: 'Creating', until: Date.now() - 1, terminalStatus: 'Failed', error: { code: 'Failed', message: 'Failed' } });
+  assert.equal((await call('GET', path)).body.properties.provisioningState, 'Failed');
+  const failed = structuredClone(record());
+  const rejected = await call('PATCH', path, { tags: { team: 'ops' } });
+  assert.equal(rejected.status, 409);
+  assert.match(rejected.body.error.message, /provisioning failed/i);
+  assert.deepEqual(record().properties, failed.properties);
+  assert.deepEqual(record().tags, failed.tags);
+});
+
+test('a vault PATCH with a wrong type is refused while it is provisioning and after', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), location = 'eastus';
+  const group = subscriptionPath + '/resourceGroups/early', id = group + '/providers/Microsoft.KeyVault/vaults/earlyvault';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const path = id + '?api-version=2023-07-01';
+  await call('PUT', path, { location, properties: { tenantId: crypto.randomUUID(), sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
+  for (const settled of [false, true]) {
+    if (settled) for (let i = 0; i < 3; i++) await call('GET', path);
+    const before = structuredClone(store.resources.get(id.toLowerCase()));
+    assert.equal(before.properties.provisioningState === 'Succeeded', settled);
+    for (const properties of [{ accessPolicies: false }, { sku: { name: { toString: 1 } } }, { sku: { name: ['premium'] } }]) {
+      assert.equal((await call('PATCH', path, { properties })).status, 400);
+      assert.deepEqual(store.resources.get(id.toLowerCase()), before);
+    }
+  }
+});
+
+test('a refused storage or registry PATCH changes nothing, null included', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), location = 'eastus';
+  const group = subscriptionPath + '/resourceGroups/refused';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const storage = await call('PUT', group + '/providers/Microsoft.Storage/storageAccounts/refused?api-version=2023-05-01',
+    { location, kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { allowSharedKeyAccess: false } });
+  const registry = await call('PUT', group + '/providers/Microsoft.ContainerRegistry/registries/refused?api-version=2023-07-01',
+    { location, sku: { name: 'Premium' }, properties: { policies: { retentionPolicy: { status: 'enabled', days: 7 } } } });
+  for (const [id, version, bodies] of [
+    [`${group}/providers/Microsoft.Storage/storageAccounts/refused`, '2023-05-01', [{ sku: { name: 42 } }, { properties: { allowSharedKeyAccess: null } }]],
+    [`${group}/providers/Microsoft.ContainerRegistry/registries/refused`, '2023-07-01', [{ sku: { name: 42 } }, { properties: { policies: null } }]],
+  ]) {
+    const record = () => store.resources.get(id.toLowerCase());
+    assert.ok(record(), JSON.stringify([storage.body, registry.body]));
+    const before = structuredClone(record());
+    for (const body of bodies) {
+      assert.ok((await call('PATCH', id + '?api-version=' + version, body)).status >= 400);
+      assert.deepEqual(record(), before);
+    }
+  }
+});
+
+test('vault PATCH merges nested properties but replaces arrays and tags', async () => {
+  const call = createReplayTransport(), group = subscriptionPath + '/resourceGroups/network', location = 'eastus';
+  const path = group + '/providers/Microsoft.KeyVault/vaults/corevault?api-version=2023-07-01';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const networkAcls = { defaultAction: 'Deny', bypass: 'None', ipRules: [{ value: '192.0.2.1' }] };
+  const properties = { tenantId: crypto.randomUUID(), sku: { family: 'A', name: 'standard' }, accessPolicies: [], networkAcls };
+  await call('PUT', path, { location, properties, tags: { old: 'yes' } });
+  await call('GET', path);
+  await call('GET', path);
+  const tags = { team: 'ops' };
+  const change = { bypass: 'AzureServices', ipRules: [] };
+  const updated = await call('PATCH', path, { tags, properties: { networkAcls: change } });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(updated.body.tags, tags);
+  assert.deepEqual(updated.body.properties.networkAcls, { ...networkAcls, ...change });
+  for (const networkAcls of [{ bypass: null }, null]) {
+    const retained = await call('PATCH', path, { properties: { networkAcls } });
+    assert.equal(retained.status, 200);
+    assert.deepEqual(retained.body.tags, tags);
+    assert.deepEqual(retained.body.properties.networkAcls, updated.body.properties.networkAcls);
+  }
+  for (const [body, code] of [
+    [{ toJSON: () => null }, 'InvalidResource'], [[], 'InvalidRequestContent'], [{ properties: false }, 'InvalidRequestContent'],
+  ]) {
+    const rejected = await call('PATCH', path, body);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.error.code, code);
+  }
+  assert.equal((await call('PATCH', path, { properties: null, tags: { team: 'net' } })).status, 400);
+  for (const key of ['unsupported', '']) assert.equal((await call('PATCH', path, { [key]: null, tags: { team: 'net' } })).status, 400);
+  const { tenantId } = updated.body.properties, policy = { tenantId, objectId: tenantId, permissions: { keys: ['get'] } };
+  const granted = await call('PATCH', path, { properties: { accessPolicies: [{ ...policy, applicationId: null, permissions: { ...policy.permissions, secrets: null } }] } });
+  assert.deepEqual(granted.body.properties.accessPolicies, [policy]);
+  for (const properties of [{ accessPolicies: { bad: null } }, { sku: { name: { bad: null } } }]) {
+    assert.equal((await call('PATCH', path, { properties, tags: { team: 'net' } })).status, 400);
+  }
+  assert.deepEqual((await call('GET', path)).body.tags, tags);
+  const plain = path.replace('corevault', 'plainvault');
+  const { networkAcls: _omitted, ...bare } = properties;
+  await call('PUT', plain, { location, properties: { ...bare, tenantId: crypto.randomUUID() } });
+  for (let i = 0; i < 3; i++) await call('GET', plain);
+  const absent = await call('PATCH', plain, { properties: { networkAcls: { bypass: null } } });
+  assert.equal(absent.status, 200);
+  assert.ok(!Object.hasOwn(absent.body.properties, 'networkAcls'));
+});
+
 test('identity PATCH accepts the stored location and replaces tags', async () => {
   const call = createReplayTransport(), group = `${subscriptionPath}/resourceGroups/rg-mi`;
   const path = `${group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-life?api-version=2023-01-31`;
@@ -552,6 +663,7 @@ test('endpoint, topic and vault PATCH replace tags and retain omitted properties
     assert.deepEqual(updated.body.tags, tags);
     for (const [key, value] of Object.entries({ ...initial, ...patch.properties, ...change })) assert.deepEqual(updated.body.properties[key], value);
     assert.equal((await call('PATCH', path, { tags: {}, properties: { unsupported: true } })).status, 501);
+    if (initial.enabledState) assert.equal((await call('PATCH', path, { tags: {}, properties: { enabledState: null } })).status, 501);
     if (initial.tenantId) assert.equal((await call('PATCH', path, { tags: {}, properties: { enablePurgeProtection: false } })).status, 400);
     const stored = (await call('GET', path)).body;
     assert.deepEqual(stored.tags, tags);
@@ -626,7 +738,7 @@ test('registry data endpoints follow the resulting SKU and ignore supplied host 
   assert.equal((await put(enabled, 'Basic')).status, 400);
   assert.equal((await call('PATCH', path, { properties: enabled })).status, 400);
   assert.equal((await put({ dataEndpointEnabled: null })).status, 400);
-  assert.equal((await call('PATCH', path, { properties: { dataEndpointEnabled: 'true' } })).status, 501);
+  assert.equal((await call('PATCH', path, { properties: { dataEndpointEnabled: 'true' } })).status, 400);
   check(await call('PATCH', path, { sku: { name: 'Premium' }, properties: { ...enabled, ...supplied } }), true);
   const before = await call('GET', path);
   check(before, true);
@@ -643,7 +755,7 @@ test('registry data endpoints follow the resulting SKU and ignore supplied host 
   const pull = async anonymousPullEnabled => call('PATCH', path, { properties: { anonymousPullEnabled } });
   assert.equal(before.body.properties.anonymousPullEnabled, false);
   assert.equal((await pull(true)).body.properties.anonymousPullEnabled, true);
-  assert.equal((await pull('true')).status, 501);
+  assert.equal((await pull('true')).status, 400);
   assert.equal((await call('PATCH', path, { sku: { name: 'Basic' }, properties: { dataEndpointEnabled: false } })).status, 400);
   assert.equal((await call('GET', path)).body.properties.anonymousPullEnabled, true);
   assert.equal((await pull(false)).body.properties.anonymousPullEnabled, false);
@@ -1795,7 +1907,7 @@ test('service keys survive a saved state and stay out of resource reads', async 
       const sku = { name: 'standard', tier: 'Standard' };
       assert.equal((await patch({ sku })).status, 200);
       assert.deepEqual((await get()).sku, sku);
-      const properties = { publicNetworkAccess: 'Enabled', authenticationMethods: { local: false }, encryption: { keyVaultProperties: { keyIdentifier: 'key' } } };
+      const properties = { publicNetworkAccess: 'Enabled', authenticationMethods: { local: false }, encryption: { keyVaultProperties: { keyIdentifier: crypto.randomUUID() } } };
       assert.equal((await patch({ sku: { name: 'Free' }, identity: { type: 'SystemAssigned' }, properties })).status, 200);
       const saved = await get();
       assert.equal(saved.sku.name, 'Free');
@@ -1805,6 +1917,17 @@ test('service keys survive a saved state and stay out of resource reads', async 
       assert.deepEqual(saved.properties.encryption, properties.encryption);
       assert.equal((await patch({ properties: { encryption: { keyVaultProperties: {} } }, tags: { team: 'core' } })).status, 200);
       assert.deepEqual((await get()).properties.encryption, properties.encryption);
+      for (const key of ['sku', 'identity', 'tags']) assert.equal((await patch({ [key]: null })).status, 400);
+      const cleared = await patch({ properties: {
+        authenticationMethods: null, encryption: { keyVaultProperties: null },
+      } });
+      assert.equal(cleared.status, 200);
+      assert.deepEqual(cleared.body.sku, saved.sku);
+      assert.deepEqual(cleared.body.identity, saved.identity);
+      const stored = await get();
+      assert.equal(stored.properties.authenticationMethods, null);
+      assert.equal(stored.properties.encryption.keyVaultProperties, null);
+      assert.equal((await patch({ properties })).status, 200);
       const put = properties => call('PUT', path + version, { location, sku: saved.sku, properties });
       assert.equal((await put({})).status, 200);
       assert.deepEqual((await get()).properties.encryption, properties.encryption);
