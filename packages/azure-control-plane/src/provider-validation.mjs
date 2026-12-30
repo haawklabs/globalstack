@@ -2795,18 +2795,16 @@ function validateEventHubPayload(resourceType, body) {
   return null;
 }
 
-function validateAzureFilesPayload(resourceType, body, route, isDeferred, storageAccounts, largeShares) {
+function validateAzureFilesPayload(resourceType, body, isDeferred) {
   const account = resourceType === 'Microsoft.Storage/storageAccounts';
   if (!account && resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares') return null;
-  const id = route && resourcePath({ ...route, typePath: route.typePath.split('/').slice(0, 2).join('/') }).toLowerCase();
-  const enabled = largeShares?.has(id) || storageAccounts?.get(id)?.properties.largeFileSharesState === 'Enabled';
   if (account) {
     const state = body.properties?.largeFileSharesState;
-    if (state === undefined || isDeferred?.(state) || state === 'Enabled' || (state === 'Disabled' && !enabled)) return null;
-    return envelopedError(400, 'InvalidRequestPropertyValue', 'Expected Enabled or Disabled. Large file shares cannot be disabled once enabled.');
+    if (state === undefined || isDeferred?.(state) || state === 'Enabled' || state === 'Disabled') return null;
+    return envelopedError(400, 'InvalidRequestPropertyValue', 'Expected Enabled or Disabled.');
   }
   const shareQuota = body.properties?.shareQuota;
-  if (Object.hasOwn(body.properties ?? {}, 'shareQuota') && (!Number.isInteger(shareQuota) || shareQuota < 1 || shareQuota > (enabled ? 102400 : 5120))) {
+  if (Object.hasOwn(body.properties ?? {}, 'shareQuota') && (!Number.isInteger(shareQuota) || shareQuota < 1 || shareQuota > 102400)) {
     return envelopedError(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
   }
   const enabledProtocols = body.properties?.enabledProtocols;
@@ -2978,7 +2976,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ isDeferred, store, storageAccounts = store?.resources, largeShares, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+export function capturedProviderValidation({ isDeferred, store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -3231,7 +3229,7 @@ export function capturedProviderValidation({ isDeferred, store, storageAccounts 
   const eventHubPayloadValidation = validateEventHubPayload(resourceType, body);
   if (eventHubPayloadValidation) return eventHubPayloadValidation;
 
-  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body, providerRoute, isDeferred, storageAccounts, largeShares);
+  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body, isDeferred);
   if (azureFilesPayloadValidation) return azureFilesPayloadValidation;
 
   const activityLogAuditPayloadValidation = validateActivityLogAuditPayload(resourceType, body);

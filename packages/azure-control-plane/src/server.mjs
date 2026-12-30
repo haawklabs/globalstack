@@ -1203,14 +1203,20 @@ export function createArmRequestHandler({
       const previous = current?.properties;
       const locked = previous?.state === 'Locked';
       const days = policyAction === 'lock' ? previous.immutabilityPeriodSinceCreationInDays : body?.properties?.immutabilityPeriodSinceCreationInDays;
-      const { allowProtectedAppendWrites = false, allowProtectedAppendWritesAll = false } = policyAction ? previous : body?.properties ?? {};
-      if (!providerRoute.typePath.endsWith('/default') || !Number.isInteger(days) || days < 1 || days > 146000
-        || typeof allowProtectedAppendWrites !== 'boolean' || typeof allowProtectedAppendWritesAll !== 'boolean'
-        || (allowProtectedAppendWrites && allowProtectedAppendWritesAll)) {
+      const { allowProtectedAppendWrites, allowProtectedAppendWritesAll } = policyAction ? previous : body?.properties ?? {};
+      if (!providerRoute.typePath.endsWith('/default') || !Number.isInteger(days)
+        || [allowProtectedAppendWrites, allowProtectedAppendWritesAll].some(value => value !== undefined && typeof value !== 'boolean')
+        || (policyAction && (days < 1 || days > 146000))) {
         return envelopedError(400, 'InvalidRequestPropertyValue', 'Invalid immutability policy name, period or append settings.');
       }
+      if (days < 1) return envelopedError(409, 'ContainerImmutabilityPolicyFailure', 'Operation not allowed on immutability policy with incorrect duration in days.');
+      if (days > 146000) return envelopedError(409, 'ContainerImmutabilityPolicyFailure', 'Operation allowed on immutability policy with max duration in days 146000.');
+      if (allowProtectedAppendWrites && allowProtectedAppendWritesAll) {
+        return envelopedError(409, 'ContainerImmutabilityPolicyFailure',
+          'Container immutability policy properties "allowProtectedAppendWrites" and "allowProtectedAppendWritesAll" are mutually exclusive.');
+      }
       const changeAppend = locked && ['allowProtectedAppendWrites', 'allowProtectedAppendWritesAll']
-        .some(key => body.properties?.[key] !== undefined && body.properties[key] !== previous[key]);
+        .some(key => body.properties?.[key] !== undefined && body.properties[key] !== (previous[key] ?? false));
       if (locked !== (policyAction === 'extend') || changeAppend || (locked && days <= previous.immutabilityPeriodSinceCreationInDays)) {
         return envelopedError(409, 'InvalidOperation', 'A locked policy can only be extended to a longer period.');
       }
@@ -1815,7 +1821,7 @@ export function createArmRequestHandler({
           evaluated = { ...evaluated, properties: { ...evaluated?.properties, largeFileSharesState: undefined } };
         }
         const rejected = network ? networkSecurityPlane.validateGroup(route, operation.apiVersion, evaluated ?? {})
-          : capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: route, storageAccounts: store.resources });
+          : capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: route });
         if (rejected?.status === 501) return rejected;
         if (rejected) return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
           message: `The template deployment '${body.name ?? 'deployment'}' is not valid according to the validation procedure. See inner errors for details.`,
@@ -2437,7 +2443,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ evaluationMode, storageAccounts: store.resources, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -2492,7 +2498,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ evaluationMode, storageAccounts: store.resources, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
@@ -4404,6 +4410,9 @@ export function createArmRequestHandler({
             if (isCollectionRoute(providerRoute)) return sendError(res, 405, 'MethodNotAllowed', 'Specify a container or policy to delete.');
             const id = operationId({ kind: 'resource', providerRoute }).toLowerCase();
             const policy = store.resources.get(resourceType === immutabilityPolicy ? id : id + '/immutabilitypolicies/default');
+            if (resourceType === immutabilityPolicy && policy && req.headers['if-match'] === undefined) {
+              return sendError(res, 412, 'ContainerImmutabilityPolicyFailure', 'Operation not allowed on immutability policy with incorrect etag.');
+            }
             if (resourceType === immutabilityPolicy && policyMismatch(policy, req.headers['if-match']))
               return sendError(res, 412, 'ConditionNotMet', 'Policy etag mismatch.');
             if (policy?.properties.state === 'Locked') return sendError(res, 409, 'PolicyLocked', 'The container has a locked policy.');
