@@ -1,3 +1,4 @@
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allowedLocations, identityPath, policyFixture, subscriptionScope } from './azure-policy-fixture.mjs';
@@ -118,9 +119,10 @@ test('SQL connection policies keep tags added by modify', async t => {
 test('a managed cluster PUT evaluates submitted credentials and records the denial', async t => {
   const f = await policyFixture(t);
   const type = 'Microsoft.ContainerService/managedClusters', path = `${f.group('policy-rg')}/providers/${type}/orders`;
-  const properties = { servicePrincipalProfile: { clientId: 'orders', secret: 'synthetic' },
-    windowsProfile: { adminPassword: 'synthetic-password' }, aadProfile: { serverAppSecret: 'synthetic-secret' },
-    httpProxyConfig: { httpProxy: 'http://user:pass@proxy.example', httpsProxy: 'https://user:pass@proxy.example' } };
+  const marker = crypto.randomUUID();
+  const properties = { servicePrincipalProfile: { clientId: 'orders', secret: marker },
+    windowsProfile: { adminPassword: marker }, aadProfile: { serverAppSecret: marker },
+    httpProxyConfig: { httpProxy: `http://user:${marker}@proxy.example`, httpsProxy: `https://user:${marker}@proxy.example` } };
   const fields = ['servicePrincipalProfile.secret', 'windowsProfile.adminPassword', 'aadProfile.serverAppSecret',
     'httpProxyConfig.httpProxy', 'httpProxyConfig.httpsProxy'];
   const allOf = fields.map(field => ({ field: `${type}/${field}`, exists: true }));
@@ -129,9 +131,8 @@ test('a managed cluster PUT evaluates submitted credentials and records the deni
   const denied = await f.call('PUT', path, { location: 'eastus', properties }, '2024-02-01');
   assert.equal(denied.status, 403);
   const { evaluatedExpressions } = denied.body.error.additionalInfo[0].info.evaluationDetails;
-  const { servicePrincipalProfile, windowsProfile, aadProfile, httpProxyConfig } = properties;
-  assert.deepEqual(evaluatedExpressions.map(item => item.expressionValue), [servicePrincipalProfile.secret,
-    windowsProfile.adminPassword, aadProfile.serverAppSecret, httpProxyConfig.httpProxy, httpProxyConfig.httpsProxy]);
+  assert.deepEqual(evaluatedExpressions.map(item => item.expressionValue), fields.map(() => '********'));
+  assert.ok(!JSON.stringify(denied.body).includes(marker));
   const [event] = (await f.call('GET', '/_globalstack/policy/events')).body.value;
   assert.deepEqual([event.kind, event.resourceId, event.policyAssignmentId], ['deny', path, assignment.body.id]);
 });
@@ -404,4 +405,71 @@ test('a policy can not make a storage account update to a refused SKU', async t 
   await f.assign(group, 'tier', { policyDefinitionId: definitionId('tier') });
   delete f.store.resources.get(account.toLowerCase()).sku.tier;
   assert.equal((await f.call('PATCH', account, { sku: { name: 'Standard_RAGRS' } }, api)).status, 200);
+});
+
+test('policy denial masks sensitive aliases while retaining ordinary evaluation details', async () => {
+  const send = createReplayTransport();
+  const group = subscriptionScope + '/resourceGroups/policy-rg';
+  await send('PUT', group + '?api-version=2021-04-01', { location: 'westus2' });
+  const marker = crypto.randomUUID();
+  const fields = ['adminPassword', 'clientSecret', 'accessKey', 'connectionString', 'sasUrl', 'token', 'certificateData', 'appSettings'];
+  const allOf = fields.map(name => ({ field: 'Microsoft.Storage/storageAccounts/' + name, like: marker.slice(0, 5) + '*' }));
+  allOf.push({ value: "[field('Microsoft.Storage/storageAccounts/clientSecret')]", equals: marker },
+    { field: 'location', equals: 'westus2' }, { field: 'tags[key]', equals: 'public' },
+    { field: 'Microsoft.Storage/storageAccounts/sku.name', equals: 'Standard_LRS' },
+    { field: 'Microsoft.Storage/storageAccounts/clientSecretSettingName', equals: 'LOGIN' },
+    { count: { value: ['one'], where: { field: 'Microsoft.Storage/storageAccounts/clientSecret', exists: true } }, equals: 1 },
+    { field: 'tags', exists: true }, { field: 'location', notEquals: "[concat('key', 'west')]" },
+    { value: "[field('tags').key]", equals: 'public' }, { value: "[field('tags')]", exists: true },
+    { value: { toString: 'ok' }, exists: true }, { value: 'other', notIn: ["[field('Microsoft.Storage/storageAccounts/clientSecret')]"] },
+    { value: "[field('tags')['key']]", equals: 'public' }, { field: 'location', notEquals: "[field('Microsoft.KeyVault/vaults/secrets/contentType')]" },
+    { field: 'location', notEquals: "['secret']" }, { field: 'location', notEquals: "[[field('password')]" },
+    { value: "[if(true(), field('tags'), field('tags'))]", exists: true },
+    { field: 'Microsoft.Storage/storageAccounts/disablePasswordAuthentication', equals: true });
+  const definition = definitionId('sensitive');
+  const policyRule = { if: { allOf }, then: { effect: 'deny' } };
+  assert.equal((await send('PUT', definition + '?api-version=2023-04-01', { properties: { mode: 'All', policyRule } })).status, 201);
+  assert.equal((await send('PUT', subscriptionScope + '/providers/Microsoft.Authorization/policyAssignments/check?api-version=2023-04-01',
+    { properties: { policyDefinitionId: definition } })).status, 201);
+  const denied = await send('PUT', group + '/providers/Microsoft.Storage/storageAccounts/policycheck?api-version=' + storageApi,
+    storageBody({ tags: { key: 'public' }, properties: { ...Object.fromEntries(fields.map(name => [name, marker])), clientSecretSettingName: 'LOGIN', disablePasswordAuthentication: true } }));
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  const expressions = denied.body.error.additionalInfo[0].info.evaluationDetails.evaluatedExpressions;
+  assert.deepEqual(expressions.map(item => item.expressionValue), [...fields.map(() => '********'), '********', 'westus2', 'public', 'Standard_LRS', 'LOGIN', 1, { key: 'public' }, 'westus2', 'public', { key: 'public' }, { toString: 'ok' }, '********', 'public', 'westus2', 'westus2', 'westus2', { key: 'public' }, true]);
+  assert.equal(expressions.at(-11).targetValue, 'keywest');
+  const events = await send('GET', '/_globalstack/policy/events');
+  assert.equal(events.body.value.at(-1).kind, 'deny');
+  assert.ok(!JSON.stringify([denied.body, events.body]).includes(marker));
+});
+
+test('masking follows what a policy added or removed', async () => {
+  const send = createReplayTransport(), type = 'Microsoft.Storage/storageAccounts', marker = crypto.randomUUID();
+  const group = subscriptionScope + '/resourceGroups/policy-rg';
+  await send('PUT', group + '?api-version=2021-04-01', { location: 'westus2' });
+  const rule = async (name, then, allOf) => {
+    const definition = await send('PUT', definitionId(name) + '?api-version=2023-04-01', { properties: { mode: 'All', policyRule: { if: { allOf }, then } } });
+    assert.equal(definition.status, 201, JSON.stringify(definition.body));
+    assert.equal((await send('PUT', subscriptionScope + `/providers/Microsoft.Authorization/policyAssignments/${name}?api-version=2023-04-01`, { properties: { policyDefinitionId: definitionId(name) } })).status, 201);
+  };
+  const profile = { field: type + '/profile', exists: true };
+  await rule('adds', { effect: 'append', details: [{ field: type + '/profile.password', value: marker }] }, [profile, { field: type + '/profile.password', exists: false }]);
+  await rule('denies', { effect: 'deny' }, [profile]);
+  const denied = await send('PUT', group + `/providers/${type}/policycheck?api-version=` + storageApi, storageBody({ properties: { profile: { city: 'Oslo' } } }));
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  const [, , ...rest] = JSON.stringify(denied.body.error.additionalInfo.map(item => item.info.evaluationDetails)).split(marker);
+  assert.equal(rest.length, 0);
+  assert.ok(!JSON.stringify(denied.body.error.additionalInfo.map(item => item.info.evaluationDetails)).includes(marker));
+});
+
+test('many policies on one large body stay within the evaluation limit', async () => {
+  const send = createReplayTransport();
+  const group = subscriptionScope + '/resourceGroups/policy-rg';
+  await send('PUT', group + '?api-version=2021-04-01', { location: 'westus2' });
+  const policyRule = { if: { field: 'Microsoft.Storage/storageAccounts/items', exists: false }, then: { effect: 'audit' } };
+  await send('PUT', definitionId('large') + '?api-version=2023-04-01', { properties: { mode: 'All', policyRule } });
+  await Promise.all(Array.from({ length: 28 }, (_, index) => send('PUT', subscriptionScope + `/providers/Microsoft.Authorization/policyAssignments/large${index}?api-version=2023-04-01`,
+    { properties: { policyDefinitionId: definitionId('large') } })));
+  const written = await send('PUT', group + '/providers/Microsoft.Storage/storageAccounts/policycheck?api-version=' + storageApi,
+    storageBody({ properties: { items: Array(40_000).fill(0) } }));
+  assert.ok(written.status < 300, JSON.stringify(written.body));
 });

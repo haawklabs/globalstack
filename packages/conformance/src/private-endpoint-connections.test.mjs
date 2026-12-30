@@ -20,7 +20,7 @@ const issuer = 'https://login.example.test/tenant/v2.0';
 const space = (...subnets) => ({ location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] },
   subnets: subnets.map(([name, addressPrefix]) => ({ name, properties: { addressPrefix } })) } });
 const workload = ['workload', '10.0.0.0/24'];
-const versions = [[/Microsoft\.Authorization/, '2022-04-01'], [/resourceGroups\/[^/]+$/, '2022-09-01'], [/deployments/, '2022-09-01'], [/Microsoft\.Storage/, '2023-01-01'], [/KeyVault/, '2023-07-01'], [/./, '2023-09-01']];
+const versions = [[/Microsoft\.Authorization/, '2022-04-01'], [/resourceGroups\/[^/]+$/, '2022-09-01'], [/deployments/, '2022-09-01'], [/Microsoft\.Storage/, '2023-01-01'], [/KeyVault/, '2023-07-01'], [/virtualNetworks\/[^/]+$/, '2023-11-01'], [/./, '2023-09-01']];
 
 const body = (list, target = account, groupId = 'blob', state = null) => ({ location: 'eastus', properties: { subnet: { id: subnet },
   [list]: [{ name: 'c', properties: { privateLinkServiceId: target, groupIds: [groupId], ...(state ? { privateLinkServiceConnectionState: state } : {}) } }] } });
@@ -198,7 +198,7 @@ test('a virtual network lists the subnets created on their own, and no subnet ha
   assert.equal(Object.hasOwn(exported(store, vnet).properties, 'subnets'), false);
   const { type, location, properties: { addressSpace } } = await done('GET', vnet);
   await done('PUT', `${group}/providers/Microsoft.Resources/deployments/again`,
-    deployment([{ type, apiVersion: '2023-09-01', name: 'net', location, properties: { addressSpace } }]));
+    deployment([{ type, apiVersion: '2023-11-01', name: 'net', location, properties: { addressSpace } }]));
   await done('PUT', vnet, { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } } });
   for (const answer of await read()) assert.deepEqual(names(answer), ['workload', 'endpoints']);
   await done('DELETE', `${vnet}/subnets/workload`);

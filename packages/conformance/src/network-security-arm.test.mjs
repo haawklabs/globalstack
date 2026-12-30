@@ -527,7 +527,7 @@ test('dual stack subnets validate each family and preserve prefix text', async t
   assert.deepEqual([...store.resources], saved);
   for (const addressPrefixes of [[spaces[0]], [spaces[1]]]) {
     const inline = await put(addressPrefixes, [app]);
-    const retained = await call('PUT', path, { location: 'eastus', properties: { addressSpace: { addressPrefixes } } }, '2023-09-01');
+    const retained = await call('PUT', path, { location: 'eastus', properties: { addressSpace: { addressPrefixes } } }, '2023-11-01');
     assert.equal(retained.status, 400);
     assert.equal(errorCode(retained), 'NetcfgSubnetRangeOutsideVnet');
     assert.equal(retained.body.error.message, inline.body.error.message);

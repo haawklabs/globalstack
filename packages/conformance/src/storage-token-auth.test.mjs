@@ -283,16 +283,20 @@ test('ARM PATCH changes updatable storage settings, including the firewall and i
   assert.equal(key(), unchangedKey);
   assert.equal((await f.send('GET', '/landing/kept.txt', signed)).body, 'kept bytes');
 
-  const before501 = visible((await f.management('GET', path)).body);
-  for (const body of [{ location: 'eastus2' }, { sku: { name: 'Standard_ZRS' }, tags: {} }, { sku: { name: 'Premium_LRS' } }, { kind: 'BlobStorage' },
-    { properties: { allowSharedKeyAccess: 'true' } }, { properties: { networkAcls: { defaultAction: 'Block' } } },
-    { properties: { networkAcls: { defaultAction: 'Deny', ipRules: [{ value: '127.0.0.1', action: 'Deny' }] } } }, { tags: { count: 1 } }]) {
+  const beforeRefusal = visible((await f.management('GET', path)).body);
+  for (const body of [{ location: 'eastus2' }, { sku: { name: 'Standard_ZRS' }, tags: {} }, { sku: { name: 'Premium_LRS' } }, { kind: 'BlobStorage' }]) {
     const rejected = await f.management('PATCH', path, body);
     assert.equal(rejected.status, 501, JSON.stringify(body));
     assert.equal(rejected.body.error.code, 'GlobalStackRouteNotImplemented');
   }
-  assert.equal((await f.management('PATCH', path, [])).status, 400);
-  assert.deepEqual(visible((await f.management('GET', path)).body), before501);
+  for (const body of [{ properties: { allowSharedKeyAccess: 'true' } }, { properties: { networkAcls: { bogus: true } } }, { properties: { networkAcls: { resourceAccessRules: [{ resourceId: '' }] } } },
+    { properties: { networkAcls: { virtualNetworkRules: [{ id: 'x', state: 42 }] } } }, { properties: { networkAcls: {} } }, { properties: { networkAcls: { defaultAction: 'Block' } } },
+    { properties: { networkAcls: { defaultAction: 'Deny', ipRules: [{ value: '127.0.0.1', action: 'Deny' }] } } }, { tags: { count: 1 } }, []]) {
+    const rejected = await f.management('PATCH', path, body);
+    assert.equal(rejected.status, 400, JSON.stringify(body));
+    assert.equal(rejected.body.error.code, 'InvalidRequestBody');
+  }
+  assert.deepEqual(visible((await f.management('GET', path)).body), beforeRefusal);
   assert.equal((await f.management('PATCH', `${accountId(account)}`, { tags: {} })).status, 400);
 
   assert.equal((await f.management('PATCH', path, { properties: { allowSharedKeyAccess: true } })).status, 200);
@@ -301,7 +305,21 @@ test('ARM PATCH changes updatable storage settings, including the firewall and i
   assert.equal(listed.status, 200);
   assert.equal(listed.body.properties.networkAcls.ipRules[0].value, '127.0.0.1');
   assert.equal((await exchange(read)).status, 200, 'a listed client address passes the firewall');
-  assert.equal((await f.management('PATCH', path, { properties: { networkAcls: { defaultAction: 'Deny', bypass: 'AzureServices' } } })).status, 200);
+  assert.equal((await f.management('PATCH', path, { sku: { name: 'Standard_LRS', bogus: null }, tags: { bad: 'yes' } })).status, 501);
+  const partial = await f.management('PATCH', path, { sku: null, properties: { networkAcls: { bypass: 'None' } } });
+  assert.equal(partial.status, 200);
+  assert.deepEqual(partial.body.sku, listed.body.sku);
+  assert.deepEqual(partial.body.properties.networkAcls, { ...listed.body.properties.networkAcls, bypass: 'None' });
+  assert.equal((await exchange(read)).status, 200);
+  assert.equal((await f.management('PATCH', path, { properties: { networkAcls: { ipRules: [] } } })).status, 200);
+  const acls = async () => (await f.management('GET', path)).body.properties.networkAcls;
+  const kept = await acls();
+  assert.equal((await f.management('PATCH', path, { properties: { networkAcls: { ipv6Rules: [] } } })).status, 200);
+  assert.deepEqual(await acls(), { ...kept, ipv6Rules: [] });
+  for (const wrong of [{ resourceAccessRules: [false] }, { resourceAccessRules: 'x' }, { resourceAccessRules: { every: 1 } }, { resourceAccessRules: [{ resourceId: 'id', tenantId: 42 }] }, { ipv6Rules: [7] }]) {
+    assert.ok((await f.management('PATCH', path, { properties: { networkAcls: wrong } })).status >= 400);
+    assert.deepEqual(await acls(), { ...kept, ipv6Rules: [] });
+  }
   assert.equal((await exchange(read)).status, 403, 'a firewall with no matching rule denies the client');
   assert.equal((await f.management('PATCH', path, { properties: { networkAcls: { defaultAction: 'Allow' } } })).status, 200);
   const identity = await f.management('PATCH', path, { identity: { type: 'SystemAssigned' } });

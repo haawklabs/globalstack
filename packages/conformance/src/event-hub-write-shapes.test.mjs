@@ -66,6 +66,16 @@ test('namespace PATCH changes capacity and retains the SKU name', async () => {
   assert.deepEqual(before.sku, { ...sku, capacity: 2 });
   assert.equal((await call('PATCH', path, { sku: { name: 'Premium' }, tags: { changed: 'yes' } })).status, 501);
   assert.deepEqual((await call('GET', path)).body, before);
+  const plain = path.replace('shape-namespace', 'plain-namespace');
+  await call('PUT', plain, { location });
+  await call('GET', plain);
+  assert.equal((await call('GET', plain)).body.properties.provisioningState, 'Succeeded');
+  assert.equal((await call('PATCH', plain, { sku: { capacity: 2 } })).status, 200);
+  const unnamed = path.replace('shape-namespace', 'unnamed-namespace');
+  await call('PUT', unnamed, { location, sku: { name: null } });
+  await call('GET', unnamed);
+  assert.equal((await call('GET', unnamed)).body.properties.provisioningState, 'Succeeded');
+  assert.equal((await call('PATCH', unnamed, { sku: { name: null }, tags: { team: 'ops' } })).status, 200);
 });
 
 test('event hub rules retain rights and return keys scoped to the hub', async () => {
