@@ -275,6 +275,14 @@ test('key vault data-plane secret versions and recoverable delete use local vers
     assert.equal(reserved.body.error.code, 'Conflict');
     assert.equal((await httpJson(port, 'GET', '/secrets/versioned?api-version=7.5')).status, 404);
 
+    const vault = router.vaults.get('vaultsync');
+    router.setSecret({ vaultName: 'vaultsync', secretName: 'versioned', value: crypto.randomUUID() });
+    const live = vault.secrets.get('versioned');
+    assert.equal((await httpJson(port, 'POST', '/deletedsecrets/VERSIONED/recover?api-version=7.5')).status, 409);
+    assert.equal(vault.secrets.get('versioned'), live);
+    assert.deepEqual((await httpJson(port, 'GET', '/deletedsecrets/versioned?api-version=7.5')).body, tombstone.body);
+    vault.secrets.delete('versioned');
+
     const recover = await httpJson(port, 'POST', '/deletedsecrets/versioned/recover?api-version=7.5', {});
     assert.equal(recover.status, 200);
     assert.equal(Object.hasOwn(recover.body, 'value'), false);

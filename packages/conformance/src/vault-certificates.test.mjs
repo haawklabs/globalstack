@@ -35,7 +35,9 @@ const policy = { issuer: { name: 'Self' }, secret_props: { contentType: 'applica
   x509_props: { subject: 'CN=example.local', sans: { dns_names: ['example.local'] } } };
 
 test('certificate and private material stay linked, fail atomically and recover together', async t => {
-  const call = await fixture(t);
+  const routers = {};
+  const call = await fixture(t, routers);
+  const vault = routers.keyVaultRouter.vaults.get('test-vault');
   const path = '/certificates/one';
   await call('POST', path + '/create', { policy: { ...policy, issuer: { name: 'Unsupported' } } }, 501);
   for (const name of ['one', 'two']) await call('POST', '/certificates/' + name + '/create', { policy }, 202);
@@ -54,11 +56,17 @@ test('certificate and private material stay linked, fail atomically and recover 
   const mixed = createPrivateKey(other.value).export({ type: 'pkcs8', format: 'pem' }) + cert.toString();
   await call('POST', path + '/import', { policy, value: Buffer.from(mixed).toString('base64') }, 400);
   assert.equal((await call('GET', path)).id, bundle.id);
+  await call('POST', '/keys/ONE/create', { kty: 'RSA' }, 409);
+  assert.equal((await call('GET', '/keys/one')).key.kid, bundle.kid);
   await call('DELETE', '/keys/one', undefined, 409);
   await call('PUT', '/secrets/one', { value: 'overwrite' }, 409);
   await call('DELETE', path);
   for (const object of [path, '/keys/one', '/secrets/one']) await call('GET', object, undefined, 404);
   await call('POST', path + '/create', { policy }, 409);
+  vault.certificates.set('one', vault.certificates.get('two'));
+  await call('POST', '/deletedcertificates/ONE/recover', undefined, 409);
+  assert.equal(vault.certificates.get('one'), vault.certificates.get('two'));
+  vault.certificates.delete('one');
   await call('POST', '/deletedcertificates/one/recover');
   assert.ok(cert.checkPrivateKey(createPrivateKey((await call('GET', '/secrets/one')).value)));
   await call('DELETE', path);

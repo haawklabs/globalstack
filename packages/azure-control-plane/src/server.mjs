@@ -771,6 +771,10 @@ export function createArmRequestHandler({
     }
     const blocked = lockedOperation(store, 'PUT', scope + '/providers/' + providerRoute.providerNamespace + '/' + providerRoute.typePath);
     if (blocked) return blocked;
+    const vaultObject = resourceType === 'Microsoft.KeyVault/vaults/keys' || resourceType === 'Microsoft.KeyVault/vaults/secrets';
+    if (vaultObject && (!body || typeof body !== 'object' || Array.isArray(body))) {
+      return envelopedError(400, 'BadRequest', 'A Key Vault key or secret requires an object body.');
+    }
     const setting = databaseSetting(providerRoute);
     if (setting) {
       if (typeof apiVersion !== 'string' || !apiVersion) return envelopedError(400, 'InvalidTemplate', 'A resource requires its apiVersion.');
@@ -1339,6 +1343,13 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (vaultObject) {
+      const [, vaultName, , name] = providerRoute.typePath.toLowerCase().split('/');
+      const vault = keyVaultRouter?.vaults.get(vaultName);
+      if (vault?.certificates.has(name) || vault?.deletedCertificates.has(name)) {
+        return envelopedError(409, 'Conflict', 'Manage the linked key or secret through its certificate.');
+      }
+    }
     if (throughputSetting) {
       const { throughput: old, autoscaleSettings: oldScale, ...options } = throughputParent.properties.options ?? {};
       const { throughput, autoscaleSettings } = body.properties.resource;
