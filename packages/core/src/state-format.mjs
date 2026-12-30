@@ -122,6 +122,9 @@ export function restoreState(store, input) {
         } else store[section].set(key, copy);
       }
     }
+    for (const sub of store.resources.ofType('Microsoft.ServiceBus/namespaces/topics/subscriptions')) {
+      if (!sub.globalstack?.rootRuleDeleted && !store.resources.has(sub.id.toLowerCase() + '/rules/$default')) store.putDefaultRule(sub);
+    }
   });
   store.rebuildHeldProvisioning();
   store.asyncOperations.clear();

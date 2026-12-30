@@ -41,6 +41,10 @@ const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Stan
 test('request paths map to Azure RBAC actions and scopes', () => {
   assert.deepEqual(armRequestAction('PUT', account), { scope: account, action: 'Microsoft.Storage/storageAccounts/write' });
   assert.deepEqual(armRequestAction('POST', `${account}/listKeys`), { scope: account, action: 'Microsoft.Storage/storageAccounts/listKeys/action' });
+  const sub = `${group}/providers/Microsoft.ServiceBus/namespaces/ordersbus/topics/orders/subscriptions/audit`;
+  const type = 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  assert.deepEqual(armRequestAction('GET', sub + '/rules'), { scope: sub, action: type + '/read' });
+  assert.deepEqual(armRequestAction('PUT', sub + '/rules/region'), { scope: sub + '/rules/region', action: type + '/write' });
   assert.equal(armRequestAction('DELETE', group).action, 'Microsoft.Resources/subscriptions/resourceGroups/delete');
 });
 

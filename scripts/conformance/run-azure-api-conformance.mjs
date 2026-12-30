@@ -169,6 +169,7 @@ function valuesFor(call, varianceId, salt = '') {
     tablesName: `table${suffix}`.slice(0, 40),
     namespacesName: `ns-${suffix}`.slice(0, 40),
     topicsName: `topic-${suffix}`.slice(0, 40),
+    rulesName: `rule-${suffix}`,
     subscriptionsName: `sub-${suffix}`.slice(0, 40),
     eventSubscriptionsName: `sub-${suffix}`.slice(0, 40),
     registriesName: `acr${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40),
@@ -662,7 +663,8 @@ async function seedParents(requestFn, call, variance, replacements) {
     return;
   }
 
-  if (call.resourceType === 'Microsoft.ServiceBus/namespaces/queues'
+  const rule = call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  if (rule || call.resourceType === 'Microsoft.ServiceBus/namespaces/queues'
     || call.resourceType === 'Microsoft.ServiceBus/namespaces/topics'
     || call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
     const namespacePath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/${replacements.namespacesName}?api-version=2021-11-01`;
@@ -672,9 +674,10 @@ async function seedParents(requestFn, call, variance, replacements) {
       properties: {},
     });
     if (namespaceResponse.status < 200 || namespaceResponse.status >= 300) return;
-    if (call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
-      const topicPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/${replacements.namespacesName}/topics/${replacements.topicsName}?api-version=2021-11-01`;
-      await requestFn('PUT', topicPath, { properties: {} });
+    if (rule || call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
+      const topicPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/${replacements.namespacesName}/topics/${replacements.topicsName}`;
+      await requestFn('PUT', `${topicPath}?api-version=2021-11-01`, { properties: {} });
+      if (rule) await requestFn('PUT', `${topicPath}/subscriptions/${replacements.subscriptionsName}?api-version=2021-11-01`, { properties: {} });
     }
     return;
   }

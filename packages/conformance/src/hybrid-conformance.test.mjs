@@ -183,6 +183,14 @@ test('Azure live API catalog keeps parameter variance cases explicit', () => {
     if (call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || call.resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
       assert.ok(call.varianceCases.every(variant => !('expectedAzure' in variant)));
     }
+    if (call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules') {
+      assert.ok(call.varianceCases.every(v => !('expectedAzure' in v)));
+      for (const id of ['valid-minimal', 'missing-api-version']) {
+        assert.equal(call.varianceCases.find(v => v.id === id).requiresRealAzure, false);
+      }
+      const minimal = call.varianceCases.find(v => v.id === 'valid-minimal');
+      assert.deepEqual(minimal.body.properties, { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } });
+    }
     const varianceIds = call.varianceCases.map(variance => variance.id);
     assert.ok(varianceIds.includes('valid-minimal'), `${call.id} missing valid-minimal`);
     assert.ok(varianceIds.includes('missing-api-version'), `${call.id} missing missing-api-version`);

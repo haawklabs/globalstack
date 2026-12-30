@@ -78,6 +78,7 @@ export const defaultApiVersions = {
   'Microsoft.ServiceBus/namespaces': '2021-11-01',
   'Microsoft.ServiceBus/namespaces/queues': '2021-11-01',
   'Microsoft.ServiceBus/namespaces/topics': '2021-11-01',
+  'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules': '2021-11-01',
   'Microsoft.Search/searchServices': '2023-11-01',
   'Microsoft.Storage/storageAccounts': '2023-01-01',
   'Microsoft.Storage/storageAccounts/blobServices/containers': '2023-01-01',
@@ -229,6 +230,9 @@ function bodyFor(resourceType) {
         deadLetteringOnFilterEvaluationExceptions: true,
       },
     };
+  }
+  if (lower === 'microsoft.servicebus/namespaces/topics/subscriptions/rules') {
+    return { properties: { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } } };
   }
   if (lower.includes('microsoft.servicebus/namespaces')) return { location: '{location}', sku: { name: 'Standard', tier: 'Standard' }, properties: {} };
   if (lower === 'microsoft.eventgrid/topics') {
@@ -1752,7 +1756,8 @@ function varianceCases(resourceType, createBody) {
     });
   }
   cases.push(...serviceSpecificVarianceCases(resourceType, createBody));
-  if (resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+  const rule = resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  if (rule || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
     for (const variant of cases) delete variant.expectedAzure;
   }
   return cases;

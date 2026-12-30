@@ -902,7 +902,8 @@ export class ResourceStore {
           && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
       identity: materializeIdentity(identity, id),
       properties: {
-        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? retainedSubnetProperties(existing?.properties) : existing?.properties ?? {}),
+        ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules' ? {}
+          : type === 'Microsoft.Network/virtualNetworks/subnets' ? retainedSubnetProperties(existing?.properties) : existing?.properties ?? {}),
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties) : body.properties),
         // Azure reports client affinity details only for a client-affine subscription.
         ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions' && (body.properties?.isClientAffine ?? existing?.properties?.isClientAffine) !== true
@@ -1684,6 +1685,7 @@ export class ResourceStore {
         this.onceKept(() => this.scopeRemoved());
       }
     }
+    if (!existing && type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') this.putDefaultRule(resource);
     if (!existing && type.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs') {
       this.putResource({
         subscriptionId, resourceGroupName, providerNamespace, typePath: `${typePath}/consumergroups/$Default`, scopeId, apiVersion,
@@ -2058,6 +2060,14 @@ export class ResourceStore {
     this.storageDeletions.set(key, now + delay);
   }
 
+  putDefaultRule({ id, resourceGroupName, apiVersion, location }) {
+    const [, , subscriptionId, , , , providerNamespace, ...path] = id.split('/');
+    this.putResource({ subscriptionId, resourceGroupName, providerNamespace, apiVersion,
+      typePath: `${path.join('/')}/rules/$Default`,
+      capability: capabilityForResourceType('Microsoft.ServiceBus/namespaces/topics/subscriptions/rules'),
+      body: { location, properties: { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } } } });
+  }
+
   deleteResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
@@ -2072,9 +2082,10 @@ export class ResourceStore {
           .filter(pool => String(pool?.name ?? '').toLowerCase() !== String(typeParts.at(-1) ?? '').toLowerCase()) } });
       }
     }
-    if (type.toLowerCase() === 'microsoft.eventhub/namespaces/authorizationrules' && key.endsWith('/rootmanagesharedaccesskey')) {
-      const namespace = this.resources.get(key.split('/').slice(0, -2).join('/'));
-      if (namespace && !namespace.globalstack?.rootRuleDeleted) this.change(namespace, { globalstack: { ...namespace.globalstack, rootRuleDeleted: true } });
+    if ((type.toLowerCase() === 'microsoft.eventhub/namespaces/authorizationrules' && key.endsWith('/rootmanagesharedaccesskey'))
+      || (type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules' && key.endsWith('/$default'))) {
+      const parent = this.resources.get(key.split('/').slice(0, -2).join('/'));
+      if (parent && !parent.globalstack?.rootRuleDeleted) this.change(parent, { globalstack: { ...parent.globalstack, rootRuleDeleted: true } });
     }
     const reuse = storageReuse.get(type.toLowerCase());
     if (reuse && this.resources.has(key)) this.#recordStorageDeletion(key, reuse.delay);
