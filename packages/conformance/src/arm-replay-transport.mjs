@@ -26,7 +26,7 @@ export function createReplayTransport({ store = new ResourceStore(), ...options 
     assert.deepEqual(missing, [], `${request[0]} ${request[1]} changed records without naming them`);
     return result;
   };
-  async function send(method, path, body) {
+  async function send(method, path, body, headers) {
     if (!/^\/(?!\/)/.test(path) || /[\\\r\n]/.test(path)) throw new Error('Expected an ARM request path');
     const payload = body == null ? null : Buffer.from(JSON.stringify(body));
     const stream = new PassThrough();
@@ -37,7 +37,7 @@ export function createReplayTransport({ store = new ResourceStore(), ...options 
     req.httpVersionMajor = 1;
     req.httpVersionMinor = 1;
     req.headers = {
-      host, authorization: `Bearer ${process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN ?? 'globalstack-local-token'}`,
+      ...headers, host, authorization: `Bearer ${process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN ?? 'globalstack-local-token'}`,
       'content-type': 'application/json',
       ...(payload && { 'content-length': String(payload.length) }),
     };

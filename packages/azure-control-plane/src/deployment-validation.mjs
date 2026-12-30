@@ -461,7 +461,7 @@ export function validateDeployment(request) {
   return withTemplateMeter(() => validateMeteredDeployment(request), request.evaluationMode);
 }
 
-function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+function validateMeteredDeployment({ storageAccounts, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -495,10 +495,14 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
     const resourceId = route => `${route.scopeId ?? `/subscriptions/${subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;
     const declaredIds = new Set();
     const plans = new Map();
+    const largeShares = new Set();
     for (const operation of expanded.operations.filter(item => item.providerRoute)) {
       const id = resourceId(operation.providerRoute);
       if (declaredIds.has(id.toLowerCase())) invalid(`The resource '${id}' is defined multiple times in a template.`, 'properties.template.resources');
       declaredIds.add(id.toLowerCase());
+      const account = operation.body?.properties;
+      const largeState = typeof account === 'string' ? account : account?.largeFileSharesState;
+      if (account?.largeFileSharesState === 'Enabled' || (typeof largeState === 'string' && hasDeferredExpression(largeState))) largeShares.add(id.toLowerCase());
       if (/\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(id)) plans.set(id.toLowerCase(), operation.body);
     }
     for (const operation of expanded.operations) {
@@ -720,6 +724,7 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
           const properties = operation.body?.properties;
           const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
           const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: operation.body ?? {}, providerRoute: route,
+            storageAccounts, largeShares,
             isDeferred: value => typeof value === 'string' && hasDeferredExpression(value),
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
           // Metric alert PUT errors carry the code and message directly on the response body.

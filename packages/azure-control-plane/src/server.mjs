@@ -531,6 +531,8 @@ export function createArmRequestHandler({
     return rules(value.ipRules, 'value') && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
+  const immutabilityPolicy = 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies';
+  const policyMismatch = (policy, match) => match !== undefined && (!policy || (match.trim() !== '*' && !match.split(',').some(tag => tag.trim() === policy.etag)));
   const patchableAccounts = {
     'Microsoft.ContainerService/managedClusters': { label: 'managed cluster', keys: ['tags'], fields: [] },
     'Microsoft.Sql/servers/databases': { label: 'SQL database', fields: '*', keys: ['tags', 'properties', 'sku'] },
@@ -577,6 +579,7 @@ export function createArmRequestHandler({
     } },
     'Microsoft.ManagedIdentity/userAssignedIdentities': { label: 'user-assigned identity', properties: {} },
     'Microsoft.Storage/storageAccounts': { label: 'storage account', properties: {
+      largeFileSharesState: value => ['Enabled', 'Disabled'].includes(value),
       allowSharedKeyAccess: value => typeof value === 'boolean',
       allowBlobPublicAccess: value => typeof value === 'boolean',
       supportsHttpsTrafficOnly: value => typeof value === 'boolean',
@@ -751,7 +754,7 @@ export function createArmRequestHandler({
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  function writeProviderResource({ providerRoute, apiVersion, body, policyBase = null, provisioningFault = null, direct = false, caller = null }) {
+  function writeProviderResource({ providerRoute, apiVersion, body, policyAction, ifMatch, policyBase = null, provisioningFault = null, direct = false, caller = null }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -1187,6 +1190,28 @@ export function createArmRequestHandler({
       }
     }
 
+    if (resourceType === immutabilityPolicy) {
+      const current = store.resources.get(resourceId.toLowerCase());
+      if (policyMismatch(current, ifMatch)) return envelopedError(412, 'ConditionNotMet', 'Policy etag mismatch.');
+      if (policyAction && !current) return envelopedError(404, 'ResourceNotFound', 'Policy not found.');
+      const previous = current?.properties;
+      const locked = previous?.state === 'Locked';
+      const days = policyAction === 'lock' ? previous.immutabilityPeriodSinceCreationInDays : body?.properties?.immutabilityPeriodSinceCreationInDays;
+      const { allowProtectedAppendWrites = false, allowProtectedAppendWritesAll = false } = policyAction ? previous : body?.properties ?? {};
+      if (!providerRoute.typePath.endsWith('/default') || !Number.isInteger(days) || days < 1 || days > 146000
+        || typeof allowProtectedAppendWrites !== 'boolean' || typeof allowProtectedAppendWritesAll !== 'boolean'
+        || (allowProtectedAppendWrites && allowProtectedAppendWritesAll)) {
+        return envelopedError(400, 'InvalidRequestPropertyValue', 'Invalid immutability policy name, period or append settings.');
+      }
+      const changeAppend = locked && ['allowProtectedAppendWrites', 'allowProtectedAppendWritesAll']
+        .some(key => body.properties?.[key] !== undefined && body.properties[key] !== previous[key]);
+      if (locked !== (policyAction === 'extend') || changeAppend || (locked && days <= previous.immutabilityPeriodSinceCreationInDays)) {
+        return envelopedError(409, 'InvalidOperation', 'A locked policy can only be extended to a longer period.');
+      }
+      // These records carry no tags.
+      body = { properties: { immutabilityPeriodSinceCreationInDays: days, allowProtectedAppendWrites, allowProtectedAppendWritesAll,
+        state: policyAction ? 'Locked' : 'Unlocked' } };
+    }
     const storageParent = storageAccountParentRoute(providerRoute);
     const storageParentState = storageParent ? store.resourceProvisioningState(storageParent) : null;
     if (storageParent && resourceType !== 'Microsoft.Storage/storageAccounts' && storageParentState && storageParentState !== 'Succeeded') {
@@ -1502,6 +1527,7 @@ export function createArmRequestHandler({
       'microsoft.app/managedenvironments/daprcomponents',
       'microsoft.containerservice/managedclusters/maintenanceconfigurations',
       'microsoft.operationalinsights/workspaces/savedsearches',
+      'microsoft.storage/storageaccounts/blobservices/containers/immutabilitypolicies',
       'microsoft.storage/storageaccounts/managementpolicies',
       'microsoft.storage/storageaccounts/queueservices/queues',
       'microsoft.storage/storageaccounts/tableservices/tables',
@@ -1775,8 +1801,13 @@ export function createArmRequestHandler({
         try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
           __resourceLookup: rememberingLookup(storedResource) })); }
         catch { continue; }
+        const largeState = operation.body?.properties?.largeFileSharesState;
+        if (!network && !isDeepStrictEqual(largeState, evaluated?.properties?.largeFileSharesState)) {
+          // An expression can depend on a write that is still to come, so it is checked when it is written.
+          evaluated = { ...evaluated, properties: { ...evaluated?.properties, largeFileSharesState: undefined } };
+        }
         const rejected = network ? networkSecurityPlane.validateGroup(route, operation.apiVersion, evaluated ?? {})
-          : capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: route });
+          : capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: route, storageAccounts: store.resources });
         if (rejected?.status === 501) return rejected;
         if (rejected) return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
           message: `The template deployment '${body.name ?? 'deployment'}' is not valid according to the validation procedure. See inner errors for details.`,
@@ -2398,7 +2429,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, storageAccounts: store.resources, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -2453,7 +2484,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, storageAccounts: store.resources, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
@@ -2662,6 +2693,13 @@ export function createArmRequestHandler({
         if (resourceType === 'Microsoft.Cdn/profiles/originGroups' && method === 'PUT'
             && !store.getResource({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') })) {
           return sendError(res, 404, 'ParentResourceNotFound', 'The CDN profile was not found.');
+        }
+        if (method === 'POST' && [immutabilityPolicy + '/lock', immutabilityPolicy + '/extend'].includes(resourceType)) {
+          const body = await readBody(req);
+          const route = { ...providerRoute, typePath: providerRoute.typePath.slice(0, providerRoute.typePath.lastIndexOf('/')) };
+          const result = putProviderResource({ providerRoute: route, apiVersion, body, caller: req.armCaller,
+            policyAction: resourceType.split('/').at(-1), ifMatch: req.headers['if-match'] });
+          return sendJson(res, result.status, result.body);
         }
         const dataFactoryResult = await handleDataFactoryRequest({ method, providerRoute, url, readBody: () => readBody(req), store,
           runner: dataFactoryRunner, putProviderResource: ({ providerRoute: route, body }) => putProviderResource({ providerRoute: route, apiVersion, body }) });
@@ -4185,7 +4223,7 @@ export function createArmRequestHandler({
             }
             body.properties = { ...(body.properties ?? {}), serverFarmId: store.getResource(planRoute).id };
           }
-          const result = putProviderResource({ providerRoute, apiVersion, body, provisioningFault: req.provisioningFault, direct: true, caller: req.armCaller });
+          const result = putProviderResource({ providerRoute, apiVersion, body, ifMatch: req.headers['if-match'], provisioningFault: req.provisioningFault, direct: true, caller: req.armCaller });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {
             const linkedApi = store.getResource(productApiLinkedApiRoute);
             if (!linkedApi) {
@@ -4324,6 +4362,9 @@ export function createArmRequestHandler({
             return sendJson(res, 200, store.tableServiceRead(resource, apiVersion));
           }
           if (serverFirewallTypes.includes(resourceType)) return sendJson(res, 200, serverFirewallBody(resource));
+          if (resourceType === immutabilityPolicy && policyMismatch(resource, req.headers['if-match'])) {
+            return sendError(res, 412, 'ConditionNotMet', 'Policy etag mismatch.');
+          }
           return sendJson(res, 200, withNatGatewaySubnets(store, resource));
         }
 
@@ -4350,6 +4391,14 @@ export function createArmRequestHandler({
         if (method === 'DELETE') {
           if (targetConnections(providerRoute)) {
             return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated', `GlobalStack does not emulate Azure resource type ${resourceType}.`);
+          }
+          if (resourceType === immutabilityPolicy || resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
+            if (isCollectionRoute(providerRoute)) return sendError(res, 405, 'MethodNotAllowed', 'Specify a container or policy to delete.');
+            const id = operationId({ kind: 'resource', providerRoute }).toLowerCase();
+            const policy = store.resources.get(resourceType === immutabilityPolicy ? id : id + '/immutabilitypolicies/default');
+            if (resourceType === immutabilityPolicy && policyMismatch(policy, req.headers['if-match']))
+              return sendError(res, 412, 'ConditionNotMet', 'Policy etag mismatch.');
+            if (policy?.properties.state === 'Locked') return sendError(res, 409, 'PolicyLocked', 'The container has a locked policy.');
           }
           const attachedEgress = rejectAttachedEgressDeletion(store, store.getResource(providerRoute));
           if (attachedEgress) return sendJson(res, attachedEgress.status, attachedEgress.body);

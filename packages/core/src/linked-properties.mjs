@@ -73,6 +73,10 @@ export function linkedProperties(resources, copy = structuredClone) {
       resource.properties = { ...resource.properties, anonymousPullEnabled, dataEndpointEnabled, dataEndpointHostNames: dataEndpointEnabled && typeof resource.location === 'string'
         ? [registryHost(resource.name, resource.location)] : [] };
     }
+    if (resource.type === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
+      const hasImmutabilityPolicy = resources.has(lower(resource.id) + '/immutabilitypolicies/default');
+      resource.properties = { ...resource.properties, hasImmutabilityPolicy };
+    }
     if (resource.type === 'Microsoft.Network/virtualNetworks') {
       subnets ??= group(resources.ofType(subnetType).map(subnet => [parentId(subnet.id), subnet]));
       const inline = (subnets.get(lower(resource.id)) ?? []).map(subnet => copy(inlineSubnet(subnet)));
