@@ -202,6 +202,17 @@ test('geo redundancy follows the account SKU and known region pair', async () =>
   }
 });
 
+test('a storage account sends a stored null SKU name back', async () => {
+  const store = new ResourceStore(), arm = createReplayTransport({ store }), path = `${accountPath}?${api}`;
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  await arm('PUT', path, { location: 'eastus', kind: 'StorageV2', sku: { name: null } });
+  for (let i = 0; i < 4; i++) await arm('GET', path);
+  const { sku } = (await arm('GET', path)).body;
+  const patched = await arm('PATCH', path, { sku, tags: { team: 'ops' } });
+  assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  assert.deepEqual(patched.body.tags, { team: 'ops' });
+});
+
 test('storage account PUT and PATCH keep redundancy changes within the group supported by the kind', async () => {
   const store = new ResourceStore(), arm = createReplayTransport({ store });
   store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
@@ -221,7 +232,7 @@ test('storage account PUT and PATCH keep redundancy changes within the group sup
       assert.deepEqual((await arm('PATCH', path, { sku: read.sku, tags: { team: 'ops' } })).body.sku, read.sku);
       assert.deepEqual((await arm('PATCH', path, { sku: { name: 'Standard_ZRS', tier: 'Standard' } })).body.sku, { name: 'Standard_ZRS', tier: 'Standard' });
       assert.equal((await arm('PATCH', path, { sku: { name: 'Standard_GZRS', tier: 'Premium' } })).status, 501);
-      assert.equal((await arm('PATCH', path, { sku: { name: { toString: 1 }, tier: 'Standard' } })).status, 501);
+      assert.equal((await arm('PATCH', path, { sku: { name: { toString: 1 }, tier: 'Standard' } })).status, 400);
       assert.equal((await arm('PUT', path, { location: 'eastus', kind, sku: {}, properties: {} })).status, 501);
       const kept = (await arm('PUT', path, { location: 'eastus', properties: {} })).body;
       assert.deepEqual([kept.sku, kept.kind], [{ name: 'Standard_ZRS', tier: 'Standard' }, kind]);

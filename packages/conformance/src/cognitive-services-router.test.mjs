@@ -176,11 +176,16 @@ test('ARM PATCH of a Cognitive Services account changes only the named settings'
   assert.equal(refused.body.error.message, 'Public access is disabled. Please configure private endpoint.');
 
   const unchanged = (await armCall('GET', `${accounts}/aoai`)).body;
-  for (const body of [{ location: 'eastus2' }, { kind: 'ContentSafety' }, { sku: { name: 'F0' } }, { properties: { publicNetworkAccess: 'Off' } },
-    { properties: { customSubDomainName: 'other' } }, { tags: { count: 1 } }, []]) {
+  for (const body of [{ location: 'eastus2' }, { kind: 'ContentSafety' }, { sku: { name: 'F0' } },
+    { properties: { customSubDomainName: 'other' } }]) {
     const rejected = await armCall('PATCH', `${accounts}/aoai`, body);
     assert.equal(rejected.status, 501, JSON.stringify(body));
     assert.equal(rejected.body.error.code, 'GlobalStackRouteNotImplemented');
+  }
+  for (const body of [{ properties: { publicNetworkAccess: 'Off' } }, { tags: { count: 1 } }, []]) {
+    const rejected = await armCall('PATCH', `${accounts}/aoai`, body);
+    assert.equal(rejected.status, 400, JSON.stringify(body));
+    assert.equal(rejected.body.error.code, 'InvalidRequestBody');
   }
   assert.deepEqual((await armCall('GET', `${accounts}/aoai`)).body.properties, unchanged.properties);
   assert.equal((await armCall('PATCH', `${accounts}/absent`, { properties: { publicNetworkAccess: 'Disabled' } })).status, 404);
