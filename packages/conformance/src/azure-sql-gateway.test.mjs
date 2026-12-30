@@ -42,7 +42,7 @@ test('Azure SQL ARM resources keep Entra-only, serverless and network settings',
   assert.equal(database.body.properties.status, 'Online');
   const patch = body => f.arm('PATCH', database.body.id, body, '2023-08-01-preview');
   const changed = await patch({ sku: { name: 'GP_S_Gen5_2' }, properties: { autoPauseDelay: 90, elasticPoolId: '' } });
-  assert.deepEqual(changed.body.sku, { name: 'GP_S_Gen5_2' });
+  assert.deepEqual(changed.body.sku, { name: 'GP_S_Gen5', family: 'Gen5', tier: 'GeneralPurpose', capacity: 2 });
   assert.equal(changed.body.properties.elasticPoolId, null);
   assert.equal(changed.body.properties.autoPauseDelay, 90);
   assert.equal((await patch({ properties: { elasticPoolId: 'missing', autoPauseDelay: 30 } })).status, 400);
@@ -78,10 +78,35 @@ test('SQL database PATCH keeps what is not sent and replaces a SKU by name', asy
   assert.deepEqual(tagged.body.tags, { team: 'core' });
   assert.equal(tagged.body.properties.maxSizeBytes, 104857600);
   assert.equal(tagged.body.properties.readScale, 'Disabled');
-  assert.deepEqual(tagged.body.sku, { name: 'Basic', tier: 'Basic' });
+  assert.deepEqual(tagged.body.sku, { name: 'Basic', tier: 'Basic', capacity: 5 });
   const scaled = await call('PATCH', db, { sku: { name: 'GP_S_Gen5_2' } });
   assert.equal(scaled.status, 200);
-  assert.deepEqual(scaled.body.sku, { name: 'GP_S_Gen5_2' });
+  assert.deepEqual(scaled.body.sku, { name: 'GP_S_Gen5', family: 'Gen5', tier: 'GeneralPurpose', capacity: 2 });
+  for (const [sku, objective, expected] of [
+    [{ name: 'GP_Gen5_4', capacity: 2 }, 'GP_Gen5_4', { name: 'GP_Gen5', family: 'Gen5', tier: 'GeneralPurpose', capacity: 4 }],
+    [{ name: 'S0', capacity: 20 }, 'S0', { name: 'Standard', tier: 'Standard', capacity: 10 }],
+    [{ name: 'Standard', tier: 'Standard', capacity: 20 }, 'S1', { name: 'Standard', tier: 'Standard', capacity: 20 }],
+    [{ name: 'P15' }, 'P15', { name: 'Premium', tier: 'Premium', capacity: 4000 }],
+    [{ name: 'GP_Gen5_1000' }, 'GP_Gen5_1000', { name: 'GP_Gen5_1000' }], [{ name: 'GP_Gen5', capacity: 1000 }, 'GP_Gen5', { name: 'GP_Gen5', capacity: 1000 }], [{ name: 'Other' }, 'Other', { name: 'Other' }],
+  ]) {
+    for (const change of [{ sku }, { tags: {} }]) assert.equal((await call('PATCH', db, change)).status, 200);
+    const { body } = await call('GET', db);
+    assert.deepEqual(body.sku, expected);
+    assert.deepEqual(body.properties.currentSku, expected);
+    assert.deepEqual([body.properties.requestedServiceObjectiveName, body.properties.currentServiceObjectiveName], [objective, objective]);
+    const replaced = await call('PUT', db, { location: body.location, tags: scaled.body.tags });
+    assert.deepEqual([replaced.body.sku, replaced.body.properties.currentServiceObjectiveName], [expected, objective]);
+  }
+  await call('PATCH', db, { sku: { name: 'GP_Gen5_2', size: '2' } });
+  const same = await call('PATCH', db, { sku: { name: 'GP_Gen5_2' } });
+  assert.deepEqual(same.body.sku, { name: 'GP_Gen5', tier: 'GeneralPurpose', family: 'Gen5', capacity: 2, size: '2' });
+  assert.deepEqual(same.body.properties.currentSku, same.body.sku);
+  for (const [method, change] of [['PUT', { location, sku: { name: ['S0'] } }], ['PATCH', { tags: {} }]]) {
+    const { body } = await call(method, db, change);
+    assert.deepEqual([body.sku, body.properties.currentServiceObjectiveName], [{ name: ['S0'] }, ['S0']]);
+  }
+  await call('PATCH', db, { sku: { name: 'S0' } });
+  assert.deepEqual((await call('PATCH', db, { sku: { name: 'Standard' } })).body.sku, { name: 'Standard', tier: 'Standard', capacity: 10 });
   assert.deepEqual(scaled.body.tags, { team: 'core' });
   assert.equal((await call('PATCH', db, { sku: { name: 42 } })).status, 501);
   assert.equal((await call('PATCH', db, { sku: { bogus: true } })).status, 501);
@@ -91,7 +116,9 @@ test('SQL database PATCH keeps what is not sent and replaces a SKU by name', asy
   assert.equal((await call('PATCH', server + '/databases/plain', leave)).body.properties.elasticPoolId, null);
   await call('PUT', server + '/databases/pooled', { location, sku: { name: 'ElasticPool' }, properties: { elasticPoolId } });
   assert.equal((await call('PATCH', server + '/databases/pooled', leave)).status, 400);
+  assert.equal((await call('PUT', server + '/databases/pooled', { location, ...leave })).body.error.code, 'InvalidElasticPoolId');
   assert.equal((await call('GET', server + '/databases/pooled')).body.properties.elasticPoolId, elasticPoolId);
+  assert.equal((await call('PUT', server + '/databases/pooled', { location, sku: { name: 'S0' }, ...leave })).status, 200);
 });
 
 test('LOGIN7 rewriting replaces FEDAUTH with mapped SQL credentials', () => {

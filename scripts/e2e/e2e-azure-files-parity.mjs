@@ -395,10 +395,11 @@ async function runControlPlaneMatrix() {
     });
 
     await record('file share update can change quota and access tier', async () => {
-      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Storage', sharePath), fileShareBody({ properties: { shareQuota: 64, accessTier: 'Hot' } }));
+      const result = await httpJson(armPort, 'PATCH', providerPath(resourceGroup, 'Microsoft.Storage', sharePath), { properties: { shareQuota: 64, accessTier: 'Hot' } });
       assert.equal(result.status, 200);
       assert.equal(result.body.properties.shareQuota, 64);
       assert.equal(result.body.properties.accessTier, 'Hot');
+      assert.equal(result.body.properties.enabledProtocols, 'SMB');
       return { status: result.status };
     });
 

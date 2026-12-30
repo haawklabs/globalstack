@@ -343,6 +343,7 @@ test('a Basic database accepts an empty pool ID', async () => {
     minCapacity: 0, readScale: 'Disabled', requestedBackupStorageRedundancy: 'Geo', sampleName: '', secondaryType: '', zoneRedundant: false,
   }, sku: { name: 'Basic' }, tags: {} });
   assert.equal(result.status, 201);
+  assert.deepEqual(result.body.sku, { name: 'Basic', tier: 'Basic', capacity: 5 });
   assert.equal(result.body.properties.elasticPoolId, null);
 });
 
@@ -399,8 +400,9 @@ test('database copies share a pool on their server and keep it in use', async ()
   const standalone = { name: 'S0', tier: 'Standard' };
   const moved = await call('PUT', first, { location, sku: standalone, properties: { elasticPoolId: null } });
   for (const { body } of [moved, await call('GET', first)]) {
-    assert.deepEqual(body.sku, standalone);
-    assert.deepEqual(body.properties.currentSku, standalone);
+    assert.deepEqual(body.sku, { name: 'Standard', tier: 'Standard', capacity: 10 });
+    assert.deepEqual(body.properties.currentSku, body.sku);
+    assert.equal(body.properties.requestedServiceObjectiveName, 'S0');
     assert.equal(body.properties.elasticPoolId, null);
   }
   assert.deepEqual((await call('GET', server + pool)).body.properties.perDatabaseSettings, perDatabaseSettings);

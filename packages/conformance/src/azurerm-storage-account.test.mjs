@@ -60,6 +60,33 @@ test('an ARM container read reports private access by default', async t => {
   assert.deepEqual(read.body.properties.metadata, { stage: 'initial' });
 });
 
+test('share PATCH preserves omitted settings and rejects invalid changes', async t => {
+  const { arm } = await fixture(t);
+  const path = `${accountPath}/fileServices/default/shares/docs?${api}`;
+  const patch = properties => arm('PATCH', path, { body: { properties } });
+  assert.equal((await patch({ shareQuota: 100 })).status, 404);
+  await arm('PUT', path, { body: { properties: { shareQuota: 50, accessTier: 'Cool' } } });
+  const updated = await patch({ shareQuota: 100, metadata: { team: 'ops' } });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.properties.accessTier, 'Cool');
+  const read = await patch({ accessTier: 'Hot' });
+  assert.equal(read.body.properties.shareQuota, 100);
+  assert.deepEqual(read.body.properties.metadata, { team: 'ops' });
+  assert.match((await arm('PATCH', path, { body: { tags: {} } })).body.error.message, /supports only properties\.$/);
+  for (const properties of [{ shareQuota: 0 }, { accessTier: 'bad' }, { enabledProtocols: 'NFS' }]) {
+    const deployment = { properties: { mode: 'Incremental', template: { contentVersion: '1.0.0.0', resources: [{
+      type: 'Microsoft.Storage/storageAccounts/fileServices/shares', apiVersion: api.split('=')[1],
+      name: `${accountPath.split('/').at(-1)}/default/docs`, properties }] } } };
+    const deploymentPath = `${accountPath.split('/providers/')[0]}/providers/Microsoft.Resources/deployments/share?api-version=2022-09-01`;
+    await arm('PUT', deploymentPath, { body: deployment });
+    assert.match(JSON.stringify((await arm('GET', deploymentPath)).body), /"provisioningState":"Failed".*InvalidHeaderValue/);
+    for (const refused of [await patch(properties), await arm('PUT', path, { body: { properties } })]) {
+      assert.deepEqual([refused.status, refused.body.error.code], [400, 'InvalidHeaderValue']);
+    }
+    assert.deepEqual((await arm('GET', path)).body, read.body);
+  }
+});
+
 test('default storage lists omit container and share metadata without changing individual reads', async t => {
   const { arm } = await fixture(t);
   for (const [collection, include] of [

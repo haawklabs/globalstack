@@ -22,7 +22,7 @@ The pack verifies:
 - Missing `api-version` rejection.
 - Resource group and storage account parent precondition handling.
 - Storage account async readiness before file share creation.
-- Azure Files share create/get/list/update/delete/post-delete lifecycle.
+- Azure Files share creation, reads, listing, deletion and reads after deletion. PATCH changes quota and access tier while preserving the protocol.
 - Parameter rejection for invalid file share name, invalid quota, invalid enabled protocol, and invalid access tier.
 - Share metadata for local quota, protocol, and access-tier fields.
 - Azure Files REST-shaped local data-plane behavior for share properties, auth/header rejection, directory creation, parent-not-found, file creation, range upload, read, directory list, delete, and post-delete not-found.
