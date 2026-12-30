@@ -1550,8 +1550,22 @@ export function createArmRequestHandler({
     } catch (error) { return refusalAnswer(error); } finally { release?.(); }
   }
 
+  // The namespaces and resource types that a deployment wrote.
+  function deploymentProviders(operations) {
+    const types = new Set(operations.filter(({ properties }) => properties.provisioningOperation === 'Create' && properties.provisioningState === 'Succeeded')
+      .map(({ properties }) => properties.targetResource.resourceType));
+    const found = new Map();
+    for (const type of types) {
+      const [namespace, ...rest] = type.split('/');
+      if (!found.has(namespace)) found.set(namespace, []);
+      found.get(namespace).push({ resourceType: rest.join('/') });
+    }
+    return [...found].map(([namespace, resourceTypes]) => ({ namespace, resourceTypes }));
+  }
+
   // A deployment that a recovery starts while another one writes shares the limits of that one.
   function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }, outermost, releaseRecordRoom) {
+    const originalTemplate = JSON.stringify(body.properties?.template);
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
       ? recoveryTarget(store, { subscriptionId, resourceGroupName, deploymentName: body.name ?? 'deployment' }, body.properties) : null;
@@ -1628,7 +1642,7 @@ export function createArmRequestHandler({
     const existingDeployment = store.getDeployment({ subscriptionId, resourceGroupName, deploymentName });
     function recordStep(step, operationStartedAt) {
       steps.push(step);
-      const route = providerRouteFromResourceId(step.id);
+      const provided = step.id.includes('/providers/');
       // Extension resources use their final provider namespace, not the parent resource type.
       const parts = step.id.split('/providers/').at(-1).split('/');
       const operationId = randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase();
@@ -1638,13 +1652,17 @@ export function createArmRequestHandler({
         statusCode: (STATUS_CODES[step.status] ?? String(step.status)).replaceAll(' ', ''),
         statusMessage: step.error ? { status: 'Failed', error: step.error } : null,
         targetResource: { id: step.id,
-          resourceType: route ? `${parts[0]}/${parts.slice(1).filter((_, i) => i % 2 === 0).join('/')}` : 'Microsoft.Resources/resourceGroups',
-          resourceName: route ? parts.slice(1).filter((_, i) => i % 2 === 1).join('/') : step.id.split('/').at(-1),
+          resourceType: provided ? `${parts[0]}/${parts.slice(1).filter((_, i) => i % 2 === 0).join('/')}` : 'Microsoft.Resources/resourceGroups',
+          resourceName: provided ? parts.slice(1).filter((_, i) => i % 2 === 1).join('/') : step.id.split('/').at(-1),
         },
       } });
     }
     function saveDeployment(outcome) {
       releaseRecordRoom?.();
+      try { return store.atomic(() => saveWithSteps(outcome, originalTemplate)); } catch (error) {
+        if (!(error instanceof StoreRefusal)) throw error;
+      }
+      // The outcome matters more than a template that does not fit.
       try { return store.atomic(() => saveWithSteps(outcome)); } catch (error) {
         if (!(error instanceof StoreRefusal)) throw error;
         store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
@@ -1653,15 +1671,18 @@ export function createArmRequestHandler({
         throw error;
       }
     }
-    function saveWithSteps({ error, outputs, onErrorDeployment } = {}) {
+    function saveWithSteps({ error, outputs, onErrorDeployment } = {}, templateJson) {
+      // The operations of the deployment that this one replaces do not count.
+      store.putDeploymentOperations({ subscriptionId, resourceGroupName, deploymentName, operations: [] });
       const saved = store.putDeployment({ subscriptionId, resourceGroupName, deploymentName, body: {
-        id: deploymentId, name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
+        ...(templateJson ? { templateJson } : {}), id: deploymentId, name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
         ...(body.tags ? { tags: body.tags } : {}),
         properties: { provisioningState: error ? 'Failed' : 'Succeeded', mode: body.properties?.mode ?? 'Incremental',
           parameters: responseParameters,
           timestamp: new Date().toISOString(), duration: `PT${(Date.now() - startedAt) / 1000}S`,
           ...(error ? { error } : { outputs }),
           ...(onErrorDeployment ? { onErrorDeployment } : {}),
+          providers: deploymentProviders(operationRecords),
           outputResources: [...new Set(steps.filter(step => !step.error && step.id).map(step => step.id))].map(id => ({ id })),
           globalstackDeploymentSteps: steps,
         },
@@ -2332,7 +2353,7 @@ export function createArmRequestHandler({
       if (method === 'GET' && lowered.length === 5 && lowered[0] === 'subscriptions' && lowered[2] === 'providers'
         && lowered[3] === 'microsoft.resources' && lowered[4] === 'deployments') {
         const prefix = `/subscriptions/${rawSegments[1]}/providers/microsoft.resources/deployments/`.toLowerCase();
-        return sendJson(res, 200, { value: [...store.deployments.entries()].filter(([key]) => key.startsWith(prefix)).map(([, deployment]) => structuredClone(deployment)) });
+        return sendJson(res, 200, { value: queue.list(prefix) });
       }
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
@@ -2398,6 +2419,20 @@ export function createArmRequestHandler({
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
       const operationOffset = subscriptionDeploymentRoute ? 6 : 8;
       const active = resourceGroupDeploymentRoute && queue.current(resourceGroupDeploymentRoute);
+      if (operationRoute && method === 'POST' && rawSegments.length === operationOffset + 1 && lowered[operationOffset] === 'exporttemplate') {
+        const { subscriptionId, resourceGroupName, deploymentName } = operationRoute;
+        if (resourceGroupName && !store.getResourceGroup(subscriptionId, resourceGroupName)) {
+          return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${resourceGroupName}' could not be found.`);
+        }
+        const template = !active && store.getDeploymentTemplate(operationRoute);
+        if (!template) {
+          if (!active && !store.getDeployment(operationRoute)) return sendError(res, 404, 'DeploymentNotFound', `Deployment '${deploymentName}' could not be found.`);
+          return sendError(res, 404, 'DeploymentTemplateNotFound', 'No template was saved for this deployment.');
+        }
+        // Template fields must survive resource response filtering.
+        setResponseReplacer(res, (key, value) => value);
+        return sendJson(res, 200, { template });
+      }
       if (active && rawSegments.length === 8) {
         if (method === 'GET') return sendJson(res, 200, active.record);
         if (method === 'DELETE') return sendError(res, 409, 'DeploymentActive', 'Cannot delete a queued deployment.');

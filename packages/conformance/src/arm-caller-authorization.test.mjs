@@ -125,6 +125,13 @@ test('opt-in authorization keeps the local token as Owner and evaluates other ca
 
   assert.ok((await f.grant(principal, roles.reader)).status < 300);
   assert.equal((await f.call(caller, 'GET', account)).status, 200, 'Reader reads');
+  const id = group + '/providers/Microsoft.Resources/deployments/example';
+  const before = await f.admin('PUT', id, { properties: { template: { resources: [] } } }, '2025-04-01');
+  assert.equal(before.status, 201);
+  const refused = await f.call(caller, 'POST', id + '/exportTemplate', undefined, '2025-04-01');
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error.message, /Microsoft\.Resources\/deployments\/exportTemplate\/action/);
+  assert.deepEqual((await f.admin('GET', id, undefined, '2025-04-01')).body, before.body);
   for (const path of ['Microsoft.Cache/redis/r/listKeys', 'Microsoft.AppConfiguration/configurationStores/s/listKeys', 'Microsoft.Devices/IotHubs/h/listkeys']) {
     assert.equal((await f.call(caller, 'POST', group + '/providers/' + path)).status, 403);
   }
