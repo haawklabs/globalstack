@@ -258,6 +258,51 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
   assert.equal((await call('GET', account, undefined, v)).status, 404);
 });
 
+test('policy judges the throughput that a later write keeps', async t => {
+  const call = await fixture(t), v = '2024-05-15', account = group + '/providers/Microsoft.DocumentDB/databaseAccounts/policed';
+  assert.equal((await call('PUT', account, { location: 'eastus', properties: { databaseAccountOfferType: 'Standard',
+    locations: [{ locationName: 'eastus', failoverPriority: 0 }] } }, v)).status, 200);
+  const database = account + '/sqlDatabases/orders', put = options => call('PUT', database, { properties: { resource: { id: 'orders' }, options } }, v);
+  assert.equal((await put({ throughput: 800 })).status, 200);
+  const scope = group.split('/resourceGroups/')[0], definition = scope + '/providers/Microsoft.Authorization/policyDefinitions/limit';
+  assert.equal((await call('PUT', definition, { properties: { mode: 'All', policyRule: { then: { effect: 'deny' },
+    if: { field: 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/options.throughput', equals: 800 } } } }, '2023-04-01')).status, 201);
+  assert.equal((await call('PUT', scope + '/providers/Microsoft.Authorization/policyAssignments/limit', { properties: { policyDefinitionId: definition } }, '2023-04-01')).status, 201);
+  for (const options of [{ throughput: 800 }, {}, undefined]) assert.equal((await put(options)).status, 403);
+  assert.equal((await put({ throughput: 400 })).status, 200);
+});
+
+test('Cosmos parent PUTs preserve throughput and settings target decoded and repeated names', async t => {
+  const call = await fixture(t), v = '2024-05-15';
+  const account = group + '/providers/Microsoft.DocumentDB/databaseAccounts/shop';
+  assert.equal((await call('PUT', account, { location: 'eastus', properties: { databaseAccountOfferType: 'Standard',
+    locations: [{ locationName: 'eastus', failoverPriority: 0 }], capabilities: [{ name: 'EnableTable' }] } }, v)).status, 200);
+  const database = account + '/sqlDatabases/shop';
+  const read = path => call('GET', path + '/throughputSettings/default', undefined, v);
+  for (const path of [database, database + '/containers/shop', account + '/sqlDatabases/sales%2Ddata',
+    database + '/containers/sales%2Ddata', account + '/tables/sales%2Ddata']) {
+    const resource = { id: decodeURIComponent(path.split('/').at(-1)) };
+    if (path.includes('/containers/')) resource.partitionKey = { paths: ['/id'] };
+    const put = options => call('PUT', path, { properties: { resource, options } }, v);
+    const scale = { autoscaleSettings: { maxThroughput: 4000 } };
+    assert.equal((await call('PUT', path, { toJSON: () => null }, v)).status, 400);
+    assert.equal((await put(scale)).status, 200);
+    for (const options of [undefined, null, {}, { autoscaleSettings: null }]) {
+      assert.equal((await put(options)).status, 200);
+      assert.deepEqual((await read(path)).body.properties.resource.autoscaleSettings, scale.autoscaleSettings);
+    }
+    assert.equal((await put({ throughput: 800 })).status, 200);
+    for (const options of [[], 'bad', { throughput: null }]) {
+      assert.equal((await put(options)).status, 400);
+    }
+    assert.equal((await read(path)).body.properties.resource.throughput, 800);
+    const throughput = path === database ? 1000 : 1200;
+    assert.equal((await call('PUT', path + '/throughputSettings/default', { properties: { resource: { throughput } } }, v)).status, 200);
+    assert.equal((await read(path)).body.properties.resource.throughput, throughput);
+    assert.equal((await read(database)).body.properties.resource.throughput, 1000);
+  }
+});
+
 test('Cosmos tables require EnableTable and keep throughput on the table record', async t => {
   const call = await fixture(t), v = '2024-05-15';
   const account = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/tablecheck`;

@@ -580,6 +580,8 @@ function reshapeProviderRoute(providerRoute) {
   if (providerRoute.providerNamespace === 'Microsoft.DocumentDB') {
     if (!is(0, 'databaseAccounts') || !parts[1]) return providerRoute;
     if (is(2, 'tables')) return providerRoute;
+    if (is(2, 'sqlDatabases') && (parts.length === 6 || (parts.length === 8 && is(4, 'containers')))
+        && is(parts.length - 2, 'throughputSettings') && is(parts.length - 1, 'default')) return providerRoute;
     if ((parts.length === 7 || parts.length === 8) && is(2, 'sqlDatabases')
         && is(4, 'containers') && ['storedProcedures', 'userDefinedFunctions', 'triggers'].some(child => is(6, child))) return providerRoute;
     const accountName = parts[1];
