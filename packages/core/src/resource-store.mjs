@@ -70,20 +70,21 @@ function cosmosAccountLocations(accountName, requested, accountLocation) {
     failoverPolicies: regions.map(({ id, locationName, failoverPriority }) => ({ id, locationName, failoverPriority })) };
 }
 
-// Each subnet PUT replaces its address range and associations. A scalar prefix
-// takes precedence when both representations are supplied.
-function retainedSubnetProperties({ networkSecurityGroup, routeTable, serviceEndpointPolicies, natGateway, addressPrefix, addressPrefixes, ...retained } = {}) {
-  return retained;
-}
-
 function withoutProvisioningState({ provisioningState, ...properties } = {}) {
   return properties;
 }
 
-function subnetInput(properties) {
-  if (!properties?.addressPrefix || properties.addressPrefixes === undefined) return properties;
-  const { addressPrefixes, ...single } = properties;
-  return single;
+function subnetInput(properties = {}, existing = {}) {
+  const result = { ...properties };
+  if (result.addressPrefix) delete result.addressPrefixes;
+  for (const key of ['ipConfigurations', 'privateEndpoints', 'applicationGatewayIpConfigurations', 'resourceNavigationLinks', 'serviceAssociationLinks']) {
+    if (Object.hasOwn(existing, key)) result[key] = existing[key];
+    else delete result[key];
+  }
+  for (const key of ['natGateway', 'networkSecurityGroup', 'routeTable', 'serviceEndpoints']) {
+    if (result[key] === null) delete result[key];
+  }
+  return result;
 }
 
 // These are stored only in the form they are used in.
@@ -91,9 +92,10 @@ const checkedSubnetProperties = new Set(['addressPrefix', 'addressPrefixes', 'de
   'networkSecurityGroup', 'natGateway', 'ipConfigurations', 'applicationGatewayIpConfigurations']);
 
 function normalizeInlineSubnetProperties(subnet = {}) {
-  const properties = subnet.properties ?? subnet;
+  const { name: _name, subnetName, id, type, etag, tags, ...flat } = subnet;
+  const properties = subnet.properties ?? flat;
   return {
-    ...deepClone(Object.fromEntries(Object.entries(subnet.properties ?? {}).filter(([name]) => !checkedSubnetProperties.has(name)))),
+    ...deepClone(Object.fromEntries(Object.entries(properties).filter(([name]) => !checkedSubnetProperties.has(name)))),
     ...(properties.addressPrefix ? { addressPrefix: properties.addressPrefix } : {}),
     ...(Array.isArray(properties.addressPrefixes) ? { addressPrefixes: deepClone(properties.addressPrefixes) } : {}),
     ...(Array.isArray(properties.delegations) ? { delegations: deepClone(properties.delegations) } : {}),
@@ -103,12 +105,7 @@ function normalizeInlineSubnetProperties(subnet = {}) {
       : {}),
     ...(properties.routeTable ? { routeTable: deepClone(properties.routeTable) } : {}),
     ...(properties.networkSecurityGroup ? { networkSecurityGroup: deepClone(properties.networkSecurityGroup) } : {}),
-    // A full inline subnet update must clear an omitted NAT association.
-    natGateway: properties.natGateway ? deepClone(properties.natGateway) : null,
-    ...(Array.isArray(properties.ipConfigurations) ? { ipConfigurations: deepClone(properties.ipConfigurations) } : {}),
-    ...(Array.isArray(properties.applicationGatewayIpConfigurations)
-      ? { applicationGatewayIpConfigurations: deepClone(properties.applicationGatewayIpConfigurations) }
-      : {}),
+    ...(properties.natGateway ? { natGateway: deepClone(properties.natGateway) } : {}),
   };
 }
 
@@ -945,9 +942,9 @@ export class ResourceStore {
           && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
       identity: materializeIdentity(identity, id),
       properties: {
-        ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config'].includes(type) ? {}
-          : type === 'Microsoft.Network/virtualNetworks/subnets' ? retainedSubnetProperties(existing?.properties) : existing?.properties ?? {}),
-        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties)
+        ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config',
+          'Microsoft.Network/virtualNetworks/subnets'].includes(type) ? {} : existing?.properties ?? {}),
+        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties, existing?.properties)
           : type === 'Microsoft.Web/sites/slots/config' ? withoutProvisioningState(body.properties) : body.properties),
         // Azure reports client affinity details only for a client-affine subscription.
         ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions' && (body.properties?.isClientAffine ?? existing?.properties?.isClientAffine) !== true

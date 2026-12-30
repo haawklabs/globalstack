@@ -85,8 +85,8 @@ export function validateEgressMutation(store, type, route, body) {
   const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
   // Check removals before getResource advances the network lifecycle.
   const inline = body.properties?.subnets ?? body.subnets;
-  if (type === 'Microsoft.Network/virtualNetworks' && Array.isArray(inline) && store.resources.has(lower(referrer))) {
-    const retained = new Set(inline.map(subnet => lower(subnet?.name ?? subnet?.subnetName).trim()));
+  const retained = type === 'Microsoft.Network/virtualNetworks' && Array.isArray(inline) && new Set(inline.map(subnet => lower(subnet?.name ?? subnet?.subnetName).trim()));
+  if (retained && store.resources.has(lower(referrer))) {
     const removed = id => lower(id).startsWith(`${lower(referrer)}/subnets/`) && !retained.has(lower(id).split('/').at(-1));
     const config = interfaceIn(store, removed);
     if (config) return subnetInUse(store.resources.get(lower(config.properties.subnet.id))?.id ?? config.properties.subnet.id, config.id);
@@ -185,11 +185,11 @@ export function validateEgressMutation(store, type, route, body) {
       return gap('Subnet NAT association requires a ready same-region gateway without unsupported routes.');
     }
   }
-  if (type === 'Microsoft.Network/virtualNetworks') {
+  if (retained) {
     for (const item of store.resources.values()) {
       const subnetId = lower(item.properties?.vnetConfiguration?.infrastructureSubnetId);
       if (lower(item.type) === 'microsoft.app/managedenvironments' && subnetId.startsWith(`${target}/subnets/`)
-        && !subnets.some(subnet => lower(subnet.name) === subnetId.split('/').at(-1))) {
+        && !retained.has(subnetId.split('/').at(-1))) {
         return gap('An attached Container Apps infrastructure subnet cannot be removed.');
       }
     }

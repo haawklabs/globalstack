@@ -78,13 +78,14 @@ test('inline and child routes share state and refused writes preserve the table'
   assert.deepEqual((await call('GET', table)).body.properties.routes, []);
 });
 
-test('top level subnets only add route table reference validation', async () => {
+test('top level subnets validate the collection and route table references', async () => {
   const { call } = await fixture();
   const vnet = network + '/virtualNetworks/app';
   const nsg = network + '/networkSecurityGroups/remote';
   const put = subnets => call('PUT', vnet, { location, subnets, properties: { addressSpace: { addressPrefixes: ['10.20.0.0/16'] } } });
-  assert.equal((await put({})).status, 201);
-  assert.equal((await put([null])).status, 200);
+  assert.equal((await put({})).status, 400);
+  assert.equal((await put([null])).status, 400);
+  assert.equal((await put([])).status, 201);
   assert.equal((await call('PUT', nsg, { location: 'westus' })).status, 201);
   const properties = { addressPrefix: '10.20.1.0/24', networkSecurityGroup: { id: nsg } };
   assert.equal((await put([{ name: 'backend', properties }])).status, 200);

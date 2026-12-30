@@ -222,12 +222,14 @@ function ruleError(ruleId, properties) {
 }
 
 function conflictError(rules) {
-  for (let later = 1; later < rules.length; later += 1) {
-    const earlier = rules.slice(0, later).find(rule => rule.properties.priority === rules[later].properties.priority
-      && rule.properties.direction === rules[later].properties.direction);
-    if (earlier) {
+  const seen = new Map();
+  for (const rule of rules) {
+    const key = `${rule.properties.direction}/${rule.properties.priority}`;
+    const earlier = seen.get(key);
+    if (!earlier) seen.set(key, rule);
+    else {
       return fail(400, 'SecurityRuleConflict',
-        `Security rule ${earlier.name} conflicts with rule ${rules[later].name}. Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.`);
+        `Security rule ${earlier.name} conflicts with rule ${rule.name}. Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.`);
     }
   }
   return null;
@@ -796,11 +798,22 @@ export function createNetworkSecurityPlane({ store }) {
     const view = supportsTags ? networkView : type === prefixType ? prefixView : groupView;
     const children = key && lower(parts[2]) === lower(key) && parts.length <= 4;
     const item = children && top?.properties[key].find(entry => lower(entry.name) === lower(parts[3]));
-    if (method === 'PATCH' && (supportsTags || type === prefixType) && (parts.length === 2 || children && type === tableType && parts.length === 4)) {
+    const tagUpdate = method === 'PATCH';
+    if (method === 'PATCH' && (supportsTags || type === prefixType || type === nsgType) && (parts.length === 2 || children && type === tableType && parts.length === 4)) {
       if (!top) return send(resourceNotFound(type, parts[1], group));
       if (children && !item) return send(notFound(resourceId(providerRoute, providerRoute.typePath)));
+      if (!children && plain(body)) {
+        if (body.properties !== undefined) {
+          return send(fail(400, 'OnlyTagsSupportedForPatch', 'PATCH request content includes properties property. Only tags property is currently supported.'));
+        }
+        if (body.tags === null) body = { ...body, tags: {} };
+      }
+      if (type === nsgType && (!plain(body?.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) {
+        return send(fail(400, 'InvalidRequestFormat', 'Expected tags with string values.'));
+      }
       if (!plain(body) || !plain(body.tags) || Object.keys(body).some(key => key !== 'tags')) return send(gap('Only tag updates are supported.'));
-      body = { tags: body.tags, properties: (item || top).properties, ...(item ? {} : { location: top.location }) };
+      // Policy sees a group as a read shows it, with its subnets.
+      body = { tags: body.tags, properties: type === nsgType ? groupView(top).properties : (item || top).properties, ...(item ? {} : { location: top.location }) };
       if (type === prefixType) body.sku = top.sku;
       method = 'PUT';
     }
@@ -811,7 +824,7 @@ export function createNetworkSecurityPlane({ store }) {
     }
     if (method === 'PUT') {
       const subnets = key && parts.length === 2 && subnetsFor(resourceId(providerRoute, providerRoute.typePath));
-      const result = write(body);
+      const result = write(body, tagUpdate);
       if (!result.operation) return send({ status: result.status, body: result.body });
       if (subnets) result.body.properties.subnets = subnets;
       return send({ status: result.status, body: result.body,

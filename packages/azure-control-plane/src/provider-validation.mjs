@@ -1456,8 +1456,9 @@ function resourcePath(route, fallback) {
 }
 
 function invalidPrefix(prefix, id) {
+  // Anything else can hold values that do not belong in an answer.
   return envelopedError(400, 'InvalidAddressPrefixFormat',
-    `Address prefix ${prefix} of resource ${id} is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24.`);
+    `Address prefix ${typeof prefix === 'string' ? prefix : `of type ${typeof prefix}`} of resource ${id} is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24.`);
 }
 
 function isIpv6Cidr(value) {
@@ -1553,6 +1554,24 @@ function subnetOverlap(subnets) {
   return null;
 }
 
+function invalidSubnetAssociations(properties = {}) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const text = value => value == null || typeof value === 'string';
+  const each = (list, valid) => list == null || Array.isArray(list) && list.every(valid);
+  if (!plain(properties)) return true;
+  const { addressPrefixes, applicationGatewayIPConfigurations, defaultOutboundAccess, delegations, ipAllocations, ipamPoolPrefixAllocations,
+    serviceEndpointPolicies, serviceEndpoints } = properties;
+  return ![properties.privateEndpointNetworkPolicies, properties.privateLinkServiceNetworkPolicies, properties.sharingScope].every(text)
+    || defaultOutboundAccess != null && typeof defaultOutboundAccess !== 'boolean'
+    || addressPrefixes != null && !Array.isArray(addressPrefixes)
+    || ![applicationGatewayIPConfigurations, ipAllocations, ipamPoolPrefixAllocations].every(list => each(list, plain))
+    || ![properties.natGateway, properties.networkSecurityGroup, properties.routeTable].every(value => value == null || refId(value))
+    || !each(serviceEndpointPolicies, refId)
+    || !each(delegations, item => plain(item) && text(item.name) && isNonEmptyString((item.properties === undefined ? item : item.properties)?.serviceName))
+    || !each(serviceEndpoints, item => plain(item) && isNonEmptyString(item.service) && each(item.locations, isNonEmptyString)
+      && (item.networkIdentifier == null || refId(item.networkIdentifier)));
+}
+
 function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces, siblings, store) {
   if (resourceType === 'Microsoft.Network/virtualNetworks') {
     const addressPrefixes = body.properties?.addressSpace?.addressPrefixes;
@@ -1567,18 +1586,26 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       return invalidPrefix(addressPrefixes.find(invalidCidr), resourcePath(providerRoute, 'virtualNetworks'));
     }
     const spaces = parentBlocks(addressPrefixes);
-    const subnets = body.properties?.subnets ?? (store && providerRoute && !Array.isArray(body.subnets)
-      ? store.listResourcesByType({ ...providerRoute, typePath: `${providerRoute.typePath}/subnets` }) : []);
+    if (body.subnets !== undefined && (!Array.isArray(body.subnets) || body.subnets.some(subnet =>
+      !isNonEmptyString(subnet?.name ?? subnet?.subnetName) || invalidSubnetAssociations(subnet.properties === undefined ? subnet : subnet.properties)))) {
+      return envelopedError(400, 'InvalidRequestFormat', 'Expected a subnet collection.');
+    }
+    const subnets = body.properties.subnets != null ? body.properties.subnets
+      : body.subnets ? body.subnets.map(subnet => ({ name: subnet.name ?? subnet.subnetName, properties: subnet.properties ?? subnet }))
+        : store && providerRoute ? store.listResourcesByType({ ...providerRoute, typePath: `${providerRoute.typePath}/subnets` }) : [];
     if (!Array.isArray(subnets)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
     for (const subnet of subnets) {
       if (typeof subnet?.name !== 'string' || subnet.name.trim() === '') {
         return envelopedError(400, 'InvalidRequestFormat', 'Subnet name is required.');
       }
+      if (body.properties.subnets && invalidSubnetAssociations(subnet.properties)) {
+        return envelopedError(400, 'InvalidRequestFormat', 'Invalid subnet association or service endpoint.');
+      }
       const subnetId = `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`;
       const subnetPrefixes = [
         subnet.properties?.addressPrefix,
         ...(Array.isArray(subnet.properties?.addressPrefixes) ? subnet.properties.addressPrefixes : []),
-      ].filter(Boolean);
+      ].filter((prefix, index) => prefix || (body.properties.subnets ?? body.subnets) && (index > 0 || prefix != null && prefix !== ''));
       if (subnetPrefixes.length === 0 && !subnet.properties?.ipamPoolPrefixAllocations) {
         return envelopedError(
           400,
@@ -1596,10 +1623,13 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
+    if (invalidSubnetAssociations(body.properties)) {
+      return envelopedError(400, 'InvalidRequestFormat', 'Invalid subnet association or service endpoint.');
+    }
     const prefixes = [
-      body.properties?.addressPrefix,
+      ...([undefined, null, ''].includes(body.properties?.addressPrefix) ? [] : [body.properties.addressPrefix]),
       ...(Array.isArray(body.properties?.addressPrefixes) ? body.properties.addressPrefixes : []),
-    ].filter(Boolean);
+    ];
     if (prefixes.length === 0) {
       return envelopedError(400, 'NoAddressPrefixOrPoolProvided', 'Provide a subnet address prefix or an IP address pool.');
     }
