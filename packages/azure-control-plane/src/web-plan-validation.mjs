@@ -41,8 +41,9 @@ export function validateWebPlan(body, name) {
       'Asynchronous scaling with elastic scaling is unsupported. Azure rejected this combination in a captured deployment; its direct provider error contract has not been verified.');
   }
   if (webAppPlan(body, name)) return null;
-  const elastic = sku.tier === 'ElasticPremium' && body.kind === 'elastic'
-    && (p.reserved === true ? sku.name === 'EP1' : [undefined, false].includes(p.reserved) && ['EP1', 'EP2', 'EP3'].includes(sku.name));
+  const elastic = sku.tier === 'ElasticPremium' && (p.reserved === true
+    ? body.kind === 'elastic' && sku.name === 'EP1'
+    : [undefined, false].includes(p.reserved) && (body.kind === 'elastic' || body.kind === undefined && body.reserved === undefined) && ['EP1', 'EP2', 'EP3'].includes(sku.name));
   const supported = (elastic || p.reserved === true && sku.name === 'P0v3' && ['PremiumV3', 'Premium0V3'].includes(sku.tier) && body.kind === 'linux')
     && (elastic ? workerCount(sku.capacity, 20) : sku.capacity === 1)
     && [undefined, false].includes(p.zoneRedundant) && [undefined, false].includes(p.perSiteScaling)

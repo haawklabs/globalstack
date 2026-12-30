@@ -4,6 +4,8 @@
 
 `npm start` opens only the management API. The container image runs the full process but its documented `docker run` command publishes only port 4770; add `-p` options for the other ports you need.
 
+The management endpoint also serves `GET /v1.0/servicePrincipals` for the local service principal only, filtered by `servicePrincipalNames` or `appId`, and accepts its object ID as a path segment.
+
 ## Port table
 
 | Service | Default | Variable | Routed by `Host` |

@@ -2113,6 +2113,19 @@ export function createArmRequestHandler({
         return sendJson(res, 200, tokenResponse());
       }
 
+      if (method === 'GET' && pathname.startsWith('/v1.0/servicePrincipals')) {
+        const { objectId: id, clientId: appId } = localIdentity;
+        const principal = { id, appId, displayName: 'GlobalStack local identity', servicePrincipalNames: [appId] };
+        const filters = url.searchParams.getAll('$filter');
+        if (pathname === `/v1.0/servicePrincipals/${id}` && !filters.length) return sendJson(res, 200, principal);
+        if (pathname === '/v1.0/servicePrincipals' && filters.length === 1) {
+          const filter = filters[0].trim();
+          const match = /^servicePrincipalNames\/any\s*\(\s*(?<item>[A-Za-z_]\w*)\s*:\s*\k<item>\s+eq\s+'(?<value>(?:[^']|'')*)'\s*\)$/.exec(filter)
+            ?? /^appId\s+eq\s+'(?<value>(?:[^']|'')*)'$/.exec(filter);
+          if (match) return sendJson(res, 200, { value: match.groups.value.toLowerCase() === appId.toLowerCase() ? [principal] : [] });
+        }
+      }
+
       if (method === 'GET' && lowerSegments(pathname).join('/') === 'tenants') {
         return sendJson(res, 200, {
           value: [

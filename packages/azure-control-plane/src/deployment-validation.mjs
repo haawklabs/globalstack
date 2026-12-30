@@ -87,8 +87,9 @@ function validateDocumentPostgres(type, route, body) {
 
 function checkParameters(template, supplied, context, path) {
   if (object(supplied)) supplied = suppliedParameters(template, supplied);
+  const defaults = { ...context, __parameterDefault: true };
   const violation = templateParameterViolation(template, supplied,
-    (name, definition) => has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, context));
+    (name, definition) => has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, defaults));
   if (!violation) return;
   // Azure's paths: an undeclared parameter has none; a type mismatch points at the parameter's type.
   const at = violation.at ? `${path}.${violation.at}` : violation.at;

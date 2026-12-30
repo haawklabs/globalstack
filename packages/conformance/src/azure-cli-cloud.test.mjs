@@ -36,9 +36,9 @@ async function start(t, extra = {}) {
 }
 
 // node:https keeps the Host header as given and takes the certificate to trust.
-const secure = ({ port, ca, method = 'GET', path, host = `localhost:${port}`, body }) => new Promise((resolve, reject) => {
+const secure = ({ port, ca, method = 'GET', path, host = `localhost:${port}`, body, token = 'globalstack-local-token' }) => new Promise((resolve, reject) => {
   const request = https.request({ host: '127.0.0.1', port, method, path, ca, servername: host.split(':')[0],
-    headers: { host, authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } }, response => {
+    headers: { host, authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, response => {
     let text = '';
     response.on('data', chunk => { text += chunk; });
     response.on('end', () => resolve({ status: response.statusCode, body: text ? JSON.parse(text) : null }));
@@ -108,6 +108,23 @@ test('the HTTPS listener serves the management API, the routes Azure CLI sign-in
   assert.deepEqual((await secure({ port, ca, path: `/subscriptions/${subscriptionId}?api-version=2022-12-01` })).body, subscriptions.body.value[0]);
   assert.deepEqual((await secure({ port, ca, path: '/tenants?api-version=2022-12-01' })).body,
     { value: [{ id: `/tenants/${subscriptionId}`, tenantId: subscriptionId, tenantCategory: 'Home' }] });
+
+  assert.equal(metadata.body.microsoftGraphResourceId, metadata.body.resourceManager);
+  const principals = '/v1.0/servicePrincipals';
+  const appId = '11111111-1111-1111-1111-111111111111';
+  const token = (await secure({ port, ca, method: 'POST', path: '/common/oauth2/token',
+    body: { client_id: appId, client_secret: 'globalstack', grant_type: 'client_credentials' } })).body.access_token;
+  const { oid: id } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+  const lookup = (filter, bearer = token) => secure({ port, ca, token: bearer, path: `${principals}?$filter=${encodeURIComponent(filter)}` });
+  assert.equal((await lookup(`appId eq '${appId}'`, 'invalid')).status, 401);
+  const principal = { id, appId, displayName: 'GlobalStack local identity', servicePrincipalNames: [appId] };
+  assert.deepEqual((await lookup(`servicePrincipalNames/any(c:c eq '${appId}')`)).body.value, [principal]);
+  assert.deepEqual((await lookup(`appId eq '${appId}'`)).body.value, [principal]);
+  assert.deepEqual((await secure({ port, ca, path: `${principals}/${id}` })).body, principal);
+  for (const any of ['(x:x', ' ( c : c']) assert.deepEqual((await lookup(`servicePrincipalNames/any${any} eq '${appId}' )`)).body.value, [principal]);
+  for (const any of ['x:y', 'c:C']) assert.equal((await lookup(`servicePrincipalNames/any(${any} eq '${appId}')`)).status, 501);
+  for (const name of ['missing', "O''Brien"]) assert.deepEqual((await lookup(`servicePrincipalNames/any(c:c eq '${name}')`)).body.value, []);
+  assert.equal((await lookup("displayName eq 'other'")).status, 501);
 
   const base = `/subscriptions/${subscriptionId}`;
   const check = name => secure({ port, ca, method: 'POST', path: `${base}/providers/Microsoft.Storage/checkNameAvailability?api-version=2023-05-01`,
