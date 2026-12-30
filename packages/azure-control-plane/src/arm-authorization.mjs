@@ -157,7 +157,8 @@ export function createArmAuthorizer({ store, trusts = [], localToken, subscripti
     const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
     if (token && (token === localToken || token === 'globalstack-local-token')) return { principal: 'globalstack-local-administrator', owner: true };
     const claims = verify ? await verify({ authorization: req.headers.authorization, subscription: subscriptionId() }) : null;
-    return claims ? { principal: claims.principal, owner: false } : null;
+    return claims ? { principal: claims.principal, owner: false, deployer: { objectId: claims.principal, tenantId: claims.tenant },
+      signedInUser: claims.signedInUser, displayName: claims.displayName, userPrincipalName: claims.userPrincipalName } : null;
   }
   function allowed(who, scope, action, requested = null) {
     if (who?.owner) return true;

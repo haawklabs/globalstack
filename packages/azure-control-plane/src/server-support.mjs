@@ -1657,6 +1657,14 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
   return null;
 }
 
+// The caller of a deployment travels with the parameters under a key that no template can name.
+export const deployerKey = Symbol('deployer');
+
+/** What an inner template or a template function sees of its surroundings: the deployment, not its parameters and variables. */
+function scopeOf(context) {
+  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey] };
+}
+
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
   const parameters = { ...inherited };
   const declarations = Object.entries(template?.parameters ?? {}).map(([name, own]) => [name, parameterDeclaration(template, own) ?? own]);
@@ -1757,7 +1765,7 @@ function callTemplateFunction(member, args, parameters) {
   if (args.length !== declared.length) { const error = new Error('The user-defined function was called with the wrong number of arguments.'); error.code = 'InvalidTemplate'; throw error; }
   // A user-defined function sees only its own parameters and the deployment scope, never template parameters or variables.
   step(12 + Object.keys(parameters).length / 2);
-  const scope = Object.fromEntries(Object.entries(parameters).filter(([key]) => key.startsWith('__') && key !== '__variables'));
+  const scope = scopeOf(parameters);
   scope.__deferResourceReferences = false;
   declared.forEach((item, i) => { scope[item.name] = evaluateArmArgument(args[i], parameters); });
   return evaluateArmValue(member.output?.value, scope);
@@ -2658,6 +2666,7 @@ const armGeneralFunctions = {
   resourcegroup: (raw, p) => { armArgs(raw, p, 0); const id = `/subscriptions/${p.__subscriptionId}/resourceGroups/${p.__resourceGroupName}`;
     return { id, name: p.__resourceGroupName, type: 'Microsoft.Resources/resourceGroups', location: p.__resourceGroupLocation, properties: { provisioningState: 'Succeeded' } }; },
   subscription: (raw, p) => { armArgs(raw, p, 0); return { id: `/subscriptions/${p.__subscriptionId}`, subscriptionId: p.__subscriptionId, tenantId: localIdentity.tenantId, displayName: 'GlobalStack local subscription' }; },
+  deployer: (raw, p) => { armArgs(raw, p, 0); const { objectId, tenantId } = p[deployerKey] ?? localIdentity; return { objectId, tenantId }; },
   tenant: (raw, p) => { armArgs(raw, p, 0); return { tenantId: localIdentity.tenantId, countryCode: 'US', displayName: 'GlobalStack local tenant' }; },
   deployment: (raw, p) => { armArgs(raw, p, 0); if (!p.__deployment) throw notImplemented('deployment() is not available in this evaluation scope.'); return cloned(p.__deployment); },
   utcnow: (raw, p) => { const [format] = strings(armArgs(raw, p, 0, 1)); if (!p.__parameterDefault) throw parameterDefaultOnly('utcNow'); return formatArmDateTime(new Date(), format); },
@@ -3200,7 +3209,7 @@ function expandMeteredTemplate({
           subscriptionId,
           resourceGroupName: nestedResourceGroupName,
           resourceGroupLocations: groupLocations,
-          inheritedParameters: innerScope ? Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')) : context,
+          inheritedParameters: innerScope ? scopeOf(context) : context,
           deploymentOutputs,
           deploymentName: resource.name,
           deploymentMode: resource.properties?.mode,

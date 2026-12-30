@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 import { deploymentPreviews } from '../../azure-control-plane/src/deployment-preview.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
@@ -38,6 +39,8 @@ test('what-if returns a pollable preview without recording a deployment or writi
       assert.equal(poll.status, 200);
       return poll.json();
     }
+    const caller = await preview(body([{ ...nsg, tags: { owner: '[deployer().objectId]' } }]));
+    assert.equal(caller.properties.changes[0].after.tags.owner, localIdentity.objectId);
     const full = await preview(body([nsg, { ...nsg, name: 'skipped', condition: false }], 'FullResourcePayloads'));
     const id = path.split('/providers/')[0] + '/providers/' + nsg.type + '/first';
     assert.equal(full.status, 'Succeeded');

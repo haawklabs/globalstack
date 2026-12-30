@@ -15,16 +15,16 @@ const group = `/subscriptions/${sub}/resourceGroups/authz`;
 // Azure's documented constrained-delegation condition: may assign or remove only the listed roles.
 const onlyReader = `((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${roles.reader}})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${roles.reader}}))`;
 
-async function fixture(t) {
+async function fixture(t, tenantId = tenant) {
   const { publicKey, privateKey } = await generateKeyPair('RS256', { modulusLength: 2048 });
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
   const store = new ResourceStore();
-  const arm = createArmServer({ store, authorization: { trusts: [{ issuer, tenantId: tenant, subscriptionIds: [sub], jwks: { keys: [jwk] } }] } });
+  const arm = createArmServer({ store, authorization: { trusts: [{ issuer, tenantId, subscriptionIds: [sub], jwks: { keys: [jwk] } }] } });
   await new Promise(done => arm.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => arm.close(done)));
-  const token = oid => new SignJWT({ oid, tid: tenant }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('https://management.azure.com/')
+  const token = (oid, claims = {}) => new SignJWT({ oid, tid: tenantId, ...claims }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('https://management.azure.com/')
     .setIssuedAt(Math.floor(Date.now() / 1000) - 5).setNotBefore(Math.floor(Date.now() / 1000) - 5).setExpirationTime('10m').sign(privateKey);
-  const call = async (bearer, method, path, body, version = '2023-05-01') => { const r = await fetch(`http://127.0.0.1:${arm.address().port}${path}?api-version=${version}`,
+  const call = async (bearer, method, path, body, version = '2023-05-01') => { const r = await fetch(`http://127.0.0.1:${arm.address().port}${path}${path.includes('?') ? '&' : '?'}api-version=${version}`,
     { method, body: body && JSON.stringify(body), headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' } });
     if (method === 'HEAD') return { status: r.status, length: r.headers.get('content-length') };
     return { status: r.status, body: await r.json().catch(() => null) }; };
@@ -408,4 +408,51 @@ test('repeated assignments scan custom actions once per request', () => {
   assert.equal(allowed({ principal }, group, armRequestAction('PUT', group).action), false);
   assert.equal(scans, 1);
   assert.equal(allowed({ principal }, group, actions[0]), true);
+});
+
+test('deployer and Graph me use the caller verified for role checks', async t => {
+  const tenantId = randomUUID(), id = randomUUID();
+  const f = await fixture(t, tenantId);
+  const user = await f.token(id, { scp: 'User.Read', name: 'Local User', preferred_username: 'user@example.test' });
+  const context = 'https://graph.microsoft.com/v1.0/$metadata#users/$entity';
+  assert.deepEqual((await f.call(user, 'GET', '/v1.0/me')).body, {
+    '@odata.context': context, id, displayName: 'Local User', userPrincipalName: 'user@example.test',
+  });
+  assert.deepEqual((await f.call(user, 'GET', '/v1.0/me?$select=id')).body, { '@odata.context': context, id });
+  const malformed = await Promise.all([null, false, []].map(scp => f.token(id, { scp })));
+  for (const token of [localIdentity.accessToken, await f.token(id), ...malformed]) {
+    const app = await f.call(token, 'GET', '/v1.0/me');
+    assert.equal(app.status, 400);
+    assert.equal(app.body.error.message, '/me request is only valid with delegated authentication flow.');
+  }
+
+  await f.grant(id, roles.contributor);
+  const path = group + '/providers/Microsoft.Resources/deployments/who';
+  const schema = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0' };
+  const template = { ...schema, resources: [{ type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: 'inner',
+    properties: { mode: 'Incremental', expressionEvaluationOptions: { scope: 'inner' }, template: { ...schema, resources: [],
+      outputs: { who: { type: 'object', value: '[deployer()]' } } } } }],
+    outputs: { objectId: { type: 'string', value: '[deployer().objectId]' } } };
+  const body = { properties: { mode: 'Incremental', template } };
+  const validation = await f.call(user, 'POST', path + '/validate', body, '2022-09-01');
+  assert.equal(validation.status, 200, JSON.stringify(validation.body));
+  template.outputs.nested = { type: 'object', value: "[reference('inner').outputs.who.value]" };
+  const result = await f.call(user, 'PUT', path, body, '2022-09-01');
+  assert.ok(result.status < 300, JSON.stringify(result.body));
+  assert.equal(result.body.properties.outputs.objectId.value, id);
+  assert.deepEqual(result.body.properties.outputs.nested.value, { objectId: id, tenantId });
+  const named = (declaration, value) => ({ properties: { mode: 'Incremental', template: { ...schema, parameters: { __deployer: declaration }, resources: [],
+    outputs: { objectId: { type: 'string', value: '[deployer().objectId]' }, given: { type: declaration.type, value: "[parameters('__deployer')]" } } },
+  ...(value === undefined ? {} : { parameters: { __deployer: { value } } }) } });
+  for (const [declaration, value] of [[{ type: 'string' }, 'ok'], [{ type: 'object', defaultValue: { objectId: 'other', tenantId: 'other' } }, undefined]]) {
+    const done = await f.call(user, 'PUT', path, named(declaration, value), '2022-09-01');
+    assert.ok(done.status < 300, JSON.stringify(done.body));
+    assert.equal(done.body.properties.outputs.objectId.value, id);
+    assert.deepEqual(done.body.properties.outputs.given.value, value ?? declaration.defaultValue);
+  }
+  for (const [method, target] of [['POST', path + '/validate'], ['PUT', path]]) {
+    assert.equal((await f.call(user, method, target, named({ type: 'object' }), '2022-09-01')).status, 400);
+  }
+  const local = await f.admin('PUT', path, body, '2022-09-01');
+  assert.deepEqual(local.body.properties.outputs.nested.value, { objectId: localIdentity.objectId, tenantId: localIdentity.tenantId });
 });
