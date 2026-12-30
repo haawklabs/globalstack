@@ -924,6 +924,12 @@ export function createArmRequestHandler({
       'Microsoft.Synapse/workspaces/sqlPools',
     ]);
     if (resourceType === 'Microsoft.App/containerApps') {
+      const { template: sent } = body?.properties ?? {};
+      if (Array.isArray(sent?.containers) && sent.containers.some(container => container?.env === null)) {
+        // A client that sends null for no variables cannot read null back.
+        const containers = sent.containers.map(container => container?.env === null ? { ...container, env: undefined } : container);
+        body = { ...body, properties: { ...body.properties, template: { ...sent, containers } } };
+      }
       // Azure keeps every revision suffix; a changed template that reuses one fails (captured 2026-11-18).
       if (!containerAppRevisionsByStore.has(store)) containerAppRevisionsByStore.set(store, new Map());
       const containerAppRevisions = containerAppRevisionsByStore.get(store);
@@ -1559,6 +1565,8 @@ export function createArmRequestHandler({
       'microsoft.insights/metricalerts',
     ]);
     const postgresCreate = result.created && postgresTypes.has(resourceType);
+    // A client follows the operation of a new environment or app.
+    const completedCreate = postgresCreate || (direct && result.created && ['Microsoft.App/managedEnvironments', 'Microsoft.App/containerApps'].includes(resourceType));
     const createdStatus = postgresCreate ? 202 : serviceSettings || sqlAudit[resourceType] || createdOkTypes.has(resourceType.toLowerCase()) ? 200 : 201;
     const asyncBodyTypes = new Set([
       ...(result.created ? ['Microsoft.Cache/redis', 'Microsoft.ContainerService/managedClusters'] : []),
@@ -1577,8 +1585,8 @@ export function createArmRequestHandler({
     return {
       status,
       body: responseBody,
-      asyncOperation: postgresCreate || result.asyncAccepted,
-      completedCreate: postgresCreate && !result.asyncAccepted,
+      asyncOperation: completedCreate || result.asyncAccepted,
+      completedCreate: completedCreate && !result.asyncAccepted,
       deferredProvisioningError: result.deferredProvisioningError,
       ...(fault ? { retryAfterSeconds: fault.retryAfterSeconds } : {}),
     };

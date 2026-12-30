@@ -667,6 +667,23 @@ test('policies see container app storage without its key and both names of the e
   assert.equal(store.appSecrets.get(`${environmentId}/storages/late`.toLowerCase())[0].value, 'privateValue');
 });
 
+test('a new container app environment and app name their completed operation', async () => {
+  const store = new ResourceStore(), send = createReplayTransport({ store });
+  const base = group + '/providers/Microsoft.App/', version = '?api-version=2025-01-01', location = 'eastus';
+  await send('PUT', group + version, { location });
+  const environment = { location, properties: {} };
+  const template = { containers: [{ name: 'web', image: 'example', env: null }] };
+  const app = { location, properties: { managedEnvironmentId: base + 'managedEnvironments/env', template } };
+  for (const [path, body] of [['managedEnvironments/env', environment], ['containerApps/web', app]]) {
+    const created = await send('PUT', base + path + version, body);
+    assert.equal(created.status, 201);
+    const operation = new URL(created.headers['azure-asyncoperation']);
+    assert.equal((await send('GET', operation.pathname + operation.search)).body.status, 'Succeeded');
+    assert.equal((await send('PUT', base + path + version, body)).headers['azure-asyncoperation'], undefined);
+  }
+  assert.equal('env' in (await send('GET', base + 'containerApps/web' + version)).body.properties.template.containers[0], false);
+});
+
 for (const type of ['containerApps', 'jobs']) {
   test(`${type} keeps values outside the resource and returns them through listSecrets`, async () => {
     const store = new ResourceStore();
