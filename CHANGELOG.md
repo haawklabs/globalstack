@@ -4,41 +4,67 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
-## [0.1.8] - 2026-12-24
+## [0.1.8] - 2026-12-31
 
 ### Security
 
-- **Upgrading from 0.1.7:** API Management could send a request intended for a local Azure service to its public hostname. The gateway now routes deployed Search and AI accounts locally. With `GLOBALSTACK_OUTBOUND` unset, API Management and Front Door also refuse unresolved backends on recognized Azure domains before DNS lookup. If you explicitly set `open`, public forwarding remains enabled. Review that setting and any custom domains before upgrading. Use a [narrow allow list](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/security/network-behaviour.md#outbound-policy) for intentional external calls.
-- **Docker workload upgrade:** replace the 0.1.7 [host input policy](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads) and reserve the `globalstack` cgroup before starting workloads. Functions and Container Apps with callbacks must run their platform process in that group. This prevents managed app bridges from reaching unrelated host listeners outside the group.
-- Microsoft Graph checks read permissions before looking up an object. Recreating a managed identity now assigns fresh identifiers.
-
-### Added
-
-- ARM supports inherited `CanNotDelete` and `ReadOnly` management locks at subscription, resource group and resource scopes. A locked resource also prevents deletion of its containing group. Locks apply to management operations and leave data access unchanged.
-- ARM previews for network security group and managed identity creation. Storage account PUT requests can report unknown properties for 32 API versions through [opt-in diagnostics](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/storage-property-diagnostics.md).
-- Local AKS clusters map Kubernetes minor versions 1.33 through 1.37 to k3s images.
+- **Managed Docker workloads** require an updated Linux [host input policy](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads). Stop the workloads, replace the 0.1.7 rules, recreate old workload networks and run platform processes for Functions and Container Apps callbacks in the reserved `globalstack` cgroup.
+- API Management routes deployed Search and cognitive services accounts locally. API Management and Front Door refuse unresolved backends on recognized Azure domains before DNS lookup when `GLOBALSTACK_OUTBOUND` is unset, while explicit `open` permits public forwarding.
+- All HTTP listeners check `Host` and `Origin`, and the Azure proxy applies the [outbound policy](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/security/network-behaviour.md#outbound-policy) to `CONNECT`. Check `GLOBALSTACK_ALLOWED_HOSTS` and `GLOBALSTACK_ALLOWED_ORIGINS` if you use custom names or browser clients.
+- ARM checks permissions on the path it actually routes. Microsoft Graph checks read access before looking up objects, and recreated managed identities get fresh identifiers.
+- Policy denials mask sensitive values, and deployment responses omit secure output values. Resource responses omit stored credentials, including app settings, Redis storage connection strings and certificate data for API Management and application gateways. Writing such a response back keeps the hidden values.
+- Static Web Apps applies access rules to the path it serves. Health checks reject paths starting with `//`, public clients reject unsafe redirect schemes and Data Factory keeps relative HTTP requests on the configured origin.
+- AKS node labels and removal requests no longer pass through shell interpolation. Custom Script Extension sanitizes downloaded filenames.
 
 ### Changed
 
-- ARM `guid()` now matches Azure. Templates that use it for resource names, including role assignments, will produce different names than in 0.1.7. Review existing assignments before redeploying. Previously created resources keep their original names.
-- Isolated grader resets and restores defer unused identity authorities. The first identity request pays the setup cost. Each episode still receives fresh signing keys. Set `GLOBALSTACK_GRADER_DEFER_IDENTITY=0` to initialize eagerly.
-- Large inventories build ordered group membership on demand. The scripted storage runner uses bounded adaptive polling and can emit individual episode timings.
-- Inspect can replay submitted network rules and combine invoice repair with access checks. Billing replay varies the account name to detect hard-coded repairs.
-- ARM checks API versions against the provider catalog. A future date alone no longer qualifies. The Inspect sandbox image is pinned by default.
+- **Check virtual network PUT requests before upgrading.** Omitting `subnets` removes the network’s subnets through API version `2023-09-01` and preserves them from `2023-11-01` onward. An explicit `null` or `[]` removes them on every version. Writing a subnet replaces its settings, including service endpoints, delegations, network security group, route table and NAT gateway, so include the ones you want to keep. IPv4 prefixes must be aligned and hold at least eight addresses.
+- ARM `guid()` now matches Azure, so redeploying templates can create different names, including role assignment names. Review existing assignments before redeploying because existing resources keep their names.
+- ARM can no longer address resource groups whose names contain a slash. Rename them in an older state file or reset the state.
+- Resource group requests require `api-version`. ARM checks versions against the provider catalog and no longer accepts a version just because its date is in the future.
+- If a resource fails during deployment, independent steps still run and dependent steps are skipped. A request the emulator does not support still stops the deployment. Check deployment history for failures during provisioning or output evaluation before retrying.
+- ARM evaluates resource conditions and checks template structure, locations and tags before deployment. It also catches more invalid zones, hosting plans, container settings, network configurations, vault settings, service tiers and Monitor alerts.
+- Storage accounts and vaults enforce name uniqueness across resource groups. Vaults check name availability, and their data plane reserves deleted secret names until recovery or purge.
+- A blob can hold up to 256 MiB and a block up to 32 MiB. Uncommitted blocks share 256 MiB per account, and committed blobs across all accounts, including retained versions, share 1 GiB. Exceeding a limit returns HTTP 413.
+- The emulator limits JSON size and nesting, stored data, template expansion, Data Factory runs and pattern matching. Key Vault accepts RSA key sizes of 2048, 3072 or 4096 bits.
+- The grader records request arrival, completion, resolved paths and writes, and refuses new requests when the log fills. Fault rules use the routed path, and the reported provisioning state no longer depends on how often a client polls.
+- Evaluation reports count every scheduled attempt as a pass, task failure, invalid run or infrastructure failure and show lower and upper pass rates to account for unscored attempts.
+
+### Added
+
+- ARM supports inherited `CanNotDelete` and `ReadOnly` locks at subscription, resource group and resource scopes. Locks protect management operations, including deletion of a group containing a locked resource, and leave data access unchanged.
+- Templates evaluate only bracketed expressions and support serial copy loops, output loops, named definitions, nullable outputs, nested `newGuid()` calls in parameter defaults and `deployer()`. You can export a deployment’s template and reference child resources defined inline.
+- ARM previews network security group and managed identity creation and can simulate [compute limits](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/evaluation/compute-availability.md) and account eligibility checks. Local AKS clusters map Kubernetes versions 1.33 through 1.37 to k3s images.
+- You can assign all built-in roles and custom roles scoped to one resource group. Only locally implemented permissions take effect. You can also list assignments below a resource group, look up the signed-in user and configure federated credentials on managed identities.
+- ARM supports route tables, application security groups, service endpoint policies and child resources for load balancer backend pools. Security rules recognize more service tags, networks can use IPv6 alone, NAT gateways can have several public IP addresses and load balancing rules can omit the probe.
+- Function apps deployed from templates without a plan get a Consumption plan. App Service accepts larger plans, default Windows plans, Windows Consumption and Elastic Premium plans, and deployment slot settings.
+- You can create container apps with the Azure CLI, manage environment storage through ARM and list secrets for apps and jobs. Container registries store scope maps, dedicated data endpoint settings and anonymous pull settings.
+- Storage supports large file shares, blob lifecycle and immutability policies, and Table access lists. You can change redundancy within supported SKU groups and read secondary region fields on geo-redundant accounts.
+- SQL supports elastic pools, virtual network rules, server and database auditing, backup retention, geo-backup and security alert settings. MySQL and PostgreSQL flexible servers support firewall rules.
+- Cosmos DB stores tables, stored procedures, functions and triggers as management records. You can set throughput from the CLI and change it later without losing it on subsequent resource writes.
+- ARM supports Event Hubs and Service Bus authorization rules, including rules on queues and topics, and Service Bus subscription rules. You can list keys for Redis, App Configuration and IoT Hub.
+- PATCH merges nested vault and storage account settings. You can also update selected settings on SQL databases, flexible servers, App Configuration stores, registries, Redis caches, API Management services, Event Grid topics and Event Hubs namespaces.
+- Storage account PUT requests offer [unknown property diagnostics](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/storage-property-diagnostics.md) for 32 API versions. ARM handles more AzureRM 5 lookups and defaults, reducing false differences in Terraform plans.
+- The [grader](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/evaluation/grader-interface.md) can seal a run to freeze its resources and activity log for paged reads and scoring. Isolated resets and restores defer identity setup until first use unless you set `GLOBALSTACK_GRADER_DEFER_IDENTITY=0`.
+- The [private storage evaluation](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/evaluation/private-storage-results.md) accepts your own agent and reports repairs separately from approval violations. An optional [profile](https://github.com/haawklabs/globalstack/blob/v0.1.8/docs/evaluation/evaluation-profiles.md) limits available services, requests and connections.
+- Evaluation runners can replay network rules, check invoice repairs against access requirements and vary billing account names. The scripted storage runner adapts its polling interval and can report individual episode timings.
 
 ### Fixed
 
-- The portal highlights 401 and 403 responses on the flow map, counts other client errors separately and removes duplicate client hops for app-to-app calls. Labels avoid nearby nodes, and single requests display as “1 call”.
-- ARM validates template structure, hosting plans, deployment locations and tags. Replacing a group deployment returns 200, failed output evaluations remain in history, and cancellation distinguishes missing deployments from completed ones.
-- Resource groups keep their location on update and return deletion receipts. Managed identities support tag patches and reject location changes. Role definition lookups and delegation conditions use updated built-in role metadata.
-- Subnet writes reject overlapping or undersized IPv4 ranges before changing state. Updates replace old prefixes and subnet deletions expose a polling URL. Security rules handle casing and invalid IPv4 prefixes more consistently.
-- Storage accounts and Key Vaults enforce name uniqueness across resource groups. Key Vault checks name availability, reserves deleted secret names, accepts empty secret values and supports metadata updates by version.
-- Storage validates retention and CORS updates, prevents immediate reuse of deleted child names and distinguishes repeat deletes. Default listings omit unrequested metadata, and private containers report their access level.
+- ARM handles SDK resource IDs and matches resource types without regard to case across templates, reads and restored state. Resource lists accept multiple types, provider metadata lists all regions and child reads identify missing parents more accurately.
+- Resource groups keep their location on update and return a polling URL on deletion. Replacing a group deployment returns 200, and cancellation distinguishes missing deployments from completed ones.
+- Network resources and managed identities accept tag updates, and managed identities reject location changes. Tag merges ignore name casing and preserve the stored spelling, while deletion by value requires an exact match.
+- Subnets require an existing network and valid, non-overlapping prefixes within its address space. Updates replace old prefixes, and deletion rejects in-use subnets or returns a polling URL.
+- Networks can be rewritten after nested deployments, private endpoints and DNS links reject missing targets, endpoint connections report their state and one-way peerings report `Initiated`. You can poll deletion of private DNS links and public DNS zones.
+- Private DNS resolves records from zones linked to the caller, lists all record sets and rejects conflicting CNAMEs. Public DNS includes apex records and clears old records when a zone is recreated.
+- Vault updates preserve stored objects, and recovery cannot overwrite live objects. The vault data plane accepts empty secret values and allows metadata updates with or without a version, and secrets retain their dates.
+- Partial storage service updates preserve defaults, and ARM reads with API version `2024-01-01` can show previous Table CORS rules for 30 seconds. File share updates preserve omitted settings, and a share keeps the protocol it was created with.
+- Storage rejects invalid retention, CORS, lease and listing parameters, missing blob parent services and immediate reuse of deleted child names. Listings reflect leases and omit unrequested metadata, while individual container reads report private access.
 - Event Hubs creates the default consumer group, enforces Standard partition and retention limits and preserves metadata on rejected updates. Basic Service Bus queues return their defaults and reject unsupported settings.
-
-- Network validation checks subnet containment and distinguishes malformed prefixes from unsupported service tags.
-- Blob container deployments reject unknown parent services. Blob and container listings reflect active leases.
-- Document and support scenario lockfiles update Axios to 1.23.0.
+- Malformed paths and request bodies now return client errors across more services. A disconnected client or failed handler no longer stops the emulator, and an invalid backend status returns 502.
+- Data Factory treats timestamps without offsets as UTC and reports invalid expression arguments. Metric alerts honor day-based windows, KQL decodes newline and tab escapes, and Cosmos DB checks `IS_DEFINED` arguments and accepts mixed-case query headers.
+- Health reports readiness only when all listeners are open, and `globalstack status` handles listeners unknown to the installed CLI. State restore preserves provisioning delays, rejects malformed resource entries and skips data sections that are not lists.
+- The portal flow map highlights 401 and 403 responses, counts other client errors separately and removes duplicate app-to-app hops. Labels avoid nearby nodes and single requests display as “1 call”.
 
 ## [0.1.7] - 2026-12-19
 
