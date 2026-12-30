@@ -49,7 +49,7 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 | Azure Functions | `Microsoft.Web` | Yes, port 7071. Built-in HTTP routing for deployed apps, or your own Functions host through `GLOBALSTACK_FUNCTIONS_WORKERS_FILE`. A container Function App runs with Docker workloads, see [app workloads](#app-workloads). |
 | App Service web apps | `Microsoft.Web` | Yes, port 7071 (shared with Functions). A container web app runs with Docker workloads, see [app workloads](#app-workloads). |
 | Static Web Apps | `Microsoft.Web` | Yes, port 10014. Upload built output as a zip; GlobalStack does not build the app. |
-| Container Apps | `Microsoft.App` | Port 10018, only with Docker workloads, see [app workloads](#app-workloads). Without them apps are records only. |
+| Container Apps | `Microsoft.App` | Port 10018, only with Docker workloads, see [app workloads](#app-workloads). Without them apps are records only. Environment storage, AzureFile volumes and volume mounts are saved. Local containers do not mount the files. |
 | Azure Kubernetes Service | `Microsoft.ContainerService` | Port 10005. Real clusters need Docker workloads. |
 | Virtual machines, scale sets, managed disks | `Microsoft.Compute` | Needs Docker workloads. Linux VMs from Canonical Ubuntu 22.04 or 24.04 images only. Instance metadata on port 10016. |
 | Container Registry | `Microsoft.ContainerRegistry` | Not yet verified |

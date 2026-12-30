@@ -420,6 +420,9 @@ function checkSavedLiteral(store, value) {
 
 for (const [parentType, child, apiVersion, properties] of [
   ['Microsoft.ApiManagement/service', 'apiVersionSets', '2024-05-01', { displayName: 'Orders', versioningScheme: 'Segment' }],
+  ['Microsoft.App/managedEnvironments', 'storages', '2025-01-01', { azureFile: {
+    accountName: 'files', accountKey: 'privateValue', accessMode: 'ReadOnly', shareName: 'data',
+  } }],
   ['Microsoft.App/managedEnvironments', 'daprComponents', '2025-01-01', { componentType: 'state.redis', version: 'v1', secrets: [{ name: 'key', value: 'privateValue' }] }],
   ['Microsoft.ContainerService/managedClusters', 'maintenanceConfigurations', '2024-05-01', { timeInWeek: [{ day: 'Monday', hourSlots: [2] }] }],
   ['Microsoft.OperationalInsights/workspaces', 'savedSearches', '2020-08-01', { category: 'Health', displayName: 'Hosts', query: 'Heartbeat | distinct Computer' }],
@@ -440,7 +443,18 @@ for (const [parentType, child, apiVersion, properties] of [
     const resources = [{ type: parentType + '/' + child, name: 'sample/default', apiVersion, properties }];
     await send('PUT', deployment, { properties: { mode: 'Incremental', template: { resources } } });
     const before = (await call('GET', id)).body;
-    const expected = properties.secrets ? { ...properties, secrets: [{ name: 'key' }] } : properties;
+    const expected = structuredClone(properties);
+    if (properties.secrets) expected.secrets = [{ name: 'key' }];
+    if (properties.azureFile) {
+      const { accountKey } = properties.azureFile;
+      delete expected.azureFile.accountKey;
+      assert.ok(JSON.stringify(serializeState(store)).includes(accountKey));
+      assert.ok(!JSON.stringify(graderResources(store)).includes(accountKey));
+      assert.ok(!JSON.stringify([(await send('GET', deployment)).body, ...store.deploymentOperations.values()]).includes(accountKey));
+      const invalid = { ...properties.azureFile, accessMode: 'bad', accountKey: 'replacement' };
+      assert.equal((await call('PUT', id, { properties: { azureFile: invalid } })).status, 400);
+      assert.ok(!JSON.stringify(serializeState(store)).includes(invalid.accountKey));
+    }
     for (const record of [before, (await call('GET', list)).body.value[0]]) {
       for (const key of Object.keys(expected)) assert.deepEqual(record.properties[key], expected[key]);
     }
@@ -481,10 +495,8 @@ for (const [parentType, child, apiVersion, properties] of [
     assert.equal((await call('PUT', id, { properties })).status, 200);
     await call('DELETE', parent);
     assert.equal((await call('GET', id)).status, 404);
-    if (properties.secrets) {
-      assert.equal((await call('POST', id + '/listSecrets')).status, 404);
-      checkSavedLiteral(store, 'privateValue');
-    }
+    if (properties.secrets) assert.equal((await call('POST', id + '/listSecrets')).status, 404);
+    if (JSON.stringify(properties).includes('privateValue')) checkSavedLiteral(store, 'privateValue');
   });
 }
 
@@ -545,6 +557,114 @@ test('identity credentials and firewall rules stay with their parent', async () 
     await call('DELETE', root);
     assert.equal((await call('GET', id)).status, 404);
   }
+});
+
+async function containerAppEnvironments() {
+  const store = new ResourceStore(), send = createReplayTransport({ store }), apiVersion = '2025-01-01';
+  const call = (method, path, body) => send(method, path + '?api-version=' + apiVersion, body);
+  const base = group + '/providers/Microsoft.App/', id = base + 'containerApps/web';
+  const environmentId = base + 'managedEnvironments/env', other = environmentId + '2';
+  const location = 'eastus';
+  await call('PUT', group, { location });
+  for (const env of [environmentId, other]) await call('PUT', env, { location, properties: {} });
+  const azureFile = { accountName: 'files', accessMode: 'ReadWrite', shareName: 'data' };
+  const properties = { azureFile: { ...azureFile, accountKey: 'privateValue' } };
+  const template = { volumes: [{ name: 'files', storageType: 'AzureFile', storageName: 'data' }],
+    containers: [{ name: 'web', image: 'example', volumeMounts: [{ volumeName: 'files', mountPath: '/data' }] }] };
+  return { store, send, call, base, id, environmentId, other, location, azureFile, properties, template, apiVersion };
+}
+
+test('container apps resolve file volumes in the selected environment', async () => {
+  const { store, send, call, base, id, environmentId, other, location, azureFile, properties, template, apiVersion } = await containerAppEnvironments();
+  const storage = await call('PUT', environmentId + '/storages/data', { properties });
+  assert.deepEqual(storage.body.properties.azureFile, azureFile);
+  const saved = (await call('PUT', id, { location, properties: { environmentId, template } })).body;
+  assert.equal(saved.properties.managedEnvironmentId, environmentId);
+  assert.equal(saved.properties.environmentId, environmentId);
+  assert.deepEqual(saved.properties.template, template);
+  for (const alias of ['environmentId', 'managedEnvironmentId']) {
+    assert.equal((await call('PUT', id, { location, properties: { [alias]: [environmentId], template } })).status, 404);
+  }
+  assert.deepEqual((await call('GET', environmentId + '/containerApps')).body.value, [saved]);
+  assert.equal((await call('DELETE', environmentId)).status, 409);
+  assert.equal((await call('PATCH', id, { properties: { environmentId, managedEnvironmentId: other } })).status, 404);
+  assert.equal((await call('PATCH', id, { properties: { environmentId: other } })).body.error.code, 'StorageNotFound');
+  await call('PUT', environmentId + '/storages/undefined', { properties });
+  for (const storageName of [['data'], undefined]) {
+    const volumes = [{ ...template.volumes[0], storageName }];
+    assert.equal((await call('PATCH', id, { properties: { template: { ...template, volumes } } })).body.error.code, 'StorageNotFound');
+  }
+  const suffixed = storageName => ({ properties: { template: { ...template, revisionSuffix: 'v2', volumes: [{ ...template.volumes[0], storageName }] } } });
+  assert.equal((await call('PATCH', id, suffixed('missing'))).body.error.code, 'StorageNotFound');
+  assert.deepEqual((await call('GET', id)).body, saved);
+  assert.equal((await call('PATCH', id, suffixed('data'))).status, 200);
+  const ingress = ingress => call('PATCH', id, { properties: { configuration: { ingress } } });
+  assert.equal((await ingress(null)).status, 200);
+  assert.equal((await ingress({ external: true, targetPort: 80 })).status, 200);
+  assert.equal((await ingress(null)).status, 501);
+  const outputs = { env: { type: 'string', value: `[reference('${id}', '2025-01-01').environmentId]` } };
+  const read = await send('PUT', deployment, { properties: { mode: 'Incremental', template: { resources: [], outputs } } });
+  assert.equal(read.body.properties.outputs.env.value, environmentId);
+  const moved = await call('PATCH', id, { properties: { environmentId: other, template: { revisionSuffix: 'v3', volumes: [], containers: [{ name: 'web', image: 'example' }] } } });
+  assert.equal(moved.body.properties.managedEnvironmentId, other);
+  for (const name of ['environmentId', 'managedEnvironmentId']) {
+    const state = structuredClone(serializeState(store)), restored = new ResourceStore();
+    delete state.resources.find(entry => entry.key === id.toLowerCase()).value.properties[name];
+    restoreState(restored, JSON.stringify(state));
+    assert.equal(restored.resources.get(id.toLowerCase()).properties[name], other);
+  }
+  await call('DELETE', environmentId + '/storages/data');
+  const resources = [
+    { type: 'Microsoft.App/managedEnvironments/storages', name: 'env/data', apiVersion, properties, dependsOn: [base + 'containerApps/backend'] },
+    { type: 'Microsoft.App/containerApps', name: 'web', apiVersion, location, properties: { environmentId, template } },
+    { type: 'Microsoft.App/containerApps', name: 'backend', apiVersion, location, properties: { environmentId: other, template } },
+    { type: 'Microsoft.App/managedEnvironments/storages', name: 'env2/data', apiVersion, properties },
+  ];
+  const result = await send('PUT', deployment, { properties: { mode: 'Incremental', template: { resources } } });
+  assert.equal(result.body.properties.provisioningState, 'Succeeded', JSON.stringify(result.body));
+  assert.deepEqual((await call('GET', id)).body.properties.template, template);
+  assert.deepEqual((await call('GET', environmentId + '/storages/data')).body.properties.azureFile, azureFile);
+});
+
+test('policies see container app storage without its key and both names of the environment', async () => {
+  const { store, send, call, base, environmentId, other, location, properties, template, apiVersion } = await containerAppEnvironments();
+  const policies = `/subscriptions/${subscription}/providers/Microsoft.Authorization/`, policyVersion = '?api-version=2023-04-01';
+  const assign = async (name, policyRule) => {
+    await send('PUT', policies + 'policyDefinitions/' + name + policyVersion, { properties: { mode: 'All', policyRule } });
+    assert.equal((await send('PUT', `${policies}policyAssignments/${name}${policyVersion}`, { properties: { policyDefinitionId: policies + 'policyDefinitions/' + name } })).status, 201);
+  };
+  const isStorage = { field: 'type', equals: 'Microsoft.App/managedEnvironments/storages' };
+  await assign('readOnly', { if: { allOf: [isStorage, { field: 'Microsoft.App/managedEnvironments/storages/azureFile.accessMode', equals: 'ReadWrite' }] }, then: { effect: 'deny' } });
+  const denied = await call('PUT', environmentId + '/storages/late', { properties });
+  assert.equal(denied.status, 403);
+  assert.doesNotMatch(JSON.stringify(denied.body), /privateValue/);
+  const modify = async operation => {
+    const policyRule = { if: { field: 'type', equals: 'Microsoft.App/containerApps' }, then: { effect: 'modify', details: {
+      roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c'],
+      operations: [{ field: 'Microsoft.App/containerApps/managedEnvironmentId', ...operation }] } } };
+    assert.ok((await send('PUT', policies + 'policyDefinitions/move' + policyVersion, { properties: { mode: 'All', policyRule } })).status < 300);
+    assert.ok((await send('PUT', policies + 'policyAssignments/move' + policyVersion, { location, identity: { type: 'SystemAssigned' },
+      properties: { policyDefinitionId: policies + 'policyDefinitions/move' } })).status < 300);
+    return call('PUT', base + 'containerApps/moved', { location, properties: { managedEnvironmentId: environmentId, template: { containers: template.containers } } });
+  };
+  for (const operation of [{ operation: 'addOrReplace', value: other }, { operation: 'remove' }]) assert.equal((await modify(operation)).status, 501);
+  assert.equal((await call('GET', base + 'containerApps/moved')).status, 404);
+  await modify({ operation: 'addOrReplace', value: other });
+  assert.equal((await call('PUT', base + 'containerApps/moved', { location })).status, 501);
+  const early = [{ type: 'Microsoft.App/managedEnvironments', name: 'early', apiVersion, location, properties: {} },
+    { type: 'Microsoft.App/containerApps', name: 'moved', apiVersion, location, properties: { environmentId, template: { containers: template.containers } } }];
+  assert.equal((await send('PUT', deployment, { properties: { mode: 'Incremental', template: { resources: early } } })).status, 501);
+  assert.equal((await call('GET', base + 'managedEnvironments/early')).status, 404);
+  await send('DELETE', policies + 'policyAssignments/move' + policyVersion);
+  await assign('oneEnvironment', { if: { field: 'Microsoft.App/containerApps/managedEnvironmentId', like: '*env2' }, then: { effect: 'deny' } });
+  for (const alias of ['environmentId', 'managedEnvironmentId']) {
+    assert.equal((await call('PUT', base + 'containerApps/other', { location, properties: { [alias]: other, template: {} } })).status, 403);
+  }
+  assert.equal((await call('PUT', base + 'containerApps/other', { location, properties: { environmentId: other, managedEnvironmentId: '', template } })).status, 403);
+  assert.equal((await call('GET', base + 'containerApps/other')).status, 404);
+  const readOnly = { azureFile: { ...properties.azureFile, accessMode: 'ReadOnly' } };
+  assert.equal((await call('PUT', environmentId + '/storages/late', { properties: readOnly })).status, 200);
+  assert.equal(store.appSecrets.get(`${environmentId}/storages/late`.toLowerCase())[0].value, 'privateValue');
 });
 
 for (const type of ['containerApps', 'jobs']) {

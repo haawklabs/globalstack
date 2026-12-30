@@ -722,11 +722,8 @@ function validateMeteredDeployment({ storageAccounts, checkComputeAvailability, 
           }
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
           const properties = operation.body?.properties;
-          const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
-            ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
-            : operation.body ?? {};
           const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: providerBody, providerRoute: route,
+          const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: operation.body ?? {}, providerRoute: route,
             storageAccounts, largeShares,
             isDeferred: value => typeof value === 'string' && hasDeferredExpression(value),
             serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });

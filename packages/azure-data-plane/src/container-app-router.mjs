@@ -24,7 +24,7 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
     router: { nativeWorkers }, provision,
     accepts: resource => lower(resource.type) === 'microsoft.app/containerapps',
     configuration: resource => ({ identity: resource.identity, template: resource.properties?.template,
-      configuration: resource.properties?.configuration, managedEnvironmentId: resource.properties?.managedEnvironmentId,
+      configuration: resource.properties?.configuration, managedEnvironmentId: resource.properties?.managedEnvironmentId ?? resource.properties?.environmentId,
       workloadProfileName: resource.properties?.workloadProfileName }),
     bind: values => new Map(values.map(value => {
       assert.match(value.appResourceId, pattern);

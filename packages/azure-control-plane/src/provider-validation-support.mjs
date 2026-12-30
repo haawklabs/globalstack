@@ -49,6 +49,7 @@ export const locationValidatedResourceTypes = new Set([
 
 export const putMissingParentResourceTypes = new Map([
   ['Microsoft.ApiManagement/service/apiVersionSets', 'ResourceNotFound'],
+  ['Microsoft.App/managedEnvironments/storages', 'ParentResourceNotFound'],
   ['Microsoft.App/managedEnvironments/daprComponents', 'ParentResourceNotFound'],
   ['Microsoft.ContainerService/managedClusters/maintenanceConfigurations', 'ParentResourceNotFound'],
   ['Microsoft.ContainerRegistry/registries/scopeMaps', 'ParentResourceNotFound'],
