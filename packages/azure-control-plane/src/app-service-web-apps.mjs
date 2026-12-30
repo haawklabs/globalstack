@@ -32,7 +32,7 @@ export function serverFarmFor(store, serverFarmId) {
 }
 
 export function planIsLinux(plan) {
-  return plan?.properties?.reserved === true || lower(plan?.kind).split(',').includes('linux');
+  return plan?.properties?.reserved === true || lower(plan?.kind).split(',').some(part => part.trim() === 'linux');
 }
 
 function planTier(plan) {

@@ -793,18 +793,6 @@ async function runControlAndDataPlaneMatrix() {
         return { status: result.status, errorCode: errorCode(result) };
       });
 
-      await record('function app missing serverFarmId is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(resourceGroup, 'Microsoft.Web', appPath),
-          functionAppBody(resourceGroup, planName, { properties: { serverFarmId: undefined } }),
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'ValidationError');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-
       // Without functionapp in its kind the site is a web app, which a Consumption plan cannot host.
       await record('web app kind on a Consumption plan is rejected', async () => {
         const result = await httpJson(
@@ -1918,6 +1906,14 @@ async function runControlAndDataPlaneMatrix() {
         assert.equal(result.status, 404);
         assert.equal(errorCode(result), 'NotFound');
         return { status: result.status, errorCode: errorCode(result) };
+      });
+
+      await record('function app without serverFarmId gets a regional Consumption plan', async () => {
+        const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Web', appPath),
+          functionAppBody(resourceGroup, planName, { properties: { serverFarmId: undefined } }));
+        assert.equal(result.status, 200);
+        assert.equal(result.body.properties.serverFarmId, serverFarmId(resourceGroup, 'EastUSPlan'));
+        return { status: result.status };
       });
 
       await record('resource group delete succeeds', async () => {

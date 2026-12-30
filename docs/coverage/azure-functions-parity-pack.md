@@ -40,7 +40,7 @@ The Azure Functions matrix covers these deployment states:
 - Invalid server farm SKU preserves the captured `400 BadRequest` response.
 - Local Function App plans include Windows and Linux Y1 with an optional Dynamic tier, Linux EP1 and Windows EP1 through EP3. Plans default to `reserved: false`. Y1 plans answer `kind: functionapp`, except that a kind naming Linux stays as sent without `reserved: true`.
 - New server farms and Function Apps return async-operation headers, transitional provisioning states, and then `Succeeded`.
-- Function Apps require `kind` to include `functionapp`, `properties.serverFarmId`, and a server farm that already exists in the local ARM store.
+- Function Apps require `kind` to include `functionapp` and a server farm that exists in the local ARM store. A direct request that creates an app without `properties.serverFarmId` uses the Consumption plan of its region. Templates must name the plan.
 - Function App names and server farm names are rejected when they violate the local Azure-shaped naming rules.
 - Function App updates preserve generated host metadata like `<app>.azurewebsites.net`.
 - Function child resources can be declared through `Microsoft.Web/sites/functions` with a bounded `httpTrigger`, `orchestrationTrigger`, `activityTrigger`, `timerTrigger`, `queueTrigger`, `blobTrigger`, `eventGridTrigger`, `serviceBusTrigger`, or `eventHubTrigger` subset and are synced into the local Functions router.

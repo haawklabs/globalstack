@@ -51,7 +51,7 @@ Notes:
 
 - Dedicated plans support `az appservice plan update --number-of-workers` for capacities from 1 to 30. The CLI smoke test does not cover this update.
 - Pass `--disable-app-insights` to `az functionapp create`. Without it the CLI downloads a region list from Microsoft before it creates the app.
-- A Linux Function App created without a plan gets the consumption plan Azure would create, named `<Region>LinuxDynamicPlan`. Deleting the app leaves that plan in place; Azure removes it with the last app.
+- Function Apps created without a plan share a Consumption plan in the same resource group and region. For example, North Europe uses `NorthEuropePlan` for Windows and `NorthEuropeLinuxDynamicPlan` for Linux. Deleting the last app leaves the plan in place locally. Azure removes the Linux plan with it.
 - `az webapp list-runtimes` and the runtime checks in `az webapp create` read the stack catalog Azure published on 2026-12-09.
 
 ## `az rest`
