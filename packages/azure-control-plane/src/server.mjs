@@ -96,7 +96,6 @@ import {
   serviceBusNamespaceAuthorizationRuleListKeysRoute,
   monitorParentReadRoute,
   operationalInsightsWorkspaceSharedKeysRoute,
-  siteReferencesExistingServerFarm,
   storageAccountListServiceSasRoute,
   storageAccountListKeysRoute,
   storageAccountParentRoute,
@@ -136,7 +135,7 @@ import {
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
-import { StoreRefusal } from '../../core/src/stored-records.mjs';
+import { checkTags, StoreRefusal } from '../../core/src/stored-records.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
@@ -886,6 +885,30 @@ export function createArmRequestHandler({
       body = policy.bodyFromView(body, gate.view);
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
     }
+    // Policy has seen the request as sent, and may have named a plan.
+    // Azure creates a consumption plan for a Function App that names none (captured: `<Region>LinuxDynamicPlan`, Y1, kind functionapp).
+    let newPlan = null;
+    const kinds = direct && resourceType === 'Microsoft.Web/sites' && typeof body?.kind === 'string' ? body.kind.toLowerCase().split(',').map(part => part.trim()) : [];
+    if (kinds.includes('functionapp') && (kinds.includes('linux') || [undefined, null, false].includes(body.properties?.reserved))
+      && [undefined, null, ''].includes(body.properties?.serverFarmId)
+      && (body.properties == null || typeof body.properties === 'object' && !Array.isArray(body.properties)) && !store.resources.has(resourceId.toLowerCase())
+      && ['undefined', 'string'].includes(typeof body.identity?.type)
+      && typeof body.location === 'string' && /^\s*[a-z][a-z0-9\s]*$/i.test(body.location)) {
+      const linux = kinds.includes('linux'), compact = value => String(value).replace(/\s/g, '').toLowerCase(), short = compact(body.location);
+      const region = (regionCatalog().find(({ name }) => name === short)?.displayName ?? body.location).replace(/\s/g, '');
+      const planRoute = { ...providerRoute, typePath: `serverfarms/${region}${linux ? 'LinuxDynamic' : ''}Plan` };
+      // Read as stored: getResource would move the plan on.
+      const id = `/subscriptions/${planRoute.subscriptionId}/resourceGroups/${planRoute.resourceGroupName}/providers/Microsoft.Web/${planRoute.typePath}`;
+      const existing = store.resources.get(id.toLowerCase());
+      if (!existing) {
+        newPlan = { route: planRoute, id,
+          body: { location: body.location, kind: 'functionapp', sku: { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }, properties: { reserved: linux } } };
+      }
+      // An app without a plan is refused below. A Windows app cannot use another plan that has the name.
+      if (!existing || linux || existing.sku?.name === 'Y1' && !planIsLinux(existing) && typeof existing.location === 'string' && compact(existing.location) === short) {
+        body = { ...body, properties: { ...(body.properties ?? {}), serverFarmId: existing?.id ?? id } };
+      }
+    }
     if (clusterTags) {
       // A full cluster write also replaces agent pool tags.
       store.change(store.resources.get(policyBase.id.toLowerCase()), { tags: body.tags });
@@ -958,8 +981,8 @@ export function createArmRequestHandler({
       if (prepared.error) return prepared.error;
       body = prepared.body;
     }
-    const referencesExistingServerFarm = siteReferencesExistingServerFarm(store, resourceType, body);
-    const serverFarm = resourceType === 'Microsoft.Web/sites' ? serverFarmFor(store, body.properties?.serverFarmId) : null;
+    const serverFarm = newPlan?.body ?? (resourceType === 'Microsoft.Web/sites' ? serverFarmFor(store, body.properties?.serverFarmId) : null);
+    const referencesExistingServerFarm = Boolean(serverFarm);
     if (resourceType === 'Microsoft.Web/sites' && body.kind === undefined) {
       // Azure fills in a missing kind: the existing one, or a web app that matches the plan's operating system.
       const existingKind = store.getResource(providerRoute)?.kind;
@@ -1458,7 +1481,21 @@ export function createArmRequestHandler({
       }
     }
     const serviceSettings = storageServiceUpdate(resourceType, providerRoute, body.properties, store);
-    const result = store.putResource({
+    if (newPlan) {
+      const { id, body: plan } = newPlan;
+      const target = { id, type: 'Microsoft.Web/serverfarms', name: id.split('/').at(-1), body: plan, apiVersion };
+      const preview = policyGate({ ...target, dryRun: true });
+      // The real evaluation records a denial.
+      if (preview.error) return policyGate(target).error ?? preview.error;
+      const changed = preview.changed ? policy.bodyFromView(plan, preview.view) : plan;
+      if (planIsLinux(changed) !== planIsLinux(plan) || changed.sku?.name !== 'Y1' || changed.location !== plan.location) {
+        return { status: 409, body: { error: { code: 'Conflict', message: 'A policy changes the Consumption plan so that the Function App cannot use it.' } } };
+      }
+      checkTags(resourceType, body.tags);
+      const created = writeProviderResource({ providerRoute: newPlan.route, apiVersion, caller, body: plan });
+      if (created.status >= 400) return created;
+    }
+    const stored = () => store.putResource({
       ...providerRoute,
       tableCorsWrite: Boolean(serviceSettings && Object.hasOwn(body.properties ?? {}, 'cors')),
       body: serviceSettings ? { ...body, properties: serviceSettings } : body,
@@ -1473,6 +1510,12 @@ export function createArmRequestHandler({
       } : null,
       recoverFailedProvisioning: true,
     });
+    let result;
+    try { result = stored(); } catch (error) {
+      // An app that cannot be stored leaves no new plan behind.
+      if (newPlan) store.deleteResource(newPlan.route);
+      throw error;
+    }
     if (keepRevision) store.onceKept(keepRevision);
     if (resourceType === 'Microsoft.App/managedEnvironments/storages') {
       store.appSecrets.set(result.resource.id.toLowerCase(), [{ name: 'accountKey', value: fields.azureFile.accountKey }]);
@@ -4226,19 +4269,6 @@ export function createArmRequestHandler({
             if (!policies) return sendJson(res, accessPoliciesOperationNotPermitted.status, accessPoliciesOperationNotPermitted.body);
             store.setVaultAccessPolicies(vaultRoute, policies);
             return sendJson(res, 200, { id: `${vault.id}/accessPolicies/`, type: 'Microsoft.KeyVault/vaults/accessPolicies', properties: { accessPolicies: policies } });
-          }
-          // Azure creates a consumption plan for a Linux Function App that names none (captured: `<Region>LinuxDynamicPlan`, Y1, kind functionapp).
-          if (resourceType === 'Microsoft.Web/sites' && body && !body.properties?.serverFarmId && !store.getResource(providerRoute)
-            && /(^|,)functionapp(,|$)/i.test(String(body.kind ?? '')) && /(^|,)linux(,|$)/i.test(String(body.kind ?? '')) && typeof body.location === 'string') {
-            const region = { eastus: 'EastUS', eastus2: 'EastUS2', westus: 'WestUS', westus2: 'WestUS2', westus3: 'WestUS3', centralus: 'CentralUS', northeurope: 'NorthEurope',
-              westeurope: 'WestEurope', uksouth: 'UKSouth', southeastasia: 'SoutheastAsia' }[body.location.replace(/\s/g, '').toLowerCase()] ?? body.location.replace(/\s/g, '');
-            const planRoute = { ...providerRoute, typePath: `serverfarms/${region}LinuxDynamicPlan` };
-            if (!store.getResource(planRoute)) {
-              const plan = putProviderResource({ providerRoute: planRoute, apiVersion, body: { location: body.location, kind: 'functionapp',
-                sku: { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }, properties: { reserved: true } } });
-              if (plan.status >= 400) return sendJson(res, plan.status, plan.body);
-            }
-            body.properties = { ...(body.properties ?? {}), serverFarmId: store.getResource(planRoute).id };
           }
           const result = putProviderResource({ providerRoute, apiVersion, body, ifMatch: req.headers['if-match'], provisioningFault: req.provisioningFault, direct: true, caller: req.armCaller });
           if (productApiLinkedApiRoute && result.status < 400 && result.body) {

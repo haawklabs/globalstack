@@ -1438,8 +1438,8 @@ export function serverFarmRouteFromId(serverFarmId) {
   const lower = raw.map(segment => segment.toLowerCase());
   const subscriptionIndex = lower.indexOf('subscriptions');
   const resourceGroupIndex = lower.indexOf('resourcegroups');
-  const providersIndex = lower.indexOf('providers');
-  const serverFarmsIndex = lower.indexOf('serverfarms');
+  const providersIndex = lower.indexOf('providers', resourceGroupIndex + 2);
+  const serverFarmsIndex = lower.indexOf('serverfarms', providersIndex + 2);
   if (
     subscriptionIndex < 0
     || resourceGroupIndex < 0
@@ -1458,12 +1458,6 @@ export function serverFarmRouteFromId(serverFarmId) {
     providerNamespace: 'Microsoft.Web',
     typePath: `serverfarms/${raw[serverFarmsIndex + 1]}`,
   };
-}
-
-export function siteReferencesExistingServerFarm(store, resourceType, body) {
-  if (resourceType !== 'Microsoft.Web/sites' || !body.properties?.serverFarmId) return false;
-  const route = serverFarmRouteFromId(body.properties.serverFarmId);
-  return Boolean(route && store.getResource(route));
 }
 
 export function providerRouteFromResourceId(resourceId) {
