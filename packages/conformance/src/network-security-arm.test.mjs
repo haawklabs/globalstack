@@ -151,7 +151,7 @@ test('subnet and NAT gateway references are stored and block deletion as in Azur
   const patched = await f.call('PATCH', prefixId, { tags });
   assert.equal(patched.status, 200);
   assert.deepEqual(patched.body.tags, tags);
-  assert.equal((await f.call('PATCH', prefixId, { tags: {}, properties: { prefixLength: 29 } })).status, 501);
+  assert.equal((await f.call('PATCH', prefixId, { tags: {}, properties: { prefixLength: 29 } })).status, 400);
   assert.deepEqual((await f.call('GET', prefixId)).body, patched.body);
   const nat = await f.call('GET', step('nat-get').path);
   assert.deepEqual(nat.body.properties.publicIpPrefixes, step('nat-get').response.properties.publicIpPrefixes);
@@ -252,7 +252,15 @@ test('request shapes outside the Azure captures fail closed', async t => {
   assert.equal((await f.call('GET', nsg)).status, 404);
 
   assert.equal((await putRules(rule)).status, 201);
-  assert.equal((await f.call('PATCH', nsg, { tags: { a: 'b' } })).status, 501);
+  const mixed = await f.call('PATCH', nsg, { tags: {}, properties: {} });
+  assert.deepEqual([mixed.status, mixed.body.error.code], [400, 'OnlyTagsSupportedForPatch']);
+  assert.equal((await f.call('PATCH', nsg, { tags: { old: 'yes' } })).status, 200);
+  const cleared = await f.call('PATCH', nsg, { tags: null });
+  assert.deepEqual([cleared.status, cleared.body.tags ?? {}], [200, {}]);
+  const patched = await f.call('PATCH', nsg, { tags: { a: 'b' } });
+  assert.equal(patched.status, 200);
+  assert.deepEqual(patched.body.tags, { a: 'b' });
+  assert.equal(patched.body.properties.securityRules.length, 1);
   assert.equal((await f.call('GET', `${nsg}/defaultSecurityRules/DenyAllInBound`)).status, 501);
   assert.equal((await f.call('PUT', `${nsg}/defaultSecurityRules/DenyAllInBound`, { properties: rule })).status, 501);
   assert.equal((await f.call('DELETE', `${network}/networkSecurityGroups/absent/securityRules/r0`)).status, 501);
@@ -417,6 +425,16 @@ test('IPv4 subnet writes require an aligned block of at least eight addresses', 
   const invalid = [
     [{ addressPrefix: '10.42.2.4/24' }, 'InvalidCIDRNotation'],
     [{ addressPrefixes: ['10.42.0.0/24', '10.42.3.0/30'] }, 'NetcfgInvalidIPAddressPrefix'],
+    [{ addressPrefixes: ['10.42.1.0/24', null] }, 'InvalidAddressPrefixFormat'],
+    [{ addressPrefix: '10.42.1.0/24', addressPrefixes: 'bad' }, 'InvalidRequestFormat'],
+    [{ addressPrefix: '10.42.1.0/24', delegations: {} }, 'InvalidRequestFormat'],
+    [{ addressPrefix: false, addressPrefixes: ['10.42.1.0/24'] }, 'InvalidAddressPrefixFormat'],
+    [{ addressPrefix: '10.42.1.0/24', delegations: [null] }, 'InvalidRequestFormat'],
+    [{ addressPrefix: '10.42.1.0/24', delegations: [{ properties: null, serviceName: 'Microsoft.App/environments' }] }, 'InvalidRequestFormat'],
+    [{ addressPrefix: '10.42.1.0/24', delegations: [{ name: 42, properties: { serviceName: 'Microsoft.App/environments' } }] }, 'InvalidRequestFormat'],
+    [{ addressPrefix: '10.42.1.0/24', serviceEndpoints: [{ service: 'Microsoft.Sql', locations: 42 }] }, 'InvalidRequestFormat'],
+    ...[{ serviceEndpoints: [{ service: 'Microsoft.Sql', locations: [42] }] }, { privateEndpointNetworkPolicies: 42 }, { defaultOutboundAccess: 'no' }, { ipAllocations: [1] }]
+      .map(fields => [{ addressPrefix: '10.42.1.0/24', ...fields }, 'InvalidRequestFormat']),
     [{}, 'NoAddressPrefixOrPoolProvided'],
   ];
   for (const [properties, code] of invalid) {
@@ -426,6 +444,8 @@ test('IPv4 subnet writes require an aligned block of at least eight addresses', 
     assert.equal((await call('GET', path)).status, 404);
   }
   assert.equal((await parent([])).status, 201);
+  assert.equal((await parent([{ name: 'first', properties: { addressPrefix: '10.42.9.0/24' } }])).status, 200);
+  for (let i = 0; i < 2; i++) assert.equal((await parent(null)).status, 200);
   const child = path + '/subnets/child';
   for (const [properties, code] of invalid) {
     const result = await call('PUT', child, { properties }, '2023-09-01');
@@ -545,4 +565,77 @@ test('dual stack subnets validate each family and preserve prefix text', async t
   assert.ok((await write([prefixes[1]])).status < 300);
   assert.equal((await putNic()).status, 400);
   assert.deepEqual((await call('GET', nicPath)).body.properties, nic.body.properties);
+});
+
+test('a tag PATCH of a route table does not let a policy change its routes', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), subscription = `/subscriptions/${sub}`;
+  const scope = subscription + '/providers/Microsoft.Authorization/', policyVersion = '?api-version=2023-04-01';
+  await call('PUT', subscription + '/resourceGroups/routes?api-version=2021-04-01', { location: 'eastus' });
+  const table = subscription + '/resourceGroups/routes/providers/Microsoft.Network/routeTables/main?api-version=2023-09-01';
+  const made = await call('PUT', table, { location: 'eastus', properties: { routes: [] } });
+  assert.ok(made.status < 300, JSON.stringify(made.body));
+  await call('PUT', scope + 'policyDefinitions/routes' + policyVersion, { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.Network/routeTables' }, then: { effect: 'append', details: [{ field: 'Microsoft.Network/routeTables/routes[*]',
+      value: { name: 'added', properties: { addressPrefix: '10.0.0.0/8', nextHopType: 'None' } } }] } } } });
+  await call('PUT', scope + 'policyAssignments/routes' + policyVersion, { properties: { policyDefinitionId: scope + 'policyDefinitions/routes' } });
+  for (const tags of [null, { team: 'ops' }]) {
+    assert.equal((await call('PATCH', table, { tags })).status, 501);
+    assert.deepEqual((await call('GET', table)).body.properties.routes, []);
+  }
+  // Policy sees the subnets of a security group, which are not stored with it.
+  const parent = table.split('/routeTables/')[0], suffix = '?api-version=2023-09-01', nsg = parent + '/networkSecurityGroups/guard';
+  await call('PUT', nsg + suffix, { location: 'eastus' });
+  const vnet = await call('PUT', parent + '/virtualNetworks/net' + suffix, { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] },
+    subnets: [{ name: 'one', properties: { addressPrefix: '10.0.0.0/24', networkSecurityGroup: { id: nsg } } }] } });
+  assert.ok(vnet.status < 300, JSON.stringify(vnet.body));
+  assert.equal((await call('PATCH', nsg + suffix, { tags: { team: 'a' } })).status, 200);
+  await call('PUT', scope + 'policyDefinitions/groups' + policyVersion, { properties: { mode: 'All', policyRule: {
+    if: { count: { field: 'Microsoft.Network/networkSecurityGroups/subnets[*]' }, greater: 0 }, then: { effect: 'deny' } } } });
+  await call('PUT', scope + 'policyAssignments/groups' + policyVersion, { properties: { policyDefinitionId: scope + 'policyDefinitions/groups' } });
+  assert.equal((await call('PATCH', nsg + suffix, { tags: { team: 'b' } })).status, 403);
+  assert.deepEqual((await call('GET', nsg + suffix)).body.tags, { team: 'a' });
+  await call('DELETE', scope + 'policyAssignments/groups' + policyVersion);
+  const named = (await call('GET', nsg + suffix)).body;
+  assert.equal((await call('PATCH', nsg.replace('/guard', '/GUARD') + suffix, { tags: { team: 'c' } })).status, 200);
+  const renamed = (await call('GET', nsg + suffix)).body;
+  assert.deepEqual([renamed.name, renamed.id, renamed.properties.defaultSecurityRules[0].id], [named.name, named.id, named.properties.defaultSecurityRules[0].id]);
+  await call('PUT', scope + 'policyDefinitions/names' + policyVersion, { properties: { mode: 'All', policyRule: { if: { field: 'name', match: 'net' }, then: { effect: 'deny' } } } });
+  await call('PUT', scope + 'policyAssignments/names' + policyVersion, { properties: { policyDefinitionId: scope + 'policyDefinitions/names' } });
+  for (const name of ['net', 'NET']) assert.equal((await call('PATCH', parent + '/virtualNetworks/' + name + suffix, { tags: { team: 'a' } })).status, 403);
+  await call('DELETE', scope + 'policyAssignments/names' + policyVersion);
+  await call('PUT', subscription + '/resourceGroups/providers?api-version=2021-04-01', { location: 'eastus' });
+  const odd = subscription + '/resourceGroups/providers/providers/Microsoft.Network/networkSecurityGroups/odd' + suffix;
+  assert.ok((await call('PUT', odd, { location: 'eastus' })).status < 300);
+  const times = { createdTime: '2026-01-01T00:00:00.000Z', changedTime: '2026-01-01T00:00:00.000Z' }, oddKey = odd.split('?')[0].toLowerCase();
+  store.resourceTimes.set(oddKey, times);
+  assert.equal((await call('PATCH', odd, { tags: { team: 'a' } })).status, 200);
+  assert.equal(store.resourceTimestamps(oddKey).createdTime, times.createdTime);
+  assert.ok(store.resourceTimestamps(oddKey).changedTime > times.changedTime);
+  // A tag update leaves the provisioning of a network where it is.
+  const fresh = parent + '/virtualNetworks/fresh';
+  await call('PUT', fresh + suffix, { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.9.0.0/16'] } } });
+  const state = () => store.resources.get(fresh.toLowerCase()).properties.provisioningState, started = state();
+  assert.equal((await call('PATCH', fresh + suffix, { tags: { team: 'a' } })).body.properties.provisioningState, started);
+  assert.equal(state(), started);
+  // An address space change does not check again what an earlier version stored.
+  const one = store.resources.get((parent + '/virtualNetworks/net/subnets/one').toLowerCase()), before = one.properties;
+  store.change(one, { properties: { ...before, addressPrefix: false, addressPrefixes: ['10.0.0.0/24'] } });
+  const spaced = await call('PUT', parent + '/virtualNetworks/net?api-version=2024-05-01', { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/15'] } } });
+  assert.equal(spaced.status, 200, JSON.stringify(spaced.body));
+  store.change(store.resources.get(one.id.toLowerCase()), { properties: before });
+  const nat = parent + '/natGateways/out', egress = parent + '/virtualNetworks/net/subnets/two' + suffix;
+  await call('PUT', parent + '/publicIPAddresses/out' + suffix, { location: 'eastus', sku: { name: 'Standard' }, properties: { publicIPAllocationMethod: 'Static' } });
+  for (let read = 0; read < 4; read += 1) await call('GET', parent + '/publicIPAddresses/out' + suffix);
+  const gateway = await call('PUT', nat + suffix, { location: 'eastus', sku: { name: 'Standard' }, properties: { publicIpAddresses: [{ id: parent + '/publicIPAddresses/out' }] } });
+  assert.ok(gateway.status < 300, JSON.stringify(gateway.body));
+  for (let read = 0; read < 4; read += 1) for (const id of [nat, parent + '/virtualNetworks/net']) await call('GET', id + suffix);
+  const attached = await call('PUT', egress, { properties: { addressPrefix: '10.0.1.0/24', natGateway: { id: nat } } });
+  assert.ok(attached.status < 300, JSON.stringify(attached.body));
+  await call('GET', nat + suffix);
+  assert.equal((await call('PATCH', nat + suffix, { tags: { team: 'a' } })).status, 200);
+  assert.equal(store.resources.get(nat.toLowerCase()).properties.subnets, undefined);
+  await call('PUT', scope + 'policyDefinitions/groups' + policyVersion, { properties: { mode: 'All', policyRule: {
+    if: { count: { field: 'Microsoft.Network/natGateways/subnets[*]' }, greater: 0 }, then: { effect: 'deny' } } } });
+  await call('PUT', scope + 'policyAssignments/groups' + policyVersion, { properties: { policyDefinitionId: scope + 'policyDefinitions/groups' } });
+  assert.equal((await call('PATCH', nat + suffix, { tags: { team: 'b' } })).status, 403);
 });
