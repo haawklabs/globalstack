@@ -1464,7 +1464,7 @@ function isIpv6Cidr(value) {
   return typeof value === 'string' && !extra.length && !ip.includes('%') && isIP(ip) === 6 && /^\d{1,3}$/.test(bits) && Number(bits) <= 128;
 }
 
-const invalidCidr = prefix => !isIpv4Cidr(prefix) && !isIpv6Cidr(prefix);
+const invalidCidr = prefix => typeof prefix !== 'string' || (!isIpv4Cidr(prefix) && !isIpv6Cidr(prefix));
 
 function ipv6Number(ip) {
   const hex = ip.replace(/[\d.]+\.[\d.]+$/, tail => {
@@ -1475,33 +1475,49 @@ function ipv6Number(ip) {
   return BigInt('0x' + left.padEnd(32 - right.length, '0') + right);
 }
 
-const ipv4Required = () => envelopedError(501, 'GlobalStackNetworkShapeNotCaptured',
-  'Local networks and subnets require an IPv4 prefix.', [{ code: 'ExplicitGap', message: 'IPv6 alone is unsupported.' }]);
+const ipv4Number = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
+
+function parentBlocks(spaces) {
+  if (!Array.isArray(spaces) || !spaces.length) return null;
+  const blocks = { v4: new Map(), v6: new Map() };
+  for (const space of spaces) {
+    // A state saved before may hold a prefix inside a list.
+    const [ip, bits] = String(space).split('/');
+    const v6 = ip.includes(':');
+    const family = v6 ? blocks.v6 : blocks.v4;
+    const width = Number(bits);
+    if (!family.has(width)) family.set(width, new Set());
+    family.get(width).add(v6 ? ipv6Number(ip) >> BigInt(128 - width) : Math.floor(ipv4Number(ip) / 2 ** (32 - width)));
+  }
+  return blocks;
+}
 
 // Call only after validating CIDR syntax. A subnet must fit in one parent block.
-function validateSubnetRange(prefixes, spaces, addressPrefix) {
-  if (addressPrefix ? !isIpv4Cidr(addressPrefix) : prefixes.length && !prefixes.some(isIpv4Cidr)) return ipv4Required();
-  const address = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
+function validateSubnetRange(prefixes, spaces, addressPrefix, subnetId) {
+  if (prefixes.length > 1 && isIpv6Cidr(addressPrefix)) return envelopedError(501, 'GlobalStackNetworkShapeNotCaptured',
+    'An IPv6 addressPrefix combined with addressPrefixes is unsupported.');
   for (const prefix of prefixes) {
     const [ip, bits] = prefix.split('/');
     const v6 = isIpv6Cidr(prefix);
-    if (v6 && Number(bits) !== 64) return envelopedError(400, 'NetcfgInvalidIPAddressPrefix', 'An IPv6 subnet requires a /64 prefix.');
-    const start = v6 ? ipv6Number(ip) : address(ip);
+    if (v6 && Number(bits) !== 64) return envelopedError(400, 'InvalidIPv6AddressSpacePrefixLength',
+      `Invalid address prefix length ${bits} specified for subnet ${subnetId}. Prefix length can only be 64 in case of IPv6 address prefixes in subnets.`);
+    const start = v6 ? ipv6Number(ip) : ipv4Number(ip);
     if (v6 ? BigInt.asUintN(64, start) : start % 2 ** (32 - Number(bits))) {
       return envelopedError(400, 'InvalidCIDRNotation', 'The subnet prefix must start at a network boundary.');
     }
     if (!v6 && Number(bits) > 29) {
       return envelopedError(400, 'NetcfgInvalidIPAddressPrefix', 'An IPv4 subnet requires at least eight addresses.');
     }
-    if (!Array.isArray(spaces) || !spaces.length) continue;
-    const contained = spaces.some(space => {
-      if (!(v6 ? isIpv6Cidr(space) : isIpv4Cidr(space))) return false;
-      const [base, width] = space.split('/');
-      if (Number(bits) < Number(width)) return false;
-      if (v6) return ((start ^ ipv6Number(base)) >> BigInt(128 - width)) === 0n;
-      const size = 2 ** (32 - Number(width));
-      return Math.floor(start / size) === Math.floor(address(base) / size);
-    });
+    if (!spaces) continue;
+    let contained = false;
+    for (const [width, blocks] of v6 ? spaces.v6 : spaces.v4) {
+      if (width > Number(bits)) continue;
+      const block = v6 ? start >> BigInt(128 - width) : Math.floor(start / 2 ** (32 - width));
+      if (blocks.has(block)) {
+        contained = true;
+        break;
+      }
+    }
     if (!contained) return envelopedError(400, 'NetcfgSubnetRangeOutsideVnet',
       'The subnet address prefix is outside the virtual network address space.');
   }
@@ -1536,7 +1552,7 @@ function subnetOverlap(subnets) {
   return null;
 }
 
-function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces, siblings) {
+function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces, siblings, store) {
   if (resourceType === 'Microsoft.Network/virtualNetworks') {
     const addressPrefixes = body.properties?.addressSpace?.addressPrefixes;
     if (!Array.isArray(addressPrefixes) || addressPrefixes.length === 0) {
@@ -1549,13 +1565,15 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
     if (addressPrefixes.some(invalidCidr)) {
       return invalidPrefix(addressPrefixes.find(invalidCidr), resourcePath(providerRoute, 'virtualNetworks'));
     }
-    if (!addressPrefixes.some(isIpv4Cidr)) return ipv4Required();
-    const subnets = body.properties?.subnets ?? [];
+    const spaces = parentBlocks(addressPrefixes);
+    const subnets = body.properties?.subnets ?? (store && providerRoute && !Array.isArray(body.subnets)
+      ? store.listResourcesByType({ ...providerRoute, typePath: `${providerRoute.typePath}/subnets` }) : []);
     if (!Array.isArray(subnets)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
     for (const subnet of subnets) {
       if (typeof subnet?.name !== 'string' || subnet.name.trim() === '') {
         return envelopedError(400, 'InvalidRequestFormat', 'Subnet name is required.');
       }
+      const subnetId = `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`;
       const subnetPrefixes = [
         subnet.properties?.addressPrefix,
         ...(Array.isArray(subnet.properties?.addressPrefixes) ? subnet.properties.addressPrefixes : []),
@@ -1564,13 +1582,13 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
         return envelopedError(
           400,
           'NoAddressPrefixOrPoolProvided',
-          `Address prefix and ipam pool reference are both empty/null in request payload of resource ${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}. Please provide either address prefix or ipam pool reference.`,
+          `Address prefix and ipam pool reference are both empty/null in request payload of resource ${subnetId}. Please provide either address prefix or ipam pool reference.`,
         );
       }
       if (subnetPrefixes.some(invalidCidr)) {
-        return invalidPrefix(subnetPrefixes.find(invalidCidr), `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`);
+        return invalidPrefix(subnetPrefixes.find(invalidCidr), subnetId);
       }
-      const outside = validateSubnetRange(subnetPrefixes, addressPrefixes, subnet.properties?.addressPrefix);
+      const outside = validateSubnetRange(subnetPrefixes, spaces, subnet.properties?.addressPrefix, subnetId);
       if (outside) return outside;
     }
     return subnetOverlap(subnets);
@@ -1588,7 +1606,8 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
       return envelopedError(400, 'InvalidAddressPrefixFormat', prefixes.some(value => String(value).includes(':'))
         ? 'Subnet address prefixes must be valid CIDR blocks.' : 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
     }
-    return validateSubnetRange(prefixes, parentSpaces, body.properties?.addressPrefix) ?? subnetOverlap([body, ...(siblings ?? [])]);
+    return validateSubnetRange(prefixes, parentBlocks(parentSpaces), body.properties?.addressPrefix, resourcePath(providerRoute, 'virtualNetworks/subnets'))
+      ?? subnetOverlap([body, ...(siblings ?? [])]);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings') {
@@ -3181,7 +3200,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const monitorMetricsPayloadValidation = validateMonitorMetricsPayload(resourceType, body, apiVersion);
   if (monitorMetricsPayloadValidation) return monitorMetricsPayloadValidation;
 
-  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces, siblings);
+  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces, siblings, store);
   if (virtualNetworkPayloadValidation) return virtualNetworkPayloadValidation;
 
   const dnsPayloadValidation = validateDnsPayload(resourceType, body, providerRoute, apiVersion);
