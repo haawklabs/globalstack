@@ -287,7 +287,7 @@ test('Windows Y1 accepts a function app with reserved false or omitted', async (
     const before = structuredClone(store.resources.get(plan.toLowerCase()));
     const rejected = await call('PUT', path, { ...body, properties: { reserved: false, zoneRedundant: true } });
     assert.equal(rejected.status, 501);
-    for (const reserved of [true, 'false']) assert.equal((await call('PUT', path, { location, sku: { name: 'Y1' }, reserved })).status, 501);
+    for (const [reserved, status] of [[true, 501], ['false', 400]]) assert.equal((await call('PUT', path, { location, sku: { name: 'Y1' }, reserved })).status, status);
     const linux = plan + '-linux?api-version=' + api;
     assert.equal((await call('PUT', linux, { location, sku: { name: 'EP1', tier: 'ElasticPremium', capacity: 1 }, reserved: true })).status, 501);
     const basic = plan + '-basic?api-version=' + api, sku = { name: 'B1' };

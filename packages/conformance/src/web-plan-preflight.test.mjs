@@ -64,7 +64,7 @@ test('web site and hosting plan preflight match resource types case-insensitivel
 
 test('mixed-case sites and plans retain provider checks outside the preflight API version', () => {
   const site = { type: 'Microsoft.Web/sites', name: 'orders', apiVersion: '2022-09-01',
-    location: 'westus2', kind: 'functionapp', properties: {} };
+    location: 'westus2', kind: 'app', properties: {} };
   for (const resource of [site, { ...plan, apiVersion: '2022-09-01', sku: { name: 'Other' } }]) {
     const canonical = check(resource);
     assert.ok(canonical.status >= 400);
