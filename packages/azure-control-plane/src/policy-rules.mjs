@@ -340,7 +340,7 @@ const fieldsOfType = byText(type => byText(name => {
 function sensitiveField(path, type) {
   const field = writeOnlyProperties.get(lower(type));
   if (field && lower(path) === 'properties.' + lower(field)) return true;
-  if (/^tags\b|name$/i.test(path)) return false;
+  if (/^tags\b/i.test(path) || /name$/i.test(path)) return false;
   return /password|secret|key(s|data|value|material|bytes)?\d*(?:[.\[]|$)|connectionstring|sasur[li]|token|certificate|pfxblob|appsettings|https?proxy$/i.test(path.replace(/[-_ ]/g, ''));
 }
 
