@@ -410,6 +410,14 @@ test('database copies share a pool on their server and keep it in use', async ()
   assert.equal((await call('GET', server + pool)).status, 404);
 });
 
+function checkSavedLiteral(store, value) {
+  const state = structuredClone(serializeState(store));
+  const deployment = state.deployments[0].value;
+  assert.ok(deployment.templateJson.includes(value));
+  delete deployment.templateJson;
+  assert.ok(!JSON.stringify(state).includes(value));
+}
+
 for (const [parentType, child, apiVersion, properties] of [
   ['Microsoft.ApiManagement/service', 'apiVersionSets', '2024-05-01', { displayName: 'Orders', versioningScheme: 'Segment' }],
   ['Microsoft.App/managedEnvironments', 'daprComponents', '2025-01-01', { componentType: 'state.redis', version: 'v1', secrets: [{ name: 'key', value: 'privateValue' }] }],
@@ -444,7 +452,7 @@ for (const [parentType, child, apiVersion, properties] of [
       assert.deepEqual(step.body.properties.secrets, expected.secrets);
       const action = id + '/listSecrets';
       assert.deepEqual((await call('POST', action)).body, { value: properties.secrets });
-      assert.ok(!JSON.stringify([...store.deployments.values(), ...store.deploymentOperations.values()]).includes('privateValue'));
+      assert.ok(!JSON.stringify([(await send('GET', deployment)).body, ...store.deploymentOperations.values()]).includes('privateValue'));
       const restored = new ResourceStore();
       restoreState(restored, JSON.stringify(serializeState(store)));
       const replay = createReplayTransport({ store: restored });
@@ -475,7 +483,7 @@ for (const [parentType, child, apiVersion, properties] of [
     assert.equal((await call('GET', id)).status, 404);
     if (properties.secrets) {
       assert.equal((await call('POST', id + '/listSecrets')).status, 404);
-      assert.ok(!JSON.stringify(serializeState(store)).includes('privateValue'));
+      checkSavedLiteral(store, 'privateValue');
     }
   });
 }
@@ -578,7 +586,7 @@ for (const type of ['containerApps', 'jobs']) {
     assert.equal((await patch([{ name: 'key', value: null }])).status, 200);
     assert.deepEqual((await call('POST', action)).body.value, [literal]);
     await patch([{ ...vault, name: 'key' }]);
-    assert.ok(!JSON.stringify(serializeState(store)).includes(literal.value));
+    checkSavedLiteral(store, literal.value);
     const tags = { stage: 'next' };
     await call('PATCH', id, { tags, properties: { configuration: { secrets: [literal] },
       template: { containers: [{ name: 'worker', image: 'updated' }] } } });
@@ -612,7 +620,7 @@ for (const type of ['containerApps', 'jobs']) {
     assert.deepEqual((await call('POST', action)).body.value, repeated);
     await call('DELETE', id);
     assert.equal((await call('POST', action)).status, 404);
-    assert.ok(!JSON.stringify(serializeState(store)).includes(literal.value));
+    checkSavedLiteral(store, literal.value);
     if (type === 'containerApps') {
       const ingress = { external: true, transport: 'http', targetPort: 8080 };
       await call('PUT', id, { ...unrelated, properties: { managedEnvironmentId, template, configuration: { ingress } } });

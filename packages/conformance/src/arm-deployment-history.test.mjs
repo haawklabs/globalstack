@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const groupName = 'history-check';
@@ -300,7 +301,7 @@ test('deployment history keeps secure output types and omits their values', asyn
   const created = await request('PUT', deployment, { properties: { mode: 'Incremental', template } });
   assert.equal(created.status, 201);
   const list = await request('GET', deployment.slice(0, deployment.lastIndexOf('/')));
-  for (const record of [created.body, (await request('GET', deployment)).body, list.body.value[0], store.deployments.get(deployment.toLowerCase())]) {
+  for (const record of [created.body, (await request('GET', deployment)).body, list.body.value[0], store.getDeployment({ subscriptionId, resourceGroupName: groupName, deploymentName: 'retained-failure' })]) {
     assert.deepEqual(record.properties.outputs, {
       text: { type: 'SECUREstring' }, data: { type: 'secureObject' }, named: { type: 'object' },
       visible: { type: 'object', value: { type: 'secureString' } },
@@ -551,4 +552,33 @@ test('replacing group deployment history returns 200 until the record is deleted
   assert.equal((await request('GET', deployment)).body.properties.outputs.answer.value, 'after');
   assert.equal((await request('DELETE', deployment)).status, 202);
   assert.equal((await put(deployment, 'new')).status, 201);
+});
+
+test('deployment export returns only the original template at both scopes after restore', async () => {
+  const store = new ResourceStore();
+  store.putResourceGroup(subscriptionId, groupName, { location: 'westus2' });
+  const send = createReplayTransport({ store });
+  const request = (method, path, body) => send(method, path + '?api-version=2025-04-01', body);
+  const template = { metadata: { globalstack: 'literal' }, parameters: { key: { type: 'secureString' } }, resources: [],
+    outputs: { answer: { type: 'string', value: "[concat('raw','expression')]" } } };
+  for (const scope of [group, `/subscriptions/${subscriptionId}`]) {
+    const list = scope + '/providers/Microsoft.Resources/deployments', id = list + '/example';
+    const put = await request('PUT', id, { location: 'westus2', properties: { template, parameters: { key: { value: 'private' } } } });
+    assert.equal(put.status, 201);
+    restoreState(store, JSON.stringify(serializeState(store)));
+    const result = await request('POST', id + '/exportTemplate');
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { template });
+    assert.equal((await send('POST', id + '/exportTemplate')).status, (await send('GET', id)).status);
+    for (const response of [put, await request('GET', id), await request('GET', list), await request('GET', id + '/operations')]) {
+      assert.doesNotMatch(JSON.stringify(response.body), /"template"|"templateJson"|concat|private/);
+    }
+    const raw = '{"resources":[]}';
+    assert.equal((await request('PUT', list + '/string', { location: 'westus2', properties: { template: raw } })).status, 201);
+    assert.deepEqual((await request('POST', list + '/string/exportTemplate')).body, { template: raw });
+    assert.equal((await request('POST', list + '/missing/exportTemplate')).status, 404);
+  }
+  store.putDeployment({ subscriptionId, resourceGroupName: groupName, deploymentName: 'retained-failure', body: { properties: {} } });
+  assert.equal((await request('POST', deployment + '/exportTemplate')).status, 404);
+  assert.equal((await request('POST', deployment.replace(groupName, 'missing') + '/exportTemplate')).status, 404);
 });

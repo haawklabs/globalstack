@@ -642,4 +642,13 @@ test('a deployment keeps its tags, lists the resources it created, and appears i
   const listed = (await call('GET', `${deployments}?api-version=2021-04-01`)).body.value;
   assert.deepEqual(listed.map(deployment => [deployment.name, deployment.tags, deployment.properties.outputResources]),
     [['env-1', { 'azd-env-name': 'env' }, [{ id: `${base}/resourceGroups/rg-tagged` }]]]);
+  assert.deepEqual(listed[0].properties.providers, [{ namespace: 'Microsoft.Resources', resourceTypes: [{ resourceType: 'resourceGroups' }] }]);
+  const rule = { type: 'Microsoft.Authorization/policyDefinitions', apiVersion: '2023-04-01', name: 'sample',
+    properties: { mode: 'All', policyRule: { if: { field: 'location', equals: 'nowhere' }, then: { effect: 'deny' } } } };
+  const governed = await call('PUT', `${deployments}/rules?api-version=2021-04-01`, { location: 'eastus', properties: { mode: 'Incremental', template: { ...template, resources: [rule] } } });
+  assert.deepEqual(governed.body.properties.providers, [{ namespace: 'Microsoft.Authorization', resourceTypes: [{ resourceType: 'policyDefinitions' }] }], governed.text);
+  const network = '/providers/Microsoft.Network/networkSecurityGroups', id = `${base}/resourceGroups/rg-tagged/providers/Microsoft.Resources/deployments/two`;
+  const resources = ['a', 'b'].map(name => ({ type: network.slice(11), apiVersion: '2023-09-01', name, location: 'eastus', properties: {} }));
+  const wrote = await call('PUT', `${id}?api-version=2021-04-01`, { properties: { mode: 'Incremental', template: { ...template, resources } } });
+  assert.deepEqual(wrote.body.properties.providers, [{ namespace: 'Microsoft.Network', resourceTypes: [{ resourceType: 'networkSecurityGroups' }] }]);
 });
