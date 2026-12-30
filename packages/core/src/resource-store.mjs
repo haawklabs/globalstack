@@ -833,9 +833,12 @@ export class ResourceStore {
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (body.tags) checkTags(type, body.tags);
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) {
+      const preservePlatform = body.sku.name === 'Y1' && body.sku.tier === 'Dynamic';
       body = { ...body, sku: canonicalPlanSku(body.sku) };
-      if (body.kind === undefined && body.properties?.reserved === undefined && /^[BSP]/i.test(body.sku.name)) {
-        body.properties = { ...body.properties, reserved: false };
+      const dedicated = body.kind === undefined && body.properties?.reserved === undefined && /^[BSP]/i.test(body.sku.name);
+      if (body.properties?.reserved == null && (body.reserved === undefined || dedicated)) {
+        const { reserved, ...properties } = body.properties ?? {};
+        body.properties = preservePlatform && existing?.properties?.reserved === true ? properties : { ...properties, reserved: false };
       }
     }
     if (['Microsoft.ServiceBus/namespaces/queues', 'Microsoft.ServiceBus/namespaces/topics',

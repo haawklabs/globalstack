@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { capabilityById, capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -208,6 +209,91 @@ test('Elastic Premium plans retain platform and worker limits', async () => {
     assert.equal((await send('PUT', path, plan)).status, 501);
     const read = (await send('GET', path)).body;
     assert.deepEqual([read.sku.capacity, read.properties.reserved, read.properties.maximumElasticWorkerCount], [20, reserved, 100]);
+  }
+});
+
+test('a B1 update without reserved defaults to Windows and accepts a Windows site', async () => {
+  const send = planReplay(), serverFarmId = base + '/serverfarms/orders', path = serverFarmId + api;
+  const body = { location: 'eastus', sku: { name: 'B1' } };
+  assert.equal((await send('PUT', path, { ...body, kind: 'linux', properties: { reserved: true } })).body.properties.reserved, true);
+  const updated = (await send('PUT', path, body)).body;
+  assert.deepEqual([updated.kind, updated.properties.reserved], ['app', false]);
+  const site = { location: 'eastus', kind: 'app', properties: { serverFarmId } };
+  assert.equal((await send('PUT', base + '/sites/orders' + api, site)).status, 200);
+});
+
+test('an EP1 update to EP2 defaults to Windows and rejects Linux', async () => {
+  const send = planReplay(), path = base + '/serverfarms/orders' + api;
+  const plan = name => ({ location: 'eastus', kind: 'elastic', sku: { name, tier: 'ElasticPremium', capacity: 1 } });
+  const properties = { reserved: true };
+  assert.equal((await send('PUT', path, { ...plan('EP1'), properties })).body.properties.reserved, true);
+  assert.equal((await send('PUT', path, plan('EP2'))).status, 200);
+  assert.equal((await send('PUT', path, { ...plan('EP2'), properties })).status, 501);
+  const read = (await send('GET', path)).body;
+  assert.deepEqual([read.sku.name, read.properties.reserved], ['EP2', false]);
+});
+
+test('Y1 with only a SKU name replaces a Linux plan with Windows', async () => {
+  const send = planReplay(), path = base + '/serverfarms/orders' + api;
+  for (const name of ['B1', 'Y1']) {
+    const linux = { location: 'eastus', sku: { name }, properties: { reserved: true } };
+    assert.equal((await send('PUT', path, linux)).body.properties.reserved, true);
+    const updated = await send('PUT', path, { location: 'eastus', sku: { name: 'Y1' } });
+    for (const { body } of [updated, await send('GET', path)]) {
+      assert.deepEqual([body.sku.name, body.kind, body.properties.reserved], ['Y1', undefined, false]);
+    }
+  }
+});
+
+test('a Linux Y1 plan retains reserved when a Dynamic update omits properties', async () => {
+  const send = planReplay(), path = base + '/serverfarms/orders' + api;
+  const body = { location: 'eastus', kind: 'functionapp,linux', sku: { name: 'Y1', tier: 'Dynamic' } };
+  assert.equal((await send('PUT', path, { ...body, properties: { reserved: true } })).status, 200);
+  const updated = await send('PUT', path, body);
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.properties.reserved, true);
+  assert.equal((await send('GET', path)).body.properties.reserved, true);
+  assert.equal((await send('PUT', path, { location: body.location, sku: body.sku })).status, 200);
+  const stored = (await send('GET', path)).body;
+  assert.equal(stored.properties.reserved, true);
+  assert.equal((await send('PUT', path, stored)).status, 200);
+  assert.equal((await send('PUT', path, { ...body, properties: { reserved: null } })).status, 200);
+  assert.equal((await send('GET', path)).body.properties.reserved, true);
+  const windows = path.replace('orders', 'returns');
+  assert.equal((await send('PUT', windows, { location: body.location, sku: body.sku, properties: { reserved: null } })).status, 200);
+  assert.equal((await send('GET', windows)).body.properties.reserved, false);
+});
+
+test('Windows plans default reserved on write and after restoring older records', async () => {
+  const store = new ResourceStore(), path = base + '/serverfarms';
+  store.putResourceGroup(subscriptionId, group, { location: 'eastus' });
+  const send = createReplayTransport({ store });
+  const created = await send('PUT', path + '/orders' + api, { ...basic, kind: 'app' });
+  assert.equal(created.body.properties.reserved, false);
+  const state = structuredClone(serializeState(store));
+  delete state.resources[0].value.properties.reserved;
+  restoreState(store, state);
+  assert.equal((await send('GET', path + '/orders' + api)).body.properties.reserved, false);
+  assert.equal((await send('GET', path + api)).body.value[0].properties.reserved, false);
+});
+
+test('Windows Elastic Premium plans without kind validate and deploy with a function app', async () => {
+  const location = 'eastus', apiVersion = '2023-12-01', serverFarmId = "[resourceId('Microsoft.Web/serverfarms', 'hosting')]";
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Resources/deployments/orders`;
+  const siteConfig = { netFrameworkVersion: 'v8.0', appSettings: [{ name: 'FUNCTIONS_WORKER_RUNTIME', value: 'dotnet-isolated' }] };
+  for (const name of ['EP1', 'EP2', 'EP3']) {
+    const send = planReplay();
+    const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
+      { type: 'Microsoft.Web/serverfarms', apiVersion, name: 'hosting', location, sku: { name, tier: 'ElasticPremium', capacity: 1 },
+        properties: { reserved: false, maximumElasticWorkerCount: 5 } },
+      { type: 'Microsoft.Web/sites', apiVersion, name: 'orders', location, kind: 'functionapp', dependsOn: [serverFarmId],
+        properties: { serverFarmId, siteConfig } },
+    ] };
+    const body = { properties: { mode: 'Incremental', template } };
+    assert.equal((await send('POST', path + '/validate?api-version=2025-04-01', body)).status, 200);
+    const deployed = await send('PUT', path + '?api-version=2025-04-01', body);
+    assert.equal(deployed.body.properties.provisioningState, 'Succeeded');
+    assert.deepEqual((await send('GET', base + '/sites/orders' + api)).body.properties.siteConfig, siteConfig);
   }
 });
 

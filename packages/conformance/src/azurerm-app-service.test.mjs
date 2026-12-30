@@ -167,3 +167,34 @@ test('a Y1 plan with reserved false keeps kind omitted', async () => {
   assert.equal(saved.status, 200);
   assert.equal(saved.body.kind, undefined);
 });
+
+test('Windows Y1 accepts a function app with reserved false or omitted', async () => {
+  const location = 'eastus', path = plan + '?api-version=' + api;
+  const disabled = { reserved: false, elasticScaleEnabled: false, hyperV: false, perSiteScaling: false, zoneRedundant: false };
+  for (const properties of [disabled, { reserved: false }, {}, undefined]) {
+    const store = new ResourceStore(), call = createReplayTransport({ store });
+    await call('PUT', group + '?api-version=2022-09-01', { location });
+    const body = { location, sku: { name: 'Y1' }, properties };
+    const created = await call('PUT', path, body);
+    assert.equal(created.status, 200);
+    assert.equal(created.body.properties.reserved, false);
+    const site = web + '/sites/orders?api-version=' + api;
+    const app = await call('PUT', site, { location, kind: 'functionapp', properties: { serverFarmId: plan } });
+    assert.ok([200, 201].includes(app.status), JSON.stringify(app.body));
+    assert.equal((await call('GET', site)).body.properties.serverFarmId, plan);
+    const before = structuredClone(store.resources.get(plan.toLowerCase()));
+    const rejected = await call('PUT', path, { ...body, properties: { reserved: false, zoneRedundant: true } });
+    assert.equal(rejected.status, 501);
+    for (const reserved of [true, 'false']) assert.equal((await call('PUT', path, { location, sku: { name: 'Y1' }, reserved })).status, 501);
+    const linux = plan + '-linux?api-version=' + api;
+    assert.equal((await call('PUT', linux, { location, sku: { name: 'EP1', tier: 'ElasticPremium', capacity: 1 }, reserved: true })).status, 501);
+    const basic = plan + '-basic?api-version=' + api, sku = { name: 'B1' };
+    await call('PUT', basic, { location, kind: 'linux', sku, properties: { reserved: true } });
+    assert.equal((await call('PUT', basic, { location, sku, reserved: false })).body.properties.reserved, false);
+    await call('PUT', linux, { location, sku: { name: 'Y1', tier: 'Dynamic' }, reserved: true });
+    const read = (await call('GET', linux)).body;
+    assert.equal(read.properties.reserved, undefined);
+    assert.equal((await call('PUT', linux, read)).status, 200);
+    assert.deepEqual(store.resources.get(plan.toLowerCase()), before);
+  }
+});

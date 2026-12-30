@@ -670,12 +670,19 @@ async function runControlAndDataPlaneMatrix() {
         return { status: result.status, errorCode: errorCode(result) };
       });
 
-      // Subscription-specific Azure quota failures are historical evidence, not
-      // universal validation rules for otherwise valid local hosting plans.
+      await record('Windows EP1 accepts an omitted kind', async () => {
+        const path = providerPath(resourceGroup, 'Microsoft.Web', 'serverfarms/windows-ep1');
+        const result = await httpJson(armPort, 'PUT', path, { location: 'eastus',
+          sku: { name: 'EP1', tier: 'ElasticPremium', capacity: 1 }, properties: { reserved: false, maximumElasticWorkerCount: 5 } });
+        assert.equal(result.status, 200);
+        assert.equal(result.body.properties.reserved, false);
+        return { status: result.status };
+      });
+
       for (const sku of [{ name: 'EP1', tier: 'ElasticPremium' }, { name: 'P0v3', tier: 'PremiumV3' }]) {
-        await record(`unsupported ${sku.name} plan fails explicitly without creating a resource`, async () => {
+        await record(`${sku.name} rejects zone redundancy without creating a resource`, async () => {
           const path = providerPath(resourceGroup, 'Microsoft.Web', `serverfarms/unsupported-${sku.name.toLowerCase()}`);
-          const result = await httpJson(armPort, 'PUT', path, { location: 'eastus', sku, properties: { zoneRedundant: true } });
+          const result = await httpJson(armPort, 'PUT', path, { location: 'eastus', sku: { ...sku, capacity: 1 }, properties: { zoneRedundant: true } });
           assert.equal(result.status, 501);
           assert.equal(errorCode(result), 'GlobalStackUnsupportedAppServicePlan');
           assert.equal((await httpJson(armPort, 'GET', path)).status, 404);
