@@ -1,3 +1,4 @@
+import { cosmosThroughputTypes } from './cosmos-throughput.mjs';
 import { customRoleAtScope, isBuiltinRole } from './builtin-role-definitions.mjs';
 import { balancerCollections } from '../../core/src/resource-store.mjs';
 import { validVaultName } from './key-vault-management.mjs';
@@ -2259,7 +2260,7 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
       return envelopedError(400, 'BadRequest', `Cosmos DB ${resourceType.endsWith('/tables') ? 'table' : 'SQL database'} properties.resource.id must match the resource name.`);
     }
   }
-  const setting = resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings';
+  const setting = cosmosThroughputTypes.has(resourceType);
   if (setting || databaseOrTable) {
     const { throughput, autoscaleSettings } = (setting ? body.properties?.resource : body.properties?.options) ?? {};
     if (setting && throughput === undefined && autoscaleSettings?.maxThroughput == null) return envelopedError(400, 'BadRequest', 'Throughput is required.');

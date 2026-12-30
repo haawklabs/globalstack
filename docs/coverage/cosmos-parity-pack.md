@@ -26,6 +26,7 @@ The pack verifies:
 - NoSQL SQL database create/get/list/delete/post-delete lifecycle.
 - NoSQL SQL database negative variance for parent-not-found, name/resource-id mismatch, and invalid throughput.
 - NoSQL SQL container create/get/list/delete/post-delete lifecycle.
+- SQL database and container throughput updates and reads.
 - NoSQL SQL container negative variance for parent-not-found, name/resource-id mismatch, missing partition key, and invalid partition-key kind.
 - Cosmos SQL REST-shaped local data-plane behavior for required auth/date/version headers, unknown account host rejection, database/container reads, duplicate rejection, document partition-key validation, document list/read/replace/query/delete behavior, wrong-partition delete non-removal, and post-delete not-found.
 - ARM/data-plane cleanup coupling for SQL containers: once the ARM container is deleted, the local Cosmos SQL data-plane route is no longer available.

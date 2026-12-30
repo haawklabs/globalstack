@@ -5,7 +5,7 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import { createReplayTransport } from './arm-replay-transport.mjs';
 
-// Tests using fixture(t) assert status codes, default documents and messages captured from Azure on 2026-12-09.
+// Tests using fixture(t), except the one for slot settings, assert status codes, default documents and messages captured from Azure on 2026-12-09.
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/web-check`;
 const web = `${group}/providers/Microsoft.Web`;
@@ -13,10 +13,11 @@ const web = `${group}/providers/Microsoft.Web`;
 const plan = `${web}/serverFarms/plan-local`;
 const api = '2023-12-01';
 
-async function fixture(t) {
+async function fixture(t, provisioningFault = null) {
   const store = new ResourceStore();
   store.putResourceGroup(subscriptionId, 'web-check', { location: 'eastus' });
   const server = createArmServer({ store });
+  if (provisioningFault) server.prependListener('request', request => { request.provisioningFault = provisioningFault; });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -28,7 +29,7 @@ async function fixture(t) {
     return { status: response.status, body: text ? JSON.parse(text) : null };
   };
   const createdPlan = await call('PUT', plan, { location: 'eastus', kind: 'linux', sku: { name: 'B1' }, properties: { reserved: true } });
-  return { call, createdPlan };
+  return { call, createdPlan, store };
 }
 
 const sitePath = name => `${web}/sites/${name}`;
@@ -111,6 +112,50 @@ test('a new site has the default settings documents and keeps what is written to
   assert.equal((await call('GET', `${sitePath('app-missing')}/config/logs`)).status, 404);
   const siteAfter = (await call('GET', site)).body;
   assert.equal(siteAfter.properties.document, undefined);
+});
+
+test('a slot has settings documents of its own', async t => {
+  const { call, store } = await fixture(t, ({ resourceId }) => resourceId.endsWith('/config/metadata') ? { durationMs: 0, error: { code: 'Injected', message: 'failed' } } : null);
+  const site = sitePath('app-check-04'), slot = `${site}/slots/staging`;
+  assert.equal((await call('PUT', plan, { location: 'eastus', kind: 'linux', sku: { name: 'S1' }, properties: { reserved: true } })).status, 200);
+  assert.equal((await call('PUT', site, webAppBody)).status, 200);
+  assert.equal((await call('GET', `${slot}/config/logs`)).status, 404);
+  assert.equal((await call('PUT', slot, webAppBody)).status, 200);
+  const written = await call('PUT', `${slot}/config/logs`, { properties: { detailedErrorMessages: { enabled: true } } });
+  assert.deepEqual([written.status, written.body.id, written.body.type], [200, `${slot}/config/logs`, 'Microsoft.Web/sites/slots/config']);
+  assert.equal((await call('GET', `${slot}/config/logs`)).body.properties.detailedErrorMessages.enabled, true);
+  assert.equal((await call('GET', `${site}/config/logs`)).body.properties.detailedErrorMessages.enabled, false);
+  assert.equal((await call('PUT', `${slot}/basicPublishingCredentialsPolicies/ftp`, { properties: { allow: false } })).body.type, 'Microsoft.Web/sites/slots/basicPublishingCredentialsPolicies');
+  assert.equal((await call('GET', `${site}/basicPublishingCredentialsPolicies/ftp`)).body.properties.allow, true);
+  for (const name of ['metadata', 'azurestorageaccounts', 'authsettings']) assert.equal((await call('POST', `${slot}/config/${name}/list`)).status, 200);
+  assert.equal((await call('PUT', `${slot}/config/azurestorageaccounts`, { properties: {} })).status, 200);
+  assert.deepEqual((await call('GET', `${slot}/config/authsettingsV2`)).body.properties, { platform: { enabled: false } });
+  assert.equal((await call('GET', `${slot}/basicPublishingCredentialsPolicies/ftp`)).body.properties.allow, false);
+  for (const properties of [{ one: '1', error: 'user' }, { document: 'two' }, {}]) {
+    const saved = await call('PUT', `${slot}/config/metadata`, { properties });
+    assert.deepEqual([saved.status, saved.body.properties], [200, properties]);
+    assert.deepEqual((await call('POST', `${slot}/config/metadata/list`)).body.properties, properties);
+  }
+  store.resources.get(`${slot}/config/metadata`.toLowerCase()).properties = { one: '1', provisioningState: 'Succeeded' };
+  assert.deepEqual((await call('POST', `${slot}/config/metadata/list`)).body.properties, { one: '1' });
+  assert.deepEqual((await call('PUT', `${slot}/config/metadata`, { properties: { one: '1', provisioningState: 'Failed' } })).body.properties, { one: '1' });
+  for (const body of [{}, { properties: null }, { properties: [] }, { properties: 'one' }]) assert.equal((await call('PUT', `${slot}/config/metadata`, body)).status, 400);
+  assert.deepEqual((await call('POST', `${slot}/config/metadata/list`)).body.properties, { one: '1' });
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Web/sites/slots/config', name: 'app-check-04/staging/logs', apiVersion: '2024-04-01', properties: { failedRequestsTracing: { enabled: true } } }] };
+  const deployment = `${group}/providers/Microsoft.Resources/deployments/logs`;
+  await call('PUT', deployment, { properties: { mode: 'Incremental', template } });
+  assert.equal((await call('GET', deployment)).body.properties.provisioningState, 'Succeeded');
+  const deployed = (await call('GET', `${slot}/config/logs`)).body.properties;
+  assert.deepEqual([deployed.failedRequestsTracing, deployed.detailedErrorMessages, deployed.provisioningState], [{ enabled: true }, { enabled: false }, undefined]);
+  assert.equal((await call('POST', `${slot}/config/backup/list`)).body.Message, "Backup configuration not found for site 'app-check-04' with slot 'staging'");
+  const backup = { backupName: 'nightly', enabled: true };
+  assert.equal((await call('PUT', `${slot}/config/backup`, { properties: backup })).status, 200);
+  assert.deepEqual((await call('POST', `${slot}/config/backup/list`)).body.properties, backup);
+  assert.equal((await call('PUT', `${slot}/basicPublishingCredentialsPolicies/ftp`, { properties: {} })).status, 400);
+  assert.equal((await call('DELETE', slot)).status, 200);
+  assert.equal((await call('PUT', slot, webAppBody)).status, 200);
+  assert.equal((await call('GET', `${slot}/config/logs`)).body.properties.detailedErrorMessages.enabled, false);
 });
 
 test('a Function App serves connection strings and slot setting names like a web app', async t => {

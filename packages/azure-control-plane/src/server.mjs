@@ -42,7 +42,7 @@ import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
-import { cosmosThroughputResponse } from './cosmos-throughput.mjs';
+import { cosmosThroughputResponse, cosmosThroughputTypes, ownThroughput } from './cosmos-throughput.mjs';
 import { handleStateRequest } from './state-endpoint.mjs';
 import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
@@ -777,8 +777,8 @@ export function createArmRequestHandler({
     const capability = capabilityForResourceType(resourceType);
     // A child type is stored only when it is registered or listed; a known parent does not vouch for an unknown child.
     const tableType = 'Microsoft.DocumentDB/databaseAccounts/tables';
-    const tableThroughput = resourceType === tableType + '/throughputSettings' && /\/default$/i.test(providerRoute.typePath);
-    if (capability && !tableThroughput && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
+    const throughputSetting = cosmosThroughputTypes.has(resourceType) && /\/default$/i.test(providerRoute.typePath);
+    if (capability && !throughputSetting && !providerRoute.scopeId && !exactCapabilityForResourceType(resourceType) && !storedChildResourceTypes.has(resourceType.toLowerCase())) {
       return { status: 501, body: { error: { code: 'GlobalStackResourceTypeNotEmulated',
         message: `GlobalStack does not emulate Azure resource type ${resourceType}.` } } };
     }
@@ -1024,9 +1024,12 @@ export function createArmRequestHandler({
       const error = validateSearchServiceName(providerRoute.typePath.split('/').at(-1));
       if (error) return { status: 400, body: { error } };
     }
-    if (/^Microsoft\.DocumentDB\/databaseAccounts\/(tables(\/throughputSettings)?|sqlDatabases(\/containers)?)$/.test(resourceType)) {
+    if (resourceType === 'Microsoft.Web/sites/slots/config' && (body?.properties === null || typeof body?.properties !== 'object' || Array.isArray(body.properties))) {
+      return envelopedError(400, 'BadRequest', "Missing 'properties'");
+    }
+    if (throughputSetting || /^Microsoft\.DocumentDB\/databaseAccounts\/(tables|sqlDatabases(\/containers)?)$/.test(resourceType)) {
       // The Azure CLI sends the throughput as a string.
-      const field = resourceType.endsWith('/throughputSettings') ? 'resource' : 'options';
+      const field = throughputSetting ? 'resource' : 'options';
       const { throughput } = body?.properties?.[field] ?? {};
       if (typeof throughput === 'string' && /^\d+$/.test(throughput)) {
         body = { ...body, properties: { ...body.properties, [field]: { ...body.properties[field], throughput: Number(throughput) } } };
@@ -1077,15 +1080,16 @@ export function createArmRequestHandler({
     if (putMissingParent && !requiredParent) return putMissingParent;
     const enablesTables = capabilities => Array.isArray(capabilities)
       && capabilities.some(item => typeof item?.name === 'string' && item.name.toLowerCase() === 'enabletable');
-    const table = tableThroughput && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 11).join('/'));
-    if (tableThroughput && !table) return envelopedError(404, 'ResourceNotFound', 'The table was not found.');
+    const throughputParent = throughputSetting && store.resources.get(resourceId.toLowerCase().split('/').slice(0, -2).join('/'));
+    if (throughputSetting && !throughputParent) return envelopedError(404, 'ResourceNotFound', 'The parent resource was not found.');
+    if (throughputSetting && body === null) return envelopedError(400, 'BadRequest', "Missing 'properties'");
     const tableAccount = resourceType === tableType ? requiredParent
-      : tableThroughput && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 9).join('/'));
+      : throughputParent?.type === tableType && store.resources.get(resourceId.toLowerCase().split('/').slice(0, 9).join('/'));
     if (tableAccount && !enablesTables(tableAccount.properties.capabilities)) {
       const message = 'Local Cosmos DB tables require an account with EnableTable.';
       return envelopedError(501, 'GlobalStackResourceTypeNotEmulated', message, [{ code: 'ExplicitGap', message }]);
     }
-    const sent = tableThroughput && body?.properties?.resource;
+    const sent = throughputSetting && body?.properties?.resource;
     if (sent?.autoscaleSettings && sent.throughput != null) {
       // A setting that was read back carries the throughput derived from autoscale.
       if (!Number.isInteger(sent.throughput)
@@ -1333,12 +1337,17 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
-    if (tableThroughput) {
-      const { throughput: old, autoscaleSettings: oldScale, ...options } = table.properties.options ?? {};
+    if (throughputSetting) {
+      const { throughput: old, autoscaleSettings: oldScale, ...options } = throughputParent.properties.options ?? {};
       const { throughput, autoscaleSettings } = body.properties.resource;
-      store.change(table, { properties: { ...table.properties, options: { ...options, ...(autoscaleSettings ? { autoscaleSettings } : { throughput }) } } });
+      if (throughputParent.type !== tableType) {
+        if (ownThroughput(store, throughputParent) === null) return envelopedError(400, 'BadRequest', 'Dedicated throughput was not configured at creation.');
+        if ((oldScale?.maxThroughput == null) !== (autoscaleSettings?.maxThroughput == null)) return envelopedError(400, 'BadRequest', 'Changing throughput mode requires migration.');
+      }
+      store.change(throughputParent, { properties: { ...throughputParent.properties, options: { ...options, ...(autoscaleSettings?.maxThroughput == null ? { throughput, ...(oldScale && throughputParent.type !== tableType ? { autoscaleSettings: oldScale } : {}) }
+        : { autoscaleSettings: throughputParent.type === tableType ? autoscaleSettings : { ...oldScale, maxThroughput: autoscaleSettings.maxThroughput } }) } } });
       const result = cosmosThroughputResponse({ store, method: 'GET', pathname: resourceId });
-      policyAfterWrite(result.body);
+      policyAfterWrite({ ...result.body, name: `${throughputParent.name}/default` });
       return result;
     }
     if (serverFarm && isWebAppKind(body.kind) && body.properties.reserved === undefined) {
@@ -1531,7 +1540,8 @@ export function createArmRequestHandler({
     }
     if (databricksManagedGroup) claimDatabricksManagedResourceGroup(store, databricksManagedGroup);
     // Asked only once the write has passed validation and is stored, so a rejected write uses up no fault.
-    const fault = provisioningFault?.({ resourceId, resourceType, created: result.created }) ?? null;
+    // The settings of a slot have no provisioning phase, as those of an app.
+    const fault = resourceType === 'Microsoft.Web/sites/slots/config' ? null : provisioningFault?.({ resourceId, resourceType, created: result.created }) ?? null;
     const forcedAsync = Boolean(fault) && !result.asyncAccepted;
     if (fault) {
       result.resource = store.holdProvisioning(providerRoute, { state: fault.state ?? (result.created ? 'Creating' : 'Updating'),
@@ -1591,6 +1601,8 @@ export function createArmRequestHandler({
       'microsoft.storage/storageaccounts/tableservices/tables',
       'microsoft.web/serverfarms',
       'microsoft.web/sites',
+      'microsoft.web/sites/slots',
+      'microsoft.web/sites/slots/config',
       'microsoft.web/sites/config',
       'microsoft.documentdb/databaseaccounts',
       'microsoft.servicebus/namespaces/queues',
@@ -4031,7 +4043,7 @@ export function createArmRequestHandler({
         if (
           providerRoute.providerNamespace === 'Microsoft.DocumentDB'
           && resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/')
-          && !(method === 'PUT' && resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings')
+          && !(method === 'PUT' && cosmosThroughputTypes.has(resourceType))
           && ![
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
             'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
