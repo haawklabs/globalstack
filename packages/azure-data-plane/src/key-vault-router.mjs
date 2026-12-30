@@ -150,6 +150,14 @@ function bufferToBase64Url(value) {
   return Buffer.from(value).toString('base64url');
 }
 
+function secretAttributes({ enabled = true, exp, nbf } = {}) {
+  return { enabled, ...(exp !== undefined && { exp }), ...(nbf !== undefined && { nbf }) };
+}
+
+function validSecretDates(attributes = {}) {
+  return [attributes.exp, attributes.nbf].every(date => date === undefined || (Number.isInteger(date) && date >= 0));
+}
+
 function isObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -255,9 +263,7 @@ export class KeyVaultRouter {
         value,
         contentType: contentType ?? null,
         tags,
-        attributes: {
-          enabled: record.attributes.enabled,
-        },
+        attributes: secretAttributes(record.attributes),
       });
     }
   }
@@ -457,9 +463,7 @@ export class KeyVaultRouter {
               value: deleted.secret.value,
               contentType: deleted.secret.contentType,
               tags: deleted.secret.tags ?? {},
-              attributes: {
-                enabled: deleted.secret.attributes?.enabled ?? true,
-              },
+              attributes: secretAttributes(deleted.secret.attributes),
             });
           }
           return sendJson(res, 200, {
@@ -517,6 +521,9 @@ export class KeyVaultRouter {
           if (Object.hasOwn(body, 'attributes') && !isObject(body.attributes)) {
             return sendError(res, 400, 'BadParameter', 'Secret attributes must be an object when provided.');
           }
+          if (!validSecretDates(body.attributes)) {
+            return sendError(res, 400, 'BadParameter', 'Secret exp and nbf must be nonnegative whole seconds.');
+          }
           if (Object.hasOwn(body?.attributes ?? {}, 'enabled') && typeof body.attributes.enabled !== 'boolean') {
             return sendError(res, 400, 'BadParameter', 'Secret attributes.enabled must be a boolean when provided.');
           }
@@ -536,9 +543,7 @@ export class KeyVaultRouter {
             value: body.value,
             contentType: body.contentType,
             tags: body.tags ?? {},
-            attributes: {
-              ...(body.attributes?.enabled !== undefined ? { enabled: body.attributes.enabled } : {}),
-            },
+            attributes: secretAttributes(body.attributes),
           });
           const secret = vault.secrets.get(name.toLowerCase());
           return sendJson(res, 200, {
@@ -550,16 +555,18 @@ export class KeyVaultRouter {
           });
         }
 
-        if (method === 'PATCH' && parts.length === 3 && /^[a-f0-9]{32}$/i.test(action)) {
+        if (method === 'PATCH' && (parts.length === 2 || (parts.length === 3 && /^[a-f0-9]{32}$/i.test(action)))) {
           const input = await readKeyVaultSecretBody(req);
           if (input.error) return sendError(res, input.error.status, input.error.code, input.error.message, { connection: 'close' });
           const body = input.body;
           if (!isObject(body) || Object.keys(body).some(key => !['tags', 'contentType', 'attributes'].includes(key))
             || ('tags' in body && (!isObject(body.tags) || Object.values(body.tags).some(v => typeof v !== 'string')))
             || ('contentType' in body && typeof body.contentType !== 'string')
-            || ('attributes' in body && (!isObject(body.attributes) || Object.keys(body.attributes).some(k => k !== 'enabled')
-              || typeof body.attributes.enabled !== 'boolean'))) {
-            return sendError(res, 400, 'BadParameter', 'Expected secret tags, content type or enabled state.');
+            || ('attributes' in body && (!isObject(body.attributes) || !Object.keys(body.attributes).length
+              || Object.keys(body.attributes).some(k => !['enabled', 'exp', 'nbf'].includes(k))
+              || ('enabled' in body.attributes && typeof body.attributes.enabled !== 'boolean')
+              || !validSecretDates(body.attributes)))) {
+            return sendError(res, 400, 'BadParameter', 'Expected secret tags, content type or valid secret attributes.');
           }
           if (this.workloadAuthorization) {
             const denied = await this.workloadAuthorization({ req, url, vault });
@@ -570,7 +577,7 @@ export class KeyVaultRouter {
             return sendError(res, 409, 'Conflict', 'The vault or secret changed during the request.');
           }
           const current = vault.secrets.get(key);
-          const version = current?.versions.get(action.toLowerCase());
+          const version = current?.versions.get(action?.toLowerCase() ?? current.version);
           if (!version) return sendError(res, 404, 'SecretNotFound', 'The secret version does not exist.');
           const metadata = {
             id: version.id,
@@ -585,7 +592,7 @@ export class KeyVaultRouter {
               subscriptionId: vault.subscriptionId, resourceGroupName: vault.resourceGroupName,
               vaultName: vault.vaultName, vaultUri: vault.vaultUri, secretName: current.name,
               value: current.value, tags: current.tags, contentType: current.contentType,
-              attributes: { enabled: current.attributes.enabled },
+              attributes: secretAttributes(current.attributes),
             });
           }
           return sendJson(res, 200, metadata);

@@ -180,12 +180,18 @@ test('signed secret permissions distinguish metadata reads from mutations and pr
   for (const method of ['PUT', 'DELETE']) {
     assert.equal((await f.send(path, token, { method, body: { value: 'synthetic-updated-value' } })).status, 403);
   }
+  const id = vaultId + '/secrets/database-password';
+  await f.management('PUT', id, { properties: { value: 'current', attributes: { exp: 1, nbf: 0 } } });
+  assert.equal((await f.send(path, token)).body.attributes.exp, 1);
   const metadataPath = new URL((await f.send(path, token)).body.id).pathname + '?api-version=7.4';
   const patch = { method: 'PATCH', body: { tags: { stage: 'updated' } } };
   assert.equal((await f.send(metadataPath, token, patch)).status, 403);
+  assert.equal((await f.send(path, token, patch)).status, 403);
   const officer = await f.role(undefined, {
     roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${keyVaultSecretsOfficerRole}`,
   });
+  assert.equal((await f.send(path, token, { method: 'PATCH', body: { attributes: { exp: 2 } } })).status, 200);
+  assert.deepEqual((await f.management('GET', id)).properties.attributes, { enabled: true, exp: 2, nbf: 0 });
   const updated = await f.send(metadataPath, token, patch);
   assert.equal(updated.status, 200);
   assert.equal(Object.hasOwn(updated.body, 'value'), false);
