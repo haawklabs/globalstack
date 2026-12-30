@@ -38,7 +38,7 @@ import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } f
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
-import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload } from './provider-validation.mjs';
+import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
@@ -522,6 +522,20 @@ export function createArmRequestHandler({
   });
 
   const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  // A share keeps its protocol, and policy sees the kept one. It sees an invalid value as it was sent.
+  function withKeptShareProtocol(resourceType, resourceId, body) {
+    if (resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares' || !['SMB', 'NFS'].includes(body?.properties?.enabledProtocols)) return body;
+    const enabledProtocols = store.resources.get(resourceId.toLowerCase())?.properties?.enabledProtocols ?? body.properties.enabledProtocols;
+    return { ...body, properties: { ...body.properties, enabledProtocols } };
+  }
+  function validateShareBody(resourceType, body) {
+    if (resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares') return null;
+    const invalid = validateShareWrite(body);
+    if (invalid) return invalid;
+    // Null metadata counts as left out, so the stored metadata stays.
+    if (body.properties?.metadata === null) delete body.properties.metadata;
+    return null;
+  }
 
   function validStorageNetworkAcls(value) {
     if (!plain(value)) return false;
@@ -679,6 +693,8 @@ export function createArmRequestHandler({
     if (cleared !== undefined) return invalid(`PATCH ${cleared} must not be null.`);
     const cluster = resourceType === 'Microsoft.ContainerService/managedClusters';
     const sqlDatabase = resourceType === 'Microsoft.Sql/servers/databases';
+    const shareError = validateShareBody(resourceType, body);
+    if (shareError) return shareError;
     if (!Object.keys(body).every(key => keys.includes(key)) || (cluster && !Object.hasOwn(body, 'tags'))) {
       if (cluster) return gap('Managed cluster PATCH supports only tags.');
       if (label === 'file share') return gap('Local file share PATCH supports only properties.');
@@ -853,6 +869,15 @@ export function createArmRequestHandler({
     const virtualNetwork = resourceType === 'Microsoft.Network/virtualNetworks';
     if (virtualNetwork && (!body || typeof body !== 'object' || Array.isArray(body))) {
       return envelopedError(400, 'InvalidRequestFormat', 'A virtual network requires an object body.');
+    }
+    const shareError = policyBase ? null : validateShareBody(resourceType, body);
+    if (shareError && apiVersion) {
+      const gate = plain(body) && (body.properties === undefined || plain(body.properties)) && policyGate({ id: scope + '/providers/' + resourceType.split('/')[0] + '/' + providerRoute.typePath,
+        type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body, apiVersion });
+      if (gate?.error) return gate.error;
+      // As for the other storage children, the state of the account comes first.
+      const account = storageAccountParentRoute(providerRoute), state = account && store.resourceProvisioningState(account);
+      return state && state !== 'Succeeded' ? storageAccountNotProvisioned() : shareError;
     }
     const vaultObject = resourceType === 'Microsoft.KeyVault/vaults/keys' || resourceType === 'Microsoft.KeyVault/vaults/secrets';
     if (vaultObject && (!body || typeof body !== 'object' || Array.isArray(body))) {
@@ -1037,6 +1062,7 @@ export function createArmRequestHandler({
         preserveSiteSettings(config, site?.properties.siteConfig, webApp);
       }
     }
+    if (!policyBase) body = withKeptShareProtocol(resourceType, resourceId, body);
     const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
     const seen = withKeptSiteSettings(store, providerRoute, write.body), holdsSettings = seen !== write.body;
@@ -1061,9 +1087,21 @@ export function createArmRequestHandler({
     if (gate.error) return gate.error;
     if (gate.changed) {
       const accountKey = resourceType === 'Microsoft.App/managedEnvironments/storages' && body.properties?.azureFile?.accountKey;
-      const changed = policy.bodyFromView(body, gate.view);
-      body = holdsSettings ? withoutKeptSiteSettings(changed, body, write.body) : changed;
+      const answered = policy.bodyFromView(body, gate.view);
+      body = holdsSettings ? withoutKeptSiteSettings(answered, body, write.body) : answered;
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
+      // A policy can set a field too. What policy left alone was checked before or is stored.
+      // Two levels reach the entries of tags and metadata; nothing deeper is checked.
+      const differing = (now, before, depth = 0) => Object.fromEntries(Object.entries(now).filter(([key, value]) => !isDeepStrictEqual(value, before[key]))
+        .map(([key, value]) => [key, depth < 2 && plain(value) && plain(before[key]) ? differing(value, before[key], depth + 1) : value]));
+      const difference = resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares' && differing(body, write.body);
+      const changed = difference && (difference.properties ?? {});
+      const invalid = difference && validateShareWrite(difference);
+      if (invalid) return invalid;
+      const kept = changed && store.resources.get(resourceId.toLowerCase())?.properties?.enabledProtocols;
+      if (kept != null && changed.enabledProtocols != null && changed.enabledProtocols !== kept) {
+        return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
+      }
     }
     if (virtualNetwork && !policyBase) {
       // Resolve PUT omissions before range and in-use checks so both see the same replacement as the store.
@@ -1548,6 +1586,10 @@ export function createArmRequestHandler({
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
     if (validation) return validation;
+    if (policyBase && resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares'
+      && body.properties?.enabledProtocols != null && body.properties.enabledProtocols !== policyBase.properties.enabledProtocols) {
+      return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
+    }
     if (vaultObject) {
       const [, vaultName, , name] = providerRoute.typePath.toLowerCase().split('/');
       const vault = keyVaultRouter?.vaults.get(vaultName);
@@ -2159,6 +2201,7 @@ export function createArmRequestHandler({
           evaluated = withKeptSiteSettings(store, route, evaluated);
           target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
             type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
+          target.body = withKeptShareProtocol(type, target.id, evaluated);
         } else continue;
         const gate = policyGate({ ...target, apiVersion: operation.apiVersion ?? null, dryRun: true });
         if (gate.error?.body.error.code === policyLimitCode) {

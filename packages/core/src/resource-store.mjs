@@ -1442,7 +1442,7 @@ export class ResourceStore {
         ...(type === 'Microsoft.Storage/storageAccounts/fileServices/shares'
           ? {
               accessTier: body.properties?.accessTier ?? existing?.properties?.accessTier ?? 'TransactionOptimized',
-              enabledProtocols: body.properties?.enabledProtocols ?? existing?.properties?.enabledProtocols ?? 'SMB',
+              enabledProtocols: existing?.properties?.enabledProtocols ?? body.properties?.enabledProtocols ?? 'SMB',
               shareQuota: body.properties?.shareQuota ?? existing?.properties?.shareQuota ?? 5120,
               deleted: false,
               version: existing?.properties?.version ?? this.nowIso(),
