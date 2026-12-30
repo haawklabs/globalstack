@@ -401,7 +401,7 @@ test('deployment slots inherit the plan, get their own hostnames and follow plan
   await send('PUT', 'sites/small', { ...linuxApp('NODE|22-lts'), properties: { serverFarmId: `${base}/serverfarms/basic` } });
 
   const slot = await send('PUT', 'sites/shop/slots/staging', { location: 'swedencentral', properties: { siteConfig: { linuxFxVersion: 'NODE|22-lts' } } });
-  assert.ok([200, 201].includes(slot.status), JSON.stringify(slot.body));
+  assert.equal(slot.status, 200, JSON.stringify(slot.body));
   assert.equal(slot.body.name, 'shop/staging'); assert.equal(slot.body.type, 'Microsoft.Web/sites/slots'); assert.equal(slot.body.kind, 'app,linux');
   assert.equal(slot.body.properties.defaultHostName, 'shop-staging.azurewebsites.net');
   assert.equal(slot.body.properties.serverFarmId, `${base}/serverfarms/plan`);
@@ -412,7 +412,7 @@ test('deployment slots inherit the plan, get their own hostnames and follow plan
   assert.equal((await send('PUT', 'sites/missing/slots/staging', { properties: {} })).status, 404);
   const limited = await send('PUT', 'sites/small/slots/staging', { properties: {} });
   assert.equal(limited.status, 409); assert.match(limited.body.Message, /number of slots allowed for the 'Basic' SKU/);
-  for (const name of ['s2', 's3', 's4', 's5']) assert.ok([200, 201].includes((await send('PUT', `sites/shop/slots/${name}`, { properties: {} })).status));
+  for (const name of ['s2', 's3', 's4', 's5']) assert.equal((await send('PUT', `sites/shop/slots/${name}`, { properties: {} })).status, 200);
   assert.equal((await send('PUT', 'sites/shop/slots/s6', { properties: {} })).status, 409);
 
   calls.length = 0;

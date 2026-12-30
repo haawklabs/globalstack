@@ -21,7 +21,7 @@ async function fixture(t) {
   return async (method, path, body, version) => {
     const response = await fetch(`${origin}${path}?api-version=${version}`, { method,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
-      ...(body ? { body: JSON.stringify(body) } : {}) });
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     const text = await response.text();
     return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
   };
@@ -113,7 +113,7 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
 
   const database = `${account}/sqlDatabases/appdb`, container = `${database}/containers/storedProcedures`;
   assert.equal((await call('PUT', database, { properties: { resource: { id: 'appdb' }, options: {} } }, v)).status, 200);
-  const putContainer = (path, id) => call('PUT', path, { properties: { resource: { id, partitionKey: { paths: ['/tenantId'], kind: 'Hash' } }, options: {} } }, v);
+  const putContainer = (path, id, options = {}) => call('PUT', path, { properties: { resource: { id, partitionKey: { paths: ['/tenantId'], kind: 'Hash' } }, options } }, v);
   assert.equal((await putContainer(container, 'storedProcedures')).status, 200);
   const children = ['userDefinedFunctions', 'triggers'];
   for (const child of children) {
@@ -200,6 +200,53 @@ test('a Cosmos DB account is created with 200 and a body, reports its regions an
   assert.equal((await call('PUT', shared, { properties: { resource: { id: 'shared' }, options: { throughput: 1000 } } }, v)).status, 200);
   assert.equal((await call('GET', `${shared}/throughputSettings/default`, undefined, v)).body.properties.resource.throughput, 1000);
   assert.equal((await call('GET', `${account}/sqlDatabases/missing/containers/items/throughputSettings/default`, undefined, v)).status, 404);
+
+  const update = (path, resource) => call('PUT', path + '/throughputSettings/default', { location: 'eastus', properties: { resource } }, v);
+  const manual = { throughput: 800 }, scale = { autoscaleSettings: { maxThroughput: 4000 } };
+  assert.equal((await update(database + '/containers/missing', manual)).status, 404);
+  const sharing = shared + '/containers/items';
+  assert.equal((await putContainer(sharing, 'items')).status, 200);
+  for (const path of [database, sharing]) {
+    assert.equal((await call('GET', path + '/throughputSettings/default', undefined, v)).status, 404);
+    assert.equal((await update(path, manual)).status, 400);
+    assert.deepEqual((await call('GET', path, undefined, v)).body.properties.options, {});
+  }
+  const dedicated = database + '/containers/orders';
+  assert.equal((await putContainer(dedicated, 'orders', { autoscaleSettings: { maxThroughput: 2000 } })).status, 200);
+  for (const [path, value, changeMode] of [[shared, manual, scale], [container, manual, scale], [dedicated, scale, manual]]) {
+    const result = await update(path, value);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.properties.resource.throughput, value.throughput ?? value.autoscaleSettings.maxThroughput);
+    assert.deepEqual(result.body.properties.resource.autoscaleSettings, value.autoscaleSettings);
+    assert.equal((await update(path, changeMode)).status, 400);
+    assert.deepEqual((await call('GET', path + '/throughputSettings/default', undefined, v)).body, result.body);
+  }
+  const policy = { throughputPolicy: { isEnabled: true, incrementPercent: 10 } }, growing = database + '/containers/growing';
+  assert.equal((await putContainer(growing, 'growing', { autoscaleSettings: { maxThroughput: 2000, autoUpgradePolicy: policy } })).status, 200);
+  assert.equal((await update(growing, { autoscaleSettings: { maxThroughput: 4000, autoUpgradePolicy: null } })).status, 200);
+  assert.deepEqual((await call('GET', growing, undefined, v)).body.properties.options.autoscaleSettings, { maxThroughput: 4000, autoUpgradePolicy: policy });
+  const empty = account + '/sqlDatabases/empty', items0 = empty + '/containers/items', fixed = empty + '/containers/fixed';
+  assert.equal((await call('PUT', empty, { properties: { resource: { id: 'empty' }, options: { autoscaleSettings: {} } } }, v)).status, 200);
+  assert.equal((await putContainer(items0, 'items')).status, 200);
+  assert.equal((await update(items0, manual)).status, 200);
+  assert.equal((await update(items0, { ...manual, autoscaleSettings: {} })).status, 400);
+  assert.equal((await putContainer(fixed, 'fixed', { throughput: 400, autoscaleSettings: { autoUpgradePolicy: policy } })).status, 200);
+  assert.equal((await update(fixed, scale)).status, 400);
+  assert.equal((await update(fixed, { throughput: 500 })).status, 200);
+  assert.deepEqual((await call('GET', fixed, undefined, v)).body.properties.options, { throughput: 500, autoscaleSettings: { autoUpgradePolicy: policy } });
+  assert.equal((await call('GET', fixed + '/throughputSettings/default', undefined, v)).body.properties.resource.throughput, 500);
+  for (const body of [null, {}, { properties: null }, { properties: { resource: null } }]) {
+    const refused = await call('PUT', fixed + '/throughputSettings/default', body, v);
+    assert.equal(refused.status, 400);
+  }
+  assert.equal((await call('GET', fixed + '/throughputSettings/default', undefined, v)).body.properties.resource.throughput, 500);
+  const serverless = account + '-less', items = serverless + '/sqlDatabases/appdb/containers/items';
+  const made = await call('PUT', serverless, { location: 'eastus', kind: 'GlobalDocumentDB', properties: { databaseAccountOfferType: 'Standard', locations: [{ locationName: 'eastus', failoverPriority: 0 }], capabilities: [{ name: 'EnableServerless' }] } }, v);
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  await call('PUT', serverless + '/sqlDatabases/appdb', { properties: { resource: { id: 'appdb' }, options: {} } }, v);
+  assert.equal((await putContainer(items, 'items')).status, 200);
+  assert.equal((await call('GET', items + '/throughputSettings/default', undefined, v)).status, 404);
+  assert.equal((await update(items, manual)).status, 400);
 
   for (const id of [container, database, shared, account]) {
     const removed = await call('DELETE', id, undefined, v);

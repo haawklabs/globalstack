@@ -76,6 +76,10 @@ function retainedSubnetProperties({ networkSecurityGroup, routeTable, serviceEnd
   return retained;
 }
 
+function withoutProvisioningState({ provisioningState, ...properties } = {}) {
+  return properties;
+}
+
 function subnetInput(properties) {
   if (!properties?.addressPrefix || properties.addressPrefixes === undefined) return properties;
   const { addressPrefixes, ...single } = properties;
@@ -939,9 +943,10 @@ export class ResourceStore {
           && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
       identity: materializeIdentity(identity, id),
       properties: {
-        ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules' ? {}
+        ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config'].includes(type) ? {}
           : type === 'Microsoft.Network/virtualNetworks/subnets' ? retainedSubnetProperties(existing?.properties) : existing?.properties ?? {}),
-        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties) : body.properties),
+        ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties)
+          : type === 'Microsoft.Web/sites/slots/config' ? withoutProvisioningState(body.properties) : body.properties),
         // Azure reports client affinity details only for a client-affine subscription.
         ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions' && (body.properties?.isClientAffine ?? existing?.properties?.isClientAffine) !== true
           ? { clientAffineProperties: undefined }
@@ -1602,7 +1607,8 @@ export class ResourceStore {
               vaultName: keyVaultChildVaultName(name),
             }
           : {}),
-        provisioningState: lifecycleSequence ? lifecycleSequence[0] : 'Succeeded',
+        // A settings document of a slot holds only what was written: clients read every key of a dictionary as an entry.
+        ...(type === 'Microsoft.Web/sites/slots/config' ? {} : { provisioningState: lifecycleSequence ? lifecycleSequence[0] : 'Succeeded' }),
         ...(type === 'Microsoft.ServiceBus/namespaces'
           ? { status: lifecycleSequence ? lifecycleSequence[0] : 'Succeeded' }
           : {}),

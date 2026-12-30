@@ -568,6 +568,17 @@ async function runControlPlaneMatrix() {
       return { status: result.status };
     });
 
+    await record('sql database and container throughput updates persist', async () => {
+      const database = `databaseAccounts/${accountName}/sqlDatabases/${databaseName}`;
+      for (const parent of [database, `${database}/containers/${containerName}`]) {
+        const path = providerPath(resourceGroup, 'Microsoft.DocumentDB', `${parent}/throughputSettings/default`, '2024-05-15');
+        const result = await httpJson(armPort, 'PUT', path, { properties: { resource: { throughput: 800 } } });
+        assert.equal(result.status, 200);
+        assert.equal((await httpJson(armPort, 'GET', path)).body.properties.resource.throughput, 800);
+      }
+      return { throughput: 800 };
+    });
+
     await record('sql container get succeeds', async () => {
       const result = await httpJson(armPort, 'GET', containerPath(resourceGroup, accountName, databaseName, containerName));
       assert.equal(result.status, 200);
