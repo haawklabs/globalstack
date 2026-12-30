@@ -43,7 +43,9 @@ export function createWorkloadClaimsVerifier({ trusts = [], audiences }) {
           || ![payload.exp, payload.nbf, payload.iat].every(Number.isSafeInteger)
           || payload.iat > Math.floor(Date.now() / 1000) || payload.exp <= payload.iat || payload.exp <= payload.nbf) continue;
         principal = Object.freeze({ principal: lower(payload.oid), tenant: lower(payload.tid),
-          client: payload.azp ?? payload.appid, delegated: payload.scp !== undefined,
+          client: payload.azp ?? payload.appid, delegated: payload.scp !== undefined, signedInUser: typeof payload.scp === 'string' && payload.idtyp !== 'app',
+          displayName: typeof payload.name === 'string' ? payload.name : null,
+          userPrincipalName: [payload.preferred_username, payload.upn].find(value => typeof value === 'string') ?? null,
           applicationType: payload.idtyp, configurationIssuer: trust.configurationIssuer });
         break;
       } catch { /* Invalid or untrusted tokens never reach role evaluation. */ }

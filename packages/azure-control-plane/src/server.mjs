@@ -29,6 +29,7 @@ import { recordStepBodies, secretDeclarations } from './deployment-evidence.mjs'
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
+import { single as graphEntity } from '../../azure-data-plane/src/entra-graph.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
@@ -132,6 +133,7 @@ import {
   metricQueryExtensionRoute,
   webAppConfigRoute,
   withInlineTemplate, physicalRegions, regionCatalog,
+  deployerKey,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
@@ -1737,6 +1739,7 @@ export function createArmRequestHandler({
     }
     let expanded, vaultRead = false;
     const expansion = {
+      inheritedParameters: { [deployerKey]: caller?.deployer },
       deferOutputFailures: Boolean(resourceGroupName),
       template,
       parameters: body.properties?.parameters ?? {},
@@ -2276,6 +2279,19 @@ export function createArmRequestHandler({
         return sendJson(res, 200, tokenResponse());
       }
 
+      if (method === 'GET' && pathname === '/v1.0/me') {
+        const caller = req.armCaller;
+        if (!caller?.signedInUser) return sendError(res, 400, 'BadRequest', '/me request is only valid with delegated authentication flow.');
+        try {
+          return sendJson(res, 200, graphEntity(url, 'users/$entity', {
+            id: caller.principal, displayName: caller.displayName, userPrincipalName: caller.userPrincipalName,
+          }));
+        } catch (error) {
+          if (error.status !== 400) throw error;
+          return sendError(res, error.status, error.code, error.message);
+        }
+      }
+
       if (method === 'GET' && pathname.startsWith('/v1.0/servicePrincipals')) {
         const { objectId: id, clientId: appId } = localIdentity;
         const principal = { id, appId, displayName: 'GlobalStack local identity', servicePrincipalNames: [appId] };
@@ -2501,7 +2517,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -2537,7 +2553,7 @@ export function createArmRequestHandler({
         if (!['2022-09-01', '2025-04-01'].includes(version)) return sendError(res, 501, 'GlobalStackWhatIfNotImplemented', 'Unsupported preview API version.');
         if (armAuthorizer && !req.armCaller?.owner) return sendError(res, 403, 'AuthorizationFailed', 'Local preview requires owner access.');
         if (method === 'POST' && rawSegments.length === 9) {
-          const result = previews.start(resourceGroupDeploymentRoute, await readBody(req), req.armCaller?.principal);
+          const result = previews.start({ ...resourceGroupDeploymentRoute, deployer: req.armCaller?.deployer }, await readBody(req), req.armCaller?.principal);
           if (!result.id) return sendJson(res, result.status, result.body);
           const location = `${facadeOrigin(req)}${pathname}/${result.id}?api-version=${encodeURIComponent(version)}`;
           res.writeHead(202, { location, 'retry-after': '0' });
@@ -2556,7 +2572,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ evaluationMode, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
+        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); } });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
