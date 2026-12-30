@@ -94,8 +94,8 @@ const apiVersion = '2023-09-01';
 const version = '?api-version=' + apiVersion;
 const location = 'eastus';
 
-async function poolFixture(store) {
-  const send = createReplayTransport({ store });
+async function poolFixture(store, onResourceDelete) {
+  const send = createReplayTransport({ store, onResourceDelete });
   await send('PUT', '/subscriptions/' + subscriptionId + '/resourceGroups/variation?api-version=2022-09-01', { location });
   return send;
 }
@@ -218,4 +218,42 @@ test('templates update a pool and protect it while a rule references it', async 
   assert.deepEqual((await send('GET', pool + version)).body, web);
   await deploy([parent]);
   assert.equal((await send('GET', pool + version)).status, 404);
+});
+
+test('UDP rules accept an omitted probe and reject a missing reference', async () => {
+  let deleted;
+  const send = await poolFixture(undefined, event => { deleted = event.resourceType; });
+  const path = lb + '/loadBalancingRules/syslog' + version;
+  const properties = { protocol: 'Udp', frontendPort: 514, backendPort: 514,
+    frontendIPConfiguration: { id: lb + '/frontendIPConfigurations/f' }, backendAddressPool: { id: pools + '/b' } };
+  const put = (loadBalancingRules, probes = []) => send('PUT', lb + version, { location, properties: { loadBalancingRules, probes,
+    frontendIPConfigurations: [{ name: 'f', properties: { subnet: { id: base + 'Microsoft.Network/virtualNetworks/net/subnets/app' } } }],
+    backendAddressPools: [{ name: 'b' }] } });
+  const probe = name => ({ name, properties: { protocol: 'Tcp', port: 514 } });
+  const probed = { name: 'syslog', properties: { ...properties, probe: { id: lb + '/probes/health' } } };
+  assert.equal((await put([probed], [probe('health')])).status, 201);
+  assert.equal((await put([], [probe('health')])).status, 200);
+  const created = await send('PUT', path, { properties });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.properties.provisioningState, 'Updating');
+  const saved = (await send('GET', lb + version)).body.properties.loadBalancingRules;
+  assert.equal(saved[0].properties.frontendPort, 514);
+  assert.equal(saved[0].properties.provisioningState, 'Succeeded');
+  const malformed = { properties: { ...properties, backendAddressPools: {} } };
+  assert.equal((await send('PUT', path, malformed)).body.error.code, 'InvalidRequestFormat');
+  const bad = { name: 'syslog', properties: { ...properties, probe: { id: lb + '/probes/missing' } } };
+  assert.equal((await send('PUT', path, bad)).status, 400);
+  assert.equal((await put([bad])).status, 400);
+  assert.deepEqual((await send('GET', path)).body, saved[0]);
+  assert.equal((await put([{ name: 'syslog', properties }])).status, 200);
+  assert.equal((await send('DELETE', path)).status, 202);
+  assert.equal(deleted, 'Microsoft.Network/loadBalancers/loadBalancingRules');
+  assert.deepEqual((await send('GET', lb + version)).body.properties.loadBalancingRules, []);
+  for (const names of [['syslog', 'Syslog'], [' ', ' ']]) {
+    assert.equal((await put(names.map(name => ({ name, properties })))).body.error.code, 'InvalidRequestFormat');
+  }
+  const { backendAddressPool, ...listed } = { ...properties, backendAddressPools: [{ id: pools + '/b' }] };
+  assert.equal((await send('PUT', path, { properties: { ...listed, backendAddressPools: [] } })).status, 400);
+  assert.equal((await send('PUT', path, { properties: listed })).status, 201);
+  assert.equal((await put([{ name: 'syslog', properties: listed }])).status, 200);
 });

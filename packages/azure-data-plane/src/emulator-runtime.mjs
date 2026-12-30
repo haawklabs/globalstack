@@ -1158,11 +1158,11 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
-    if (resourceType === 'Microsoft.Network/loadBalancers') {
+    if (resourceType === 'Microsoft.Network/loadBalancers' || resourceType === 'Microsoft.Network/loadBalancers/loadBalancingRules') {
       reconcileLoadBalancer({
         subscriptionId: providerRoute.subscriptionId,
         resourceGroupName: providerRoute.resourceGroupName,
-        loadBalancerName: leafResourceName(resource.name),
+        loadBalancerName: resourceType === 'Microsoft.Network/loadBalancers' ? leafResourceName(resource.name) : providerRoute.typePath.split('/')[1],
       });
       return;
     }
@@ -1570,6 +1570,11 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         const publicIpState = publicIpDetails(publicIp);
         if (publicIpState.hostName) edgeRouter.unregisterEndpoint(publicIpState.hostName);
       }
+      return;
+    }
+
+    if (resourceType === 'Microsoft.Network/loadBalancers/loadBalancingRules') {
+      reconcileLoadBalancer({ ...providerRoute, loadBalancerName: providerRoute.typePath.split('/')[1] });
       return;
     }
 

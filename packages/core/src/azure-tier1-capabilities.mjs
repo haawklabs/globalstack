@@ -1766,7 +1766,7 @@ export function capabilityById(id) {
 
 // Child types kept as plain records under a registered parent. Anything else under a parent is an explicit gap.
 const storedChildResourceTypeNames = [
-  'Microsoft.Network/loadBalancers/backendAddressPools',
+  'Microsoft.Network/loadBalancers/backendAddressPools', 'Microsoft.Network/loadBalancers/loadBalancingRules',
   'Microsoft.ApiManagement/service/apis/diagnostics', 'Microsoft.ApiManagement/service/backends', 'Microsoft.ApiManagement/service/loggers',
   'Microsoft.ApiManagement/service/apis/operations/policies', 'Microsoft.ApiManagement/service/caches', 'Microsoft.ApiManagement/service/diagnostics',
   'Microsoft.ApiManagement/service/products/policies', 'Microsoft.Cache/redisEnterprise/databases',

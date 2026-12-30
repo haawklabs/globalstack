@@ -362,7 +362,7 @@ test('subnet updates replace the previous prefix representation on an IPv4 netwo
   assert.ok((await write({ addressPrefixes })).status < 300);
   assert.equal((await read()).addressPrefix, undefined);
   assert.deepEqual((await read()).addressPrefixes, addressPrefixes);
-  assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/64' })), 'NetcfgSubnetRangeOutsideVnet');
+  assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/64' })), 'GlobalStackNetworkShapeNotCaptured');
   assert.equal(errorCode(await write({ addressPrefix: 'fd00:1234::/129' })), 'InvalidAddressPrefixFormat');
   assert.deepEqual((await read()).addressPrefixes, addressPrefixes);
   assert.ok((await write({ addressPrefix })).status < 300);
@@ -489,4 +489,35 @@ test('a rule can use a group opposite a prefix in either direction', async () =>
     assert.equal((await call('PUT', path, { properties: { ...properties, destinationPortRange: '80', [side + 'AddressPrefix']: '*' } })).status, 501);
     assert.deepEqual((await call('GET', path)).body, saved);
   }
+});
+
+test('dual stack subnets validate each family and preserve prefix text', async t => {
+  const { call } = await fixture(t);
+  const path = network + '/virtualNetworks/dual';
+  const put = (addressPrefixes, subnets = []) => call('PUT', path, { location: 'eastus',
+    properties: { addressSpace: { addressPrefixes }, subnets } }, '2023-09-01');
+  const spaces = ['10.20.0.0/16', 'fd12:3456:789a::/48'];
+  const prefixes = ['10.20.1.0/24', 'fd12:3456:789a:1::/64'];
+  assert.equal((await put(spaces.slice(1))).status, 501);
+  assert.equal((await put([spaces[0]])).status, 201);
+  assert.deepEqual((await put(spaces)).body.properties.addressSpace.addressPrefixes, spaces);
+  const child = path + '/subnets/app';
+  const write = addressPrefixes => call('PUT', child, { properties: { addressPrefixes } }, '2023-09-01');
+  assert.equal((await write(prefixes)).status, 201);
+  const mixed = { addressPrefix: prefixes[1], addressPrefixes: [prefixes[0]] };
+  assert.equal((await call('PUT', child, { properties: mixed }, '2023-09-01')).status, 501);
+  assert.equal((await put(spaces, [{ name: 'app', properties: mixed }])).status, 501);
+  for (const bad of ['fd12:3456:789a::/63', 'fd12:3456:789a::1/64', 'fd12:3456:789b::/64']) {
+    assert.equal((await write([prefixes[0], bad])).status, 400);
+  }
+  assert.deepEqual((await call('GET', child)).body.properties.addressPrefixes, prefixes);
+  const app = { name: 'app', properties: { addressPrefixes: [prefixes[1], prefixes[0]] } };
+  assert.ok((await put(spaces, [app])).status < 300);
+  const other = { name: 'other', properties: { addressPrefixes: ['10.20.2.0/24', 'FD12:3456:789A:0001::/64'] } };
+  assert.equal(errorCode(await put(spaces, [app, other])), 'NetcfgSubnetRangesOverlap');
+  assert.deepEqual((await call('GET', child)).body.properties.addressPrefixes, app.properties.addressPrefixes);
+  const nic = await call('PUT', network + '/networkInterfaces/dual', { location: 'eastus', properties: {
+    ipConfigurations: [{ name: 'ip', properties: { subnet: { id: child } } }],
+  } }, '2023-09-01');
+  assert.equal(nic.body.properties.ipConfigurations[0].properties.privateIPAddress, '10.20.1.4');
 });
