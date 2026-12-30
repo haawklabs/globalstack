@@ -534,6 +534,7 @@ export function createArmRequestHandler({
   const immutabilityPolicy = 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies';
   const policyMismatch = (policy, match) => match !== undefined && (!policy || (match.trim() !== '*' && !match.split(',').some(tag => tag.trim() === policy.etag)));
   const patchableAccounts = {
+    'Microsoft.Storage/storageAccounts/fileServices/shares': { label: 'file share', fields: '*', keys: ['properties'] },
     'Microsoft.ContainerService/managedClusters': { label: 'managed cluster', keys: ['tags'], fields: [] },
     'Microsoft.Sql/servers/databases': { label: 'SQL database', fields: '*', keys: ['tags', 'properties', 'sku'] },
     'Microsoft.AppConfiguration/configurationStores': { label: 'configuration store', fields: '*', keys: ['tags', 'properties', 'sku', 'identity'] },
@@ -626,8 +627,10 @@ export function createArmRequestHandler({
     const keys = entry.keys ?? (fields ? ['tags', 'properties']
       : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])]);
     const cluster = resourceType === 'Microsoft.ContainerService/managedClusters';
+    const sqlDatabase = resourceType === 'Microsoft.Sql/servers/databases';
     if (!plain(body) || !Object.keys(body).every(key => keys.includes(key)) || (cluster && !Object.hasOwn(body, 'tags'))) {
       if (cluster) return gap('Managed cluster PATCH supports only tags.');
+      if (label === 'file share') return gap('Local file share PATCH supports only properties.');
       return gap(fields && !entry.keys ? `Local ${label} PATCH supports only tags and properties.`
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
@@ -677,7 +680,7 @@ export function createArmRequestHandler({
     const result = putProviderResource({ providerRoute, apiVersion, policyBase: existing, body: {
       location: existing.location, tags: body.tags ?? existing.tags, kind: existing.kind, properties,
       sku: resourceType === 'Microsoft.KeyVault/vaults' ? properties.sku
-        : entry.keys && sku ? { ...(sku.name === undefined || sku.name === existing.sku?.name ? existing.sku : {}), ...sku }
+        : entry.keys && sku ? { ...(sku.name === undefined || sku.name === existing.sku?.name || sqlDatabase && sku.name === existing.properties.currentServiceObjectiveName ? existing.sku : {}), ...sku }
         : namespace && body.sku ? { ...existing.sku, ...body.sku }
         : storage ? withTier(body.sku ? { ...existing.sku, ...body.sku } : existing.sku)
         : skus && body.sku && body.sku.name !== existing.sku?.name ? body.sku : existing.sku,
@@ -1180,7 +1183,7 @@ export function createArmRequestHandler({
       const existing = store.getResource(providerRoute);
       if (body.properties?.elasticPoolId === '') body = { ...body, properties: { ...body.properties, elasticPoolId: null } };
       const { elasticPoolId: id = existing?.properties.elasticPoolId } = body.properties ?? {};
-      if (id != null || body.sku?.name === 'ElasticPool') {
+      if (id != null || (body.sku ?? existing?.sku)?.name === 'ElasticPool') {
         const pool = typeof id === 'string' && store.resources.get(id.toLowerCase());
         if (pool?.type !== 'Microsoft.Sql/servers/elasticPools' || !pool.id.toLowerCase().startsWith(requiredParent.id.toLowerCase() + '/')) {
           return envelopedError(400, 'InvalidElasticPoolId', 'Specify an existing elastic pool on this server.');

@@ -139,6 +139,7 @@ Earlier checks with Terraform 1.17.1 and azurerm 4.81.0 used default provider se
 
 Those checks also covered Key Vault access policies and RBAC, a built-in role name for role assignment, a private endpoint with a DNS zone group and app settings on Linux web and function apps.
 
+- SQL database reads return the service objective in `requestedServiceObjectiveName` and `currentServiceObjectiveName`. For example, `S0` returns a Standard SKU with capacity 10.
 - Network records do not route or filter traffic. Event Hubs responses follow the REST reference and have not been checked against captures.
 - Sites answer at `<app>.azurewebsites.net` on the Functions and App Service port. The provider does not publish code. Function Apps stay empty until you publish functions. The emulator stores and returns log, auth, backup and storage mount settings without applying them at runtime.
 - On EnableTable accounts, `azurerm_cosmosdb_table` and its throughput are management records only. There is no Cosmos DB Table data plane and table writes leave NoSQL databases unchanged.

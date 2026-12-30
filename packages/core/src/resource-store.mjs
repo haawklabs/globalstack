@@ -368,15 +368,38 @@ function keyVaultUri(name) {
   return `https://${name}.vault.azure.net/`;
 }
 
-// Azure SQL Database serverless SKUs, for example GP_S_Gen5_2.
+const sqlDtu = {
+  Basic: { Basic: 5 },
+  Standard: { S0: 10, S1: 20, S2: 50, S3: 100, S4: 200, S6: 400, S7: 800, S9: 1600, S12: 3000 },
+  Premium: { P1: 125, P2: 250, P4: 500, P6: 1000, P11: 1750, P15: 4000 },
+};
+
+// Azure answers the tier name and capacity of a sku and keeps the service objective, for example S0 or GP_Gen5_2, beside it.
+function sqlDatabaseSku(sku) {
+  const { name, capacity } = sku;
+  if (typeof name !== 'string') return { objective: name ?? 'GP_S_Gen5_2', sku };
+  for (const [tier, objectives] of Object.entries(sqlDtu)) {
+    if (Object.hasOwn(objectives, name)) return { objective: name, sku: { ...sku, name: tier, tier, capacity: objectives[name] } };
+    const objective = name === tier && Object.keys(objectives).find(key => objectives[key] === capacity);
+    if (objective) return { objective, sku: { ...sku, tier } };
+  }
+  const [, base, prefix, size] = /^((GP_S|GP|BC|HS)_Gen5)(?:_([1-9][0-9]*))?$/.exec(name) ?? [];
+  const vCores = size ? Number(size) : capacity;
+  if (base && Number.isInteger(vCores) && vCores > 0 && vCores < 1000) {
+    const tier = { BC: 'BusinessCritical', HS: 'Hyperscale' }[prefix] ?? 'GeneralPurpose';
+    return { objective: `${base}_${vCores}`, sku: { ...sku, name: base, tier, family: 'Gen5', capacity: vCores } };
+  }
+  return { objective: name, sku };
+}
+
 function sqlDatabaseProperties(body, existing, { at, random }) {
-  const sku = body.sku ?? existing?.sku ?? {};
+  const { sku, objective } = sqlDatabaseSku(body.sku ?? existing?.sku ?? {});
   const serverless = /^GP_S_/i.test(sku.name ?? '');
   return {
     status: 'Online',
     collation: body.properties?.collation ?? existing?.properties?.collation ?? 'SQL_Latin1_General_CP1_CI_AS',
-    currentServiceObjectiveName: sku.name ?? 'GP_S_Gen5_2',
-    requestedServiceObjectiveName: sku.name ?? 'GP_S_Gen5_2',
+    currentServiceObjectiveName: objective,
+    requestedServiceObjectiveName: objective,
     currentSku: sku,
     databaseId: existing?.properties?.databaseId ?? random.uuid(),
     creationDate: existing?.properties?.creationDate ?? at,
@@ -1624,6 +1647,7 @@ export class ResourceStore {
             : {}),
       },
     };
+    if (type === 'Microsoft.Sql/servers/databases' && (body.sku || existing?.sku)) resource.sku = resource.properties.currentSku;
     if (type === 'Microsoft.ContainerRegistry/registries') {
       if (body.sku?.name === 'Premium') {
         resource.properties.networkRuleSet = { defaultAction: 'Allow', ipRules: [], ...resource.properties.networkRuleSet };

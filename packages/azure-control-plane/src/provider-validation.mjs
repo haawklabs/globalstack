@@ -2795,7 +2795,7 @@ function validateEventHubPayload(resourceType, body) {
   return null;
 }
 
-function validateAzureFilesPayload(resourceType, body, isDeferred) {
+function validateAzureFilesPayload(resourceType, body, isDeferred, route, store) {
   const account = resourceType === 'Microsoft.Storage/storageAccounts';
   if (!account && resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares') return null;
   if (account) {
@@ -2814,6 +2814,10 @@ function validateAzureFilesPayload(resourceType, body, isDeferred) {
   const accessTier = body.properties?.accessTier;
   if (accessTier && !['TransactionOptimized', 'Hot', 'Cool', 'Premium'].includes(accessTier)) {
     return envelopedError(400, 'InvalidHeaderValue', 'The specified access tier is not valid for Azure Files.');
+  }
+  const existing = route && store?.resources.get(resourcePath(route).toLowerCase());
+  if (existing && enabledProtocols != null && enabledProtocols !== existing.properties.enabledProtocols) {
+    return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
   }
   return null;
 }
@@ -3229,7 +3233,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const eventHubPayloadValidation = validateEventHubPayload(resourceType, body);
   if (eventHubPayloadValidation) return eventHubPayloadValidation;
 
-  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body, isDeferred);
+  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body, isDeferred, providerRoute, store);
   if (azureFilesPayloadValidation) return azureFilesPayloadValidation;
 
   const activityLogAuditPayloadValidation = validateActivityLogAuditPayload(resourceType, body);
