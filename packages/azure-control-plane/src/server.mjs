@@ -773,6 +773,10 @@ export function createArmRequestHandler({
     }
     const blocked = lockedOperation(store, 'PUT', scope + '/providers/' + providerRoute.providerNamespace + '/' + providerRoute.typePath);
     if (blocked) return blocked;
+    const virtualNetwork = resourceType === 'Microsoft.Network/virtualNetworks';
+    if (virtualNetwork && (!body || typeof body !== 'object' || Array.isArray(body))) {
+      return envelopedError(400, 'InvalidRequestFormat', 'A virtual network requires an object body.');
+    }
     const vaultObject = resourceType === 'Microsoft.KeyVault/vaults/keys' || resourceType === 'Microsoft.KeyVault/vaults/secrets';
     if (vaultObject && (!body || typeof body !== 'object' || Array.isArray(body))) {
       return envelopedError(400, 'BadRequest', 'A Key Vault key or secret requires an object body.');
@@ -902,6 +906,33 @@ export function createArmRequestHandler({
       const accountKey = resourceType === 'Microsoft.App/managedEnvironments/storages' && body.properties?.azureFile?.accountKey;
       body = policy.bodyFromView(body, gate.view);
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
+    }
+    if (virtualNetwork && !policyBase) {
+      // Resolve PUT omissions before range and in-use checks so both see the same replacement as the store.
+      const { subnets = body.subnets } = body.properties ?? {};
+      const listed = { ...azureResourceType('Microsoft.Network', 'virtualNetworks'), ...providerCatalog?.['microsoft.network/virtualnetworks'] };
+      if (subnets == null && !(typeof apiVersion === 'string' && acceptsApiVersion(listed, apiVersion))) {
+        return envelopedError(400, 'InvalidApiVersionParameter', 'The API version is not supported for virtual networks.');
+      }
+      const removes = subnets === null || subnets === undefined && typeof apiVersion === 'string' && apiVersion <= '2023-09-01';
+      const prefix = `${resourceId.toLowerCase()}/subnets/`;
+      // Most writes have no stored subnet, and an empty list would search the store for them.
+      if (removes && store.resources.has(resourceId.toLowerCase()) && store.resources.ofType('Microsoft.Network/virtualNetworks/subnets')
+        .some(item => item.id.toLowerCase().startsWith(prefix))) {
+        // A malformed body must not delete subnets.
+        const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+        const valid = (keys, check) => keys.every(key => body.properties?.[key] == null || check(body.properties[key]));
+        if (body.location != null && typeof body.location !== 'string'
+          || body.tags != null && !plain(body.tags) || body.extendedLocation != null && !plain(body.extendedLocation)
+          || !valid(['addressSpace', 'dhcpOptions', 'ddosProtectionPlan', 'bgpCommunities', 'encryption'], plain)
+          || !valid(['virtualNetworkPeerings', 'ipAllocations'], Array.isArray)
+          || !valid(['enableDdosProtection', 'enableVmProtection'], value => typeof value === 'boolean')
+          || !valid(['privateEndpointVNetPolicies'], value => typeof value === 'string')
+          || !valid(['flowTimeoutInMinutes'], Number.isInteger)) {
+          return envelopedError(400, 'InvalidRequestContent', 'The virtual network has a field of the wrong type.');
+        }
+        body = { ...body, properties: { ...body.properties, subnets: [] } };
+      }
     }
     // Policy has seen the request as sent, and may have named a plan.
     // Azure creates a consumption plan for a Function App that names none (captured: `<Region>LinuxDynamicPlan`, Y1, kind functionapp).
