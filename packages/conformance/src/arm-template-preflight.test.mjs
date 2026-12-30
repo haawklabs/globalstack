@@ -444,3 +444,28 @@ for (const mode of ['PUT', 'deployment']) test(`vault contents survive a repeate
   assert.notEqual(fresh, vault);
   assert.deepEqual([fresh.secrets.size, fresh.deletedSecrets.size, fresh.keys.size], [0, 0, 0]);
 });
+
+test('vault child PUTs leave certificate-owned keys and secrets in place', async t => {
+  const { request, runtime, store } = await fixture(t);
+  const path = `${group}/providers/Microsoft.KeyVault/vaults/owned-vault`;
+  const api = '?api-version=2023-07-01';
+  const properties = { tenantId: subscription, sku: { family: 'A', name: 'standard' }, accessPolicies: [] };
+  assert.equal((await request('PUT', path + api, { location: 'westus2', properties })).status, 200);
+  const vault = runtime.keyVaultRouter.vaults.get('owned-vault');
+  runtime.keyVaultRouter.createKey({ vaultName: 'owned-vault', keyName: 'linked', emitHook: false });
+  runtime.keyVaultRouter.setSecret({ vaultName: 'owned-vault', secretName: 'linked', value: crypto.randomUUID(), emitHook: false });
+  vault.certificates.set('linked', {});
+  vault.deletedCertificates.set('reserved', {});
+  for (const [kind, properties] of [['keys', { kty: 'RSA' }], ['secrets', { value: crypto.randomUUID() }]]) {
+    for (const body of [null, false]) {
+      assert.equal((await request('PUT', `${path}/${kind}/Linked${api}`, body)).status, 400);
+    }
+    for (const name of ['Linked', 'Reserved']) {
+      const id = `${path}/${kind}/${name}`;
+      const before = structuredClone(vault[kind]);
+      assert.equal((await request('PUT', id + api, { properties })).status, 409);
+      assert.equal(store.resources.has(id.toLowerCase()), false);
+      assert.deepEqual(vault[kind], before);
+    }
+  }
+});

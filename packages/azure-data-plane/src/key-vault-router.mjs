@@ -413,8 +413,9 @@ export class KeyVaultRouter {
           error: (status, code, message) => sendError(res, status, code, message),
         });
       }
-      const managed = name && (vault.certificates.has(name.toLowerCase()) || vault.deletedCertificates.has(name.toLowerCase()));
-      if (managed && ((collection === 'secrets' && method !== 'GET') ||
+      const managed = () => name && (vault.certificates.has(name.toLowerCase()) || vault.deletedCertificates.has(name.toLowerCase()));
+      const changed = () => this.vaults.get(vaultName.toLowerCase()) !== vault || managed();
+      if (managed() && ((collection === 'secrets' && method !== 'GET') ||
           (collection === 'keys' && (method === 'DELETE' || action === 'create')))) {
         return sendError(res, 409, 'Conflict', 'Manage the linked key or secret through its certificate.');
       }
@@ -451,6 +452,9 @@ export class KeyVaultRouter {
         }
 
         if (method === 'POST' && action === 'recover') {
+          if (vault.secrets.has(name.toLowerCase()) || managed()) {
+            return sendError(res, 409, 'Conflict', 'The secret name is already in use.');
+          }
           vault.deletedSecrets.delete(name.toLowerCase());
           vault.secrets.set(name.toLowerCase(), deleted.secret);
           if (this.onSecretSet) {
@@ -530,10 +534,8 @@ export class KeyVaultRouter {
           if (this.workloadAuthorization) {
             const currentAuth = await this.workloadAuthorization({ req, url, vault });
             if (currentAuth) return sendError(res, currentAuth.status, currentAuth.code, currentAuth.message);
-            if (this.vaults.get(vaultName.toLowerCase()) !== vault) {
-              return sendError(res, 409, 'Conflict', 'The vault changed while the request body was being read.');
-            }
           }
+          if (changed()) return sendError(res, 409, 'Conflict', 'The vault or secret changed during the request.');
           if (vault.deletedSecrets.has(name.toLowerCase())) {
             return sendError(res, 409, 'Conflict', 'Recover or purge the deleted secret before reusing its name.');
           }
@@ -573,7 +575,7 @@ export class KeyVaultRouter {
             if (denied) return sendError(res, denied.status, denied.code, denied.message);
           }
           const key = name.toLowerCase();
-          if (this.vaults.get(vaultName.toLowerCase()) !== vault || vault.certificates.has(key) || vault.deletedCertificates.has(key)) {
+          if (changed()) {
             return sendError(res, 409, 'Conflict', 'The vault or secret changed during the request.');
           }
           const current = vault.secrets.get(key);
@@ -689,6 +691,7 @@ export class KeyVaultRouter {
           if (body.key_size !== undefined && !rsaKeySizes.includes(body.key_size)) {
             return sendError(res, 400, 'BadParameter', 'RSA key_size must be 2048, 3072 or 4096 when provided.');
           }
+          if (changed()) return sendError(res, 409, 'Conflict', 'The vault or key changed during the request.');
           this.createKey({
             vaultName: vault.vaultName,
             keyName: name,
@@ -706,7 +709,7 @@ export class KeyVaultRouter {
           });
         }
 
-        const versioned = method === 'GET' && action && managed;
+        const versioned = method === 'GET' && action && managed();
         const key = versioned ? vault.certificates.get(name.toLowerCase())?.versions.get(action)?.key : vault.keys.get(name.toLowerCase());
         if (!key) return sendError(res, 404, 'KeyNotFound', `A key with name '${name}' was not found.`);
 
