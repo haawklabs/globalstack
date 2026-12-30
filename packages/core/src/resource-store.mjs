@@ -6,7 +6,7 @@ import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId } from './resource-type-names.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
 import { RecordMeter, checkTags } from './stored-records.mjs';
-import { linkedProperties, withoutLinkedProperties } from './linked-properties.mjs';
+import { linkedProperties, registryHost, withoutLinkedProperties } from './linked-properties.mjs';
 import { withoutTrailing } from './trim-run.mjs';
 
 function deepClone(value) {
@@ -362,10 +362,6 @@ function iotHubHostName(name) {
 
 function keyVaultUri(name) {
   return `https://${name}.vault.azure.net/`;
-}
-
-function containerRegistryLoginServer(name) {
-  return `${name}.azurecr.io`;
 }
 
 // Azure SQL Database serverless SKUs, for example GP_S_Gen5_2.
@@ -1124,7 +1120,7 @@ export class ResourceStore {
         } : {}),
         ...(type === 'Microsoft.ContainerRegistry/registries'
           ? {
-              loginServer: existing?.properties?.loginServer ?? containerRegistryLoginServer(name),
+              loginServer: existing?.properties?.loginServer ?? registryHost(name),
               creationDate: existing?.properties?.creationDate ?? this.nowIso(),
               adminUserEnabled: body.properties?.adminUserEnabled ?? existing?.properties?.adminUserEnabled ?? false,
               publicNetworkAccess: body.properties?.publicNetworkAccess ?? existing?.properties?.publicNetworkAccess ?? 'Enabled',

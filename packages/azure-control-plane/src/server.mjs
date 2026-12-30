@@ -558,6 +558,9 @@ export function createArmRequestHandler({
     } },
     'Microsoft.ContainerRegistry/registries/scopeMaps': { label: 'scope map', keys: ['properties'], fields: ['description', 'actions'] },
     'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
+      anonymousPullEnabled: value => typeof value === 'boolean',
+      dataEndpointEnabled: value => typeof value === 'boolean',
+      dataEndpointHostNames: () => true,
       networkRuleSet: () => true, // Validate with the resulting SKU on the shared write path.
       adminUserEnabled: value => typeof value === 'boolean',
       policies: value => value != null && Object.hasOwn(value, 'retentionPolicy') && Object.keys(value).length === 1,
@@ -839,6 +842,11 @@ export function createArmRequestHandler({
     const resourceId = `${providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`;
     const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
+    if (resourceType === 'Microsoft.ContainerRegistry/registries') {
+      // Computed on read, like the login server.
+      const { dataEndpointHostNames: supplied, ...properties } = write.body.properties ?? {};
+      if (supplied !== undefined) write.body = { ...write.body, properties };
+    }
     const clusterTags = policyBase && resourceType === 'Microsoft.ContainerService/managedClusters';
     if (clusterTags) {
       write.body = withoutClusterCredentials({ ...write.body, type: resourceType });
@@ -1205,6 +1213,12 @@ export function createArmRequestHandler({
       const stored = store.getResource(providerRoute)?.properties;
       const previous = stored?.policies;
       const rules = stored?.networkRuleSet;
+      if (body.sku.name !== 'Premium' && stored?.dataEndpointEnabled && body.properties?.dataEndpointEnabled === undefined) {
+        return envelopedError(400, 'InvalidRequestBody', 'Disable data endpoints before leaving Premium.');
+      }
+      if (body.sku.name === 'Basic' && stored?.anonymousPullEnabled && body.properties?.anonymousPullEnabled === undefined) {
+        return envelopedError(400, 'InvalidRequestBody', 'Disable anonymous pull before moving to Basic.');
+      }
       if (body.sku.name !== 'Premium' && (rules?.defaultAction === 'Deny' || rules?.ipRules?.length)) {
         return envelopedError(400, 'InvalidRequestBody', 'Reset network rules before leaving Premium.');
       }

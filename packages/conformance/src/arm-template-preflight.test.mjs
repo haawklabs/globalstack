@@ -356,6 +356,16 @@ test('a write while a failure is still pending does not cancel it', () => {
   assert.deepEqual(store.resources.get(`${accounts}/preflightstore01`.toLowerCase()).properties.error, failure);
 });
 
+test('registry template deployment enables the regional data endpoint', async t => {
+  const { deploy, request } = await fixture(t);
+  const type = 'Microsoft.ContainerRegistry/registries', apiVersion = '2023-07-01';
+  const registry = { type, apiVersion, name: 'images', location: 'West US 2', sku: { name: 'Premium' },
+    properties: { dataEndpointEnabled: true } };
+  assert.equal((await deploy('endpoints', template([registry]))).status, 201);
+  const result = await request('GET', `${group}/providers/${type}/images?api-version=${apiVersion}`);
+  assert.deepEqual(result.body.properties.dataEndpointHostNames, ['images.westus2.data.azurecr.io']);
+});
+
 test('registry network rules can reference other resources during validation', async t => {
   const { request } = await fixture(t);
   const source = { type: 'Microsoft.ContainerRegistry/registries', name: 'myregistry', apiVersion: '2023-07-01',

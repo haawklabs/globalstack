@@ -704,6 +704,16 @@ function validateContainerRegistryPayload(resourceType, body, isDeferred) {
       `The SKU name '${body.sku.name}' is invalid. Allowed values are Basic, Standard, and Premium.`,
     );
   }
+  const enabled = body.properties?.dataEndpointEnabled;
+  if (enabled !== undefined && !isDeferred?.(enabled)
+    && (typeof enabled !== 'boolean' || (enabled && body.sku.name !== 'Premium'))) {
+    return envelopedError(400, 'InvalidRequestBody', 'dataEndpointEnabled must be a boolean. Enabling data endpoints requires Premium.');
+  }
+  const anonymous = body.properties?.anonymousPullEnabled;
+  if (anonymous !== undefined && !isDeferred?.(anonymous)
+    && (typeof anonymous !== 'boolean' || (anonymous && body.sku.name === 'Basic'))) {
+    return envelopedError(400, 'InvalidRequestBody', 'anonymousPullEnabled must be a boolean. Enabling anonymous pull requires Standard or Premium.');
+  }
   const rules = body.properties?.networkRuleSet;
   const validRules = isDeferred?.(rules) || (rules && typeof rules === 'object' && !Array.isArray(rules)
     && Object.keys(rules).every(key => ['defaultAction', 'ipRules'].includes(key))
