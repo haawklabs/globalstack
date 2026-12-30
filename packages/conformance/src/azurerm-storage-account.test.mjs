@@ -170,7 +170,36 @@ test('refused storage account PUTs leave provisioning pending', async () => {
   const before = structuredClone(account());
   assert.equal(before.properties.provisioningState, 'Creating');
   for (let i = 0; i < 2; i++) assert.equal((await put('Standard_ZRS')).status, 501);
+  assert.equal((await arm('PUT', accountPath + '?' + api, { location: 'eastus', sku: { name: false } })).status, 501);
   assert.deepEqual(account(), before);
+  assert.equal((await arm('PUT', accountPath + '?' + api, { location: 'eastus', sku: null })).status, 200);
+  assert.equal(account().sku.name, 'Standard_LRS');
+  const nested = await arm('PUT', accountPath + 'odd?' + api, { location: 'eastus', properties: { sku: { name: { toString: null } } } });
+  assert.equal(nested.status, 202);
+});
+
+test('geo redundancy follows the account SKU and known region pair', async () => {
+  const store = new ResourceStore(), arm = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, groupName, { location: 'eastus' });
+  for (const [sku, location] of [['GRS', 'eastus'], ['RAGRS', 'eastus'], ['GZRS', 'eastus'], ['RAGZRS', 'eastus'], ['RAGRS', 'italynorth']]) {
+    const name = accountName + (location === 'eastus' ? sku.toLowerCase() : 'unpaired');
+    const path = accountPath.replace(accountName, name) + '?' + api;
+    await arm('PUT', path, { location, kind: 'StorageV2', sku: { name: 'Standard_' + sku } });
+    for (let i = 0; i < 4; i++) await arm('GET', path);
+    const { properties } = (await arm('GET', path)).body;
+    assert.equal(properties.secondaryLocation, location === 'eastus' ? 'westus' : undefined);
+    assert.equal(properties.statusOfSecondary, location === 'eastus' ? 'available' : undefined);
+    if (location === 'eastus' && sku.startsWith('RA')) assert.equal(properties.secondaryEndpoints.blob, `https://${name}-secondary.blob.core.windows.net/`);
+    else assert.equal(properties.secondaryEndpoints, undefined);
+    if (location === 'italynorth') {
+      const stored = store.resources.get(path.split('?')[0].toLowerCase());
+      store.change(stored, { properties: { ...stored.properties, secondaryLocation: 'kept', statusOfSecondary: 'available' } });
+      assert.equal((await arm('PATCH', path, { tags: { team: 'core' } })).body.properties.secondaryLocation, 'kept');
+    }
+    const updated = await arm('PATCH', path, { sku: { name: sku.includes('Z') ? 'Standard_ZRS' : 'Standard_LRS' } });
+    assert.equal(updated.status, 200);
+    for (const field of ['secondaryLocation', 'statusOfSecondary', 'secondaryEndpoints']) assert.ok(!(field in updated.body.properties));
+  }
 });
 
 test('storage account PUT and PATCH keep redundancy changes within the group supported by the kind', async () => {
@@ -655,6 +684,8 @@ test('file share quotas are independent of large file share state', async () => 
     kind: 'StorageV2', sku: { name: 'Standard_LRS' }, ...set(`[reference('${account}', '2025-08-01').largeFileSharesState]`) };
   const files = { type: target.type + '/fileServices/shares', apiVersion: target.apiVersion, name: accountName + '/default/docs', properties: { shareQuota: 10240 } };
   assert.equal((await validate([target])).status, 200);
+  const copied = { ...target, sku: `[reference('${account}', '2025-08-01', 'Full').sku]` };
+  assert.equal((await validate([copied])).status, 200);
   assert.equal((await validate([files])).status, 200);
   assert.equal((await validate([{ ...files, properties: { shareQuota: 102401 } }])).body.error.details[0].code, 'InvalidHeaderValue');
   assert.equal((await validate([target, { ...files, name: target.name + '/default/docs' }])).status, 200);
@@ -680,6 +711,16 @@ test('file share quotas are independent of large file share state', async () => 
   const byTag = await deploy([tagged('Enabled'), { ...target, name: 'stazurermcheck06', dependsOn: [taggedId],
     ...set(`[reference('${taggedId}', '2025-08-01', 'Full').tags.state]`) }]);
   assert.equal(byTag.body.properties?.provisioningState, 'Succeeded', JSON.stringify(byTag.body));
+  assert.equal((await deploy([tagged('pending')])).body.properties.provisioningState, 'Succeeded');
+  const byType = await deploy([tagged('ready'), { ...target, name: 'stazurermcheck07', dependsOn: [taggedId],
+    properties: `[if(equals(reference('${taggedId}', '2025-08-01', 'Full').tags.state, 'ready'), createObject('accessTier', 'Hot'), 'pending')]` }]);
+  assert.equal(byType.body.properties?.provisioningState, 'Succeeded', JSON.stringify(byType.body));
+  assert.equal((await arm('GET', path.replace(accountName, 'stazurermcheck07'))).body.properties.accessTier, 'Hot');
+  for (const wrong of [{ name: 'bad-name' }, { sku: { name: 'Nothing' } }, { kind: 'Nothing' }]) {
+    const refused = await deploy([tagged('changed'), { ...target, name: 'stazurermcheck08', dependsOn: [taggedId], location: `[if(equals(reference('${taggedId}', '2025-08-01', 'Full').tags.state, 'changed'), 'eastus', 7)]`, properties: `[if(equals(reference('${taggedId}', '2025-08-01', 'Full').tags.state, 'changed'), createObject('accessTier', 'Hot'), 'pending')]`, ...wrong }]);
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+    assert.equal((await arm('GET', path.replace(accountName, 'stazurermcheck05'))).body.tags.state, 'ready');
+  }
   const other = { ...target, name: 'stazurermcheck03', ...set('Enabled') };
   for (const state of ['invalid', {}, []]) {
     const refused = await arm('PUT', account.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/files?api-version=2025-04-01',

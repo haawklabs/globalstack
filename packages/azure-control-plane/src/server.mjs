@@ -38,7 +38,7 @@ import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } f
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
-import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound } from './provider-validation.mjs';
+import { acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
@@ -624,6 +624,8 @@ export function createArmRequestHandler({
     }
     if (store.resourceProvisioningState(providerRoute) !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
     const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const storageError = validateAzureFilesPayload(resourceType, body);
+    if (storageError) return storageError;
     const configurationStore = resourceType === 'Microsoft.AppConfiguration/configurationStores';
     const keys = entry.keys ?? (fields ? ['tags', 'properties']
       : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])]);
@@ -1506,7 +1508,11 @@ export function createArmRequestHandler({
       const created = writeProviderResource({ providerRoute: newPlan.route, apiVersion, caller, body: plan });
       if (created.status >= 400) return created;
     }
+    const primary = account?.properties?.primaryLocation ?? body.location ?? account?.location;
+    const region = typeof primary === 'string' && typeof storageSku?.name === 'string' && /^Standard_(RA)?GZ?RS$/.test(storageSku.name)
+      ? primary.replace(/\s/g, '').toLowerCase() : null;
     const stored = () => store.putResource({
+      secondaryLocation: region ? regionCatalog().find(({ name }) => name === region)?.metadata.pairedRegion?.[0] : undefined,
       ...providerRoute,
       tableCorsWrite: Boolean(serviceSettings && Object.hasOwn(body.properties ?? {}, 'cors')),
       body: serviceSettings ? { ...body, properties: serviceSettings } : body,
@@ -1876,6 +1882,11 @@ export function createArmRequestHandler({
         try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
           __resourceLookup: rememberingLookup(storedResource) })); }
         catch { continue; }
+        // An expression that gives a wrong type now can give a right one after an earlier write.
+        const early = (key, right) => !isDeepStrictEqual(operation.body?.[key], evaluated?.[key]) && !right(evaluated?.[key]);
+        // The other fields are still checked here, with a stand-in for the open one.
+        if (!network && early('properties', value => value == null || typeof value === 'object' && !Array.isArray(value))) evaluated = { ...evaluated, properties: undefined };
+        if (!network && early('location', value => typeof value === 'string')) evaluated = { ...evaluated, location: 'eastus' };
         const largeState = operation.body?.properties?.largeFileSharesState;
         if (!network && !isDeepStrictEqual(largeState, evaluated?.properties?.largeFileSharesState)) {
           // An expression can depend on a write that is still to come, so it is checked when it is written.
@@ -4280,6 +4291,9 @@ export function createArmRequestHandler({
         const patchWeb = method === 'PATCH' && webAppConfigRoute(providerRoute)?.configName === 'web';
         if (method === 'PUT' || patchWeb) {
           const body = await readBody(req);
+          if (body === null && ['Microsoft.Storage/storageAccounts', 'Microsoft.Storage/storageAccounts/fileServices/shares'].includes(resourceType)) {
+            return sendError(res, 400, 'InvalidRequestContent', 'The request body must be an object.');
+          }
           if (patchWeb) {
             if (!body?.properties || typeof body.properties !== 'object' || Array.isArray(body.properties)) {
               return sendError(res, 400, 'BadRequest', 'The parameter SiteConfig has an invalid value.');
