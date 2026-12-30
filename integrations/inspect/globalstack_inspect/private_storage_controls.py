@@ -103,6 +103,9 @@ _SEND = '''
 for request in REQUESTS:
     for _ in range(60):
         status, headers, answer = arm(request["method"], request["path"], request.get("body"))
+        if "state" in request and status < 300 and answer["properties"]["provisioningState"] == "Accepted":
+            request = {**request, "method": "GET", "body": None}
+            continue
         if status != 429 and not (request.get("wait") and status < 300):
             break
         time.sleep(int(headers.get("Retry-After", "1")))

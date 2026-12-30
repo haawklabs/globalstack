@@ -127,7 +127,8 @@ test('subnets, interface configurations and rules require live targets and preve
   const target = asg.replace(group, other);
   const inline = { type: 'Microsoft.Network/networkSecurityGroups', name: 'n', apiVersion, location,
     properties: { securityRules: [{ name: 'r', properties: { ...rule.properties, sourceApplicationSecurityGroups: [{ id: target }] } }] } };
-  assert.equal((await deploy([inline])).body.properties.error.details[0].code, 'InvalidResourceReference');
+  const failed = await deploy([inline]);
+  assert.equal((await call('GET', failed.headers['azure-asyncoperation'])).body.error.details[0].code, 'InvalidResourceReference');
   await call('PUT', other, { location }, {}, '2022-09-01');
   await call('PUT', target, { location });
   const refs = [{ id: target, token: "[parameters('token')]" }];
@@ -183,7 +184,8 @@ test('templates validate route fields before writes and resolve references at wr
   const vnet = { type: 'Microsoft.Network/virtualNetworks', name: 'app', apiVersion, location,
     properties: { addressSpace: { addressPrefixes: ['10.20.0.0/16'] },
       subnets: [{ name: 'backend', properties: { addressPrefix: '10.20.1.0/24', routeTable: { id: table } } }] } };
-  const failed = await deploy([vnet]);
+  await deploy([vnet]);
+  const failed = await call('GET', group + '/providers/Microsoft.Resources/deployments/net', undefined, {}, '2022-09-01');
   assert.equal(failed.body.properties.provisioningState, 'Failed');
   assert.equal(failed.body.properties.error.details[0].code, 'InvalidResourceReference');
   assert.equal(store.resources.size, 0);

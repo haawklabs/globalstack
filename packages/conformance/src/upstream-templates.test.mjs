@@ -70,8 +70,9 @@ for (const scenario of cases) {
         const undefinedDependency = await request('PUT', deployment, { properties: { mode: 'Incremental', template, parameters } });
         assert.deepEqual([undefinedDependency.status, undefinedDependency.body.error.code], [400, 'InvalidTemplate'], 'dependsOn names the removed topic');
         delete template.resources[0].dependsOn;
-        const missingScope = await request('PUT', deployment, { properties: { mode: 'Incremental', template, parameters } });
-        assert.equal(missingScope.status, 201, 'a resource failure is reported by the deployment, not the PUT');
+        const accepted = await request('PUT', deployment, { properties: { mode: 'Incremental', template, parameters } });
+        assert.equal(accepted.status, 201);
+        const missingScope = await request('GET', deployment);
         assert.equal(missingScope.body.properties.provisioningState, 'Failed');
         assert.equal(missingScope.body.properties.error.code, 'DeploymentFailed');
         assert.equal(missingScope.body.properties.error.details[0].code, 'ResourceNotFound');

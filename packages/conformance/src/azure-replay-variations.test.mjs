@@ -193,7 +193,8 @@ test('a pool saved with only a name retains rule protection and accepts an uncha
 test('templates update a pool and protect it while a rule references it', async () => {
   const send = await poolFixture();
   const type = 'Microsoft.Network/loadBalancers';
-  const deploy = resources => send('PUT', base + 'Microsoft.Resources/deployments/net?api-version=2022-09-01', { properties: {
+  const deployment = base + 'Microsoft.Resources/deployments/net?api-version=2022-09-01';
+  const deploy = resources => send('PUT', deployment, { properties: {
     mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
       contentVersion: '1.0.0.0', resources } } });
   const frontendIPConfigurations = [{ name: 'front', properties: { subnet: { id: base + 'Microsoft.Network/virtualNetworks/net/subnets/app' } } }];
@@ -213,7 +214,8 @@ test('templates update a pool and protect it while a rule references it', async 
   const properties = { frontendIPConfigurations, probes, loadBalancingRules };
   const updated = await deploy([{ ...parent, properties: { ...properties, backendAddressPools: [web] } }]);
   assert.equal(updated.body.properties.provisioningState, 'Succeeded');
-  const rejected = await deploy([{ ...parent, properties }]);
+  await deploy([{ ...parent, properties }]);
+  const rejected = await send('GET', deployment);
   assert.equal(rejected.body.properties.error.details[0].code, 'BackendAddressPoolInUse');
   assert.deepEqual((await send('GET', pool + version)).body, web);
   await deploy([parent]);

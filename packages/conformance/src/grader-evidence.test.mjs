@@ -159,8 +159,9 @@ test('a completion names what its request wrote and removed', { timeout: 240000 
 
   // A deployment that fails half-way names what it had written.
   const failed = await arm('PUT', deployment('app', 'half'), '2022-09-01', failing('halfstore01'));
-  assert.equal(failed.json.properties?.provisioningState, 'Failed', failed.text);
+  assert.equal(failed.json.properties?.provisioningState, 'Accepted', failed.text);
   const { written } = await last(grader);
+  assert.equal((await arm('GET', deployment('app', 'half'), '2022-09-01')).json.properties.provisioningState, 'Failed');
   assert.ok(written.includes(account('app', 'halfstore01')) && written.includes(deployment('app', 'half')));
   assert.ok(!written.some(id => id.includes('/containers/')), written.join());
 
@@ -594,8 +595,9 @@ test('step bodies are bounded, and nothing is kept unless the grader asks for it
     for (const [name, state, expected] of [['alerts', 'Enabled', 'Succeeded'], ['refused', "[concat('Bo', 'gus')]", 'Failed']]) {
       const { json } = await request('PUT', deployment('off', name), '2022-09-01', { properties: { mode: 'Incremental', template: template([
         { type: sql, name: 'sql1', apiVersion, location }, { type: `${sql}/databases`, name: 'sql1/orders', apiVersion, location, dependsOn: [id] }, alerts(state)]) } });
-      assert.equal(json.properties?.provisioningState, expected);
-      assert.ok(!JSON.stringify([json, graderResources(own, {})]).includes(key));
+      const final = json.properties?.provisioningState === 'Accepted' ? (await request('GET', deployment('off', name), '2022-09-01')).json : json;
+      assert.equal(final.properties?.provisioningState, expected);
+      assert.ok(!JSON.stringify([json, final, graderResources(own, {})]).includes(key));
     }
     assert.equal(Object.hasOwn(own.resources, 'set'), false);
   }

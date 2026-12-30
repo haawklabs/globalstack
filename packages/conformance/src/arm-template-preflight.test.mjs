@@ -164,11 +164,12 @@ test('a structural error in a later resource leaves earlier resources unwritten'
 });
 
 test('a resource that fails at run time still leaves earlier resources in place', async t => {
-  const { deploy, stored } = await fixture(t);
-  const result = await deploy('runtime-failure', template([
+  const { deploy, stored, request } = await fixture(t);
+  await deploy('runtime-failure', template([
     account('preflightrun01'),
     container('absentaccount01/default/data', { dependsOn: ["[resourceId('Microsoft.Storage/storageAccounts', 'preflightrun01')]"] }),
   ]));
+  const result = await request('GET', deployment('runtime-failure'));
   assert.equal(result.body.properties.provisioningState, 'Failed', JSON.stringify(result.body));
   assert.equal(result.body.properties.error.code, 'DeploymentFailed');
   assert.deepEqual(await stored(), ['preflightrun01']);
@@ -387,7 +388,8 @@ test('vault access policies can depend on a new identity', async t => {
   assert.equal((await request('GET', path)).status, 404);
   vault.properties.accessPolicies = `[if(empty(reference(${id}, '2023-01-31').principalId), json('[]'), 'invalid')]`;
   assert.equal((await validate()).status, 200);
-  const failed = (await deploy('invalid-policies', plan)).body.properties;
+  await deploy('invalid-policies', plan);
+  const failed = (await request('GET', deployment('invalid-policies'))).body.properties;
   assert.equal(failed.provisioningState, 'Failed');
   assert.match(failed.error.details[0].message, /accessPolicies must be an array/);
   assert.equal((await request('GET', path)).status, 404);

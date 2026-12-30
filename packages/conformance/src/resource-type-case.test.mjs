@@ -18,6 +18,9 @@ async function world(t) {
     const response = await fetch(`${base}${path}${path.includes('api-version=') ? '' : `${path.includes('?') ? '&' : '?'}api-version=2023-01-01`}`, { method,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const text = await response.text();
+    if (method === 'PUT' && path.includes('/deployments/') && response.headers.has('azure-asyncoperation')) {
+      return { status: response.status, body: (await call('GET', path)).body };
+    }
     return { status: response.status, body: text ? JSON.parse(text) : null };
   };
   assert.equal((await call('PUT', `/resourceGroups/${group}`, { location: 'eastus' })).status, 201);

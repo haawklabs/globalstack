@@ -46,6 +46,7 @@ A deployment goes on after a failed step:
 
 `fixtures/azure-scenario-captures/deployment-failed-steps.json` is a recording of this from Azure: one template in one region on 2026-12-26, deployed twice, with one failed step each time. It shows which steps ran, which have no operation, and the errors. Everything below is not recorded and is a choice of the emulator:
 
+- When a resource or output fails and the PUT returns 200 or 201, it reports `Accepted` without the error. GET the `Azure-AsyncOperation` URL or the deployment to read the failure. Successful deployments need no poll.
 - Steps run one at a time, in an order that follows the dependencies. When several fail, the deployment names the first one that failed here. The operations list has them all.
 - The outputs of a failed deployment are not evaluated.
 - A parent resource and a resource group count as a dependency of what is inside them. A group that depends on a nested deployment into that same group, directly or through others, does not wait for it: the group is written first. `reference()` counts when it gives the name of a resource in the template, also in the parameters of a nested deployment, and not when it gives an ID.

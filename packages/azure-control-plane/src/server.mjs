@@ -318,7 +318,7 @@ export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
     const sent = rest.find(item => item && typeof item === 'object') ?? {};
     for (const [name, value] of Object.entries(sent)) {
       const operation = /^(azure-asyncoperation|location)$/i.test(name) && /\/operationStatuses\/([^/?]+)/i.exec(String(value));
-      if (operation) issuedOperations.add(operation[1].toLowerCase());
+      if (operation && !/\/Microsoft\.Resources\/deployments\//i.test(value)) issuedOperations.add(operation[1].toLowerCase());
     }
     if (!res.headersSent && !isLocalRoute(req.url)) {
       const correlation = req.headers['x-ms-correlation-request-id'];
@@ -1476,6 +1476,17 @@ export function createArmRequestHandler({
     return selected && selected.attributes?.enabled !== false && typeof selected.value === 'string' ? selected.value : null;
   }
 
+  function sendDeployment(req, res, url, { status, body }) {
+    if (status >= 400 || body?.properties?.provisioningState !== 'Failed') return sendJson(res, status, body);
+    const version = encodeURIComponent(url.searchParams.get('api-version') ?? '');
+    const path = body.id.split('/').map(encodeURIComponent).join('/');
+    const poll = `${facadeOrigin(req)}${path}/operationStatuses/${randomUUID()}?api-version=${version}`;
+    // The store returns a copy. Keep the failure in history for the poll.
+    body.properties.provisioningState = 'Accepted';
+    delete body.properties.error;
+    return sendJson(res, status, body, { 'azure-asyncoperation': poll, 'retry-after': '0' });
+  }
+
   // Room for the record of a failed deployment without its steps is set aside first, so that what it wrote has a record.
   function applyDeployment(request) {
     let release;
@@ -1925,6 +1936,9 @@ export function createArmRequestHandler({
     try {
       const requestPath = armRequestPath(req.url), { url } = requestPath;
       pathname = requestPath.pathname;
+      // Authorize a status read at the deployment itself, including under a profile.
+      const deploymentPoll = method === 'GET' && /^(\/subscriptions\/[^/]+(?:\/resourceGroups\/[^/]+)?\/providers\/Microsoft\.Resources\/deployments\/[^/]+)\/operationStatuses\/[^/]+$/i.exec(pathname);
+      if (deploymentPoll) pathname = deploymentPoll[1];
       if (armAuthorizer && !isPublicArmRoute(method, pathname)) {
         req.armCaller = await armAuthorizer.caller(req);
         if (!req.armCaller) return sendJson(res, 401, { error: { code: 'InvalidAuthenticationToken', message: 'The access token is invalid.' } });
@@ -1953,6 +1967,13 @@ export function createArmRequestHandler({
           return sendJson(res, 400, { code: 'BadRequest', message: `The specified subscription ${localIdentity.subscriptionId} does not exist` });
         }
         return sendError(res, 404, 'SubscriptionNotFound', `The subscription '${localIdentity.subscriptionId}' could not be found.`);
+      }
+      if (deploymentPoll) {
+        const route = parseResourceGroupDeploymentRoute(pathname) ?? parseSubscriptionDeploymentRoute(pathname);
+        const deployment = store.getDeployment(route);
+        if (!deployment) return sendError(res, 404, 'DeploymentNotFound', `Deployment '${route.deploymentName}' could not be found.`);
+        const { provisioningState: status, error } = deployment.properties;
+        return sendJson(res, 200, { status, error });
       }
       const rawSegments = segments(pathname);
       const lowered = rawSegments.map(segment => segment.toLowerCase());
@@ -2275,7 +2296,7 @@ export function createArmRequestHandler({
             name: subscriptionDeploymentRoute.deploymentName,
           },
         });
-        return sendJson(res, result.status, result.body);
+        return sendDeployment(req, res, url, result);
       }
 
       const resourceGroupDeploymentRoute = parseResourceGroupDeploymentRoute(pathname);
@@ -2386,7 +2407,7 @@ export function createArmRequestHandler({
             name: resourceGroupDeploymentRoute.deploymentName,
           },
         });
-        return sendJson(res, result.status, result.body);
+        return sendDeployment(req, res, url, result);
       }
 
       const rgRoute = parseResourceGroupRoute(pathname);

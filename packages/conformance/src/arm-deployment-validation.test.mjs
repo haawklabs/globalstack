@@ -302,10 +302,12 @@ test('a non-default blob service fails the deployment after ARM accepts the requ
       dependsOn: ["[resourceId('Microsoft.Storage/storageAccounts', 'billingprobe')]"] };
     const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
       contentVersion: '1.0.0.0', resources: [account, child] };
-    const response = await send('PUT', '/providers/Microsoft.Resources/deployments/' + state + '?api-version=2022-09-01',
+    const path = '/providers/Microsoft.Resources/deployments/' + state + '?api-version=2022-09-01';
+    const response = await send('PUT', path,
       { properties: { mode: 'Incremental', template } });
     assert.equal(response.status, 201);
-    const { properties } = await response.json();
+    const put = await response.json();
+    const { properties } = put.properties.provisioningState === 'Accepted' ? await (await send('GET', path)).json() : put;
     assert.equal(properties.provisioningState, state);
     if (state === 'Failed') {
       assert.equal(properties.error.code, 'DeploymentFailed');
