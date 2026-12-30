@@ -303,7 +303,11 @@ test('a tag merge matches names without regard to case', async t => {
   const change = async (operation, tags) => (await ok('PATCH', scope, groups, { operation, properties: { tags } })).json.properties.tags;
   const others = Object.fromEntries(Array.from({ length: 49 }, (_, index) => [`t${index}`, 'v']));
   await ok('PUT', group, groups, { location: 'eastus', tags: { ...others, Environment: 'a' } });
-  assert.deepEqual(await change('Merge', { environment: 'b' }), { ...others, environment: 'b' });
+  assert.deepEqual(await change('Merge', { environment: 'b' }), { ...others, Environment: 'b' });
+  const { t48, ...fewer } = others;
+  await change('Replace', { ...fewer, Owner: 'a', owner: 'b' });
+  assert.deepEqual(await change('Merge', { t0: 'v' }), { ...fewer, Owner: 'a', owner: 'b' });
+  assert.deepEqual(await change('Merge', { Owner: 'c', extra: 'x' }), { ...fewer, Owner: 'c', extra: 'x' });
 });
 
 test('tags have the limits of Azure, with and without the grader', async t => {
@@ -320,6 +324,7 @@ test('tags have the limits of Azure, with and without the grader', async t => {
     assert.equal(await code('PUT', account('one'), storage, accountBody(1, tags(1, 1, 257))), 'InvalidTagValueLength');
     // A merge is held to the limits as a whole.
     assert.equal(await code('PATCH', scope, groups, { operation: 'Merge', properties: { tags: { more: 'x' } } }), 'TooManyTags');
+    assert.equal(await code('PATCH', scope, groups, { operation: 'Merge', properties: { tags: tags(150_000) } }), 'TooManyTags');
     assert.equal(Object.keys((await ok('GET', scope, groups)).json.properties.tags).length, 50);
     const failed = await arm('PUT', deploymentPath('tags'), groups, deployment(accountResource('tagged', 1, tags(51))));
     const saved = (await ok('GET', deploymentPath('tags'), groups)).json.properties;
