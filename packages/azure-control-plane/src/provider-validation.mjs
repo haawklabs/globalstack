@@ -2815,10 +2815,18 @@ function validateEventHubPayload(resourceType, body) {
   return null;
 }
 
-function validateAzureFilesPayload(resourceType, body, isDeferred, route, store) {
+export function validateAzureFilesPayload(resourceType, body, isDeferred, route, store) {
   const account = resourceType === 'Microsoft.Storage/storageAccounts';
   if (!account && resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares') return null;
+  if (!body || typeof body !== 'object' || Array.isArray(body)
+    || (body.properties != null && !isDeferred?.(body.properties)
+      && (typeof body.properties !== 'object' || Array.isArray(body.properties)))) {
+    return envelopedError(400, 'InvalidRequestContent', 'The request body and properties must be objects.');
+  }
   if (account) {
+    if (body.location != null && typeof body.location !== 'string') {
+      return envelopedError(400, 'InvalidResourceLocation', 'The storage account location must be a string.');
+    }
     const state = body.properties?.largeFileSharesState;
     if (state === undefined || isDeferred?.(state) || state === 'Enabled' || state === 'Disabled') return null;
     return envelopedError(400, 'InvalidRequestPropertyValue', 'Expected Enabled or Disabled.');

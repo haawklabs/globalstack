@@ -859,7 +859,7 @@ export class ResourceStore {
   // recoverFailedProvisioning is for a write a caller makes of the whole resource; an internal partial write leaves a failed state as it is.
   putResource(request) { return this.atomic(() => this.#putResource(request)); }
 
-  #putResource({ tableCorsWrite = false, subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
+  #putResource({ secondaryLocation, tableCorsWrite = false, subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null, body = {}, apiVersion, capability, recoverFailedProvisioning = false, provisioningError = null, createSequence = undefined }) {
     // Whatever a caller passes, a record is stored under the listed spelling of its type.
     ({ providerNamespace, typePath } = canonicalProviderRoute({ providerNamespace, typePath }).route);
     if (scopeId) scopeId = canonicalResourceId(scopeId);
@@ -1656,6 +1656,25 @@ export class ResourceStore {
             : {}),
       },
     };
+    if (type === 'Microsoft.Storage/storageAccounts') {
+      const { properties, sku } = resource;
+      // Without a known region pair, a geo-redundant account keeps what it has.
+      if (secondaryLocation || typeof sku?.name !== 'string' || !/^Standard_(RA)?GZ?RS$/.test(sku.name)) {
+        delete properties.secondaryLocation;
+        delete properties.statusOfSecondary;
+        delete properties.secondaryEndpoints;
+      }
+      if (secondaryLocation) {
+        properties.secondaryLocation = secondaryLocation;
+        properties.statusOfSecondary = 'available';
+        if (sku.name.startsWith('Standard_RA')) {
+          properties.secondaryEndpoints = {};
+          for (const service of ['blob', 'queue', 'table', 'web', 'dfs']) {
+            properties.secondaryEndpoints[service] = `https://${name}-secondary.${service}.core.windows.net/`;
+          }
+        }
+      }
+    }
     if (type === 'Microsoft.Sql/servers/databases' && (body.sku || existing?.sku)) resource.sku = resource.properties.currentSku;
     if (type === 'Microsoft.ContainerRegistry/registries') {
       if (body.sku?.name === 'Premium') {

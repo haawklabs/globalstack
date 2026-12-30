@@ -6,6 +6,7 @@ import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { storageTokenAuthorizer, blobDataRoles, queueDataContributor, tableDataContributor } from '../../azure-data-plane/src/storage-token-auth.mjs';
 import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
+import { createEntraAuthority } from '../../azure-data-plane/src/entra-authority.mjs';
 import { storageExchange } from './support/storage-http.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -96,6 +97,41 @@ test('operator trusts reject unsafe keys and malformed configuration', async () 
     assert.throws(() => storageTokenAuthorizer({ trusts: [{ ...trust, ...override }] }));
   }
   assert.throws(() => storageTokenAuthorizer({ trusts: {} }));
+});
+
+test('local storage login uses the same trust and account reader grant for blob and service reads', async t => {
+  const appId = crypto.randomUUID(), clientSecret = crypto.randomUUID();
+  const local = await createEntraAuthority({ tenantId: tenant, subscriptionIds: [sub], clients: [{ appId, clientSecret, objectId: principal }] });
+  t.after(() => local.dispose());
+  const form = new URLSearchParams({ client_id: appId, client_secret: clientSecret, grant_type: 'client_credentials', scope: 'https://storage.azure.com/.default' });
+  let signed;
+  const request = { method: 'POST', url: `/${tenant}/oauth2/v2.0/token`, headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    async *[Symbol.asyncIterator]() { yield Buffer.from(form.toString()); } };
+  await local.handler()(request, {
+    writeHead(status) { assert.equal(status, 200); },
+    end(body) { signed = JSON.parse(body).access_token; },
+  });
+
+  const store = new ResourceStore(), router = createStorageDataPlaneRouter({ store, tokenTrusts: [local.trust] });
+  const accountName = 'tokenaccount', scope = accountId(accountName);
+  router.registerStorageAccount({ accountName, resourceId: scope });
+  router.registerContainer({ accountName, containerName: 'landing' });
+  const send = async (method, url, credential) => {
+    const headers = { host: `${accountName}.blob.core.windows.net`, authorization: `Bearer ${credential}` };
+    let status;
+    await router.blobHandler()({ method, url, headers }, { writeHead(code) { status = code; }, end() {} });
+    return status;
+  };
+  const properties = '/?restype=service&comp=properties';
+  assert.equal(await send('GET', properties, signed), 403);
+  store.resources.set('reader', { type: 'Microsoft.Authorization/roleAssignments', properties: { scope, principalId: principal,
+    roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${blobDataRoles.reader}` } });
+  const foreign = await token();
+  for (const path of [properties, '/landing?restype=container&comp=list']) {
+    assert.equal(await send('GET', path, signed), 200);
+    assert.equal(await send('GET', path, foreign), 401);
+  }
+  assert.equal(await send('PUT', properties, signed), 403);
 });
 
 test('Blob bearer access follows live ARM container roles and revocation', async t => {
@@ -236,7 +272,13 @@ test('ARM PATCH changes updatable storage settings, including the firewall and i
   for (const name of ['Standard_GRS', 'Standard_RAGRS', 'Standard_LRS']) {
     const updated = await f.management('PATCH', path, { sku: { name } });
     assert.equal(updated.status, 200);
-    assert.deepEqual(visible(updated.body), { ...visible(tagged.body), sku: { name, tier: 'Standard' } });
+    const expected = visible(tagged.body);
+    if (name !== 'Standard_LRS') Object.assign(expected.properties, { secondaryLocation: 'westcentralus', statusOfSecondary: 'available' });
+    if (name === 'Standard_RAGRS') {
+      expected.properties.secondaryEndpoints = Object.fromEntries(['blob', 'queue', 'table', 'web', 'dfs'].map(service =>
+        [service, `https://${account}-secondary.${service}.core.windows.net/`]));
+    }
+    assert.deepEqual(visible(updated.body), { ...expected, sku: { name, tier: 'Standard' } });
   }
   assert.equal(key(), unchangedKey);
   assert.equal((await f.send('GET', '/landing/kept.txt', signed)).body, 'kept bytes');
@@ -244,11 +286,12 @@ test('ARM PATCH changes updatable storage settings, including the firewall and i
   const before501 = visible((await f.management('GET', path)).body);
   for (const body of [{ location: 'eastus2' }, { sku: { name: 'Standard_ZRS' }, tags: {} }, { sku: { name: 'Premium_LRS' } }, { kind: 'BlobStorage' },
     { properties: { allowSharedKeyAccess: 'true' } }, { properties: { networkAcls: { defaultAction: 'Block' } } },
-    { properties: { networkAcls: { defaultAction: 'Deny', ipRules: [{ value: '127.0.0.1', action: 'Deny' }] } } }, { tags: { count: 1 } }, []]) {
+    { properties: { networkAcls: { defaultAction: 'Deny', ipRules: [{ value: '127.0.0.1', action: 'Deny' }] } } }, { tags: { count: 1 } }]) {
     const rejected = await f.management('PATCH', path, body);
     assert.equal(rejected.status, 501, JSON.stringify(body));
     assert.equal(rejected.body.error.code, 'GlobalStackRouteNotImplemented');
   }
+  assert.equal((await f.management('PATCH', path, [])).status, 400);
   assert.deepEqual(visible((await f.management('GET', path)).body), before501);
   assert.equal((await f.management('PATCH', `${accountId(account)}`, { tags: {} })).status, 400);
 
