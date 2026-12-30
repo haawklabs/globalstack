@@ -194,9 +194,9 @@ test('templates update a pool and protect it while a rule references it', async 
   const send = await poolFixture();
   const type = 'Microsoft.Network/loadBalancers';
   const deployment = base + 'Microsoft.Resources/deployments/net?api-version=2022-09-01';
-  const deploy = resources => send('PUT', deployment, { properties: {
+  const deploy = (resources, outputs) => send('PUT', deployment, { properties: {
     mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
-      contentVersion: '1.0.0.0', resources } } });
+      contentVersion: '1.0.0.0', resources, outputs } } });
   const frontendIPConfigurations = [{ name: 'front', properties: { subnet: { id: base + 'Microsoft.Network/virtualNetworks/net/subnets/app' } } }];
   const parent = { type, name: 'front', apiVersion, location, properties: { frontendIPConfigurations } };
   const child = { type: type + '/backendAddressPools', name: 'front/web', apiVersion };
@@ -214,6 +214,19 @@ test('templates update a pool and protect it while a rule references it', async 
   const properties = { frontendIPConfigurations, probes, loadBalancingRules };
   const updated = await deploy([{ ...parent, properties: { ...properties, backendAddressPools: [web] } }]);
   assert.equal(updated.body.properties.provisioningState, 'Succeeded');
+  const table = { type: 'Microsoft.Network/routeTables', name: 'rt', apiVersion, location,
+    tags: { pool: "[reference(resourceId('Microsoft.Network/loadBalancers/backendAddressPools', 'front', 'WEB'), '2023-09-01', 'Full').name]" },
+    properties: { routes: [{ name: 'default', properties: { addressPrefix: '0.0.0.0/0', nextHopType: 'Internet' } }] } };
+  const read = await deploy([table], {
+    frontend: { type: 'string', value: `[reference('${id}', '${apiVersion}', 'Full').id]` },
+    port: { type: 'int', value: `[reference('${lb}/probes/tcp', '${apiVersion}').port]` },
+    rule: { type: 'int', value: `[reference('${lb}/loadBalancingRules/http', '${apiVersion}').backendPort]` },
+    route: { type: 'string', value: "[reference(resourceId('Microsoft.Network/routeTables/routes', 'rt', 'default'), '2023-09-01').nextHopType]" },
+  });
+  assert.equal(read.body.properties.provisioningState, 'Succeeded', JSON.stringify(read.body));
+  assert.equal((await send('GET', base + table.type + '/rt' + version)).body.tags.pool, 'web');
+  const { frontend, port, rule, route } = read.body.properties.outputs;
+  assert.deepEqual([frontend.value, port.value, rule.value, route.value], [id, 80, 80, 'Internet']);
   await deploy([{ ...parent, properties }]);
   const rejected = await send('GET', deployment);
   assert.equal(rejected.body.properties.error.details[0].code, 'BackendAddressPoolInUse');
@@ -258,4 +271,224 @@ test('UDP rules accept an omitted probe and reject a missing reference', async (
   assert.equal((await send('PUT', path, { properties: { ...listed, backendAddressPools: [] } })).status, 400);
   assert.equal((await send('PUT', path, { properties: listed })).status, 201);
   assert.equal((await put([{ name: 'syslog', properties: listed }])).status, 200);
+});
+
+test('a template reads the updated child of a resource it writes', async () => {
+  const send = await poolFixture(new ResourceStore());
+  const path = `/subscriptions/${lb.split('/')[2]}/resourceGroups/${lb.split('/')[4]}/providers/Microsoft.Resources/deployments/routes?api-version=2022-09-01`;
+  const table = (name, nextHopType, extra = {}, more = {}) => ({ type: 'Microsoft.Network/routeTables', name, apiVersion: '2023-09-01', location, ...more,
+    properties: { routes: [{ name: 'default', properties: { addressPrefix: '0.0.0.0/0', nextHopType, ...extra } }] } });
+  const deploy = async resources => (await send('PUT', path, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources } } })).body;
+  assert.equal((await deploy([table('first', 'VirtualAppliance', { nextHopIpAddress: '10.0.0.4' })])).properties.provisioningState, 'Succeeded');
+  const result = await deploy([table('first', 'Internet'),
+    table('second', "[reference(resourceId('Microsoft.Network/routeTables/routes', 'first', 'default'), '2023-09-01').nextHopType]", {},
+      { dependsOn: ["[resourceId('Microsoft.Network/routeTables', 'first')]"] })]);
+  assert.equal(result.properties?.provisioningState, 'Succeeded', JSON.stringify(result));
+  assert.equal((await send('GET', base + 'Microsoft.Network/routeTables/second' + version)).body.properties.routes[0].properties.nextHopType, 'Internet');
+  assert.equal((await deploy([table('first', 'VirtualAppliance', { nextHopIpAddress: '10.0.0.4' })])).properties.provisioningState, 'Succeeded');
+  const own = await deploy([{ type: 'Microsoft.Network/routeTables/routes', name: 'first/default', apiVersion: '2023-09-01', properties: { addressPrefix: '0.0.0.0/0', nextHopType: 'Internet' } },
+    table('fourth', "[reference(resourceId('Microsoft.Network/routeTables/routes', 'first', 'default'), '2023-09-01').nextHopType]", {},
+      { dependsOn: ["[resourceId('Microsoft.Network/routeTables/routes', 'first', 'default')]"] })]);
+  assert.equal(own.properties?.provisioningState, 'Succeeded', JSON.stringify(own));
+  // A nested deployment that waits for a value can still change the child.
+  assert.equal((await deploy([table('first', 'VirtualAppliance', { nextHopIpAddress: '10.0.0.4' })])).properties.provisioningState, 'Succeeded');
+  const nested = await deploy([table('seed', 'Internet'),
+    { type: 'Microsoft.Resources/deployments', name: 'inner', apiVersion: '2022-09-01', dependsOn: ["[resourceId('Microsoft.Network/routeTables', 'seed')]"],
+      properties: { mode: 'Incremental', expressionEvaluationOptions: { scope: 'inner' },
+        parameters: { place: { value: "[reference(resourceId('Microsoft.Network/routeTables', 'seed'), '2023-09-01', 'Full').location]" } },
+        template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+          parameters: { place: { type: 'string' } }, resources: [{ ...table('first', 'Internet'), location: "[parameters('place')]" }] } } },
+    table('fifth', "[reference(resourceId('Microsoft.Network/routeTables/routes', 'first', 'default'), '2023-09-01').nextHopType]", {},
+      { dependsOn: ["[resourceId('Microsoft.Resources/deployments', 'inner')]"] })]);
+  assert.equal(nested.properties?.provisioningState, 'Succeeded', JSON.stringify(nested));
+  const scope = lb.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/';
+  assert.equal((await deploy([table('first', 'None')])).properties.provisioningState, 'Succeeded');
+  await send('PUT', scope + 'policyDefinitions/hops?api-version=2023-04-01', { properties: { mode: 'All',
+    policyRule: { if: { field: 'tags[hop]', equals: 'None' }, then: { effect: 'deny' } } } });
+  assert.equal((await send('PUT', scope + 'policyAssignments/hops?api-version=2023-04-01', { properties: { policyDefinitionId: scope + 'policyDefinitions/hops' } })).status, 201);
+  const tagged = await deploy([table('first', 'Internet'), table('third', 'Internet', {}, { dependsOn: ["[resourceId('Microsoft.Network/routeTables', 'first')]"],
+    tags: { hop: "[reference(resourceId('Microsoft.Network/routeTables/routes', 'first', 'default'), '2023-09-01').nextHopType]" } })]);
+  assert.equal(tagged.properties?.provisioningState, 'Succeeded', JSON.stringify(tagged));
+});
+
+test('network tag updates preserve children and reject mixed or malformed patches', async () => {
+  const store = new ResourceStore();
+  const send = await poolFixture(store);
+  const net = base + 'Microsoft.Network/virtualNetworks/net';
+  const addressSpace = { addressPrefixes: ['10.0.0.0/16'] };
+  const subnets = [{ name: 'app', properties: { addressPrefix: '10.0.0.0/24' } }];
+  for (const [id, properties, sku] of [
+    [net, { addressSpace, subnets }],
+    [lb, { backendAddressPools: [{ name: 'web' }] }],
+    [base + 'Microsoft.Network/natGateways/out', { idleTimeoutInMinutes: 8 }, { name: 'Standard' }],
+    [base + 'Microsoft.Network/publicIPAddresses/out', { publicIPAllocationMethod: 'Static' }, { name: 'Standard' }],
+    [base + 'Microsoft.Network/networkInterfaces/nic', { ipConfigurations: [{ name: 'ip', properties: { subnet: { id: net + '/subnets/app' } } }] }],
+  ]) {
+    const path = id + version;
+    const created = await send('PUT', path, { location, properties, sku, tags: { old: 'yes' } });
+    assert.ok(created.status < 300, JSON.stringify(created.body));
+    await send('GET', path);
+    const original = (await send('GET', path)).body;
+    const before = structuredClone(store.resources.get(id.toLowerCase()));
+    for (const body of [{}, { tags: [] }, { tags: { bad: 1 } }, { tags: {}, properties: {} }]) {
+      assert.equal((await send('PATCH', path, body)).status, 400);
+    }
+    assert.deepEqual(store.resources.get(id.toLowerCase()), before);
+    const tags = { team: 'ops' };
+    const result = await send('PATCH', path, { tags });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.deepEqual(result.body.tags, tags);
+    const after = (await send('GET', path)).body;
+    assert.deepEqual(after.properties, original.properties);
+    assert.deepEqual(after.tags, tags);
+    const cleared = await send('PATCH', path, { tags: null });
+    assert.deepEqual([cleared.status, cleared.body.tags ?? {}], [200, {}]);
+  }
+});
+
+test('a policy that counts subnets also judges a tag update', async () => {
+  const store = new ResourceStore();
+  const send = await poolFixture(store);
+  const net = base + 'Microsoft.Network/virtualNetworks/net', scope = net.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/';
+  assert.ok((await send('PUT', net + version, { location, tags: { team: 'core' }, properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] },
+    subnets: [{ name: 'app', properties: { addressPrefix: '10.0.0.0/24' } }] } })).status < 300);
+  await send('GET', net + version);
+  await send('PUT', scope + 'policyDefinitions/subnets?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
+    if: { count: { field: 'Microsoft.Network/virtualNetworks/subnets[*]' }, greater: 0 }, then: { effect: 'deny' } } } });
+  assert.equal((await send('PUT', scope + 'policyAssignments/subnets?api-version=2023-04-01', { properties: { policyDefinitionId: scope + 'policyDefinitions/subnets' } })).status, 201);
+  assert.equal((await send('PATCH', net + version, { tags: { team: 'ops' } })).status, 403);
+  assert.deepEqual(store.resources.get(net.toLowerCase()).tags, { team: 'core' });
+});
+
+test('a tag update of a security group refuses a policy that adds a rule', async () => {
+  const store = new ResourceStore(), send = await poolFixture(store);
+  const nsg = base + 'Microsoft.Network/networkSecurityGroups/web', scope = nsg.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/';
+  assert.ok((await send('PUT', nsg + version, { location, tags: { team: 'core' }, properties: { securityRules: [] } })).status < 300);
+  await send('GET', nsg + version);
+  const value = { name: 'added', properties: { priority: 100, direction: 'Inbound', access: 'Deny', protocol: 'Tcp', sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefix: '*', destinationPortRange: '22' } };
+  const definition = await send('PUT', scope + 'policyDefinitions/rules?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.Network/networkSecurityGroups' }, then: { effect: 'append', details: [{ field: 'Microsoft.Network/networkSecurityGroups/securityRules[*]', value }] } } } });
+  assert.equal(definition.status, 201, JSON.stringify(definition.body));
+  assert.equal((await send('PUT', scope + 'policyAssignments/rules?api-version=2023-04-01', { properties: { policyDefinitionId: scope + 'policyDefinitions/rules' } })).status, 201);
+  assert.equal((await send('PATCH', nsg + version, { tags: { team: 'ops' } })).body.error?.code, 'GlobalStackPolicyEffectNotSupported');
+  const stored = store.resources.get(nsg.toLowerCase());
+  assert.deepEqual([stored.tags, stored.properties.securityRules], [{ team: 'core' }, []]);
+});
+
+test('subnet replacement clears omitted service endpoints and preserves private endpoints', async () => {
+  const store = new ResourceStore();
+  const send = await poolFixture(store);
+  const net = base + 'Microsoft.Network/virtualNetworks/net';
+  const child = net + '/subnets/app';
+  const addressSpace = { addressPrefixes: ['10.0.0.0/16'] };
+  // From this version on, a network written without a subnet list keeps its subnets.
+  const put = subnets => send('PUT', net + (subnets ? version : '?api-version=2023-11-01'), { location, properties: { addressSpace, subnets } });
+  const addressPrefix = '10.0.0.0/24';
+  const properties = { addressPrefix, serviceEndpoints: [{ service: 'Microsoft.Sql' }] };
+  const read = async () => (await send('GET', child + version)).body.properties;
+  await put([{ name: 'app', properties }]);
+  await put();
+  assert.deepEqual((await read()).serviceEndpoints, properties.serviceEndpoints);
+  // A flat entry keeps the settings it sends.
+  const flat = { ...properties, defaultOutboundAccess: false, privateEndpointNetworkPolicies: 'Disabled' };
+  for (let i = 0; i < 2; i++) {
+    const written = await send('PUT', net + version, { location, properties: { addressSpace }, subnets: [{ name: 'app', tags: { team: 'a' }, ...flat }] });
+    assert.ok(written.status < 300, JSON.stringify(written.body));
+    const { provisioningState, ...kept } = await read();
+    assert.deepEqual(kept, { ...flat, serviceEndpoints: kept.serviceEndpoints });
+  }
+  for (const prefix of [null, 'x', { toString: null }]) {
+    const refused = await send('PUT', net + version, { location, properties: { addressSpace }, subnets: [{ name: 'app', properties: { addressPrefix: prefix } }] });
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+    assert.deepEqual((await read()).serviceEndpoints, properties.serviceEndpoints);
+  }
+  const stored = store.resources.get(child.toLowerCase());
+  store.change(stored, { properties: { ...stored.properties, privateEndpoints: [{ id: 'existing' }] } });
+  await send('PUT', child + version, { properties: { addressPrefix, privateEndpoints: [], provisioningState: 'Failed' } });
+  assert.equal((await read()).serviceEndpoints, undefined);
+  assert.deepEqual((await read()).privateEndpoints, [{ id: 'existing' }]);
+  assert.equal((await read()).provisioningState, 'Succeeded');
+  await send('PUT', child + version, { properties });
+  assert.equal((await put([{ name: 'app', properties: { addressPrefix, serviceEndpoints: null, natGateway: null } }])).status, 200);
+  assert.equal(Object.hasOwn(await read(), 'serviceEndpoints'), false);
+  await send('PUT', child + version, { properties: { ...properties, natGateway: null, serviceEndpoints: null } });
+  assert.equal(Object.hasOwn(await read(), 'natGateway'), false);
+  assert.equal(Object.hasOwn(await read(), 'serviceEndpoints'), false);
+  await put([{ name: 'app', properties: { addressPrefix } }]);
+  assert.equal((await read()).serviceEndpoints, undefined);
+  assert.deepEqual((await read()).privateEndpoints, [{ id: 'existing' }]);
+});
+
+test('gateway certificates stay out of answers and survive a tag update and a write back', async () => {
+  const store = new ResourceStore(), send = createReplayTransport({ store });
+  const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/edge';
+  await send('PUT', group + '?api-version=2021-04-01', { location: 'eastus' });
+  const id = group + '/providers/Microsoft.Network/applicationGateways/front', path = id + '?api-version=2023-09-01';
+  const secret = () => ({ data: btoa(crypto.randomUUID()), password: crypto.randomUUID() });
+  const site = secret(), next = secret();
+  const network = group + '/providers/Microsoft.Network/virtualNetworks/net';
+  await send('PUT', network + '?api-version=2023-09-01', { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.9.0.0/16'] },
+    subnets: [{ name: 'gateway', properties: { addressPrefix: '10.9.1.0/24' } }] } });
+  const subnet = { id: network + '/subnets/gateway' };
+  const properties = { sku: { name: 'Standard_v2', tier: 'Standard_v2', capacity: 1 }, gatewayIPConfigurations: [{ name: 'ip', properties: { subnet } }],
+    frontendIPConfigurations: [{ name: 'inner', properties: { subnet, privateIPAddress: '10.9.1.10', privateIPAllocationMethod: 'Static' } }],
+    frontendPorts: [{ name: 'http', properties: { port: 80 } }], backendAddressPools: [{ name: 'backend' }],
+    backendHttpSettingsCollection: [{ name: 'http', properties: { port: 80, protocol: 'Http' } }],
+    httpListeners: [{ name: 'http', properties: { frontendIPConfiguration: { id: id + '/frontendIPConfigurations/inner' }, frontendPort: { id: id + '/frontendPorts/http' }, protocol: 'Http' } }],
+    requestRoutingRules: [{ name: 'all', properties: { ruleType: 'Basic', priority: 10, httpListener: { id: id + '/httpListeners/http' },
+      backendAddressPool: { id: id + '/backendAddressPools/backend' }, backendHttpSettings: { id: id + '/backendHttpSettingsCollection/http' } } }],
+    sslCertificates: [{ name: 'site', properties: site }] };
+  const stored = () => store.resources.get(id.toLowerCase()).properties.sslCertificates[0].properties;
+  const answers = [await send('PUT', path, { location: 'eastus', properties })];
+  assert.ok(answers[0].status < 300, JSON.stringify(answers[0].body));
+  answers.push(await send('PATCH', path, { tags: { team: 'edge' } }), await send('GET', path), await send('GET', path.replace('/front?', '?')));
+  assert.equal(answers[1].status, 200);
+  answers.push(await send('PUT', path, answers[2].body));
+  assert.equal(stored().password, site.password);
+  assert.equal(stored().data, site.data);
+  properties.sslCertificates[0].properties = next;
+  answers.push(await send('PUT', path, { location: 'eastus', properties }));
+  assert.equal(stored().password, next.password);
+  for (const sslCertificates of [{}, 'x', [null], [{ name: 'site' }, { name: 'Site' }], [{ name: 'site', properties: 'x' }], [{ name: 'site', properties: null }], [{ name: 'site', ...next }],
+    [{ name: 'site', properties: { password: 42 } }], [{ name: 'site', properties: { keyVaultSecretId: 42 } }]]) {
+    assert.equal((await send('PUT', path, { location: 'eastus', properties: { ...properties, sslCertificates } })).status, 400);
+  }
+  assert.deepEqual([stored().data, stored().password], [next.data, next.password]);
+  answers.push(await send('PUT', path, { location: 'eastus', properties: { ...properties, sslCertificates: [{ name: 'site', properties: { password: next.password } }] } }));
+  assert.deepEqual([stored().data, stored().password], [next.data, next.password]);
+  const open = { data: next.data, password: '' };
+  answers.push(await send('PUT', path, { location: 'eastus', properties: { ...properties, sslCertificates: [{ name: 'site', properties: open }] } }));
+  answers.push(await send('PUT', path, (await send('GET', path)).body));
+  assert.deepEqual([stored().data, stored().password], [open.data, '']);
+  const keyVaultSecretId = 'https://edge.vault.azure.net/secrets/site';
+  answers.push(await send('PUT', path, { location: 'eastus', properties: { ...properties, sslCertificates: [{ name: 'site', properties: { keyVaultSecretId } }] } }));
+  assert.deepEqual([stored().data, stored().password], [undefined, undefined]);
+  const record = store.resources.get(id.toLowerCase());
+  store.change(record, { properties: { ...record.properties, sslCertificates: [{ name: 'site', ...next }] } });
+  answers.push(await send('PATCH', path, { tags: { team: 'edge' } }), await send('GET', path));
+  const renamed = answers.at(-1).body;
+  renamed.properties.sslCertificates[0].name = 'SITE';
+  answers.push(await send('PUT', path, renamed));
+  assert.deepEqual([stored().data, stored().password], [next.data, next.password]);
+  const change = sslCertificates => {
+    const current = store.resources.get(id.toLowerCase());
+    store.change(current, { properties: { ...current.properties, sslCertificates } });
+  };
+  for (const list of [{ site }, [{ name: 'site', properties: site }, null], [{ name: 'site', properties: site }, { name: 'SITE', properties: next }], [{ name: 'site', properties: { keyVaultSecretId: 42 } }], [{ name: 'site', properties: site }, { name: 'other', data: 42 }], false, null]) {
+    change(list);
+    const malformed = await send('GET', path);
+    answers.push(malformed, await send('PUT', path, malformed.body));
+    assert.equal(answers.at(-1).status, 200);
+    assert.deepEqual(store.resources.get(id.toLowerCase()).properties.sslCertificates, list);
+  }
+  change([{ name: 'site', properties: site }, { name: 'SITE', properties: next }]);
+  answers.push(await send('PUT', path, { location: 'eastus', properties: { ...properties, sslCertificates: [{ name: 'site', properties: {} }] } }));
+  assert.deepEqual([stored().data, stored().password], [undefined, undefined]);
+  change([{ name: { toString: null } }]);
+  answers.push(await send('PUT', path, { location: 'eastus', properties: { ...properties, sslCertificates: [{ name: 'site', properties: { ...next, keyVaultSecretId } }] } }));
+  assert.ok(answers.at(-1).status < 300);
+  answers.push(await send('PUT', path, (await send('GET', path)).body));
+  assert.deepEqual([stored().data, stored().password], [next.data, next.password]);
+  for (const { body } of answers) for (const value of [...Object.values(site), ...Object.values(next)]) assert.ok(!JSON.stringify(body).includes(value));
 });

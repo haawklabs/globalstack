@@ -493,7 +493,7 @@ test('SQL virtual network rules check the subnet only on write', async () => {
   assert.equal((await put(bypass)).status, 200);
   const before = (await call('GET', id)).body;
   for (const serviceEndpoints of [{ service: 'Microsoft.Sql' }, [{ service: ['Microsoft.Sql'] }], [{ service: { toString: null } }], [null]]) {
-    assert.equal((await call('PUT', subnet + '?api-version=' + net.apiVersion, { properties: { ...properties, serviceEndpoints } })).status, 200);
+    assert.equal((await call('PUT', subnet + '?api-version=' + net.apiVersion, { properties: { ...properties, serviceEndpoints } })).status, 400);
     const update = await put(rule);
     assert.deepEqual([update.status, update.body.error.code], [400, 'VirtualNetworkRuleBadRequest']);
     assert.deepEqual((await call('GET', id)).body, before);

@@ -93,6 +93,15 @@ export function withoutClusterCredentials(resource) {
   return { ...resource, properties };
 }
 
+/** Whether a stored gateway certificate list can be shown. An earlier version did not check it. */
+export function readableCertificates(list) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const text = value => value == null || typeof value === 'string';
+  return Array.isArray(list) && list.every(item => plain(item) && typeof item.name === 'string' && [item.data, item.password].every(text) && (item.properties === undefined || plain(item.properties)
+    && [item.properties.data, item.properties.password, item.properties.keyVaultSecretId].every(text)))
+    && new Set(list.map(item => item.name.toLowerCase())).size === list.length;
+}
+
 /** A stored resource as reads, references and policies see it. */
 export function withoutStoredSecrets(value, type = value.type) {
   if (String(type).toLowerCase() === 'microsoft.app/managedenvironments/storages' && value.properties?.azureFile) {
@@ -102,9 +111,24 @@ export function withoutStoredSecrets(value, type = value.type) {
   return withoutClusterCredentials(/^microsoft\.sql\/servers\/(databases\/)?(extended)?auditingsettings$/i.test(value.type) ? withoutWriteOnly(value) : value);
 }
 
+/** An application gateway without its certificate data and passwords. Any other resource stays as it is. */
+export function withoutGatewaySecrets(value) {
+  if (String(value.type).toLowerCase() !== 'microsoft.network/applicationgateways' || value.properties?.sslCertificates === undefined) return value;
+  const stored = value.properties.sslCertificates;
+  const sslCertificates = !readableCertificates(stored) ? [] : stored.map(item => {
+    const { data, password, ...entry } = item;
+    if (!entry.properties) return entry;
+    const { data: _data, password: _password, ...properties } = entry.properties;
+    return { ...entry, properties };
+  });
+  return { ...value, properties: { ...value.properties, sslCertificates } };
+}
+
 function withoutWriteOnly(value) {
   if (!value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
-  const field = writeOnlyProperties.get(String(value.type).toLowerCase());
+  const type = String(value.type).toLowerCase();
+  if (type === 'microsoft.network/applicationgateways') return withoutGatewaySecrets(value);
+  const field = writeOnlyProperties.get(type);
   if (!field || !Object.hasOwn(value.properties, field)) return value;
   const { [field]: _writeOnly, ...properties } = value.properties;
   return { ...value, properties };
