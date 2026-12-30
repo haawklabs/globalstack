@@ -2815,7 +2815,25 @@ function validateEventHubPayload(resourceType, body) {
   return null;
 }
 
-export function validateAzureFilesPayload(resourceType, body, isDeferred, route, store) {
+/** Checks the modeled fields of a whole file share body, for a write and for template validation. */
+export function validateShareWrite(body, isDeferred = () => false) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const object = value => value == null || isDeferred(value) || plain(value);
+  const text = value => value == null || typeof value === 'string';
+  if (!plain(body) || !object(body.properties)) return envelopedError(400, 'BadRequest', 'File share body and properties must be objects.');
+  const { location, kind, tags, sku, identity } = body;
+  if (![tags, sku, identity].every(object) || ![location, kind, sku?.name, sku?.tier, identity?.type, ...Object.values(plain(tags) ? tags : {})].every(text)) {
+    return envelopedError(400, 'BadRequest', 'The file share has a field of the wrong type.');
+  }
+  const { enabledProtocols, accessTier, metadata } = body.properties ?? {};
+  if (enabledProtocols != null && !isDeferred(enabledProtocols) && !['SMB', 'NFS'].includes(enabledProtocols)) {
+    return envelopedError(400, 'InvalidHeaderValue', "The value for enabledProtocols must be 'SMB' or 'NFS'.");
+  }
+  const valid = text(accessTier) && (metadata == null || isDeferred(metadata) || plain(metadata) && Object.values(metadata).every(value => typeof value === 'string'));
+  return valid ? null : envelopedError(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
+}
+
+export function validateAzureFilesPayload(resourceType, body, isDeferred) {
   const account = resourceType === 'Microsoft.Storage/storageAccounts';
   if (!account && resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares') return null;
   if (!body || typeof body !== 'object' || Array.isArray(body)
@@ -2835,17 +2853,9 @@ export function validateAzureFilesPayload(resourceType, body, isDeferred, route,
   if (Object.hasOwn(body.properties ?? {}, 'shareQuota') && (!Number.isInteger(shareQuota) || shareQuota < 1 || shareQuota > 102400)) {
     return envelopedError(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
   }
-  const enabledProtocols = body.properties?.enabledProtocols;
-  if (enabledProtocols && !['SMB', 'NFS'].includes(enabledProtocols)) {
-    return envelopedError(400, 'InvalidHeaderValue', "The value for enabledProtocols must be 'SMB' or 'NFS'.");
-  }
   const accessTier = body.properties?.accessTier;
   if (accessTier && !['TransactionOptimized', 'Hot', 'Cool', 'Premium'].includes(accessTier)) {
     return envelopedError(400, 'InvalidHeaderValue', 'The specified access tier is not valid for Azure Files.');
-  }
-  const existing = route && store?.resources.get(resourcePath(route).toLowerCase());
-  if (existing && enabledProtocols != null && enabledProtocols !== existing.properties.enabledProtocols) {
-    return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
   }
   return null;
 }
@@ -3274,7 +3284,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const eventHubPayloadValidation = validateEventHubPayload(resourceType, body);
   if (eventHubPayloadValidation) return eventHubPayloadValidation;
 
-  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body, isDeferred, providerRoute, store);
+  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body, isDeferred);
   if (azureFilesPayloadValidation) return azureFilesPayloadValidation;
 
   const activityLogAuditPayloadValidation = validateActivityLogAuditPayload(resourceType, body);

@@ -60,6 +60,18 @@ test('an ARM container read reports private access by default', async t => {
   assert.deepEqual(read.body.properties.metadata, { stage: 'initial' });
 });
 
+const shareDeployment = `${accountPath.split('/providers/')[0]}/providers/Microsoft.Resources/deployments/share`;
+const deploymentPath = `${shareDeployment}?api-version=2022-09-01`;
+
+function shareTemplate(properties, fields = {}) {
+  return { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+    contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Storage/storageAccounts/fileServices/shares', apiVersion: api.split('=')[1],
+      name: `${accountName}/default/docs`, properties, ...fields }],
+  } } };
+}
+
 test('share PATCH preserves omitted settings and rejects invalid changes', async t => {
   const { arm } = await fixture(t);
   const path = `${accountPath}/fileServices/default/shares/docs?${api}`;
@@ -73,18 +85,139 @@ test('share PATCH preserves omitted settings and rejects invalid changes', async
   assert.equal(read.body.properties.shareQuota, 100);
   assert.deepEqual(read.body.properties.metadata, { team: 'ops' });
   assert.match((await arm('PATCH', path, { body: { tags: {} } })).body.error.message, /supports only properties\.$/);
-  for (const properties of [{ shareQuota: 0 }, { accessTier: 'bad' }, { enabledProtocols: 'NFS' }]) {
-    const deployment = { properties: { mode: 'Incremental', template: { contentVersion: '1.0.0.0', resources: [{
-      type: 'Microsoft.Storage/storageAccounts/fileServices/shares', apiVersion: api.split('=')[1],
-      name: `${accountPath.split('/').at(-1)}/default/docs`, properties }] } } };
-    const deploymentPath = `${accountPath.split('/providers/')[0]}/providers/Microsoft.Resources/deployments/share?api-version=2022-09-01`;
-    await arm('PUT', deploymentPath, { body: deployment });
+  const changed = await patch({ enabledProtocols: 'NFS' });
+  assert.deepEqual([changed.status, changed.body.error.code], [400, 'InvalidHeaderValue']);
+  for (const properties of [{ shareQuota: 0 }, { accessTier: 'bad' }, { enabledProtocols: 'FTP' }]) {
+    await arm('PUT', deploymentPath, { body: shareTemplate(properties) });
     assert.match(JSON.stringify((await arm('GET', deploymentPath)).body), /"provisioningState":"Failed".*InvalidHeaderValue/);
     for (const refused of [await patch(properties), await arm('PUT', path, { body: { properties } })]) {
       assert.deepEqual([refused.status, refused.body.error.code], [400, 'InvalidHeaderValue']);
     }
     assert.deepEqual((await arm('GET', path)).body, read.body);
   }
+});
+
+test('share PUT and deployment keep the creation protocol while updating quota', async t => {
+  const { arm, store } = await fixture(t);
+  const id = `${accountPath}/fileServices/default/shares/docs`;
+  const path = `${id}?${api}`;
+  const put = properties => arm('PUT', path, { body: { properties } });
+  assert.equal((await put({ enabledProtocols: 'NFS' })).body.properties.enabledProtocols, 'NFS');
+  const updated = await put({ enabledProtocols: 'SMB', shareQuota: 100 });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.properties.enabledProtocols, 'NFS');
+  const read = (await arm('GET', path)).body;
+  assert.equal(read.properties.enabledProtocols, 'NFS');
+  assert.equal(read.properties.shareQuota, 100);
+
+  const body = shareTemplate({ enabledProtocols: 'SMB', shareQuota: 200 });
+  assert.equal((await arm('POST', `${shareDeployment}/validate?api-version=2022-09-01`, { body })).status, 200);
+  assert.deepEqual((await arm('GET', path)).body, read);
+  await arm('PUT', deploymentPath, { body });
+  assert.equal((await arm('GET', deploymentPath)).body.properties.provisioningState, 'Succeeded');
+  const deployed = (await arm('GET', path)).body.properties;
+  assert.equal(deployed.enabledProtocols, 'NFS');
+  assert.equal(deployed.shareQuota, 200);
+  assert.equal(store.resources.get(id.toLowerCase()).properties.enabledProtocols, 'NFS');
+  assert.equal((await put({ enabledProtocols: null })).body.properties.enabledProtocols, 'NFS');
+});
+
+test('a default SMB share stays SMB and invalid writes leave it unchanged', async t => {
+  const { arm, store } = await fixture(t);
+  const path = `${accountPath}/fileServices/default/shares/docs?${api}`;
+  await arm('PUT', path, { body: { properties: { shareQuota: 50 } } });
+  const update = await arm('PUT', path, { body: { properties: { enabledProtocols: 'NFS' } } });
+  assert.equal(update.status, 200);
+  const read = (await arm('GET', path)).body;
+  assert.equal(read.properties.enabledProtocols, 'SMB');
+  for (const body of [null, [], { properties: false }, { properties: { enabledProtocols: false, shareQuota: 100 } },
+    { properties: { enabledProtocols: 'NFS', accessTier: false, shareQuota: 100 } },
+    { properties: { enabledProtocols: '', shareQuota: 100 } }, { properties: { enabledProtocols: 'NFS', metadata: false, shareQuota: 100 } },
+    { properties: { enabledProtocols: 'NFS', metadata: { team: false }, shareQuota: 100 } },
+    ...[{ location: [] }, { sku: 5 }, { sku: { name: [] } }, { identity: 42 }, { identity: { type: 5 } }, { tags: { team: 1 } }].map(change => ({ properties: { enabledProtocols: 'NFS', shareQuota: 100 }, ...change }))]) {
+    for (const method of ['PUT', 'PATCH']) {
+      assert.equal((await arm(method, path, { body })).status, 400);
+      assert.deepEqual((await arm('GET', path)).body, read);
+    }
+  }
+  for (const properties of [{ enabledProtocols: '' }, { metadata: { team: false } }]) {
+    assert.equal((await arm('POST', `${shareDeployment}/validate?api-version=2022-09-01`, { body: shareTemplate(properties) })).status, 400);
+  }
+  for (const fields of [{ sku: 5 }, { sku: { tier: 3 } }, { kind: 5 }, { identity: { type: 4 } }, { tags: { team: 5 } }, { properties: false }]) {
+    const validated = await arm('POST', `${shareDeployment}/validate?api-version=2022-09-01`, { body: shareTemplate({}, fields) });
+    assert.equal(validated.status, 400, JSON.stringify(fields));
+  }
+  await arm('PUT', deploymentPath, { body: shareTemplate({ enabledProtocols: '', shareQuota: 100 }) });
+  assert.equal((await arm('GET', path)).body.properties.shareQuota, 50);
+  const scope = accountPath.split('/providers/')[0] + '/providers/Microsoft.Authorization/', version = '?api-version=2023-04-01';
+  const define = value => arm('PUT', scope.replace(/\/resourceGroups\/[^/]+/, '') + 'policyDefinitions/protocol' + version, { body: { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.Storage/storageAccounts/fileServices/shares' },
+    then: { effect: 'modify', details: { roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/17d1049b-9a84-46fb-8f53-869881c3d3ab'],
+      operations: [{ operation: 'addOrReplace', field: 'Microsoft.Storage/storageAccounts/fileServices/shares/enabledProtocols', value }] } } } } } });
+  await define('');
+  await arm('PUT', scope + 'policyAssignments/protocol' + version, { body: { location: 'eastus', identity: { type: 'SystemAssigned' },
+    properties: { policyDefinitionId: scope.replace(/\/resourceGroups\/[^/]+/, '') + 'policyDefinitions/protocol' } } });
+  const refused = await arm('PUT', path, { body: { properties: { shareQuota: 100 } } });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal((await arm('GET', path)).body.properties.shareQuota, 50);
+  await define('NFS');
+  assert.equal((await arm('PUT', path, { body: { properties: { enabledProtocols: 'FTP', shareQuota: 100 } } })).status, 400);
+  assert.equal((await arm('GET', path)).body.properties.shareQuota, 50);
+  const definition = scope.replace(/\/resourceGroups\/[^/]+/, '') + 'policyDefinitions/protocol' + version;
+  await arm('PUT', definition, { body: { properties: { mode: 'All', policyRule: {
+    if: { allOf: [{ field: 'type', equals: 'Microsoft.Storage/storageAccounts/fileServices/shares' },
+      { field: 'Microsoft.Storage/storageAccounts/fileServices/shares/enabledProtocols', notEquals: 'NFS' }] }, then: { effect: 'deny' } } } } });
+  const denied = await arm('PUT', path, { body: { properties: { enabledProtocols: 'NFS', shareQuota: 123 } } });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  await define('NFS');
+  const stopped = await arm('PUT', path, { body: { properties: { shareQuota: 123 } } });
+  assert.equal(stopped.status, 400, JSON.stringify(stopped.body));
+  assert.equal((await arm('GET', path)).body.properties.shareQuota, 50);
+  await arm('DELETE', scope + 'policyAssignments/protocol' + version);
+  const stored = store.resources.get(path.split('?')[0].toLowerCase());
+  store.change(stored, { properties: { ...stored.properties, enabledProtocols: false } });
+  assert.equal((await arm('PATCH', path, { body: { properties: { shareQuota: 60 } } })).status, 200);
+  await arm('PUT', path, { body: { properties: { metadata: { team: 'a' } } } });
+  assert.equal((await arm('PUT', path, { body: { properties: { enabledProtocols: 'NFS', metadata: null } } })).status, 200);
+  assert.deepEqual(store.resources.get(path.split('?')[0].toLowerCase()).properties.metadata, { team: 'a' });
+  // A policy cannot change a protocol that is stored malformed, and one that adds a tag does not check it again.
+  await define('NFS');
+  await arm('PUT', scope + 'policyAssignments/protocol' + version, { body: { location: 'eastus', identity: { type: 'SystemAssigned' }, properties: { policyDefinitionId: definition.split('?')[0] } } });
+  assert.equal((await arm('PUT', path, { body: { properties: { shareQuota: 70 } } })).status, 400);
+  assert.equal((await arm('GET', path)).body.properties.shareQuota, 60);
+  await arm('PUT', definition, { body: { properties: { mode: 'All', policyRule: { if: { field: 'type', equals: 'Microsoft.Storage/storageAccounts/fileServices/shares' },
+    then: { effect: 'append', details: [{ field: 'Microsoft.Storage/storageAccounts/fileServices/shares/accessTier', value: 'Hot' }] } } } } });
+  const appended = await arm('PUT', path, { body: { properties: { enabledProtocols: 'NFS', shareQuota: 70 } } });
+  assert.equal(appended.status, 200, JSON.stringify(appended.body));
+  // A deployment is held to the same protocol as a write.
+  store.change(store.resources.get(path.split('?')[0].toLowerCase()), { properties: { ...stored.properties, enabledProtocols: 'SMB' } });
+  await arm('PUT', definition, { body: { properties: { mode: 'All', policyRule: {
+    if: { field: 'Microsoft.Storage/storageAccounts/fileServices/shares/enabledProtocols', equals: 'NFS' }, then: { effect: 'deny' } } } } });
+  const deployed = await arm('PUT', deploymentPath, { body: shareTemplate({ enabledProtocols: 'NFS', shareQuota: 80 }) });
+  assert.ok(deployed.status < 300, JSON.stringify(deployed.body));
+  const finished = (await arm('GET', deploymentPath)).body.properties;
+  assert.equal(finished.provisioningState, 'Succeeded', JSON.stringify(finished));
+  const { shareQuota, enabledProtocols } = (await arm('GET', path)).body.properties;
+  assert.deepEqual([shareQuota, enabledProtocols], [80, 'SMB']);
+  // What a policy leaves alone is not checked again.
+  const share = store.resources.get(path.split('?')[0].toLowerCase());
+  store.change(share, { tags: { legacy: 1 }, properties: { ...share.properties, metadata: { legacy: 1 } } });
+  await arm('PUT', definition, { body: { properties: { mode: 'All', policyRule: { if: { field: 'type', equals: 'Microsoft.Storage/storageAccounts/fileServices/shares' },
+    then: { effect: 'append', details: [{ field: 'tags.team', value: 'ops' }] } } } } });
+  const added = await arm('PATCH', path, { body: { properties: { shareQuota: 80 } } });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  store.change(store.resources.get(share.id.toLowerCase()), { tags: {}, properties: { ...share.properties, metadata: undefined } });
+  // Policy sees an invalid protocol as sent, before the deployment writes anything.
+  await arm('PUT', definition, { body: { properties: { mode: 'All', policyRule: {
+    if: { field: 'Microsoft.Storage/storageAccounts/fileServices/shares/enabledProtocols', equals: 'FTP' }, then: { effect: 'deny' } } } } });
+  assert.equal((await arm('PUT', deploymentPath, { body: shareTemplate({ enabledProtocols: 'FTP', shareQuota: 81 }) })).status, 400);
+  assert.equal((await arm('PUT', path, { body: { properties: { enabledProtocols: 'FTP', shareQuota: 81 } } })).body.error.code, 'RequestDisallowedByPolicy');
+  assert.equal((await arm('GET', path)).body.properties.shareQuota, 80);
+  await arm('PUT', definition, { body: { properties: { mode: 'All', policyRule: { if: { field: 'type', equals: 'Microsoft.Storage/storageAccounts/fileServices/shares' },
+    then: { effect: 'modify', details: { roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/17d1049b-9a84-46fb-8f53-869881c3d3ab'],
+      operations: [{ operation: 'addOrReplace', field: 'tags.team', value: 42 }] } } } } } });
+  assert.equal((await arm('PUT', path, { body: { properties: { shareQuota: 90 } } })).status, 400);
+  assert.equal((await arm('GET', path)).body.properties.shareQuota, 80);
 });
 
 test('default storage lists omit container and share metadata without changing individual reads', async t => {

@@ -16,7 +16,7 @@ import {
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
-import { isFunctionAppKind, capturedProviderValidation } from './provider-validation.mjs';
+import { isFunctionAppKind, capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
 import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
@@ -737,7 +737,8 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
           if (invalidSite) return providerFailure({ code: 'ValidationError', message: invalidSite });
           const plan = kept || regional?.id;
           const body = plan ? { ...operation.body, kind, properties: { ...properties, serverFarmId: plan } } : operation.body;
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
+          const share = type.toLowerCase() === 'microsoft.storage/storageaccounts/fileservices/shares';
+          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred) || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
             isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
