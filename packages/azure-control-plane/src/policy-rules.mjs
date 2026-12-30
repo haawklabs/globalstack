@@ -1,3 +1,4 @@
+import { writeOnlyProperties } from './arm-response.mjs';
 import { copied, examined, exceed, keysOf, nesting, remembered, step, templateLimits, withPolicyMeter } from './arm-expression-meter.mjs';
 import { textIndexOf } from './arm-text-search.mjs';
 import { evaluateArmExpression, splitArmArgs, unquoteArm } from './server-support.mjs';
@@ -336,6 +337,32 @@ const fieldsOfType = byText(type => byText(name => {
   return { tag, path: tag === null ? fieldPath(name, { type }) : `tags['${tag}']` };
 }, 512, 200), 512, 20);
 
+function sensitiveField(path, type) {
+  const field = writeOnlyProperties.get(lower(type));
+  if (field && lower(path) === 'properties.' + lower(field)) return true;
+  if (/^tags\b|name$/i.test(path)) return false;
+  return /password|secret|key(s|data|value|material|bytes)?\d*(?:[.\[]|$)|connectionstring|sasur[li]|token|certificate|pfxblob|appsettings|https?proxy$/i.test(path.replace(/[-_ ]/g, ''));
+}
+
+// A switch such as disablePasswordAuthentication is no secret.
+const hidden = value => value != null && typeof value !== 'boolean';
+
+function holdsSecret(value, seen) {
+  if (!value || typeof value !== 'object') return false;
+  if (!seen.has(value)) {
+    seen.set(value, Object.keys(value).some(name => name !== 'tags' && (sensitiveField(name) && hidden(value[name]) || holdsSecret(value[name], seen))));
+  }
+  return seen.get(value);
+}
+
+// What was found in the objects of one trace. The next trace looks again, as a policy may have changed them. The size of
+// the body bounds a pass, which is not part of the evaluation budget.
+const inspected = new WeakMap();
+
+// Judged by what an evaluation read and not by its text, so that literals and tags stay visible.
+const readsSecret = (reads, seen) => reads.some(({ path, type, values }) => !/^tags\b/i.test(path)
+  && (sensitiveField(path, type) && values.some(hidden) || values.some(value => holdsSecret(value, seen))));
+
 /** Resolves a field (tags forms, top-level fields or an alias) against the resource or the current count element. */
 export function resolveField(name, context, resource = context.resource) {
   step(1 + name.length / 32);
@@ -344,6 +371,7 @@ export function resolveField(name, context, resource = context.resource) {
   if (path === null) return { values: [undefined], fanned: false, missing: false, path: name };
   const resolved = resolvePath(path, resource === context.resource ? context : { ...context, resource });
   step(resolved.values.length);
+  context.reads?.push({ path, type: resource.type, values: resolved.values });
   return { ...resolved, path };
 }
 
@@ -514,11 +542,13 @@ function shapeOf(condition) {
 
 function evaluateLeaf(condition, context) {
   const { operatorKey, operator, subject } = shapeOf(condition);
-  const target = policyValue(condition[operatorKey], context);
+  const targetReads = [], reads = [];
+  const target = policyValue(condition[operatorKey], context.trace ? { ...context, reads: targetReads } : context);
+  const watched = context.trace ? { ...context, reads } : context;
   let result, kind, expression, expressionValue, path;
   if (lower(subject) === 'field') {
     const name = String(policyValue(condition[subject], context));
-    const resolved = resolveField(name, context);
+    const resolved = resolveField(name, watched);
     kind = 'Field'; expression = name; path = resolved.path;
     if (resolved.fanned) {
       expressionValue = resolved.values;
@@ -529,17 +559,22 @@ function evaluateLeaf(condition, context) {
     }
   } else if (lower(subject) === 'value') {
     kind = 'Value'; expression = condition[subject]; path = null;
-    expressionValue = policyValue(condition[subject], context);
+    expressionValue = policyValue(condition[subject], watched);
     result = applyOperator(operator, expressionValue, target);
   } else {
     kind = 'Count'; expression = null; path = null;
     expressionValue = countOf(condition[subject], context);
     result = applyOperator(operator, expressionValue, target);
   }
+  if (!context.trace) return result;
   // The trace holds these until the write is answered.
-  if (context.trace) copied(expressionValue);
-  context.trace?.push({ result: result ? 'True' : 'False', expressionKind: kind, expression, ...(path ? { path } : {}),
-    expressionValue: expressionValue ?? null, targetValue: target ?? null, operator: capitalized(operator) });
+  copied(expressionValue);
+  if (!inspected.has(context.trace)) inspected.set(context.trace, new Map());
+  const seen = inspected.get(context.trace);
+  const secretTarget = readsSecret(targetReads, seen), secret = secretTarget || readsSecret(reads, seen);
+  context.trace.push({ result: result ? 'True' : 'False', expressionKind: kind, expression, ...(path ? { path } : {}),
+    expressionValue: secret ? '********' : expressionValue ?? null,
+    targetValue: secretTarget || (secret && operator !== 'exists') ? '********' : target ?? null, operator: capitalized(operator) });
   return result;
 }
 

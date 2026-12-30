@@ -3,7 +3,7 @@ import { localStorageEndpoints } from '../../core/src/storage-endpoints.mjs';
 
 // Keep write-only properties available to local backends without returning
 // them in ARM resource bodies or inventory collections.
-const writeOnlyProperties = new Map([
+export const writeOnlyProperties = new Map([
   ['microsoft.dbforpostgresql/flexibleservers', 'administratorLoginPassword'],
   ['microsoft.dbformysql/flexibleservers', 'administratorLoginPassword'],
   ['microsoft.sql/servers/auditingsettings', 'storageAccountAccessKey'],
