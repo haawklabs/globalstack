@@ -38,8 +38,7 @@ The Azure Functions matrix covers these deployment states:
 - Empty server farm and Function App bodies fail with captured `400 LocationRequired`.
 - Invalid server farm and Function App locations fail with captured `400 InvalidResourceLocation`.
 - Invalid server farm SKU preserves the captured `400 BadRequest` response.
-- Minimal server farm bodies preserve the captured `401 Unauthorized` quota response.
-- Locally supported Function App server farms require real Azure fields: `kind: functionapp`, `sku.name: Y1`, `sku.tier: Dynamic`, and `properties.reserved`.
+- Local Function App plans include Windows and Linux Y1 with an optional Dynamic tier, Linux EP1 and Windows EP1 through EP3. Plans default to `reserved: false`.
 - New server farms and Function Apps return async-operation headers, transitional provisioning states, and then `Succeeded`.
 - Function Apps require `kind` to include `functionapp`, `properties.serverFarmId`, and a server farm that already exists in the local ARM store.
 - Function App names and server farm names are rejected when they violate the local Azure-shaped naming rules.

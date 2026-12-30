@@ -109,6 +109,7 @@ export function restoreState(store, input) {
         const copy = structuredClone(value);
         if (section === 'resources') {
           const resource = withoutLinkedProperties(withListedType(copy));
+          if (resource.type === 'Microsoft.Web/serverfarms') resource.properties.reserved ??= false;
           if (resource.type === 'Microsoft.App/containerApps' && resource.globalstack?.syntheticIngress === undefined) {
             // Older records kept the runtime hostname even when ingress was omitted.
             const ingress = resource.properties?.configuration?.ingress;

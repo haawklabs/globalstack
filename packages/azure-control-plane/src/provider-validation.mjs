@@ -2733,9 +2733,11 @@ function isFunctionAppKind(kind) {
 
 function validateFunctionAppPayload(resourceType, body, options = {}) {
   if (resourceType === 'Microsoft.Web/serverfarms') {
-    const p = body.properties;
+    const p = body.properties === undefined ? {} : body.properties;
     if (['Y1', 'FC1'].includes(body.sku?.name) && Object.keys(body.sku).length === 1 && body.kind === undefined
-      && p?.reserved === true && Object.keys(p).every(key => key === 'reserved'
+      && p && typeof p === 'object' && !Array.isArray(p)
+      && (p.reserved === true || body.sku.name === 'Y1' && body.reserved === undefined && [undefined, false].includes(p.reserved))
+      && Object.keys(p).every(key => key === 'reserved'
         || ['elasticScaleEnabled', 'hyperV', 'perSiteScaling', 'zoneRedundant'].includes(key) && p[key] === false)) return null;
     if (body.sku?.name !== 'Y1') return validateWebPlan(body, options.providerRoute?.typePath?.split('/').at(-1));
     const reserved = body.properties?.reserved ?? body.reserved;
@@ -2745,7 +2747,7 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
       && (body.kind == null || isFunctionAppKind(body.kind))
       && (reserved == null || typeof reserved === 'boolean');
     if (!localSupportedConsumptionPlan) {
-      return envelopedError(501, 'GlobalStackUnsupportedAppServicePlan', 'Only the bounded Y1 Dynamic consumption plan is supported locally.');
+      return envelopedError(501, 'GlobalStackUnsupportedAppServicePlan', 'This Y1 plan configuration is unsupported locally.');
     }
   }
 
