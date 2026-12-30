@@ -49,7 +49,7 @@ import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
-import { applyWebAppConfigWrite, handleWebAppArm, planIsLinux, prepareSlotPut, serverFarmFor, siteNameAvailability } from './app-service-web-apps.mjs';
+import { applyWebAppConfigWrite, handleWebAppArm, planIsLinux, prepareSlotPut, preserveSiteSettings, serverFarmFor, siteNameAvailability, validateSiteSettings, withKeptSiteSettings, withoutKeptSiteSettings } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
@@ -521,8 +521,9 @@ export function createArmRequestHandler({
     type: resource.type,
   });
 
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
   function validStorageNetworkAcls(value) {
-    const plain = item => item !== null && typeof item === 'object' && !Array.isArray(item);
     if (!plain(value)) return false;
     // A partial update names at least one setting that is known here. A whole object has its default action.
     const partial = !Object.hasOwn(value, 'defaultAction') && Object.keys(value).length > 0
@@ -629,6 +630,23 @@ export function createArmRequestHandler({
     return resource ? store.linked()(structuredClone(resource)) : null;
   };
 
+  function invalidResourceBody(resourceType, body) {
+    if (!['Microsoft.Cache/redis', 'Microsoft.ApiManagement/service', 'Microsoft.Web/sites', 'Microsoft.Web/sites/slots',
+      'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config'].includes(resourceType)) return false;
+    return !plain(body) || (body.properties !== undefined && !plain(body.properties));
+  }
+
+  function invalidHiddenValues(resourceType, properties) {
+    const config = resourceType === 'Microsoft.Cache/redis' ? properties?.redisConfiguration : null;
+    if (config != null && (!plain(config) || Object.entries(config).some(([key, value]) => /storage-connection-string/i.test(key) && value !== null && typeof value !== 'string'))) {
+      return envelopedError(400, 'InvalidRequestBody', 'Invalid redisConfiguration or storage connection string.');
+    }
+    const field = resourceType === 'Microsoft.ApiManagement/service' && ['certificates', 'hostnameConfigurations'].find(name => properties?.[name] != null
+      && !(Array.isArray(properties[name]) && properties[name].every(item => plain(item)
+        && ['certificatePassword', 'encodedCertificate'].every(key => item[key] == null || typeof item[key] === 'string'))));
+    return field ? envelopedError(400, 'InvalidParameters', `Invalid certificate data in ${field}.`) : null;
+  }
+
   function patchAccount({ providerRoute, apiVersion, body, resourceType }) {
     const entry = patchableAccounts[resourceType];
     const { label, fields, skus, properties: allowed, identity: identityAllowed = false } = entry;
@@ -636,7 +654,6 @@ export function createArmRequestHandler({
       code: 'ExplicitGap', message: fields ? `Unsupported local ${label} PATCH request.` : `Capture Azure ${label} PATCH behavior before extending this local subset.` }] } } });
     // Reuse the PUT path's API-version error; it returns before any mutation.
     if (!apiVersion) return putProviderResource({ providerRoute, apiVersion, body: {} });
-    const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     const vault = resourceType === 'Microsoft.KeyVault/vaults';
     const invalid = (message, vaultCode) => envelopedError(400, vault && vaultCode ? vaultCode : 'InvalidRequestBody', message);
     if (!plain(body)) return invalid('PATCH requires a JSON object.', body === null ? 'InvalidResource' : 'InvalidRequestContent');
@@ -686,6 +703,8 @@ export function createArmRequestHandler({
         return value === null ? gap(`Clearing ${key} by ${label} PATCH is not implemented.`) : invalid(`Invalid ${label} PATCH property '${key}'.`);
       }
     }
+    const hidden = invalidHiddenValues(resourceType, body.properties);
+    if (hidden) return hidden;
     let existing = storedResource(operationId({ kind: 'resource', providerRoute }));
     if (!existing) {
       const notFound = azureNotFoundFor({ method: 'GET', resourceType, providerRoute, store });
@@ -757,20 +776,7 @@ export function createArmRequestHandler({
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
     if (result.status >= 400) return result;
-    const updated = store.getResource(providerRoute);
-    if (resourceType === 'Microsoft.Cache/redis') {
-      const config = updated.properties.redisConfiguration;
-      for (const key of Object.keys(config ?? {})) if (/storage-connection-string/i.test(key)) delete config[key];
-    }
-    if (resourceType === 'Microsoft.ApiManagement/service') {
-      for (const list of [updated.properties.certificates, updated.properties.hostnameConfigurations]) {
-        if (Array.isArray(list)) for (const item of list) {
-          delete item?.certificatePassword;
-          delete item?.encodedCertificate;
-        }
-      }
-    }
-    return { status: 200, body: updated };
+    return { status: 200, body: store.getResource(providerRoute) };
   }
 
   const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
@@ -831,6 +837,10 @@ export function createArmRequestHandler({
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    // Redis has a provider-specific error for null properties.
+    if (invalidResourceBody(resourceType, body) && !(resourceType === 'Microsoft.Cache/redis' && body?.properties === null)) {
+      return envelopedError(400, 'BadRequest', 'The request body and properties must be objects.');
+    }
     const outside = profile?.refusedWrite(resourceType, body);
     if (outside) return outside;
     const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
@@ -950,8 +960,87 @@ export function createArmRequestHandler({
         if (stored) body = { ...body, properties: { ...body.properties, options: stored } };
       }
     }
+    // A PATCH was checked before it was merged, so older stored values do not block it.
+    const hidden = policyBase ? null : invalidHiddenValues(resourceType, body?.properties);
+    if (hidden) return hidden;
+    const keepStored = (properties, key, value) => { if (value === undefined) delete properties[key]; else properties[key] = structuredClone(value); };
+    if (resourceType === 'Microsoft.Cache/redis' && body.properties) {
+      const config = body.properties.redisConfiguration;
+      const stored = store.resources.get(resourceId.toLowerCase())?.properties.redisConfiguration;
+      const resent = policyBase && isDeepStrictEqual(config, stored);
+      // Null keeps what is stored, and policy sees the kept value.
+      if (config === null) keepStored(body.properties, 'redisConfiguration', stored);
+      if (config && stored && !resent) {
+        for (const [key, value] of Object.entries(stored)) {
+          if (/storage-connection-string/i.test(key) && config[key] == null) config[key] = value;
+        }
+      }
+    }
+    if (resourceType === 'Microsoft.ApiManagement/service') {
+      const stored = store.resources.get(resourceId.toLowerCase())?.properties;
+      for (const field of ['certificates', 'hostnameConfigurations']) {
+        const list = body.properties?.[field];
+        // A PATCH of something else resends the stored list, which an earlier version may have checked less.
+        if (policyBase && list != null && isDeepStrictEqual(list, stored?.[field])) continue;
+        if (list === null) keepStored(body.properties, field, stored?.[field]);
+        const previous = stored?.[field];
+        if (!list || !Array.isArray(previous)) continue;
+        // First the entries that are the same but for the hidden values, then by identifier. Each stored entry is used once.
+        const visible = item => JSON.stringify({ ...item, certificatePassword: undefined, encodedCertificate: undefined },
+          (_, value) => (plain(value) ? Object.fromEntries(Object.entries(value).filter(([, item]) => item != null).sort(([a], [b]) => (a < b ? -1 : 1))) : value));
+        const same = new Map(), used = new Set(), found = new Map();
+        for (const [index, old] of previous.entries()) {
+          const key = visible(old);
+          if (same.has(key)) same.get(key).add(index); else same.set(key, new Set([index]));
+        }
+        const take = (index, position) => { found.set(index, previous[position]); used.add(position); };
+        const keys = list.map(visible);
+        for (const [index, key] of keys.entries()) if (same.get(key)?.delete(index)) take(index, index);
+        for (const [index, key] of keys.entries()) {
+          const [position] = found.has(index) ? [] : same.get(key) ?? [];
+          if (position !== undefined) { same.get(key).delete(position); take(index, position); }
+        }
+        // Exact identifiers choose before a subject, which several entries can share.
+        for (const exact of [true, false]) for (const [index, item] of list.entries()) {
+          const matches = (old, position) => {
+            if (used.has(position)) return false;
+            const [sent, kept] = [item.certificate?.thumbprint, old?.certificate?.thumbprint];
+            if (sent && kept && sent !== kept) return false;
+            if ((item.hostName ?? null) !== (old?.hostName ?? null) || !item.hostName && (item.storeName ?? null) !== (old?.storeName ?? null)) return false;
+            if (exact) return Boolean(sent) && sent === kept;
+            if (item.hostName) return true;
+            const [mine, theirs] = [item.certificate ?? {}, old?.certificate ?? {}];
+            for (const key of ['thumbprint', 'subject']) if (mine[key] && theirs[key]) return mine[key] === theirs[key];
+            if (mine.thumbprint || mine.subject || theirs.thumbprint || theirs.subject) return false;
+            return position === index;
+          };
+          if (!found.has(index)) {
+            const position = index < previous.length && matches(previous[index], index) ? index : previous.findIndex(matches);
+            if (position >= 0) take(index, position);
+          }
+          if (exact) continue;
+          const match = found.get(index);
+          for (const key of ['certificatePassword', 'encodedCertificate']) {
+            if (item[key] == null && match?.[key] != null) item[key] = match[key];
+          }
+        }
+      }
+    }
+    if (resourceType === 'Microsoft.Web/sites' || resourceType === 'Microsoft.Web/sites/slots') {
+      const config = body.properties?.siteConfig;
+      const error = config == null ? null : validateSiteSettings(config, isWebAppKind(typeof body.kind === 'string' ? body.kind : undefined));
+      if (error) return error;
+      if (config) {
+        // A slot write without a kind takes the kind of its app.
+        const site = store.resources.get(resourceId.toLowerCase()), app = store.resources.get(resourceId.toLowerCase().replace(/\/slots\/[^/]+$/, ''));
+        const webApp = isWebAppKind(typeof body.kind === 'string' ? body.kind : app?.kind);
+        preserveSiteSettings(config, site?.properties.siteConfig, webApp);
+      }
+    }
     const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
+    const seen = withKeptSiteSettings(store, providerRoute, write.body), holdsSettings = seen !== write.body;
+    write.body = seen;
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
       const { dataEndpointHostNames: supplied, ...properties } = write.body.properties ?? {};
@@ -972,7 +1061,8 @@ export function createArmRequestHandler({
     if (gate.error) return gate.error;
     if (gate.changed) {
       const accountKey = resourceType === 'Microsoft.App/managedEnvironments/storages' && body.properties?.azureFile?.accountKey;
-      body = policy.bodyFromView(body, gate.view);
+      const changed = policy.bodyFromView(body, gate.view);
+      body = holdsSettings ? withoutKeptSiteSettings(changed, body, write.body) : changed;
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
     }
     if (virtualNetwork && !policyBase) {
@@ -2066,6 +2156,7 @@ export function createArmRequestHandler({
           catch { continue; }
           const setting = databaseSetting(route);
           if (setting) evaluated.properties = normalizedSettingProperties(setting, evaluated.properties);
+          evaluated = withKeptSiteSettings(store, route, evaluated);
           target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
             type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
         } else continue;
@@ -4419,7 +4510,13 @@ export function createArmRequestHandler({
             if (!body?.properties || typeof body.properties !== 'object' || Array.isArray(body.properties)) {
               return sendError(res, 400, 'BadRequest', 'The parameter SiteConfig has an invalid value.');
             }
-            body.properties = { ...store.getResource(providerRoute)?.properties, ...body.properties };
+            const stored = { ...store.getResource(providerRoute)?.properties };
+            // A list that an earlier version stored malformed is restored by the write, unchecked.
+            for (const key of ['appSettings', 'connectionStrings']) if (validateSiteSettings({ [key]: stored[key] })) delete stored[key];
+            // A null here means unchanged, so policy sees what the write keeps.
+            const sent = Object.fromEntries(Object.entries(body.properties)
+              .filter(([key, value]) => value !== null || !['appSettings', 'connectionStrings'].includes(key)));
+            body.properties = { ...stored, ...sent };
           }
           const nameTaken = deletedVaultConflict(store, resourceType, providerRoute.typePath.split('/').at(-1), body);
           if (nameTaken) return sendJson(res, nameTaken.status, nameTaken.body);

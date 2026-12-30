@@ -1970,12 +1970,18 @@ test('service keys survive a saved state and stay out of resource reads', async 
 });
 
 test('Redis PATCH validates the merged settings before replacing tags', async () => {
-  const call = createReplayTransport(), group = subscriptionPath + '/resourceGroups/cache', location = 'northeurope';
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = subscriptionPath + '/resourceGroups/cache', location = 'northeurope';
   const path = group + '/providers/Microsoft.Cache/redis/sw-redis-q7redis?api-version=2024-11-01';
   const sku = { capacity: 0, family: 'C', name: 'Basic' }, tags = { team: 'core' };
   await call('PUT', group + '?api-version=2021-04-01', { location });
-  const redisConfiguration = { 'rdb-storage-connection-string': 'AccountName=cache;AccountKey=private' };
-  assert.equal((await call('PUT', path, { location, properties: { sku, redisConfiguration, enableNonSslPort: true } })).status, 201);
+  const redisConfiguration = { 'rdb-storage-connection-string': crypto.randomUUID() };
+  const created = await call('PUT', path, { location, properties: { sku, redisConfiguration, enableNonSslPort: true } });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.properties.redisConfiguration, {});
+  const raw = () => store.resources.get(path.split('?')[0].toLowerCase());
+  const before = structuredClone(raw());
+  assert.equal((await call('PATCH', path, { properties: { redisConfiguration: { 'rdb-storage-connection-string': 1 } } })).status, 400);
+  assert.deepEqual(raw(), before);
   for (let i = 0; i < 3; i++) await call('GET', path);
   const tagged = await call('PATCH', path, { properties: {}, tags });
   assert.equal(tagged.status, 200);
@@ -1986,17 +1992,152 @@ test('Redis PATCH validates the merged settings before replacing tags', async ()
   assert.deepEqual(updated.body.tags, tags);
   assert.equal(updated.body.properties.enableNonSslPort, false);
   assert.equal((await call('PATCH', path, { properties: { enableNonSslPort: 1 }, tags: {} })).status, 400);
-  const replacement = { 'rdb-storage-connection-string': 'AccountName=cache;AccountKey=replaced' };
+  const replacement = { 'rdb-storage-connection-string': crypto.randomUUID() };
   const patched = await call('PATCH', path, { properties: { redisConfiguration: replacement } });
   assert.equal(patched.status, 200);
   assert.doesNotMatch(JSON.stringify(patched.body), /storage-connection-string|AccountKey/);
   const retained = (await call('GET', path)).body;
   assert.deepEqual(retained.tags, tags);
-  assert.deepEqual(retained.properties, { ...updated.body.properties, redisConfiguration: replacement });
+  assert.deepEqual(retained.properties, { ...updated.body.properties, redisConfiguration: {} });
+  assert.equal((await call('PUT', path, retained)).status, 200);
+  assert.deepEqual(store.resources.get(retained.id.toLowerCase()).properties.redisConfiguration, replacement);
+  assert.equal((await call('PATCH', path, { properties: { redisConfiguration: null } })).status, 200);
+  assert.deepEqual(store.resources.get(retained.id.toLowerCase()).properties.redisConfiguration, replacement);
+  // A value an older version stored does not block another change.
+  store.change(raw(), { properties: { ...raw().properties, redisConfiguration: { 'rdb-storage-connection-string': 1 } } });
+  assert.equal((await call('PATCH', path, { properties: { redisConfiguration: { 'maxmemory-policy': 'allkeys-lru' } } })).status, 200);
+  assert.equal(raw().properties.redisConfiguration['maxmemory-policy'], 'allkeys-lru');
+});
+
+test('policy sees the credentials that a null field keeps', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = subscriptionPath + '/resourceGroups/kept', location = 'eastus';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const scope = subscriptionPath + '/providers/Microsoft.Authorization/', version = '?api-version=2023-04-01';
+  const cases = [['Microsoft.Cache/redis', '2024-11-01', 'redisConfiguration', { 'rdb-storage-connection-string': crypto.randomUUID() }, { properties: { sku: { name: 'Premium', family: 'P', capacity: 1 } } }],
+    ['Microsoft.ApiManagement/service', '2022-08-01', 'certificates', [{ storeName: 'Root', certificatePassword: crypto.randomUUID(), encodedCertificate: btoa(crypto.randomUUID()) }],
+      { sku: { name: 'Developer', capacity: 1 }, properties: { publisherName: 'Core', publisherEmail: 'core@example.org' } }]];
+  for (const [index, [type, apiVersion, field, value, body]] of cases.entries()) {
+    const id = `${group}/providers/${type}/kept${index}`, path = `${id}?api-version=${apiVersion}`;
+    const write = change => call('PUT', path, { location, ...body, properties: { ...body.properties, [field]: change } });
+    const made = await write(value);
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+    const stored = structuredClone(store.resources.get(id.toLowerCase()).properties[field]);
+    assert.ok((await write(null)).status < 300);
+    assert.deepEqual(store.resources.get(id.toLowerCase()).properties[field], stored);
+    await call('PUT', `${scope}policyDefinitions/kept${index}${version}`, { properties: { mode: 'All', policyRule: {
+      if: { field: `${type}/${field}`, exists: true }, then: { effect: 'deny' } } } });
+    await call('PUT', `${scope}policyAssignments/kept${index}${version}`, { properties: { policyDefinitionId: `${scope}policyDefinitions/kept${index}` } });
+    assert.equal((await write(null)).status, 403);
+  }
+});
+
+test('API Management PUT retains credentials only for matching entries after a GET', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = subscriptionPath + '/resourceGroups/service';
+  const path = group + '/providers/Microsoft.ApiManagement/service/coreapp?api-version=2022-08-01';
+  const location = 'eastus', sku = { name: 'Developer', capacity: 1 };
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const credentials = () => ({ certificatePassword: crypto.randomUUID(), encodedCertificate: btoa(crypto.randomUUID()) });
+  const certificates = [credentials(), ...['one', 'two'].map(subject => ({ storeName: 'Root', certificate: { subject }, ...credentials() })),
+    { storeName: 'Root', certificate: { thumbprint: crypto.randomUUID(), subject: 'three' }, ...credentials() }];
+  const hostnameConfigurations = ['one.example.org', 'two.example.org'].map(hostName => ({ hostName, ...credentials() }));
+  const properties = { publisherName: 'Core', publisherEmail: 'core@example.org', certificates, hostnameConfigurations };
+  assert.ok((await call('PUT', path, { location, sku, properties })).status < 300);
+  const { body } = await call('GET', path);
+  assert.doesNotMatch(JSON.stringify(body), /certificatePassword|encodedCertificate/);
+  assert.ok((await call('PUT', path, body)).status < 300);
+  const stored = () => store.resources.get(body.id.toLowerCase()).properties;
+  assert.deepEqual(stored().certificates, certificates);
+  assert.deepEqual(stored().hostnameConfigurations, hostnameConfigurations);
+  const update = (await call('GET', path)).body;
+  update.properties.certificates.splice(1, 1);
+  update.properties.hostnameConfigurations.reverse();
+  update.properties.hostnameConfigurations[1] = { hostName: 'new.example.org' };
+  assert.ok((await call('PUT', path, update)).status < 300);
+  assert.deepEqual(stored().certificates, [certificates[0], certificates[2], certificates[3]]);
+  assert.deepEqual(stored().hostnameConfigurations, [hostnameConfigurations[1], { hostName: 'new.example.org' }]);
+  update.properties.certificates = [{ storeName: 'Root', certificate: { subject: 'three' } }];
+  assert.ok((await call('PUT', path, update)).status < 300);
+  assert.equal(stored().certificates[0].certificatePassword, certificates[3].certificatePassword);
+  const service = () => store.resources.get(path.split('?')[0].toLowerCase()), valid = service().properties;
+  for (const field of ['certificates', 'hostnameConfigurations']) {
+    const old = credentials();
+    store.change(service(), { properties: { ...valid, [field]: old } });
+    const answer = await call('PUT', path, { ...update, properties: { ...update.properties, [field]: null } });
+    assert.ok(answer.status < 300, JSON.stringify(answer.body));
+    assert.ok(!JSON.stringify(answer.body).includes(old.certificatePassword));
+    assert.deepEqual(stored()[field], old);
+    store.change(service(), { properties: valid });
+  }
+  const host = { hostName: 'api.example.org', certificate: { thumbprint: crypto.randomUUID() }, ...credentials() };
+  update.properties.hostnameConfigurations = [host];
+  assert.ok((await call('PUT', path, update)).status < 300);
+  const same = (await call('GET', path)).body;
+  assert.ok((await call('PUT', path, same)).status < 300);
+  assert.deepEqual(stored().hostnameConfigurations, [host]);
+  same.properties.hostnameConfigurations[0].certificate.thumbprint = crypto.randomUUID();
+  assert.ok((await call('PUT', path, same)).status < 300);
+  assert.equal(stored().hostnameConfigurations[0].certificatePassword, undefined);
+  const pair = ['Proxy', 'Portal'].map(type => ({ hostName: 'api.example.org', type, certificate: { thumbprint: crypto.randomUUID() }, ...credentials() }));
+  update.properties.hostnameConfigurations = pair;
+  assert.ok((await call('PUT', path, update)).status < 300);
+  const turned = (await call('GET', path)).body;
+  turned.properties.hostnameConfigurations.reverse();
+  for (const item of turned.properties.hostnameConfigurations) item.defaultSslBinding = true;
+  delete turned.properties.hostnameConfigurations[0].certificate.thumbprint;
+  assert.ok((await call('PUT', path, turned)).status < 300);
+  assert.deepEqual(stored().hostnameConfigurations.map(item => item.certificatePassword), [pair[1], pair[0]].map(item => item.certificatePassword));
+  update.properties.hostnameConfigurations = [];
+  const thumbprint = crypto.randomUUID();
+  const twins = ['a', 'b'].map(() => ({ storeName: 'Root', certificate: { thumbprint }, ...credentials() }));
+  update.properties.certificates = twins;
+  assert.ok((await call('PUT', path, update)).status < 300);
+  assert.ok((await call('PUT', path, (await call('GET', path)).body)).status < 300);
+  assert.deepEqual(stored().certificates, twins);
+  for (const order of [[undefined, crypto.randomUUID()], [crypto.randomUUID(), undefined]]) {
+    const shared = order.map(thumbprint => ({ storeName: 'Root', certificate: { subject: 'shared', ...(thumbprint && { thumbprint }) }, ...credentials() }));
+    update.properties.certificates = shared;
+    assert.ok((await call('PUT', path, update)).status < 300);
+    const remaining = (await call('GET', path)).body;
+    remaining.properties.certificates.shift();
+    remaining.properties.certificates = remaining.properties.certificates.map(item => Object.fromEntries(Object.entries(item).reverse()));
+    assert.ok((await call('PUT', path, remaining)).status < 300);
+    assert.deepEqual(stored().certificates, [shared[1]]);
+  }
+  const roots = ['x', 'y'].map(() => ({ storeName: 'Root', certificate: { subject: 'shared', thumbprint: crypto.randomUUID() }, ...credentials() }));
+  update.properties.certificates = roots;
+  assert.ok((await call('PUT', path, update)).status < 300);
+  update.properties.certificates = [{ storeName: 'Root', certificate: { subject: 'shared' } }, { storeName: 'Root', certificate: { thumbprint: roots[0].certificate.thumbprint } }];
+  assert.ok((await call('PUT', path, update)).status < 300);
+  assert.deepEqual(stored().certificates.map(item => item.certificatePassword), [roots[1], roots[0]].map(item => item.certificatePassword));
+  delete roots[0].certificate.thumbprint;
+  update.properties.certificates = roots;
+  assert.ok((await call('PUT', path, update)).status < 300);
+  update.properties.certificates = [{ storeName: 'Root', certificate: { ...roots[1].certificate, expiry: '2030-01-01T00:00:00Z' } }];
+  assert.ok((await call('PUT', path, update)).status < 300);
+  assert.equal(stored().certificates[0].certificatePassword, roots[1].certificatePassword);
+  const dated = ['2030', '2031'].map(year => ({ storeName: 'Root', certificate: { subject: 'shared', expiry: `${year}-01-01T00:00:00Z` }, ...credentials() }));
+  update.properties.certificates = dated;
+  assert.ok((await call('PUT', path, update)).status < 300);
+  update.properties.certificates = [{ storeName: 'Root', certificate: { ...dated[1].certificate, thumbprint: null } }];
+  assert.ok((await call('PUT', path, update)).status < 300);
+  assert.equal(stored().certificates[0].certificatePassword, dated[1].certificatePassword);
+  update.properties.certificates = [credentials()];
+  const bare = update.properties.certificates[0].certificatePassword;
+  assert.ok((await call('PUT', path, update)).status < 300);
+  update.properties.certificates = [{ storeName: null }];
+  assert.ok((await call('PUT', path, update)).status < 300);
+  assert.equal(stored().certificates[0].certificatePassword, bare);
+});
+
+test('a slot of a missing app with an odd kind is not found', async () => {
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = subscriptionPath + '/resourceGroups/slots', location = 'eastus';
+  await call('PUT', group + '?api-version=2021-04-01', { location });
+  const answer = await call('PUT', group + '/providers/Microsoft.Web/sites/absent/slots/blue?api-version=2023-12-01', { location, kind: { toString: null }, properties: { siteConfig: {} } });
+  assert.equal(answer.status, 404, JSON.stringify(answer.body));
 });
 
 test('flexible server and API service PATCH retain omitted settings', async () => {
-  const call = createReplayTransport(), group = subscriptionPath + '/resourceGroups/updates';
+  const store = new ResourceStore(), call = createReplayTransport({ store }), group = subscriptionPath + '/resourceGroups/updates';
   const location = 'eastus', tags = { team: 'core' };
   await call('PUT', group + '?api-version=2021-04-01', { location });
   for (const [type, api, sku] of [
@@ -2008,14 +2149,16 @@ test('flexible server and API service PATCH retain omitted settings', async () =
     const service = type.endsWith('/service');
     const properties = service ? { publisherName: 'Core', publisherEmail: 'core@example.org' }
       : { administratorLogin: 'localadmin', administratorLoginPassword: 'LocalPass123!', replicationRole: 'Replica' };
-    if (service) properties.certificates = [{ certificatePassword: 'original', encodedCertificate: 'Y2VydA==' }];
+    if (service) properties.certificates = [{ certificatePassword: crypto.randomUUID(), encodedCertificate: btoa(crypto.randomUUID()) }];
     const postgres = type.includes('PostgreSQL');
     const initial = postgres ? { version: '14', authConfig: { activeDirectoryAuth: 'Enabled', passwordAuth: 'Disabled' } } : properties;
     if (!service) {
       initial.availabilityZone = '1';
       initial.highAvailability = { mode: 'ZoneRedundant', standbyAvailabilityZone: '2' };
     }
-    assert.ok((await call('PUT', path, { location, sku, properties: initial })).status < 300);
+    const created = await call('PUT', path, { location, sku, properties: initial });
+    assert.ok(created.status < 300);
+    if (service) assert.deepEqual(created.body.properties.certificates, [{}]);
     for (let i = 0; i < 3; i++) await call('GET', path);
     if (postgres) {
       const patch = { properties: { ...properties, authConfig: { passwordAuth: 'Enabled' } } };
@@ -2039,16 +2182,23 @@ test('flexible server and API service PATCH retain omitted settings', async () =
     }
     assert.deepEqual(tagged.body.tags, tags);
     if (service) {
-      assert.doesNotMatch(JSON.stringify(tagged.body), /certificatePassword|encodedCertificate|original|Y2VydA==/);
-      assert.deepEqual((await call('GET', path)).body.properties.certificates, properties.certificates);
-      const certificates = [{ certificatePassword: 'private', encodedCertificate: 'bmV3' }];
+      assert.doesNotMatch(JSON.stringify(tagged.body), /certificatePassword|encodedCertificate/);
+      assert.deepEqual((await call('GET', path)).body.properties.certificates, [{}]);
+      assert.equal((await call('PATCH', path, { properties: { certificates: [null] } })).status, 400);
+      assert.deepEqual(store.resources.get(created.body.id.toLowerCase()).properties.certificates, properties.certificates);
+      const record = store.resources.get(created.body.id.toLowerCase());
+      store.change(record, { properties: { ...record.properties, certificates: [null] } });
+      assert.equal((await call('PATCH', path, { tags })).status, 200);
+      store.change(record, { properties: { ...record.properties, certificates: properties.certificates } });
+      const certificates = [{ certificatePassword: crypto.randomUUID(), encodedCertificate: btoa(crypto.randomUUID()) }];
       for (const change of [{ developerPortalStatus: 'Disabled' }, { legacyPortalStatus: 'Disabled' }, { apiVersionConstraint: { minApiVersion: '2021-08-01' } }, { certificates },
         { hostnameConfigurations: certificates }, { certificates: [] }, { hostnameConfigurations: [] }]) {
         const patched = await call('PATCH', path, { properties: change });
         assert.equal(patched.status, 200);
-        assert.doesNotMatch(JSON.stringify(patched.body), /certificatePassword|encodedCertificate|private|bmV3/);
+        assert.doesNotMatch(JSON.stringify(patched.body), /certificatePassword|encodedCertificate/);
         const field = Object.keys(change)[0];
-        assert.deepEqual((await call('GET', path)).body.properties[field], change[field]);
+        assert.deepEqual((await call('GET', path)).body.properties[field], patched.body.properties[field]);
+        assert.deepEqual(store.resources.get(created.body.id.toLowerCase()).properties[field], change[field]);
       }
     } else {
       const dataEncryption = { type: 'SystemManaged' };

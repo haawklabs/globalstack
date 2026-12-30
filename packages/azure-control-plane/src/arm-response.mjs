@@ -31,9 +31,16 @@ function withoutStoreFields(value) {
 }
 
 export function resourceResponse(body) {
-  return Array.isArray(body?.value) && !body.id
-    ? { ...body, value: body.value.map(resourceBody) }
-    : resourceBody(body);
+  return eachResource(body, resourceBody);
+}
+
+/** An answer without the values that Azure hides: in the resource or the list entries, not in values that look like a resource. */
+export function hiddenResponse(body, read) {
+  return eachResource(body, resource => withoutHiddenValues(resource, read));
+}
+
+function eachResource(body, change) {
+  return Array.isArray(body?.value) && !body.id ? { ...body, value: body.value.map(change) } : change(body);
 }
 
 function resourceBody(value) {
@@ -102,6 +109,42 @@ export function withoutStoredSecrets(value, type = value.type) {
   return withoutClusterCredentials(/^microsoft\.sql\/servers\/(databases\/)?(extended)?auditingsettings$/i.test(value.type) ? withoutWriteOnly(value) : value);
 }
 
+function withoutHiddenValues(value, read) {
+  const properties = value?.properties;
+  if (typeof value?.id !== 'string' || !properties || typeof properties !== 'object' || Array.isArray(properties)) return value;
+  const type = String(value.type).toLowerCase();
+  if (type === 'microsoft.web/sites' || type === 'microsoft.web/sites/slots') {
+    if (properties.siteConfig == null) return value;
+    const siteConfig = { ...(typeof properties.siteConfig === 'object' ? properties.siteConfig : {}), appSettings: null, connectionStrings: null };
+    return { ...value, properties: { ...properties, siteConfig } };
+  }
+  if (type === 'microsoft.web/sites/config' || type === 'microsoft.web/sites/slots/config') {
+    const name = value.id.split('/').at(-1).toLowerCase();
+    if (name === 'web') return { ...value, properties: { ...properties, appSettings: null, connectionStrings: null } };
+    if (read && ['authsettings', 'azurestorageaccounts', 'backup', 'metadata', 'appsettings', 'connectionstrings'].includes(name)) {
+      return { ...value, properties: {} };
+    }
+  }
+  if (type === 'microsoft.cache/redis' && properties.redisConfiguration) {
+    const redisConfiguration = typeof properties.redisConfiguration === 'object' ? { ...properties.redisConfiguration } : {};
+    for (const key of Object.keys(redisConfiguration)) if (/storage-connection-string/i.test(key)) delete redisConfiguration[key];
+    return { ...value, properties: { ...properties, redisConfiguration } };
+  }
+  if (type === 'microsoft.apimanagement/service') {
+    const clean = { ...properties };
+    for (const field of ['certificates', 'hostnameConfigurations']) {
+      // An older version may have stored something else than a list.
+      if (clean[field] != null && !Array.isArray(clean[field])) delete clean[field];
+      else if (clean[field]) clean[field] = clean[field].map(item => {
+        const { certificatePassword, encodedCertificate, ...rest } = item !== null && typeof item === 'object' ? item : {};
+        return rest;
+      });
+    }
+    return { ...value, properties: clean };
+  }
+  return value;
+}
+
 function withoutWriteOnly(value) {
   if (!value.properties || typeof value.properties !== 'object' || Array.isArray(value.properties)) return value;
   const field = writeOnlyProperties.get(String(value.type).toLowerCase());
@@ -140,6 +183,7 @@ export function createArmResponseReplacer({ storage = null, keyVault = null, dia
     if (!diagnostics && process.env.GLOBALSTACK_ARM_DIAGNOSTICS !== 'include' && (key === 'globalstack' || key === 'globalstackDeploymentSteps')) return undefined;
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
+    if (preview && (key === 'before' || key === 'after')) input = withoutHiddenValues(input);
     input = withoutClusterCredentials(withoutBillingFeatures(input));
     return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(preview && key === 'after' ? input : withoutStoreFields(input))), storage), keyVault);
   };

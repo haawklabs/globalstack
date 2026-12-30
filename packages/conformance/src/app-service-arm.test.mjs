@@ -30,6 +30,193 @@ async function fixture(t, { appServiceRouter = null } = {}) {
   return { store, calls, send, plan };
 }
 
+const hiddenSettings = { appSettings: null, connectionStrings: null };
+
+test('site and slot reads hide settings and a read-modify-write preserves both lists', async () => {
+  const store = new ResourceStore(), replay = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, group, { location: 'swedencentral' });
+  const call = (method, path, body) => replay(method, base + '/' + path + api, body);
+  const value = crypto.randomUUID();
+  const settings = { appSettings: [{ name: 'MODE', value }], connectionStrings: [{ name: 'db', connectionString: value }] };
+  assert.equal((await call('PUT', 'sites/shop/config/web', { properties: settings })).status, 404);
+  await call('PUT', 'serverfarms/plan', { location: 'swedencentral', sku: { name: 'S1' }, properties: { reserved: true } });
+  const connectionStrings = [{ name: 'db', connectionString: value, type: { toString: null } }];
+  assert.equal((await call('PUT', 'sites/bad', linuxApp('NODE|22-lts', { connectionStrings }))).status, 400);
+  for (const path of ['sites/shop', 'sites/shop/slots/staging']) {
+    const put = await call('PUT', path, linuxApp('NODE|22-lts', settings));
+    const get = await call('GET', path);
+    const list = await call('GET', path.slice(0, path.lastIndexOf('/')));
+    for (const item of [put.body, get.body, list.body.value[0]]) {
+      assert.deepEqual(item.properties.siteConfig, { linuxFxVersion: 'NODE|22-lts', ...hiddenSettings });
+    }
+    assert.ok((await call('PUT', path, get.body)).status < 300);
+    const web = await call('GET', path + '/config/web');
+    assert.ok((await call('PUT', path + '/config/web', web.body)).status < 300);
+    assert.equal((await call('POST', path + '/config/appsettings/list')).body.properties.MODE, value);
+    assert.equal((await call('POST', path + '/config/connectionstrings/list')).body.properties.db.value, value);
+  }
+  const config = 'sites/shop/slots/staging/config';
+  for (const name of ['authsettings', 'azurestorageaccounts', 'metadata', 'backup']) {
+    const path = config + '/' + name;
+    assert.ok((await call('PUT', path, { properties: { clientSecret: value } })).status < 300);
+    const read = await call('GET', path);
+    assert.equal((await call('POST', path + '/list')).body.properties.clientSecret, value);
+    if (name === 'authsettings') {
+      assert.equal(read.status, 200);
+      assert.deepEqual(read.body.properties, {});
+      assert.equal((await call('PUT', path, read.body)).status, 200);
+      assert.equal((await call('POST', path + '/list')).body.properties.clientSecret, null);
+    } else {
+      for (const response of [read, await call('GET', 'sites/shop/config/' + name)]) {
+        assert.equal(response.status, 405);
+        assert.equal(response.body.error.code, 'MethodNotAllowed');
+        assert.ok(!JSON.stringify(response.body).includes(value));
+      }
+    }
+  }
+  restoreState(store, serializeState(store));
+  const list = await call('GET', config);
+  assert.equal(list.status, 200);
+  assert.ok(list.body.value.some(item => item.name === 'metadata'));
+  assert.ok(!JSON.stringify(list.body).includes(value));
+});
+
+test('Function Apps keep case-sensitive settings and accept connection types without coercion', async () => {
+  const store = new ResourceStore(), replay = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, group, { location: 'eastus' });
+  const path = base + '/sites/orders';
+  const values = { MODE: crypto.randomUUID(), mode: crypto.randomUUID() };
+  const appSettings = Object.entries(values).map(([name, value]) => ({ name, value }));
+  const connectionStrings = [{ name: 'db', connectionString: crypto.randomUUID(), type: { toString: null } }];
+  const siteConfig = { appSettings, connectionStrings };
+  const body = { location: 'eastus', kind: 'functionapp', properties: { siteConfig } };
+  assert.ok((await replay('PUT', path + api, body)).status < 300);
+  assert.deepEqual((await replay('POST', path + '/config/appsettings/list' + api)).body.properties, values);
+  assert.ok((await replay('PUT', path + '/config/web' + api, { properties: siteConfig })).status < 300);
+  for (const invalid of [{ appSettings: [null] }, { connectionStrings: {} }]) {
+    assert.equal((await replay('PUT', path + api, { ...body, properties: { siteConfig: invalid } })).status, 400);
+  }
+  assert.deepEqual(store.resources.get(path.toLowerCase()).properties.siteConfig, siteConfig);
+  {
+    // A value that looks like a settings resource is answered as it was written.
+    const lookalike = name => ({ id: `${path}/config/${name}`, type: 'Microsoft.Web/sites/config', properties: { team: 'ops' } });
+    const typed = base + '/sites/typed', typedStrings = [{ name: 'db', connectionString: crypto.randomUUID(), type: lookalike('web') }];
+    assert.ok((await replay('PUT', typed + api, { ...body, properties: { siteConfig: { connectionStrings: typedStrings } } })).status < 300);
+    assert.deepEqual((await replay('POST', typed + '/config/connectionstrings/list' + api)).body.properties.db.type, lookalike('web'));
+    const literal = base.replace('Microsoft.Web', 'Microsoft.Resources') + '/deployments/outputs?api-version=2022-09-01', output = lookalike('metadata');
+    const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [],
+      outputs: { settings: { type: 'object', value: { '': output, output } } } };
+    const deployed = await replay('PUT', literal, { properties: { mode: 'Incremental', template } });
+    assert.ok(deployed.status < 300, JSON.stringify(deployed.body));
+    assert.deepEqual((await replay('GET', literal)).body.properties.outputs.settings.value, { '': output, output });
+  }
+  const scope = base.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/', web = store.resources.get((path + '/config/web').toLowerCase());
+  await replay('PUT', scope + 'policyDefinitions/lists?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
+    if: { field: 'Microsoft.Web/sites/config/appSettings', exists: true }, then: { effect: 'deny' } } } });
+  await replay('PUT', scope + 'policyAssignments/lists?api-version=2023-04-01', { properties: { policyDefinitionId: scope + 'policyDefinitions/lists' } });
+  for (const properties of [{ appSettings }, { alwaysOn: true }, { appSettings: null, alwaysOn: false }]) {
+    const before = structuredClone(web.properties);
+    for (const method of ['PUT', 'PATCH']) {
+      assert.equal((await replay(method, path + '/config/web' + api, { properties })).status, 403);
+      assert.deepEqual(web.properties, before);
+    }
+  }
+  const apiVersion = api.split('=')[1], deployment = base.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/kept?api-version=2022-09-01';
+  const deployed = await replay('PUT', deployment, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
+      { type: 'Microsoft.Web/serverfarms', apiVersion, name: 'extra', location: 'eastus', sku: { name: 'Y1', tier: 'Dynamic' } },
+      { type: 'Microsoft.Web/sites/config', apiVersion, name: path.split('/').at(-1) + '/web', properties: { appSettings: null, alwaysOn: false } }] } } });
+  assert.equal(deployed.body.error?.code, 'InvalidTemplateDeployment');
+  assert.equal(store.resources.has((base + '/serverfarms/extra').toLowerCase()), false);
+  store.change(web, { properties: { ...web.properties, appSettings: [null] } });
+  for (const method of ['PUT', 'PATCH']) {
+    assert.equal((await replay(method, path + '/config/web' + api, { properties: { alwaysOn: false } })).status, 403);
+  }
+  await replay('DELETE', scope + 'policyAssignments/lists?api-version=2023-04-01');
+  for (const method of ['PUT', 'PATCH']) {
+    const updated = await replay(method, path + '/config/web' + api, { properties: { alwaysOn: false } });
+    assert.ok(updated.status < 300, method + JSON.stringify(updated.body));
+  }
+  const site = store.resources.get(path.toLowerCase());
+  store.change(site, { properties: { ...site.properties, siteConfig: { ...siteConfig, appSettings: [null] } } });
+  const kept = await replay('PUT', path + api, { ...body, properties: { serverFarmId: site.properties.serverFarmId, siteConfig: { alwaysOn: false, appSettings: null } } });
+  assert.ok(kept.status < 300, JSON.stringify(kept.body));
+  assert.deepEqual(store.resources.get(path.toLowerCase()).properties.siteConfig.connectionStrings, connectionStrings);
+  // A policy that changes something else does not send the kept lists again.
+  await replay('PUT', scope + 'policyDefinitions/tagged?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', like: 'Microsoft.Web/sites*' }, then: { effect: 'append', details: [{ field: 'tags.team', value: 'ops' }] } } } });
+  await replay('PUT', scope + 'policyAssignments/tagged?api-version=2023-04-01', { properties: { policyDefinitionId: scope + 'policyDefinitions/tagged' } });
+  store.change(store.resources.get((path + '/config/web').toLowerCase()), { properties: { appSettings: [null] } });
+  const settings = await replay('PUT', path + '/config/web' + api, { properties: { alwaysOn: false } });
+  assert.ok(settings.status < 300, JSON.stringify(settings.body));
+  const current = store.resources.get(path.toLowerCase());
+  store.change(current, { properties: { ...current.properties, siteConfig: { appSettings: [null] } } });
+  const appended = await replay('PUT', path + api, { ...body, properties: { serverFarmId: site.properties.serverFarmId, siteConfig: { alwaysOn: false } } });
+  assert.ok(appended.status < 300, JSON.stringify(appended.body));
+  const after = store.resources.get(path.toLowerCase());
+  assert.equal(after.tags?.team, 'ops');
+  assert.notDeepEqual(after.properties.siteConfig.appSettings, [null]);
+  // What a policy clears is not restored from the stored settings.
+  store.change(store.resources.get((path + '/config/web').toLowerCase()), { properties: { appSettings } });
+  await replay('PUT', scope + 'policyDefinitions/tagged?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.Web/sites/config' }, then: { effect: 'modify', details: { roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/17d1049b-9a84-46fb-8f53-869881c3d3ab'],
+      operations: [{ operation: 'addOrReplace', field: 'Microsoft.Web/sites/config/appSettings', value: null }] } } } } });
+  await replay('PUT', scope + 'policyAssignments/tagged?api-version=2023-04-01', { location: 'eastus', identity: { type: 'SystemAssigned' }, properties: { policyDefinitionId: scope + 'policyDefinitions/tagged' } });
+  for (const sent of [{ alwaysOn: true, appSettings: [] }, { alwaysOn: true }]) {
+    const cleared = await replay('PUT', path + '/config/web' + api, { properties: sent });
+    assert.ok(cleared.status < 300, JSON.stringify(cleared.body));
+    assert.ok(!store.resources.get((path + '/config/web').toLowerCase()).properties.appSettings?.length);
+  }
+  // Another document can have a key with the same name.
+  await replay('PUT', scope + 'policyDefinitions/tagged?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.Web/sites/slots/config' }, then: { effect: 'modify', details: { roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/17d1049b-9a84-46fb-8f53-869881c3d3ab'],
+      operations: [{ operation: 'remove', field: 'Microsoft.Web/sites/slots/config/appSettings' }] } } } } });
+  const blue = await replay('PUT', path + '/slots/blue' + api, { location: 'eastus', properties: {} });
+  assert.ok(blue.status < 300, JSON.stringify(blue.body));
+  assert.ok((await replay('PUT', path + '/slots/blue/config/metadata' + api, { properties: { appSettings: 'blue', other: 'red' } })).status < 300);
+  assert.deepEqual((await replay('POST', path + '/slots/blue/config/metadata/list' + api)).body.properties, { other: 'red' });
+  await replay('DELETE', scope + 'policyAssignments/tagged?api-version=2023-04-01');
+  // A write without a kind keeps the kind, so the stored lists follow the rules of that kind.
+  await replay('PUT', base + '/serverfarms/web' + api, { location: 'eastus', kind: 'linux', sku: { name: 'S1' }, properties: { reserved: true } });
+  const properties = { serverFarmId: base + '/serverfarms/web', siteConfig: { alwaysOn: false } }, app = base + '/sites/portal';
+  for (const id of [app, app + '/slots/next']) {
+    const made = await replay('PUT', id + api, { location: 'eastus', kind: 'app,linux', properties });
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+    const legacy = store.resources.get(id.toLowerCase());
+    store.change(legacy, { properties: { ...legacy.properties, siteConfig: { appSettings: [{}] } } });
+    const rewritten = await replay('PUT', id + api, { location: 'eastus', properties });
+    assert.ok(rewritten.status < 300, JSON.stringify(rewritten.body));
+    assert.notDeepEqual(store.resources.get(id.toLowerCase()).properties.siteConfig.appSettings, [{}]);
+  }
+  const slot = app + '/slots/worker', cased = { MODE: 'a', mode: 'b' };
+  const worker = await replay('PUT', slot + api, { location: 'eastus', kind: 'functionapp,linux',
+    properties: { ...properties, siteConfig: { appSettings: Object.entries(cased).map(([name, value]) => ({ name, value })) } } });
+  assert.ok(worker.status < 300, JSON.stringify(worker.body));
+  const taken = await replay('PUT', slot + api, { location: 'eastus', properties });
+  assert.ok(taken.status < 300, JSON.stringify(taken.body));
+  // A malformed stored list does not survive a write of the slot settings either.
+  const broken = store.resources.get(slot.toLowerCase());
+  for (const [method, sent] of [['PUT', { appSettings: null }], ['PATCH', { alwaysOn: false }]]) {
+    store.change(store.resources.get(broken.id.toLowerCase()), { properties: { ...broken.properties, siteConfig: { appSettings: [null] } } });
+    assert.equal((await replay(method, slot + '/config/web' + api, { properties: sent })).status, 200);
+    assert.equal(store.resources.get(broken.id.toLowerCase()).properties.siteConfig.appSettings, undefined);
+    assert.equal((await replay('POST', slot + '/config/appsettings/list' + api)).status, 200);
+  }
+  // A read adds no configuration to an app that has none.
+  const bare = base + '/sites/bare';
+  const plain = await replay('PUT', bare + api, { location: 'eastus', kind: 'app,linux', properties: { serverFarmId: properties.serverFarmId } });
+  assert.ok(plain.status < 300, JSON.stringify(plain.body));
+  assert.equal((await replay('GET', bare + api)).body.properties.siteConfig, store.resources.get(bare.toLowerCase()).properties.siteConfig);
+  // The name of the resource group does not decide which app a slot belongs to.
+  store.putResourceGroup(subscriptionId, 'slots', { location: 'eastus' });
+  const other = app.replace(/\/resourceGroups\/[^/]+/, '/resourceGroups/slots');
+  await replay('PUT', other + api, { location: 'eastus', kind: 'app,linux', properties });
+  const record = store.resources.get(other.toLowerCase());
+  store.change(record, { properties: { ...record.properties, siteConfig: { appSettings: [{}] } } });
+  const again = await replay('PUT', other + api, { location: 'eastus', properties });
+  assert.ok(again.status < 300, JSON.stringify(again.body));
+});
+
 test('config/web merges settings and updates the worker only on success', async () => {
   for (const sku of ['Y1', 'FC1', 'B1']) {
     const calls = [], store = new ResourceStore();
@@ -37,20 +224,28 @@ test('config/web merges settings and updates the worker only on success', async 
     const replay = createReplayTransport({ store, onResourcePut: e => calls.push(e.resource) });
     const call = (method, path, body) => replay(method, base + '/' + path + api, body);
     await call('PUT', 'serverfarms/plan', { location: 'eastus', sku: { name: sku }, properties: { reserved: true } });
-    await call('PUT', 'sites/shop', { location: 'eastus', kind: sku === 'B1' ? 'app,linux' : 'functionapp,linux',
-      properties: { serverFarmId: base + '/serverfarms/plan', siteConfig: { http20Enabled: true } } });
+    const value = crypto.randomUUID();
+    const created = await call('PUT', 'sites/shop', { location: 'eastus', kind: sku === 'B1' ? 'app,linux' : 'functionapp,linux',
+      properties: { serverFarmId: base + '/serverfarms/plan', siteConfig: { http20Enabled: true, appSettings: [{ name: 'MODE', value }] } } });
+    assert.deepEqual(created.body.properties.siteConfig, { http20Enabled: true, ...hiddenSettings });
+    assert.equal((await call('POST', 'sites/shop/config/appsettings/list')).body.properties.MODE, value);
     const path = 'sites/shop/config/web';
     const properties = { alwaysOn: false, appSettings: [{ name: 'MODE', value: 'local' }], ftpsState: 'Disabled' };
     if (sku !== 'B1') {
+      for (const properties of [null, { appSettings: [null] }, { connectionStrings: false }]) {
+        assert.equal((await call('PUT', path, { properties })).status, 400);
+      }
+      assert.equal(store.resources.has((base + '/' + path).toLowerCase()), false);
       const config = (await call('GET', path)).body;
       const linuxFxVersion = 'DOTNET-ISOLATED|8.0';
       const put = await call('PUT', path, { properties: { linuxFxVersion } });
-      assert.deepEqual(put.body.properties, { linuxFxVersion, provisioningState: 'Succeeded' });
+      assert.equal(put.status, 200, sku);
+      assert.deepEqual(put.body.properties, { linuxFxVersion, provisioningState: 'Succeeded', ...hiddenSettings });
       const patch = await call('PATCH', path, { properties });
       assert.equal(patch.status, 200);
-      assert.deepEqual(patch.body.properties, { ...put.body.properties, ...properties });
+      assert.deepEqual(patch.body.properties, { ...put.body.properties, ...properties, ...hiddenSettings });
       assert.deepEqual((await call('GET', path)).body, config);
-      assert.deepEqual((await call('GET', 'sites/shop')).body.properties.siteConfig, { http20Enabled: true });
+      assert.deepEqual((await call('GET', 'sites/shop')).body.properties.siteConfig, { http20Enabled: true, ...hiddenSettings });
       continue;
     }
     assert.equal((await call('PATCH', path, { properties })).status, 200, sku);
@@ -58,7 +253,7 @@ test('config/web merges settings and updates the worker only on success', async 
     const count = calls.length;
     assert.equal((await call('PATCH', path, { properties: { appSettings: [{ name: 'MODE', value: 1 }] } })).status, 400);
     assert.equal(calls.length, count);
-    assert.deepEqual((await call('GET', path)).body.properties, { http20Enabled: true, ...properties });
+    assert.deepEqual((await call('GET', path)).body.properties, { http20Enabled: true, ...properties, ...hiddenSettings });
   }
 });
 
@@ -468,7 +663,7 @@ test('Windows Elastic Premium plans without kind validate and deploy with a func
     assert.equal((await send('POST', path + '/validate?api-version=2025-04-01', body)).status, 200);
     const deployed = await send('PUT', path + '?api-version=2025-04-01', body);
     assert.equal(deployed.body.properties.provisioningState, 'Succeeded');
-    assert.deepEqual((await send('GET', base + '/sites/orders' + api)).body.properties.siteConfig, siteConfig);
+    assert.deepEqual((await send('GET', base + '/sites/orders' + api)).body.properties.siteConfig, { ...siteConfig, ...hiddenSettings });
     const hosting = base + '/serverfarms/hosting' + api;
     assert.equal((await send('PUT', hosting, (await send('GET', hosting)).body)).status, 200);
   }
@@ -558,10 +753,10 @@ test('application settings, connection strings and site configuration update the
   const patched = await send('PATCH', 'sites/shop/config/web', { properties: { appCommandLine: 'node main.js', healthCheckPath: '/healthz' } });
   assert.equal(patched.status, 200);
   assert.equal(patched.body.properties.appCommandLine, 'node main.js'); assert.equal(patched.body.properties.alwaysOn, true);
-  assert.equal(patched.body.properties.appSettings.length, 2);
+  assert.equal(patched.body.properties.appSettings, null);
   assert.equal((await send('PATCH', 'sites/shop/config/web', { properties: { linuxFxVersion: 'bad' } })).status, 400);
   const replaced = await send('PUT', 'sites/shop/config/web', { properties: { linuxFxVersion: 'PYTHON|3.12' } });
-  assert.equal(replaced.body.properties.alwaysOn, undefined); assert.equal(replaced.body.properties.appSettings.length, 2);
+  assert.equal(replaced.body.properties.alwaysOn, undefined); assert.equal(replaced.body.properties.appSettings, null);
   assert.equal((await send('GET', 'sites/shop/config/web')).body.properties.linuxFxVersion, 'PYTHON|3.12');
   assert.equal(store.resources.get(`${base}/sites/shop`.toLowerCase()).properties.siteConfig.connectionStrings[0].connectionString, 'Server=x');
 
@@ -640,6 +835,32 @@ test('slot swap exchanges content and non-sticky settings and keeps slotConfigNa
   assert.equal((await send('POST', 'sites/shop/slotsswap', { targetSlot: 'missing' })).status, 404);
   assert.equal((await send('POST', 'sites/shop/slotsswap', { targetSlot: 'production' })).status, 400);
   assert.equal((await send('POST', 'sites/shop/slotsswap', {})).status, 400);
+});
+
+test('a slot of a function app keeps stored setting names that differ only in case', async t => {
+  const { send, plan, store } = await fixture(t);
+  await plan('plan', { name: 'P1v3', tier: 'PremiumV3' });
+  const app = linuxApp('NODE|20-lts'), kind = 'functionapp,linux';
+  assert.ok((await send('PUT', 'sites/jobs', { ...app, kind })).status < 300);
+  const appSettings = ['MODE', 'mode'].map(name => ({ name, value: name }));
+  const slot = await send('PUT', 'sites/jobs/slots/staging', { ...app, kind, properties: { ...app.properties, siteConfig: { appSettings } } });
+  assert.ok(slot.status < 300, JSON.stringify(slot.body));
+  const web = await send('PUT', 'sites/jobs/slots/staging/config/web', { properties: { appSettings: null, connectionStrings: null } });
+  assert.equal(web.status, 200, JSON.stringify(web.body));
+  assert.deepEqual(store.resources.get(`${base}/sites/jobs/slots/staging`.toLowerCase()).properties.siteConfig.appSettings, appSettings);
+});
+
+test('apps without settings can be written back from a read and swapped', async t => {
+  const { send, plan } = await fixture(t);
+  await plan('plan', { name: 'P1v3', tier: 'PremiumV3' });
+  await send('PUT', 'sites/shop', linuxApp('NODE|20-lts'));
+  await send('PUT', 'sites/shop/slots/staging', { properties: { siteConfig: { linuxFxVersion: 'NODE|22-lts' } } });
+  for (const path of ['sites/shop', 'sites/shop/slots/staging']) {
+    const { body } = await send('GET', path);
+    assert.equal(body.properties.siteConfig.appSettings, null);
+    assert.equal((await send('PUT', path, body)).status, 200);
+  }
+  assert.equal((await send('POST', 'sites/shop/slots/staging/slotsswap', { targetSlot: 'production', preserveVnet: true })).status, 200);
 });
 
 test('template deployments of sites/config children update the web app and slot settings', async t => {

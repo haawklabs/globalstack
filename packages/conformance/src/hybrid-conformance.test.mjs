@@ -1076,10 +1076,10 @@ test('ARM facade exposes Function App web config child for Pulumi refresh', asyn
     assert.equal(config.body.type, 'Microsoft.Web/sites/config');
     assert.equal(config.body.name, 'web');
     assert.equal(config.body.properties.alwaysOn, false);
-    assert.deepEqual(config.body.properties.appSettings, [
-      { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'node' },
-      { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' },
-    ]);
+    assert.equal(config.body.properties.appSettings, null);
+    assert.equal(config.body.properties.connectionStrings, null);
+    const settings = await httpJson(port, 'POST', site.body.id + '/config/appsettings/list?api-version=2023-12-01');
+    assert.deepEqual(settings.body.properties, { FUNCTIONS_WORKER_RUNTIME: 'node', FUNCTIONS_EXTENSION_VERSION: '~4' });
   });
 });
 
