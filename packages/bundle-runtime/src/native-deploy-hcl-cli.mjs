@@ -3,8 +3,7 @@ import { spawn } from 'node:child_process';
 import { createServer, request as httpsRequest } from 'node:https';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { createArmRequestHandler } from '../../azure-control-plane/src/server.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 

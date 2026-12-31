@@ -20,6 +20,10 @@ test('Azure Storage data-plane expectations are rendered from cleanup-verified l
   assert.equal(wave.cleanupVerified, true);
   assert.equal(wave.caseCount, 32);
   assert.equal(wave.mismatchCount, 4);
+  const capture = JSON.parse(await readFile(new URL('../../../fixtures/azure-storage-data-plane-captures/storage-data-plane-blob-queue-wave-1.json', import.meta.url), 'utf8'));
+  assert.equal(capture.cleanup.verifiedDeleted, true);
+  assert.equal(capture.globalstack.cloudValidated, false);
+  assert.equal(capture.cases.length, wave.caseCount);
 });
 
 test('Azure Storage data-plane expectations preserve real Azure statuses and error codes', async () => {

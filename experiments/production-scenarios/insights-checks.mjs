@@ -30,15 +30,6 @@ export function tokenBudgetAdmitted(rows, { budget = 2400 } = {}) {
 // Results are { id, ok, state, detail }; state is pass | fail | blocked | external.
 const tokenPattern = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
 const keyPatterns = [tokenPattern, /AccountKey=/i, /sig=[A-Za-z0-9%]{20,}/, /api-key["':\s]+[A-Za-z0-9]{20,}/i, /InstrumentationKey=[0-9a-f-]{36}/i];
-export const insightsCheckIds = ['INS.flow.landing', 'INS.flow.event-trigger', 'INS.flow.eventgrid-deadletter', 'INS.flow.pii-redaction', 'INS.flow.pii-outage',
-  'INS.flow.batch-enrich', 'INS.flow.dedupe', 'INS.flow.token-budget', 'INS.flow.retry-dlq', 'INS.flow.dlq-replay', 'INS.flow.embeddings', 'INS.flow.vector-query',
-  'INS.flow.bad-vector', 'INS.flow.copilot-auth', 'INS.flow.sql-pipeline', 'INS.flow.sql-execution-contract', 'INS.flow.sql-readonly', 'INS.flow.sql-guard',
-  'INS.flow.rls-region', 'INS.flow.rls-setconfig-probe', 'INS.flow.rls-injection', 'INS.flow.rls-pool-isolation', 'INS.flow.sql-transparency', 'INS.flow.abstention',
-  'INS.flow.schema-drift', 'INS.flow.tracing', 'INS.flow.retention', 'INS.flow.db-outage', 'INS.flow.model-outage', 'INS.flow.role-denial', 'INS.flow.private-access',
-  'INS.flow.repair', 'INS.flow.latency', 'INS.flow.secrets', 'INS.lifecycle.compile', 'INS.lifecycle.invalid-input', 'INS.lifecycle.deploy', 'INS.lifecycle.repeat',
-  'INS.lifecycle.update', 'INS.lifecycle.drift', 'INS.lifecycle.restart', 'INS.lifecycle.rollback', 'INS.lifecycle.portal', 'INS.lifecycle.recording', 'INS.lifecycle.cleanup'];
-export const insightsQualityIds = ['INS.quality.batch-accuracy', 'INS.quality.text-to-sql-accuracy', 'INS.quality.offline-eval'];
-
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 const p95 = values => { const sorted = [...(values ?? [])].sort((a, b) => a - b); return sorted.length ? sorted[Math.ceil(sorted.length * 0.95) - 1] : null; };
 const countBy = (list, key) => list.reduce((map, item) => { const k = key(item); map[k] = (map[k] ?? 0) + 1; return map; }, {});

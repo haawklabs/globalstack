@@ -1,5 +1,5 @@
 import { composeReply, invokeTool, outputText, runAgentLoop } from '../lib/agent-loop.mjs';
-import { auditRecord, requireAudit, toolAuditor } from '../lib/audit.mjs';
+import { requireAudit, toolAuditor } from '../lib/audit.mjs';
 import { createBudget } from '../lib/budget.mjs';
 import { deriveFacts, eraseCustomer, hybridQuery, memoryItem, partitionListing } from '../lib/memory.mjs';
 import { log } from '../lib/redact.mjs';

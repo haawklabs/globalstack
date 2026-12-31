@@ -1832,7 +1832,3 @@ export function capabilityForResourceType(type) {
   }
   return null;
 }
-
-export function officialEmulatorById(id) {
-  return officialEmulatorOptions.find(option => option.id === id);
-}
