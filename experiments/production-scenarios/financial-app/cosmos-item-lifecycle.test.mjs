@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCosmosItemLifecycle } from '../../../packages/azure-data-plane/src/cosmos-item-lifecycle.mjs';
+import { createCosmosItemLifecycle } from './cosmos-item-lifecycle.mjs';
 
 const account = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/pilot/providers/Microsoft.DocumentDB/databaseAccounts/audit';
 const container = `${account}/sqlDatabases/research/containers/audits`;
