@@ -43,6 +43,12 @@ test('request paths map to Azure RBAC actions and scopes', () => {
   assert.deepEqual(armRequestAction('PATCH', gateway), { scope: gateway, action: 'Microsoft.Network/virtualNetworkGateways/write' });
   assert.deepEqual(armRequestAction('PUT', account), { scope: account, action: 'Microsoft.Storage/storageAccounts/write' });
   assert.deepEqual(armRequestAction('POST', `${account}/listKeys`), { scope: account, action: 'Microsoft.Storage/storageAccounts/listKeys/action' });
+  const registry = group + '/providers/Microsoft.ContainerRegistry/registries/orders';
+  const hook = registry + '/webhooks/hook1';
+  assert.deepEqual(armRequestAction('POST', hook + '/getCallbackConfig'),
+    { scope: hook, action: 'Microsoft.ContainerRegistry/registries/webhooks/getCallbackConfig/action' });
+  assert.deepEqual(armRequestAction('GET', registry + '/replications'),
+    { scope: registry, action: 'Microsoft.ContainerRegistry/registries/replications/read' });
   const table = group + '/providers/Microsoft.DocumentDB/databaseAccounts/acct/tables/orders';
   assert.deepEqual(armRequestAction('PUT', table), { scope: table, action: 'Microsoft.DocumentDB/databaseAccounts/tables/write' });
   assert.equal(armRequestAction('PUT', table + '/throughputSettings/default').action, 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings/write');

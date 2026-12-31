@@ -1,7 +1,7 @@
 import { sqlAudit, validAudit, validVirtualNetworkRule, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
-import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { redisPreflight } from './redis-validation.mjs';
 import { aksPreflight, isAksPreflight } from './aks-preflight.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
@@ -17,9 +17,62 @@ import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
 import { isFunctionAppKind, capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
-import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
+import { envelopedError, invalidResourceLocation, locationRequired, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { isGatewayPreflight, validateGateway } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
+
+export const webhookType = 'Microsoft.ContainerRegistry/registries/webhooks';
+export const replicationType = 'Microsoft.ContainerRegistry/registries/replications';
+const webhookActions = ['push', 'delete', 'quarantine', 'chart_push', 'chart_delete'];
+export const regionName = location => String(location).toLowerCase().replaceAll(' ', '');
+export const registryError = (code, message, status = 400) => ({ status, body: { error: { code, message }, status: 'Failed' } });
+
+/** Checks the body of a registry webhook or replication. Returns an error answer, or the body with the known fields and their defaults. */
+export function validateRegistryChild(type, id, body, deferred = () => false) {
+  const valid = (value, test) => value == null || deferred(value) || test(value);
+  const texts = value => object(value) && Object.values(value).every(item => deferred(item) || typeof item === 'string');
+  const text = value => typeof value === 'string';
+  const fieldError = (name, message) => ({ status: 400, body: { errors: { [name]: [message] },
+    title: 'One or more validation errors occurred.', status: 400 } });
+  if (!object(body) || !valid(body.tags, texts) || !valid(body.properties, object)) {
+    return envelopedError(400, 'InvalidResource', 'The resource definition is invalid.');
+  }
+  if (body.location == null || !valid(body.location, value => typeof value === 'string' && value.trim())) return locationRequired();
+  if (!/^[a-z0-9]{5,50}$/i.test(id.split('/').at(-1))) return registryError('ResourceNameInvalid', 'Use 5 to 50 letters or digits for the resource name.');
+  const { location, tags } = body;
+  if (type === webhookType) {
+    if (body.properties == null) return registryError('MissingRequiredParameter', 'Missing property Properties for the webhook.');
+    if (deferred(body.properties)) return {};
+    const { serviceUri, customHeaders, actions, status, scope } = body.properties;
+    if (serviceUri == null) return fieldError('Properties.ServiceUri', 'The ServiceUri field is required.');
+    if (actions == null) return fieldError('Properties.Actions', 'The Actions field is required.');
+    if (!valid(serviceUri, text)) return fieldError('properties.serviceUri', 'Expected a string.');
+    if (!valid(actions, Array.isArray)) return fieldError('properties.actions', 'Expected an array of strings.');
+    if (!valid(customHeaders, texts)) return fieldError('properties.customHeaders', 'Expected an object of string values.');
+    // Answers and exported state leave out members with these names.
+    if (['globalstack', 'globalstackDeploymentSteps'].some(name => Object.hasOwn(customHeaders ?? {}, name))) return fieldError('properties.customHeaders', 'This header name is reserved locally.');
+    if (!valid(status, text)) return fieldError('properties.status', 'Expected a string.');
+    if (!valid(scope, value => text(value) || typeof value === 'number')) return fieldError('properties.scope', 'Expected a string.');
+    if (!actions.length) return registryError('MissingRequiredParameter', 'Missing property Actions for the webhook.');
+    if (!valid(actions, list => list.every(item => deferred(item) || webhookActions.includes(item)))) {
+      return registryError('InvalidEnumPropertyValue', `Property value Actions is invalid. Expected values are ${webhookActions.join(', ')}.`);
+    }
+    if (!valid(serviceUri, value => /^https?:\/\/[^\s\p{Cc}\\/][^\s\p{Cc}\\]*$/iu.test(value) && URL.canParse(value))) {
+      return registryError('InvalidServiceUri', 'The service URI must be an absolute URI that uses the http or https scheme.');
+    }
+    return { location, tags, properties: { status: status === 'disabled' ? status : 'enabled', scope: String(scope ?? ''), actions, serviceUri, customHeaders: customHeaders ?? {} } };
+  }
+  if (!valid(body.location, value => azureResourceType('Microsoft.ContainerRegistry', 'registries/replications').locations.includes(regionName(value)))) {
+    return envelopedError(400, 'LocationNotAvailableForResourceType', 'The provided location is not available for registry replications.');
+  }
+  if (deferred(body.properties)) return {};
+  const { regionEndpointEnabled, zoneRedundancy } = body.properties ?? {};
+  if (!valid(regionEndpointEnabled, value => typeof value === 'boolean')) return fieldError('properties.regionEndpointEnabled', 'Expected a JSON boolean (true or false).');
+  if (!valid(zoneRedundancy, value => ['Enabled', 'Disabled'].includes(value))) {
+    return registryError('InvalidZoneRedundancyValue', 'Zone redundancy is invalid. Expected values are Enabled and Disabled.');
+  }
+  return { location, tags, properties: { regionEndpointEnabled: regionEndpointEnabled ?? true, zoneRedundancy: zoneRedundancy ?? 'Disabled' } };
+}
 
 function vaultPreflight(type, version) {
   return version === '2024-11-01' && /^Microsoft\.KeyVault\/(vaults|managedHSMs)$/i.test(type);
@@ -532,6 +585,10 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (type === webhookType || type === replicationType) {
+          const { status, body: refused } = validateRegistryChild(type, id, operation.body, value => typeof value === 'string' && hasDeferredExpression(value));
+          if (status) return providerFailure(refused.error ?? { code: 'InvalidRequestContent', message: Object.values(refused.errors)[0][0] });
+        }
         if (type === 'Microsoft.Sql/servers/virtualNetworkRules' && !validVirtualNetworkRule(operation.body, expression)) {
           return providerFailure({ code: 'BadRequest', message: 'Invalid virtual network rule properties.' });
         }
