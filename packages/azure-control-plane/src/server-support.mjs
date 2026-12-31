@@ -885,14 +885,11 @@ export function storageAccountListKeysRoute(providerRoute) {
   };
 }
 
-export function storageAccountListServiceSasRoute(providerRoute) {
+export function storageAccountListSasRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.Storage') return null;
-  const parts = providerRoute.typePath.split('/');
-  if (parts.length !== 3 || parts[0] !== 'storageAccounts' || parts[2].toLowerCase() !== 'listservicesas') return null;
-  return {
-    ...providerRoute,
-    typePath: `storageAccounts/${parts[1]}`,
-  };
+  const [type, name, action, ...rest] = providerRoute.typePath.split('/');
+  if (rest.length || type !== 'storageAccounts' || !['listaccountsas', 'listservicesas'].includes(action?.toLowerCase())) return null;
+  return { route: { ...providerRoute, typePath: `storageAccounts/${name}` }, service: action.toLowerCase() === 'listservicesas' };
 }
 
 // Workspace tables still use ParentResourceNotFound. Topic extension subscriptions

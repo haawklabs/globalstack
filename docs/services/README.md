@@ -28,7 +28,7 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 
 | Service | Resource provider | Local data plane |
 |---|---|---|
-| Storage accounts and Blob storage | `Microsoft.Storage` | Yes, port 10000. Shared Key. |
+| Storage accounts and Blob storage | `Microsoft.Storage` | Yes, port 10000. Shared Key, [public containers and SAS](../endpoints.md#public-containers-and-shared-access-signatures). |
 | Queue storage | `Microsoft.Storage` | Yes, port 10001 |
 | Table storage | `Microsoft.Storage` | Yes, port 10002 |
 | Azure Files | `Microsoft.Storage`, `Microsoft.NetApp` | Not yet verified |

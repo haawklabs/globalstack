@@ -109,8 +109,10 @@ Loopback names, IP addresses and Azure service hostnames need no entry. A browse
 | Response | Cause |
 |---|---|
 | `401 InvalidAuthenticationInfo` with a bearer token | The storage listeners do not accept `globalstack-local-token`. Sign the request with Shared Key and an account key from `listKeys`. |
-| `403 AuthenticationFailed` | The Shared Key signature does not match. Check that the signed resource path starts with `/<account>` and that you used a key of this account. Start the emulator with `DEBUG=1` to log details of the mismatch. |
-| `501 NotImplemented`, "Container SAS authorization is not implemented" | The request had no `Authorization` header. |
+| `403 AuthenticationFailed` | The Shared Key signature does not match, or the SAS is expired or malformed; `AuthenticationErrorDetail` says which. For Shared Key, check that the signed resource path starts with `/<account>` and that you used a key of this account. Start the emulator with `DEBUG=1` to log details of the mismatch. |
+| `401 NoAuthenticationInformation` | The request had no `Authorization` header and no `sig`, and the container is not public, or the account has `allowBlobPublicAccess: false`. |
+| `400 AccountRequiresHttps` | The SAS has `spr=https` and the request came over HTTP. Use the HTTPS listener, or sign with `spr=https,http`. |
+| `501 NotImplemented` with a SAS | The SAS uses something that is not supported. The message names it. See [Endpoints](endpoints.md#public-containers-and-shared-access-signatures). |
 
 ## `501 GlobalStackResourceTypeNotEmulated`
 

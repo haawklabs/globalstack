@@ -717,6 +717,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         accountName: resource.name,
         accountKey: registeredStorageAccountKey(resourceStore, providerRoute),
         allowSharedKeyAccess: resource.properties?.allowSharedKeyAccess,
+        allowBlobPublicAccess: resource.properties?.allowBlobPublicAccess,
         resourceId: resource.id,
       });
       return;
@@ -731,7 +732,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
       const accountName = providerRoute.typePath.split('/')[1];
       const containerName = providerRoute.typePath.split('/').at(-1);
-      storageRouter.registerContainer({ accountName, containerName });
+      storageRouter.registerContainer({ accountName, containerName, publicAccess: resource.properties?.publicAccess ?? 'None' });
       return;
     }
 

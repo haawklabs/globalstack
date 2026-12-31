@@ -10,6 +10,7 @@ import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storag
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
 import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers } from './storage-versions.mjs';
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
+import { authorizeAnonymous, authorizeSas } from './storage-sas-auth.mjs';
 import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
@@ -149,7 +150,8 @@ function send(res, status, body = '', headers = {}) {
 
 export function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router', authDetail) {
   const safeDetail = authDetail?.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD');
-  const detail = safeDetail ? `<AuthenticationErrorDetail>${xmlEscape(safeDetail)}</AuthenticationErrorDetail>` : '';
+  const element = code === 'AccountRequiresHttps' ? 'AccountName' : 'AuthenticationErrorDetail';
+  const detail = safeDetail ? `<${element}>${xmlEscape(safeDetail)}</${element}>` : '';
   const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message>${detail}</Error>`;
   // HEAD errors have no entity body. Advertising XML bytes that are not sent
   // makes native SDKs parse an empty stream instead of handling the error code.
@@ -336,84 +338,6 @@ function validateSharedKey(req, url, account, bodyLength = 0, preferredScheme = 
   return { ok: true };
 }
 
-function sasTime(value) {
-  const match = /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.(\d{1,7}))?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(value);
-  if (!match) return NaN;
-  const [, date, fraction = '', zone] = match;
-  const day = new Date(date);
-  if (!Number.isFinite(day.getTime()) || !day.toISOString().startsWith(date)) return NaN;
-  const time = Date.parse(value === date || zone ? value : value + 'Z');
-  // Round up to the first router clock tick at or after a sub-millisecond boundary.
-  return time + (/[1-9]/.test(fraction.slice(3)) ? 1 : 0);
-}
-
-function validateServiceSas(url, account, actualResource, method, now) {
-  const signature = url.searchParams.get('sig');
-  if (!signature) return { ok: false };
-  const fields = {
-    permissions: url.searchParams.get('sp') ?? '',
-    startTime: url.searchParams.get('st') ?? '',
-    expiryTime: url.searchParams.get('se') ?? '',
-    canonicalizedResource: actualResource,
-    protocols: url.searchParams.get('spr') ?? '',
-    version: url.searchParams.get('sv') ?? '',
-    resource: url.searchParams.get('sr') ?? '',
-    cacheControl: url.searchParams.get('rscc') ?? '',
-    contentDisposition: url.searchParams.get('rscd') ?? '',
-    contentEncoding: url.searchParams.get('rsce') ?? '',
-    contentLanguage: url.searchParams.get('rscl') ?? '',
-    contentType: url.searchParams.get('rsct') ?? '',
-  };
-  const expected = createHmac('sha256', Buffer.from(account.accountKey, 'base64'))
-    .update([
-      fields.permissions,
-      fields.startTime,
-      fields.expiryTime,
-      fields.canonicalizedResource,
-      fields.protocols,
-      fields.version,
-      fields.resource,
-      fields.cacheControl,
-      fields.contentDisposition,
-      fields.contentEncoding,
-      fields.contentLanguage,
-      fields.contentType,
-    ].join('\n'), 'utf8')
-    .digest('base64');
-  const permissions = fields.permissions.toLowerCase();
-  const needsRead = ['GET', 'HEAD'].includes(method.toUpperCase());
-  const needsWrite = ['PUT', 'DELETE'].includes(method.toUpperCase());
-  const protocol = fields.protocols.toLowerCase();
-  if (signature !== expected) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'AuthenticationFailed',
-      message: 'Server failed to authenticate the request. Make sure the value of Authorization header or SAS token is formed correctly.',
-    };
-  }
-  const start = url.searchParams.has('st') ? sasTime(fields.startTime) : -Infinity;
-  const expiry = sasTime(fields.expiryTime);
-  if (!(start <= now && now < expiry)) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'AuthenticationFailed',
-      message: 'Server failed to authenticate the request.',
-      detail: `Signature not valid in the specified time frame: Start [${fields.startTime}] - Expiry [${fields.expiryTime}] - Current [${new Date(now).toISOString()}]`,
-    };
-  }
-  if ((protocol && protocol !== 'https' && protocol !== 'https,http') || (needsRead && !permissions.includes('r')) || (needsWrite && !permissions.includes('w') && !permissions.includes('d'))) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'AuthorizationFailure',
-      message: 'This request is not authorized to perform this operation using the specified service SAS.',
-    };
-  }
-  return { ok: true };
-}
-
 function blobKey(containerName, blobName) {
   return `${lower(containerName)}\0${blobName}`;
 }
@@ -551,7 +475,7 @@ export class StorageDataPlaneRouter {
     return blobs;
   }
 
-  registerStorageAccount({ accountName, accountKey, resourceId, allowSharedKeyAccess }) {
+  registerStorageAccount({ accountName, accountKey, resourceId, allowSharedKeyAccess, allowBlobPublicAccess }) {
     const key = lower(accountName);
     const existing = this.accounts.get(key), staged = this.stagedBlocks.get(existing ?? {});
     const record = {
@@ -559,6 +483,7 @@ export class StorageDataPlaneRouter {
       accountKey,
       resourceId: resourceId ?? existing?.resourceId,
       allowSharedKeyAccess: allowSharedKeyAccess ?? existing?.allowSharedKeyAccess ?? true,
+      allowBlobPublicAccess: allowBlobPublicAccess ?? existing?.allowBlobPublicAccess ?? false,
       containers: existing?.containers ?? new Map(),
       blobs: existing?.blobs ?? new Map(),
       blobVersions: existing?.blobVersions ?? new Map(),
@@ -649,12 +574,13 @@ export class StorageDataPlaneRouter {
     if (typeof isVersioningEnabled === 'boolean') account.versioningEnabled = isVersioningEnabled;
   }
 
-  registerContainer({ accountName, containerName }) {
+  registerContainer({ accountName, containerName, publicAccess }) {
     const account = this.account(accountName);
     if (!account) throw new Error(`Storage account ${accountName} is not registered.`);
     if (!account.containers.has(lower(containerName))) {
       account.containers.set(lower(containerName), { containerName, etag: `"${randomUUID()}"`, lastModified: nowUtc(), metadata: {} });
     }
+    if (publicAccess !== undefined) account.containers.get(lower(containerName)).publicAccess = publicAccess;
   }
 
   unregisterContainer({ accountName, containerName }) {
@@ -730,11 +656,14 @@ export class StorageDataPlaneRouter {
       const containerRequest = segments.length === 1 && url.searchParams.get('restype') === 'container';
       const bearer = /^Bearer(?:\s|$)/i.test(String(req.headers.authorization ?? ''));
       if (!bearer && account.allowSharedKeyAccess === false && (parseAuthorization(req) || url.searchParams.has('sig'))) return sendXmlError(res, 403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', requestId);
-      if (containerRequest && !parseAuthorization(req) && !bearer) return sendXmlError(res, 501, 'NotImplemented', 'Container SAS authorization is not implemented.', requestId);
+      const level = containerRequest ? 'c' : segments.length > 1 ? 'o' : segments.length === 0 ? 's' : null;
       const auth = bearer ? await this.authorizeToken({ req, url, account, containerName, containerRequest })
         : String(req.headers.authorization ?? '').trim() !== ''
         ? validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), ['SharedKey', 'SharedKeyLite'])
-        : validateServiceSas(url, account, `/blob/${accountName}/${containerName}/${blobParts.join('/')}`, req.method, this.now());
+        : url.searchParams.get('sig')
+          ? authorizeSas({ req, url, account, level, containerName, blobName: blobParts.join('/'), now: this.now() })
+          : authorizeAnonymous({ req, url, account, level, container: account.containers.get(lower(containerName)) });
+      if (auth.challenge) res.setHeader('www-authenticate', `Bearer authorization_uri=https://login.microsoftonline.com/${process.env.GLOBALSTACK_AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000'}/oauth2/authorize resource_id=https://storage.azure.com`);
       if (!auth.ok) return sendXmlError(res, auth.status ?? 401, auth.code ?? 'NoAuthenticationInformation', auth.message ?? 'Server failed to authenticate the request.', requestId, auth.detail);
       if (Object.keys(req.headers).some(name => name.startsWith('x-ms-meta-') && !/^[a-z_][a-z0-9_]*$/.test(name.slice(10)))) {
         return sendXmlError(res, 400, 'InvalidMetadata', 'Metadata names must be valid identifiers.', requestId);
@@ -768,7 +697,7 @@ export class StorageDataPlaneRouter {
         if (!existing) return sendXmlError(res, 404, 'ContainerNotFound', 'The specified container does not exist.', requestId);
         if (comp === 'list') {
           if (req.method !== 'GET') return sendXmlError(res, 405, 'MethodNotAllowed', 'Blob listing requires GET.', requestId);
-          const listing = listBlobs(account, containerName, url.searchParams);
+          const listing = listBlobs(account, containerName, auth.params ?? url.searchParams);
           if (listing.code) return sendXmlError(res, listing.status, listing.code, listing.message, requestId);
           return send(res, 200, listing.body, { ...headers, 'content-type': 'application/xml' });
         }
@@ -861,6 +790,7 @@ export class StorageDataPlaneRouter {
         existingBlob = account.blobs.get(key);
         const currentError = (comp === 'blocklist' && blobConditions(existingBlob, req.headers, req.method)) || leaseGuard(existingBlob, req.headers, 'Blob', true);
         if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
+        if (auth.createOnly && existingBlob) return sendXmlError(res, 501, 'NotImplemented', 'Replacing a blob with the create permission alone is not implemented. Add the write permission.', requestId);
         this.expireStagedBlocks(account, key);
         const common = { 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', 'x-ms-request-server-encrypted': 'true', date: nowUtc() };
         if (comp === 'block') {
@@ -927,6 +857,7 @@ export class StorageDataPlaneRouter {
         existingBlob = account.blobs.get(key);
         const currentError = blobConditions(existingBlob, req.headers, req.method) || leaseGuard(existingBlob, req.headers, 'Blob', true);
         if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
+        if (auth.createOnly && existingBlob) return sendXmlError(res, 501, 'NotImplemented', 'Replacing a blob with the create permission alone is not implemented. Add the write permission.', requestId);
         if (this.committedBytesOver(account, existingBlob, body.length)) return sendXmlError(res, 413, 'RequestBodyTooLarge', `The committed blobs would exceed the emulator limit of ${this.limits.committedBytes} bytes.`, requestId);
         publishBlob(account, key, {
           ...(existingBlob && ['leased', 'breaking'].includes(leaseState(existingBlob)) ? { lease: existingBlob.lease } : {}),
@@ -967,6 +898,7 @@ export class StorageDataPlaneRouter {
           ...httpHeaders,
           ...(storedMd5 && range.status === 200 ? { 'content-md5': storedMd5 } : {}),
           'content-type': blob.contentType,
+          ...auth.overrides,
           etag: blob.etag,
           'last-modified': blob.lastModified,
           'x-ms-blob-type': 'BlockBlob',
@@ -985,6 +917,7 @@ export class StorageDataPlaneRouter {
           'content-length': String(blob.body.length),
           'content-md5': blobContentMd5(blob.body),
           ...blob.httpHeaders,
+          ...auth.overrides,
           'x-ms-blob-type': 'BlockBlob',
           ...(selectedVersion === null ? leaseHeaders(blob) : {}), ...blob.metadata, ...versionHeaders(blob, selectedVersion !== null),
           'x-ms-request-id': requestId,
