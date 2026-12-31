@@ -76,7 +76,7 @@ A nested deployment, which is what a Bicep module compiles to, can target the re
 - When a target comes from a `reference()`, it is checked only when the nested deployment is reached, after earlier resources were written.
 - With `languageVersion` 2.0 a nested template sees only its own parameters and variables, and `"scope": "outer"` is refused. In other templates `outer` is the default.
 - With `outer`, `resourceGroup()`, `subscription()`, `resourceId()` and `subscriptionResourceId()` in the nested template use the scope of the parent template. Its resources are still written to the nested target. With `inner`, which Bicep modules use, these functions use the nested target.
-- `resourceGroup()` is refused with `400` in a subscription deployment and in an `outer` template inside one. Use `inner` or `subscription()`.
+- `resourceGroup()` is refused with `400` in a subscription deployment and in an `outer` template inside one. Use `inner` or `subscription()`. Next to a `reference()` in an `if()`, or in a nested template that waits for a `reference()`, this can happen after earlier resources were written.
 - In `dependsOn` of an `outer` template, `resourceId('<type>', '<name>')` also finds a resource of the same nested template that goes to another group. `reference()` does not: use the name, as in `reference('<name>')`, or an ID with the group.
 - `reference()` with the full ID of a deployment reads only that deployment. For a nested deployment in another group, put the group in the ID or use the name.
 - Two resources with the same ID in one template are refused. When one of them has a false `condition`, GlobalStack accepts the template, but Azure can still refuse it ([Azure/bicep issue 7561](https://github.com/Azure/bicep/issues/7561)).
