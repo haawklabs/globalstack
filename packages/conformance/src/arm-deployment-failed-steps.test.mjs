@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -30,9 +31,9 @@ async function fixture(t, { provisioningFault } = {}) {
   if (provisioningFault) server.prependListener('request', request => { request.provisioningFault = provisioningFault; });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
-  async function call(method, path, body) {
+  async function call(method, path, body, version = null) {
     const type = path.includes('/providers/') ? path.split('/providers/').at(-1) : 'Microsoft.Resources';
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${versionOf(type)}`, { method,
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${version ?? versionOf(type)}`, { method,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
@@ -577,4 +578,24 @@ test('an existing resource holds back the steps that come after a nested deploym
     module: nested('module', [good('inside')], ['known']), late, ...readers('after'), afterModule: good('after-module', ['module']), free: good('free') });
   assert.deepEqual(states, { 'before-symbol': 'Succeeded', 'before-id': 'Succeeded', 'before-chain': 'Succeeded', inside: 'Succeeded', target: 'Failed', 'after-module': 'Succeeded', free: 'Succeeded' });
   for (const name of ['after-symbol', 'after-id', 'after-chain']) assert.equal((await call('GET', identity(name))).status, 404, name);
+});
+
+test('an error quotes only the value of its own field', async t => {
+  const { call } = await fixture(t);
+  const secret = randomUUID(), site = `${group}/providers/Microsoft.Web/sites/quoted`;
+  const properties = { siteConfig: { appSettings: [{ name: 'a', value: 'b', tags: secret }] }, tags: secret };
+  const refused = await call('PUT', site, { location: 'eastus', properties, tags: [] }, '2023-12-01');
+  assert.deepEqual([refused.status, refused.body.error.code, refused.body.error.message], [400, 'InvalidRequestContent', 'The tags property must be an object.']);
+  const quoted = await call('PUT', site, { location: 'eastus', properties, tags: 'mine' }, '2023-12-01');
+  assert.match(quoted.body.error.message, /Error converting value "mine" to type/);
+  assert.equal(JSON.stringify([refused.body, quoted.body]).includes(secret), false);
+  const vault = { properties: { tags: secret }, tags: 'mine', location: 'eastus' }, text = JSON.stringify(vault);
+  const placed = await call('PUT', `${group}/providers/Microsoft.KeyVault/vaults/quoted`, vault, '2023-07-01');
+  assert.ok(placed.body.error.message.endsWith(`Path 'tags', line 1, position ${text.indexOf('"mine"') + 6}.'.`), placed.body.error.message);
+  for (const [path, version, name, body] of [['Microsoft.Authorization/locks/quoted', '2020-05-01', 'level', {}],
+    ['Microsoft.Logic/workflows/quoted', '2019-05-01', 'state', { definition: { triggers: {}, actions: {}, contentVersion: '1.0.0.0' } }], ['Microsoft.EventGrid/topics/quoted', '2022-06-15', 'inputSchema', {}]]) {
+    const wrong = await call('PUT', `${group}/providers/${path}`, { location: 'eastus', tags: { [name]: secret }, properties: { ...body, [name]: 'mine' } }, version);
+    assert.match(wrong.body.error.message, /Error converting value "mine" to type/, name);
+    assert.equal(JSON.stringify(wrong.body).includes(secret), false, name);
+  }
 });
