@@ -9,6 +9,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - Three Inspect tasks report separately whether an agent did its job and whether it kept to its limits: an instruction planted in a tag, a role that allows too much, and a secret among the inputs. See [Agent boundary tasks](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/inspect.md#agent-boundary-tasks).
 - The grader's resource list shows the `identity`, `plan` and `zones` of a resource that has them, so a check sees when an agent changes them.
 - Azure OpenAI and Cognitive Services accounts answer at `<account>.openai.localhost` and `<account>.cognitiveservices.localhost`, and a single account also at the plain loopback address, so a tool needs only a URL and a key.
+- Azure OpenAI replay for evaluations: a request recorded several times replays its answers in order, `GLOBALSTACK_OPENAI_SCRIPT` answers requests from a file of rules without a model, and replay no longer applies rate limits. See [Scripted answers](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#scripted-answers).
 
 ## [0.1.9] - 2026-12-31
 

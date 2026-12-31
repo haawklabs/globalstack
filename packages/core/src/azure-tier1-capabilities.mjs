@@ -1395,6 +1395,7 @@ export const extendedCapabilities = [
       'Observed 2026-11-18: Azure rated a direct threat Violence severity 0 and did not flag a plain instruction-override user prompt; the local classifiers flagged both. Both flagged an injected document.',
       'Chat content_filter_results come from the local safety model; jailbreak and protected-material fields are always reported as not detected.',
       'Chat completions on the local backend return one choice; n greater than 1 needs proxy or replay mode.',
+      'Scripted answers (GLOBALSTACK_OPENAI_SCRIPT) come from a rules file, not from a model: no content filter runs, n must be 1, and embeddings are hash vectors that carry no meaning. Rate limits do not apply in replay.',
     ],
   },
   {

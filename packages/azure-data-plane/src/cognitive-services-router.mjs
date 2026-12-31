@@ -7,7 +7,7 @@ import { cognitiveServicesAccountKey } from '../../core/src/resource-store.mjs';
 import { OpenAiError, ResponsesEngine, malformedBody, missingParameter, validateResponsesRequest, writeResponseStream } from './openai-responses.mjs';
 import { DeploymentRateLimiter, apiVersionProblem, filterPolicy, filterResults, isFiltered, promptFilteredError, rateLimitedBody,
   severitiesFor, validateChat, validateEmbeddings } from './openai-contract.mjs';
-import { CapturedResponse, OpenAiCassette, OpenAiProxy, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv } from './openai-backends.mjs';
+import { CapturedResponse, OpenAiCassette, OpenAiProxy, OpenAiScript, ScriptedStatus, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv, scriptFromEnv } from './openai-backends.mjs';
 import { countTokens } from './openai-tokens.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 import { createLanguagePiiRouter, languageAccountKinds } from './language-pii.mjs';
@@ -107,7 +107,7 @@ const operationNames = { embeddings: 'Embeddings_Create', 'chat/completions': 'C
 
 export class CognitiveServicesRouter {
   constructor({ store, modelsUrl, trusts = [], fetchImpl = fetch, timeoutMs = 120000, language = {}, env = process.env,
-    proxy = proxyConfigFromEnv(env), proxyFetch = fetch, cassette = cassetteConfigFromEnv(env),
+    proxy = proxyConfigFromEnv(env), proxyFetch = fetch, cassette = cassetteConfigFromEnv(env), script = scriptFromEnv(env),
     extraApiVersions = String(env.GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS ?? '').split(',').map(item => item.trim()).filter(Boolean), now } = {}) {
     this.language = createLanguagePiiRouter(language);
     this.store = store; this.modelsUrl = modelsUrl; this.fetch = fetchImpl; this.timeoutMs = timeoutMs;
@@ -115,7 +115,9 @@ export class CognitiveServicesRouter {
     this.accounts = new Map();
     this.registered = new Map();
     this.proxy = proxy ? new OpenAiProxy(proxy, { fetchImpl: proxyFetch, env, timeoutMs }) : null;
-    this.cassette = cassette ? new OpenAiCassette(cassette) : null;
+    if (script && (proxy || cassette?.mode === 'record')) throw new Error('GLOBALSTACK_OPENAI_SCRIPT is part of replay. It cannot be used with an OpenAI proxy endpoint or with GLOBALSTACK_OPENAI_CASSETTE_MODE=record.');
+    this.script = script ? new OpenAiScript(script) : null;
+    this.cassette = cassette || script ? new OpenAiCassette(cassette ?? { mode: 'replay' }) : null;
     this.extraApiVersions = extraApiVersions;
     this.limiter = new DeploymentRateLimiter(now ? { now } : {});
     this.responses = new ResponsesEngine({ local: (path, body) => this.local(path, body) });
@@ -242,7 +244,7 @@ export class CognitiveServicesRouter {
 
   async chat(res, account, deployment, body, checked) {
     const { model } = deployment;
-    if ((body.n ?? 1) !== 1) return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: 'The local model returns one choice; n must be 1 unless proxy or replay mode is on.' } });
+    if ((body.n ?? 1) !== 1) return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: 'Local and scripted answers have one choice, so n must be 1. Use proxy mode for more, or replay an answer recorded from it.' } });
     const allowed = ['messages', 'tools', 'tool_choice', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'seed', 'response_format'];
     const request = Object.fromEntries(Object.entries(body).filter(([key]) => allowed.includes(key)));
     if (request.max_completion_tokens !== undefined && request.max_tokens === undefined) request.max_tokens = request.max_completion_tokens;
@@ -384,6 +386,10 @@ export class CognitiveServicesRouter {
     const secrets = () => [req.headers['api-key'], /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1], ...(this.proxy?.secrets() ?? [])].filter(Boolean);
     try {
       if (route.responseId) {
+        if (this.script && this.responses.stored(account).has(route.responseId)) {
+          res.setHeader('x-globalstack-backend', 'script');
+          return this.localResponseItem(res, req, account, route);
+        }
         if (!proxy && !this.cassette) return this.localResponseItem(res, req, account, route);
         const backend = proxy ? target => this.proxy.forward(target, proxy, { method: req.method, url }) : target => this.localResponseItem(target, req, account, route);
         return await this.dispatch(res, { method: req.method, operation: 'responses', responseId: route.responseId, inputItems: route.inputItems }, backend, secrets);
@@ -398,7 +404,8 @@ export class CognitiveServicesRouter {
       if (!deployment) return send(res, 404, deploymentNotFound);
       const checked = this.validateOperation(route, deployment, body);
       if (checked.error) return send(res, checked.error.status, checked.error.body);
-      const admitted = this.limiter.take(deployment.resource.id.toLowerCase(), Number(deployment.resource.sku?.capacity ?? 0), checked.tokens);
+      const admitted = this.cassette?.mode === 'replay' ? { ok: true, headers: {} }
+        : this.limiter.take(deployment.resource.id.toLowerCase(), Number(deployment.resource.sku?.capacity ?? 0), checked.tokens);
       if (!admitted.ok) {
         const resource = this.store.resources.get(lower(account.resourceId));
         return send(res, 429, rateLimitedBody({ operation: operationNames[route.operation], apiVersion: apiVersion ?? 'v1', reason: admitted.reason,
@@ -407,7 +414,10 @@ export class CognitiveServicesRouter {
       for (const [header, value] of Object.entries(admitted.headers)) res.setHeader(header, value);
       const backend = proxy ? target => this.proxy.forward(target, proxy, { method: 'POST', url, body, deployment: name })
         : target => this.localOperation(target, route, account, deployment, body, checked);
-      return await this.dispatch(res, { method: 'POST', operation: route.operation, deployment: name, body }, backend, secrets);
+      const request = { method: 'POST', operation: route.operation, deployment: name, body };
+      const rule = this.script?.match(request);
+      if (rule) return await this.scripted(res, rule, route, account, deployment, body, checked);
+      return await this.dispatch(res, request, backend, secrets);
     } catch (error) {
       if (error instanceof OpenAiError) return fail(error);
       return send(res, error.status ?? 502, { error: { code: 'GlobalStackLocalModelError', message: error.message } });
@@ -418,14 +428,31 @@ export class CognitiveServicesRouter {
   async dispatch(res, request, backend, secrets) {
     if (!this.cassette) return backend(res);
     const key = cassetteKey(request);
-    if (this.cassette.mode === 'replay') return this.cassette.replay(res, await this.cassette.load(key), key);
+    if (this.cassette.mode === 'replay') return this.cassette.replay(res, await this.cassette.next(key), key);
     const captured = new CapturedResponse();
     try { await backend(captured); } catch (error) {
       if (!(error instanceof OpenAiError)) throw error;
       captured.writeHead(error.status, { 'content-type': 'application/json' }).end(JSON.stringify(error.body()));
     }
-    if (captured.statusCode < 500 && captured.statusCode !== 429) await this.cassette.save(key, request, captured, secrets());
+    if (captured.statusCode < 500 && captured.statusCode !== 429 && !captured.ownRefusal) await this.cassette.save(key, request, captured, secrets());
     captured.flush(res);
+  }
+
+  // Runs the local operation with the script in place of the models, so ids, usage and streaming are built the same way.
+  async scripted(res, rule, route, account, deployment, body, checked) {
+    const { model } = deployment, captured = new CapturedResponse(), request = { rule, taken: false };
+    const router = Object.assign(Object.create(this), { responses: this.script.responses(request),
+      local: (path, localBody) => this.script.local(request, path, localBody, body.dimensions ?? model.azureMaxDimensions),
+      contentFilter: (text, prompt, policy) => this.contentFilter('', prompt, policy) });
+    try {
+      await router.localOperation(captured, route, account, { ...deployment, model: { ...model, localMaxDimensions: model.azureMaxDimensions } }, body, checked);
+    } catch (error) {
+      if (!(error instanceof ScriptedStatus)) throw error;
+      send(captured, error.status, { error: { code: String(error.status), message: error.message } }, error.headers);
+    }
+    delete captured.headers['x-globalstack-local-model'];
+    delete captured.headers['x-globalstack-content-filter-model'];
+    captured.flush(res, request.taken ? { 'x-globalstack-backend': 'script' } : {});
   }
 
   async localOperation(res, route, account, deployment, body, checked) {
