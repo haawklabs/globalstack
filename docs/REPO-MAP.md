@@ -256,6 +256,7 @@ flowchart TD
 - `packages/azure-data-plane/src/openai-contract.mjs`
 - `packages/azure-data-plane/src/openai-responses.mjs`
 - `packages/azure-data-plane/src/openai-tokens.mjs`
+- `packages/azure-data-plane/src/openai-usage.mjs`
 - `packages/azure-data-plane/src/outbound-policy.mjs`
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`

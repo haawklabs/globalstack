@@ -286,7 +286,8 @@ export class ResponsesEngine {
     return { id, object: 'response.deleted', deleted: true };
   }
 
-  async create(account, deployment, body) {
+  /** Creates a response. `onInput` gets the number of input tokens before a model is asked. */
+  async create(account, deployment, body, onInput) {
     const { tools, toolChoice, format, maxOutput } = validateResponsesRequest(body);
     let previous = null;
     if (body.previous_response_id !== undefined && body.previous_response_id !== null) {
@@ -310,6 +311,7 @@ export class ResponsesEngine {
     const inputTokens = countChatPromptTokens(messages, { encoding, tools });
     const overflow = responsesContextProblem(deployment.model, inputTokens);
     if (overflow) throw new OpenAiError(overflow.status, overflow.body.error.message, overflow.body.error);
+    onInput?.(inputTokens);
     const turn = await this.generate({ model: deployment.model.localModel, messages, tools, toolChoice, format,
       maxTokens: maxOutput ?? undefined, temperature: body.temperature, topP: body.top_p, parallel: body.parallel_tool_calls });
     const outputTokens = turn.output.reduce((sum, item) => sum + countTokens(item.type === 'message' ? item.content.map(part => part.text).join('') : `${item.name}${item.arguments}`, encoding), 0);

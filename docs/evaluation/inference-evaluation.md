@@ -107,7 +107,7 @@ To use the same suites against Azure, set the endpoint and the key of the Azure 
 - **Embeddings of a local model need `dimensions` of at most 768** in the `config` of the embedding provider. The local model has no more. promptfoo sends no size by default, which means the full size of the Azure model, and the answer is `400 GlobalStackLocalModelLimit`. Scripted embeddings have the full size.
 - **It posts to `r.promptfoo.app` even with `PROMPTFOO_DISABLE_TELEMETRY=1`.** It reports `telemetry disabled` with a user ID and the Node.js version. The suite works when the request fails. Block the host if nothing may leave the machine.
 - **It looks for Google credentials.** When `gcloud` is installed, promptfoo runs it, and on a cloud machine `gcloud` calls the metadata server without the proxy. `GOOGLE_CLOUD_PROJECT=none` stopped this in our runs.
-- **It treats 0 remaining requests as rate limited.** When a good answer has `x-ratelimit-remaining-requests: 0` or `x-ratelimit-remaining-tokens: 0`, promptfoo drops it, waits and asks again. Give deployments a high `capacity` when a local model answers. Scripted and replayed answers have no such headers.
+- **It treats 0 remaining requests as rate limited.** When a good answer has `x-ratelimit-remaining-requests: 0` or `x-ratelimit-remaining-tokens: 0`, promptfoo drops it, waits and asks again. The headers include the answer's own tokens, so one large answer on a small deployment is enough. The wait is `x-ratelimit-reset-requests`, up to 60 seconds, also when the tokens ran out and also after a `429`, where it comes before `retry-after-ms`. Give deployments a high `capacity` when a local model answers. Scripted and replayed answers have no such headers.
 - **`perplexity` needs `passthrough: {logprobs: true}`** in the `config` of the chat provider. Without it promptfoo does not ask for log probabilities. A local model has to return them, see [Request settings with a local model](../configuration.md#request-settings-with-a-local-model). Scripted answers have none.
 - **It does not parse streams.** With `passthrough: {stream: true}` the case ends in a parse error.
 
@@ -115,7 +115,7 @@ To use the same suites against Azure, set the endpoint and the key of the Azure 
 
 - **Set `fail_on_evaluator_errors=True`.** By default a row whose evaluator failed is left out of the metrics. In our run one of three rows failed and the pass rate was still 1.0. When every row fails, the metrics are empty and `evaluate()` still returns.
 - **Gate on `<name>.binary_aggregate`.** It is the share of rows that passed. `evaluate()` does not fail on a low score, so the suite has to set the exit code. `suite.py` does.
-- **Judge prompts are long.** One prompt of a built-in evaluator can be more than 1,000 tokens. With a local model, a deployment of capacity 1 allows 1,000 tokens per minute and always answers `429`. Scripted answers have no rate limit.
+- **Judge prompts are long.** One prompt of a built-in evaluator can be more than 1,000 tokens. With a local model, a deployment of capacity 1 allows 1,000 tokens per minute: the first such prompt passes and the next ones get `429` for up to a minute. Give the judge a higher `capacity`. Scripted answers have no rate limit.
 - **It has no built-in evaluator that uses embeddings.** `SimilarityEvaluator` asks the judge.
 - **BLEU, GLEU and METEOR need NLTK data.** The SDK downloads it on first use. Without a network, install the data before.
 

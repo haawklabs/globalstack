@@ -256,6 +256,17 @@ Without it, Service Bus and Event Hubs namespaces in `globalstack start` are man
 
 Locally generated chat completions report zero cached tokens, and cassette replay preserves the recorded count.
 
+#### Rate limits
+
+A deployment allows 1,000 tokens and 6 requests per minute for each unit of `sku.capacity`, measured over the last 60 seconds. A request over a limit gets `429` with `retry-after` in seconds and `retry-after-ms` in milliseconds.
+
+- As [Microsoft documents](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota), used tokens count and a high `max_tokens` reserves nothing. A request is admitted while the use is below the limit, so one large request passes and the next ones wait. Requests that run at the same time can pass the limit together.
+- The prompt counts from admission and stays counted when the request fails later. Generated tokens count from the moment the answer is known, with all choices of `n`. A client that disconnects changes nothing.
+- In proxy mode, the `usage` of the real answer counts. A streamed answer without `usage` counts by the text and tool calls it shows, so hidden reasoning tokens are missed. An answer with neither, or a single one above 128 MiB, counts its prompt only. For embeddings, GlobalStack counts the input itself.
+- `x-ratelimit-remaining-tokens` includes the tokens of the answer itself, except in proxy mode for a stream or an answer above 128 MiB, whose headers are sent first.
+- `x-ratelimit-reset-requests` and `x-ratelimit-reset-tokens` give the time until everything counted has left the 60 seconds, in whole seconds. Microsoft does not state the unit or the exact meaning. Whole seconds fit its examples.
+- A deployment that is deleted and created again under the same name keeps its use of the last 60 seconds.
+
 #### Request settings with a local model
 
 A local model does not have every setting of an Azure model. A setting that would change the answer is passed to the model server or refused with `400` and code `GlobalStackLocalModelLimit`. GlobalStack cannot see whether the model server applies the penalties and `tool_choice`, so check that yours does. Proxy mode does not have these limits.
@@ -266,7 +277,7 @@ A chat answer of a local model and a recorded answer hold at most 128 MiB. A lar
 |---|---|
 | `frequency_penalty`, `presence_penalty` | Passed to the model server. |
 | `logprobs`, `top_logprobs` in chat | Passed to the model server and returned, also when streaming. The values are those of the local model. Refused when the model server returns none, also for an empty answer or a tool call. |
-| `n` from 2 to 128 | One call to the local model per choice, at most 4 at a time. A `seed` is raised by one for each further choice, or lowered by one when it is too close to the largest integer (2^53 - 1). The deployment's rate limit counts the completion budget `n` times. |
+| `n` from 2 to 128 | One call to the local model per choice, at most 4 at a time. A `seed` is raised by one for each further choice, or lowered by one when it is too close to the largest integer (2^53 - 1). The deployment's rate limit counts the generated tokens of every choice. |
 | `parallel_tool_calls` | Passed to the model server. With `false`, only the first tool call is returned. The Responses API skips calls of functions that the request does not declare. |
 | `logit_bias` | Refused unless empty: token numbers belong to the Azure model. |
 | `functions`, `function_call`, `reasoning_effort`, `modalities`, `prediction`, `audio`, `data_sources`, `web_search_options`, `verbosity` | Refused, except for a default value such as `modalities: ["text"]` or `verbosity: "medium"`. |
