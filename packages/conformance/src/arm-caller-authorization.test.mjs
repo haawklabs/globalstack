@@ -48,6 +48,8 @@ test('request paths map to Azure RBAC actions and scopes', () => {
   const type = 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
   assert.deepEqual(armRequestAction('GET', sub + '/rules'), { scope: sub, action: type + '/read' });
   assert.deepEqual(armRequestAction('PUT', sub + '/rules/region'), { scope: sub + '/rules/region', action: type + '/write' });
+  const scope = group + '/providers/Microsoft.Insights/privateLinkScopes/monitor';
+  assert.deepEqual(armRequestAction('GET', scope + '/scopedResources'), { scope, action: 'Microsoft.Insights/privateLinkScopes/scopedResources/read' });
   assert.equal(armRequestAction('DELETE', group).action, 'Microsoft.Resources/subscriptions/resourceGroups/delete');
 });
 

@@ -81,7 +81,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | load-balancing | 34 | 5 | 19 | 34 of 34 | 3 of 3 | local expectations |
 | logic-workflows | 20 | 4 | 14 | 20 of 20 | 2 of 2 | local expectations |
 | monitor-logs | 27 | 5 | 14 | 27 of 27 | 3 of 4 | local expectations |
-| monitor-metrics-alerts | 31 | 4 | 19 | 31 of 31 | 3 of 3 | local expectations |
+| monitor-metrics-alerts | 31 | 4 | 19 | 31 of 31 | 5 of 5 | local expectations |
 | mysql-flexible-server | 17 | 2 | 16 | 17 of 17 | 1 of 3 | local expectations |
 | network-security-groups | 0 | 0 | 0 | 0 of 0 | 1 of 2 | none |
 | postgresql-flexible-server | 31 | 3 | 18 | 20 of 20 | 1 of 4 | local expectations |

@@ -20,6 +20,9 @@ export function handleScopeTags({ store, method, pathname, body }) {
   if (target.type === 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies') {
     return { status: 400, body: { error: { code: 'InvalidRequestContent', message: 'Immutability policies do not support tags.' } } };
   }
+  if (target.type === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+    return { status: 400, body: { error: { code: 'InvalidRequestContent', message: 'Scoped resources do not support tags.' } } };
+  }
   if (method === 'DELETE') { store.change(target, { tags: {} }); return { status: 200, body: null }; }
   if (method !== 'PUT' && method !== 'PATCH') return { status: 405, body: { error: { code: 'MethodNotAllowed', message: 'Tags support GET, PUT, PATCH and DELETE.' } } };
   const operation = method === 'PUT' ? 'replace' : typeof body?.operation === 'string' ? body.operation.toLowerCase() : '';

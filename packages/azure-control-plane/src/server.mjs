@@ -36,7 +36,8 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
-import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
+import { emptyObject, envelopedError, invalidResourceLocation, locationRequired, validateMonitorEnvelope } from './provider-validation-support.mjs';
+import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
 import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
@@ -554,6 +555,8 @@ export function createArmRequestHandler({
     return rules(value.ipRules, 'value') && (!partial || rules(value.ipv6Rules, 'value')) && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
   const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
+  const monitorScopeType = 'Microsoft.Insights/privateLinkScopes';
+  const monitorLinkType = monitorScopeType + '/scopedResources';
   const immutabilityPolicy = 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies';
   const policyMismatch = (policy, match) => match !== undefined && (!policy || (match.trim() !== '*' && !match.split(',').some(tag => tag.trim() === policy.etag)));
   const patchableAccounts = {
@@ -873,6 +876,20 @@ export function createArmRequestHandler({
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    if (resourceType === monitorScopeType || resourceType === monitorLinkType) {
+      const error = plain(body) ? validateMonitorEnvelope(resourceType, body) : envelopedError(400, 'BadRequest', 'Expected a JSON object body.');
+      if (error) return error;
+      let settings = body.properties?.accessModeSettings;
+      if (plain(settings)) {
+        const { queryAccessMode, ingestionAccessMode, exclusions = null } = settings;
+        settings = { queryAccessMode, ingestionAccessMode, exclusions: typeof exclusions === 'string' ? [] : exclusions };
+      }
+      const linkedId = body.properties?.linkedResourceId;
+      // Only an ID of the right length, since a long one takes quadratic time.
+      const wellFormed = typeof linkedId === 'string' && /^(\/[^/]+){8}$/.test(linkedId);
+      body = resourceType === monitorLinkType ? { properties: { linkedResourceId: wellFormed ? canonicalResourceId(linkedId) : linkedId } }
+        : { location: body.location == null ? policyBase?.location : 'global', tags: body.tags, properties: settings == null ? undefined : { accessModeSettings: settings } };
+    }
     // Redis and API Management have their own errors for null properties.
     if (invalidResourceBody(resourceType, body) && !(['Microsoft.Cache/redis', 'Microsoft.ApiManagement/service'].includes(resourceType) && body?.properties === null)) {
       return envelopedError(400, 'BadRequest', 'The request body and properties must be objects.');
@@ -1082,6 +1099,7 @@ export function createArmRequestHandler({
         preserveSiteSettings(config, site?.properties.siteConfig, webApp);
       }
     }
+    if (resourceType === monitorScopeType) body.tags ??= store.resources.get(resourceId.toLowerCase())?.tags ?? {};
     if (!policyBase) body = withKeptShareProtocol(resourceType, resourceId, body);
     const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
@@ -1092,7 +1110,8 @@ export function createArmRequestHandler({
       const { dataEndpointHostNames: supplied, ...properties } = write.body.properties ?? {};
       if (supplied !== undefined) write.body = { ...write.body, properties };
     }
-    const tagsOnly = policyBase && (resourceType === 'Microsoft.ContainerService/managedClusters' || resourceType.startsWith('Microsoft.Network/'));
+    const tagsOnly = policyBase && (resourceType === 'Microsoft.ContainerService/managedClusters' || resourceType.startsWith('Microsoft.Network/')
+      || (resourceType === monitorScopeType && body.properties == null));
     if (tagsOnly || tagUpdate) {
       write.body = withoutGatewaySecrets(withoutClusterCredentials({ ...write.body, type: resourceType }));
       const preview = policyGate({ ...write, apiVersion, dryRun: true });
@@ -1106,6 +1125,13 @@ export function createArmRequestHandler({
     const gate = policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed) {
+      if (resourceType === monitorScopeType || resourceType === monitorLinkType) {
+        if (resourceType === monitorLinkType || !isDeepStrictEqual({ ...policy.viewForWrite(write), tags: null }, { ...gate.view, tags: null })) {
+          return envelopedError(501, 'GlobalStackPolicyEffectNotSupported', 'A policy can only change the tags of a private link scope.');
+        }
+        const error = validateMonitorEnvelope(resourceType, { tags: gate.view.tags });
+        if (error) return error;
+      }
       const accountKey = resourceType === 'Microsoft.App/managedEnvironments/storages' && body.properties?.azureFile?.accountKey;
       const answered = policy.bodyFromView(body, gate.view);
       body = holdsSettings ? withoutKeptSiteSettings(answered, body, write.body) : answered;
@@ -1200,9 +1226,15 @@ export function createArmRequestHandler({
     if (tagsOnly) {
       // A full write can replace children such as agent pools or subnets.
       const key = policyBase.id.toLowerCase(), { createdTime } = store.resourceTimestamps(key);
-      store.change(store.resources.get(key), { tags: body.tags });
-      store.resourceTimes.set(key, { createdTime, changedTime: store.nowIso() });
+      const changedTime = store.nowIso(), changes = { tags: body.tags };
+      if (resourceType === monitorScopeType) {
+        changes.etag = store.monitorEtag(key, policyBase.etag);
+        changes.systemData = { ...policyBase.systemData, lastModifiedAt: changedTime };
+      }
+      store.change(store.resources.get(key), changes);
+      store.resourceTimes.set(key, { createdTime, changedTime });
       policyAfterWrite({ ...policyBase, tags: body.tags }, resourceType);
+      if (resourceType === monitorScopeType) return { status: 200, body: store.getResource(providerRoute) };
       return { status: 200 };
     }
     if (isStaticSiteType(resourceType)) return putStaticSiteResource({ store, providerRoute, body, apiVersion, onResourcePut });
@@ -1363,6 +1395,7 @@ export function createArmRequestHandler({
       'Microsoft.ContainerRegistry/registries/scopeMaps',
       'Microsoft.ContainerService/managedClusters/maintenanceConfigurations',
       'Microsoft.OperationalInsights/workspaces/savedSearches',
+      monitorLinkType,
     ].includes(resourceType);
     const requiredParent = !putMissingParent || !parent ? null
       : resourceType === tableType ? store.resources.get(operationId({ kind: 'resource', providerRoute: parent }).toLowerCase())
@@ -1893,6 +1926,7 @@ export function createArmRequestHandler({
     }
     // The emulator returns 200 on creation for these types.
     const createdOkTypes = new Set([
+      'microsoft.insights/privatelinkscopes/scopedresources',
       'microsoft.sql/servers/sqlvulnerabilityassessments',
       'microsoft.sql/servers/connectionpolicies',
       'microsoft.apimanagement/service/apiversionsets',
@@ -1950,9 +1984,11 @@ export function createArmRequestHandler({
       ?? (result.asyncAccepted && !forcedAsync && !asyncBodyTypes.has(resourceType) ? 202 : result.created ? createdStatus : 200);
     const responseBody = result.asyncAccepted && !result.asyncResponseBody && !forcedAsync && !asyncBodyTypes.has(resourceType)
       ? undefined
+      // A link is ready at once, but its write answers as the recorded one.
+      : resourceType === monitorLinkType ? { ...result.resource, properties: { ...result.resource.properties, provisioningState: 'Provisioning' } }
       : serviceSettings && !result.asyncAccepted ? { ...result.resource, properties: body.properties ?? {} } : result.resource;
     return {
-      status,
+      status: resourceType === monitorScopeType && !policyBase ? 201 : status,
       body: responseBody,
       asyncOperation: completedCreate || result.asyncAccepted,
       completedCreate: completedCreate && !result.asyncAccepted,
@@ -4288,7 +4324,8 @@ export function createArmRequestHandler({
         if (
           providerRoute.providerNamespace === 'Microsoft.Insights'
           && (
-            resourceType.startsWith('Microsoft.Insights/metricAlerts/')
+            (resourceType.startsWith(monitorScopeType + '/') && !(method === 'GET' && /^[^/]+\/[^/]+\/(privateLinkResources|privateEndpointConnections)$/.test(resourceType)))
+            || resourceType.startsWith('Microsoft.Insights/metricAlerts/')
             || resourceType.startsWith('Microsoft.Insights/actionGroups/')
             || resourceType.startsWith('Microsoft.Insights/activityLogAlerts/')
             || resourceType.startsWith('Microsoft.Insights/diagnosticSettings/')
@@ -4613,6 +4650,34 @@ export function createArmRequestHandler({
           return sendJson(res, result.status, result.body);
         }
 
+        if (resourceType === monitorScopeType + '/privateLinkResources') {
+          const parent = nearestCapabilityParentRoute(providerRoute), scope = parent && store.getResource(parent);
+          if (!scope) return sendError(res, 404, 'ParentResourceNotFound', 'The private link scope was not found.');
+          const regions = new Set(store.listResourcesByType({ ...parent, typePath: parent.typePath + '/scopedResources' })
+            .map(link => store.resources.get(link.properties.linkedResourceId.toLowerCase()))
+            .filter(target => target?.type === 'Microsoft.OperationalInsights/workspaces' && typeof target.location === 'string')
+            .map(target => target.location.toLowerCase().replaceAll(' ', '')));
+          const group = { id: scope.id + '/privateLinkResources/azuremonitor', name: 'azuremonitor', type: resourceType,
+            properties: { groupId: 'azuremonitor',
+              requiredMembers: ['api', 'global.in.ai', 'profiler', 'live', 'diagservicesquery', 'snapshot', 'agentsolutionpackstore', 'dce-global',
+                ...[...regions].flatMap(region => [`oms-${region}`, `ods-${region}`, `agent-${region}`])],
+              requiredZoneNames: ['privatelink.monitor.azure.com', 'privatelink.oms.opinsights.azure.com', 'privatelink.ods.opinsights.azure.com',
+                'privatelink.agentsvc.azure-automation.net', 'privatelink.blob.core.windows.net'] } };
+          if (isCollectionRoute(providerRoute)) return sendJson(res, 200, { value: [group], nextLink: null });
+          return /\/azuremonitor$/i.test(providerRoute.typePath) ? sendJson(res, 200, group) : sendError(res, 404, 'ResourceNotFound', 'Resource not found.');
+        }
+        if ((resourceType === monitorScopeType || resourceType === monitorLinkType) && method !== 'GET' && isCollectionRoute(providerRoute)) {
+          return sendError(res, 405, 'MethodNotAllowed', 'Specify a resource name.');
+        }
+        if (resourceType === monitorScopeType && method === 'PATCH') {
+          const patch = await readBody(req);
+          // The parser answers malformed JSON with the text as its only field.
+          if (!plain(patch) || (typeof patch.raw === 'string' && Object.keys(patch).length === 1)) return sendError(res, 400, 'BadRequest', 'Expected a JSON object body.');
+          const existing = store.getResource(providerRoute);
+          if (!existing) return sendError(res, 404, 'ResourceNotFound', 'Private link scope not found.');
+          const result = putProviderResource({ providerRoute, apiVersion, body: patch, policyBase: existing, caller: req.armCaller });
+          return sendJson(res, result.status, result.body);
+        }
         const patchWeb = method === 'PATCH' && webAppConfigRoute(providerRoute)?.configName === 'web';
         if (method === 'PUT' || patchWeb) {
           const body = await readBody(req);
@@ -4823,7 +4888,7 @@ export function createArmRequestHandler({
               return sendError(res, 412, 'ConditionNotMet', 'Policy etag mismatch.');
             if (policy?.properties.state === 'Locked') return sendError(res, 409, 'PolicyLocked', 'The container has a locked policy.');
           }
-          const attachedEgress = rejectAttachedEgressDeletion(store, store.getResource(providerRoute));
+          const attachedEgress = resourceType !== monitorLinkType && rejectAttachedEgressDeletion(store, store.getResource(providerRoute));
           if (attachedEgress) return sendJson(res, attachedEgress.status, attachedEgress.body);
           const validation = capturedProviderValidation({ method, resourceType, providerRoute });
           if (validation) return sendJson(res, validation.status, validation.body);
@@ -4900,6 +4965,9 @@ export function createArmRequestHandler({
           }
           if (dnsZone) {
             return sendJson(res, 202, undefined, networkSecurityPlane.operationHeaders(req, providerRoute, 'global', apiVersion, { result: true }));
+          }
+          if (resourceType === monitorScopeType || resourceType === monitorLinkType) {
+            return deletionAccepted(req, res, url, providerRoute.subscriptionId);
           }
           if (resourceType === 'Microsoft.KeyVault/vaults') return sendJson(res, 200);
           if (serverFirewallTypes.includes(resourceType)) {

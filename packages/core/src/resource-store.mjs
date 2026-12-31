@@ -669,6 +669,10 @@ export class ResourceStore {
     return new Date(this.clock.now()).toISOString();
   }
 
+  monitorEtag(key, previous) {
+    return `"${deterministicGuid(`${key}|${previous}|${this.random.uuid()}`)}"`;
+  }
+
   webResourceGeneration(id) {
     const key = String(id).toLowerCase();
     return this.resources.has(key) ? this.#webGenerations.get(key) : undefined;
@@ -1674,6 +1678,21 @@ export class ResourceStore {
         }
       }
     }
+    if (type === 'Microsoft.Insights/privateLinkScopes' || type === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+      const now = this.nowIso();
+      resource.etag = this.monitorEtag(key, existing?.etag);
+      resource.systemData = { createdAt: existing?.systemData?.createdAt ?? now, lastModifiedAt: now };
+      if (type === 'Microsoft.Insights/privateLinkScopes') {
+        resource.kind = null;
+        const settings = body.properties?.accessModeSettings;
+        resource.properties = { scopeId: existing?.properties.scopeId ?? deterministicGuid(`${key}|${this.random.uuid()}`), provisioningState: 'Succeeded' };
+        if (settings) resource.properties.accessModeSettings = deepClone(settings);
+      } else {
+        delete resource.location;
+        delete resource.tags;
+        resource.properties = { linkedResourceId: body.properties.linkedResourceId, provisioningState: 'Succeeded' };
+      }
+    }
     if (type === 'Microsoft.Sql/servers/databases' && (body.sku || existing?.sku)) resource.sku = resource.properties.currentSku;
     if (type === 'Microsoft.ContainerRegistry/registries') {
       if (body.sku?.name === 'Premium') {
@@ -2153,10 +2172,17 @@ export class ResourceStore {
     if (reuse && this.resources.has(key)) this.#recordStorageDeletion(key, reuse.delay);
     if (!reuse && providerNamespace.toLowerCase() === 'microsoft.storage') this.#forgetStorageChildren(key);
     let deleted = false;
-    for (const resourceId of [...this.resources.keys()]) {
-      if (resourceId === key || resourceId.startsWith(`${key}/`)) {
-        this.#removeResource(resourceId);
-        deleted = true;
+    if (type.toLowerCase() === 'microsoft.insights/privatelinkscopes/scopedresources') {
+      if (!this.resources.has(key)) return false;
+      for (const { id } of this.resources.linkedTo(key)) this.#removeResource(id.toLowerCase());
+      this.#removeResource(key);
+      deleted = true;
+    } else {
+      for (const resourceId of [...this.resources.keys()]) {
+        if (resourceId === key || resourceId.startsWith(`${key}/`)) {
+          this.#removeResource(resourceId);
+          deleted = true;
+        }
       }
     }
     if (deleted) this.onceKept(() => this.scopeRemoved());
@@ -2212,7 +2238,9 @@ export class ResourceStore {
     const collectionDepth = collectionPrefix.split('/').length;
     const typeParts = typePath.split('/');
     const resourceType = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
-    return this.resources.ofType(resourceType)
+    const records = resourceType.toLowerCase() === 'microsoft.insights/privatelinkscopes/scopedresources'
+      ? this.resources.linkedTo(collectionPrefix) : this.resources.ofType(resourceType);
+    return records
       .filter(resource => {
         const id = resource.id.toLowerCase();
         return id.startsWith(rgPrefix)

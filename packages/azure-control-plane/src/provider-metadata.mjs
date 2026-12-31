@@ -75,7 +75,8 @@ export function validateAgainstProviderMetadata({ method, providerRoute, apiVers
   }
   if (method === 'PUT' && instance && topLevel && typeof location === 'string'
     && type.locations.length > 0 && !type.locations.includes(location.toLowerCase().replaceAll(' ', ''))) {
-    return error(400, 'LocationNotAvailableForResourceType', `The provided location '${location}' is not available for resource type '${type.namespace}/${type.resourceType}'. `
+    const supplied = `${type.namespace}/${type.resourceType}`.toLowerCase() === 'microsoft.insights/privatelinkscopes' ? '' : ` '${location}'`;
+    return error(400, 'LocationNotAvailableForResourceType', `The provided location${supplied} is not available for resource type '${type.namespace}/${type.resourceType}'. `
       + `List of available regions for the resource type is '${type.locations.join(',')}'.`);
   }
 

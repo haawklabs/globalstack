@@ -40,6 +40,8 @@ export const defaultApiVersions = {
   'Microsoft.Insights/activityLogAlerts': '2020-10-01',
   'Microsoft.Insights/diagnosticSettings': '2021-05-01-preview',
   'Microsoft.Insights/metricAlerts': '2018-03-01',
+  'Microsoft.Insights/privateLinkScopes': '2021-07-01-preview',
+  'Microsoft.Insights/privateLinkScopes/scopedResources': '2021-07-01-preview',
   'Microsoft.KeyVault/vaults': '2023-07-01',
   'Microsoft.KeyVault/vaults/keys': '2023-07-01',
   'Microsoft.KeyVault/vaults/secrets': '2023-07-01',
@@ -444,6 +446,12 @@ function bodyFor(resourceType) {
   }
   if (lower.includes('webapplicationfirewallpolicies')) return { location: '{location}', properties: { policySettings: { state: 'Enabled', mode: 'Prevention' }, managedRules: { managedRuleSets: [{ ruleSetType: 'OWASP', ruleSetVersion: '3.2' }] } } };
   if (lower.includes('microsoft.appconfiguration/configurationstores')) return { location: '{location}', sku: { name: 'free' }, properties: { disableLocalAuth: false } };
+  if (lower === 'microsoft.insights/privatelinkscopes') {
+    return { location: 'global', properties: { accessModeSettings: { ingestionAccessMode: 'Open', queryAccessMode: 'PrivateOnly' } } };
+  }
+  if (lower === 'microsoft.insights/privatelinkscopes/scopedresources') {
+    return { properties: { linkedResourceId: baseResourceUrl('Microsoft.OperationalInsights/workspaces') } };
+  }
   if (lower.includes('microsoft.operationalinsights/workspaces')) return { location: '{location}', properties: { retentionInDays: 30 }, sku: { name: 'PerGB2018' } };
   if (lower.includes('microsoft.web/serverfarms')) return { location: '{location}', sku: { name: 'Y1', tier: 'Dynamic' }, properties: {} };
   if (lower.includes('microsoft.web/sites')) return { location: '{location}', kind: 'functionapp', properties: { serverFarmId: '{serverFarmId}', httpsOnly: true } };
@@ -1758,7 +1766,8 @@ function varianceCases(resourceType, createBody) {
   }
   cases.push(...serviceSpecificVarianceCases(resourceType, createBody));
   const rule = resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
-  if (rule || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+  if (rule || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps'
+    || resourceType === 'Microsoft.Insights/privateLinkScopes' || resourceType === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
     for (const variant of cases) delete variant.expectedAzure;
   }
   return cases;

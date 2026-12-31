@@ -11,13 +11,15 @@ const alwaysListed = new Set(['Microsoft.Storage/storageAccounts', 'Microsoft.We
 // A private endpoint connects to a top-level resource, and of the network types here only to an application gateway.
 const canBeTarget = type => type?.split('/').length === 2 && (!type.startsWith('Microsoft.Network/') || type.endsWith('/applicationGateways'));
 
+const monitorTargets = new Set(['Microsoft.OperationalInsights/workspaces', 'Microsoft.Insights/components']);
+
 function group(entries) {
   const groups = new Map();
   for (const [key, value] of entries) groups.has(key) ? groups.get(key).push(value) : groups.set(key, [value]);
   return groups;
 }
 
-function endpointConnections(endpoint) {
+export function endpointConnections(endpoint) {
   const { privateLinkServiceConnections, manualPrivateLinkServiceConnections } = endpoint.properties ?? {};
   return [...items(privateLinkServiceConnections), ...items(manualPrivateLinkServiceConnections)]
     .filter(connection => typeof connection?.properties?.privateLinkServiceId === 'string')
@@ -42,6 +44,8 @@ const inlineSubnet = ({ id, name, type, properties }) => ({ id, name: leaf(name)
 
 /** What a stored record adds to the lists of others, for a size. */
 export function linkedEntries(record) {
+  // The parent supplies a fixed-width GUID when the target is read.
+  if (record.type === 'Microsoft.Insights/privateLinkScopes/scopedResources') return [{ resourceId: record.id, scopeId: ' '.repeat(36) }];
   if (record.type === subnetType) return [inlineSubnet(record)];
   if (record.type === natType) return natAddresses(record).map(([, gateway]) => gateway);
   if (record.type !== endpointType) return [];
@@ -52,6 +56,7 @@ export function linkedEntries(record) {
 export function withoutLinkedProperties(record) {
   if (record.type === 'Microsoft.Network/virtualNetworks') delete record.properties?.subnets;
   if (record.type === addressType) delete record.properties?.natGateway;
+  if (monitorTargets.has(record.type)) delete record.properties?.privateLinkScopedResources;
   delete record.properties?.privateEndpointConnections;
   if (record.type === 'Microsoft.ContainerRegistry/registries') delete record.properties?.dataEndpointHostNames;
   return record;
@@ -89,9 +94,22 @@ export function linkedProperties(resources, copy = structuredClone) {
       if (natGateway) resource.properties = { ...resource.properties, natGateway: { ...natGateway } };
       return resource;
     }
+    if (monitorTargets.has(resource.type)) {
+      const links = resources.linkedTo(lower(resource.id));
+      if (links.length) resource.properties = { ...resource.properties, privateLinkScopedResources: links.map(link => ({
+        resourceId: link.id, scopeId: resources.get(parentId(link.id))?.properties.scopeId,
+      })) };
+    }
     if (!canBeTarget(resource.type)) return resource;
-    connections ??= group(resources.ofType(endpointType).flatMap(endpointConnections));
-    const found = connections.get(lower(resource.id));
+    const id = lower(resource.id);
+    let found;
+    if (resource.type === 'Microsoft.Insights/privateLinkScopes') {
+      const linked = resources.linkedTo(id);
+      if (linked.length) found = linked;
+    } else {
+      connections ??= group(resources.ofType(endpointType).flatMap(endpointConnections));
+      found = connections.get(id);
+    }
     if (found || alwaysListed.has(resource.type)) {
       resource.properties = { ...resource.properties, privateEndpointConnections: (found ?? []).map(each => connectionOf(resource, each, copy)) };
     }

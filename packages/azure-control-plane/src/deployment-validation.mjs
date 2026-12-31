@@ -428,7 +428,9 @@ function registeredType(type) {
   const [namespace, ...types] = type.split('/');
   const provider = providerNamespaces().find(item => item.namespace.toLowerCase() === namespace.toLowerCase());
   const declared = new Set((provider?.resourceTypes ?? []).map(item => item.resourceType.toLowerCase()));
-  return declared.has(types.join('/').toLowerCase()) || declared.has(String(types[0]).toLowerCase());
+  const parent = String(types[0]).toLowerCase();
+  // The other children of a Monitor scope are read-only.
+  return declared.has(types.join('/').toLowerCase()) || (parent !== 'privatelinkscopes' && declared.has(parent));
 }
 
 // Provider validation matches canonical casing, while ARM accepts any casing in a template.
@@ -531,7 +533,8 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
       }
       if (level !== 'Template') {
         const { location, tags } = operation.body;
-        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const monitorScope = type.startsWith('Microsoft.Insights/privateLinkScopes');
+        if (!monitorScope && !isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
         if (type === 'Microsoft.Sql/servers/virtualNetworkRules' && !validVirtualNetworkRule(operation.body, expression)) {
           return providerFailure({ code: 'BadRequest', message: 'Invalid virtual network rule properties.' });
         }
@@ -565,7 +568,7 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
             });
           }
         }
-        const tagError = validateTagShape(type, tags);
+        const tagError = !monitorScope && validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
         if (isAksPreflight(type, operation.apiVersion)) {
           const rejected = aksPreflight(route, operation, providerFailure);
@@ -739,6 +742,7 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
           const body = plan ? { ...operation.body, kind, properties: { ...properties, serverFarmId: plan } } : operation.body;
           const share = type.toLowerCase() === 'microsoft.storage/storageaccounts/fileservices/shares';
           const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred) || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
+            apiVersion: monitorScope ? operation.apiVersion : undefined,
             isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
