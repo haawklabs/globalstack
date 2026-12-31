@@ -95,6 +95,7 @@ async function httpJson(port, method, path, body, options = {}) {
     status: response.status,
     headers: Object.fromEntries(response.headers.entries()),
     body: parsed,
+    text,
   };
 }
 
@@ -433,7 +434,7 @@ async function runControlAndDataPlaneMatrix() {
         const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.KeyVault', vaultPath),
           vaultBody({ properties: { enableRbacAuthorization: true, accessPolicies: 'invalid' } }));
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'BadParameter');
+        assert.equal(errorCode(result), 'BadRequest');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
@@ -445,7 +446,7 @@ async function runControlAndDataPlaneMatrix() {
           vaultBody({ properties: { accessPolicies: {} } }),
         );
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'BadParameter');
+        assert.equal(errorCode(result), 'BadRequest');
         return { status: result.status, errorCode: errorCode(result) };
       });
 
@@ -518,9 +519,9 @@ async function runControlAndDataPlaneMatrix() {
           providerPath(resourceGroup, 'Microsoft.KeyVault', `${vaultPath}/secrets/bad_secret`),
           secretArmBody(),
         );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'BadParameter');
-        return { status: result.status, errorCode: errorCode(result) };
+        assert.equal(result.status, 404);
+        assert.equal(result.text, '');
+        return { status: result.status };
       });
 
       await record('secret missing value is rejected', async () => {
@@ -537,7 +538,7 @@ async function runControlAndDataPlaneMatrix() {
 
       await record('valid secret ARM create succeeds', async () => {
         const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.KeyVault', secretPath), secretArmBody());
-        assert.equal(result.status, 201);
+        assert.equal(result.status, 200);
         assert.equal(result.body.type, 'Microsoft.KeyVault/vaults/secrets');
         assert.equal(result.body.properties.secretUri, `https://${vaultName}.vault.azure.net/secrets/${secretName}`);
         assert.equal(result.body.globalstack.capabilityId, 'key-vault-secrets');

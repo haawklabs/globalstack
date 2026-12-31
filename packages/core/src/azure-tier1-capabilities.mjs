@@ -460,7 +460,8 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'ECR',
     azureEquivalent: 'Azure Container Registry',
-    resourceTypes: ['Microsoft.ContainerRegistry/registries', 'Microsoft.ContainerRegistry/registries/scopeMaps'],
+    resourceTypes: ['Microsoft.ContainerRegistry/registries', 'Microsoft.ContainerRegistry/registries/scopeMaps',
+      'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-oci-registry'],
     implementedOperations: [
@@ -469,6 +470,9 @@ export const tier1Capabilities = [
       'Registries.ListByResourceGroup',
       'Registries.Delete',
       'ScopeMaps.CreateOrUpdate', 'ScopeMaps.Get', 'ScopeMaps.List', 'ScopeMaps.Update', 'ScopeMaps.Delete',
+      'Webhooks.CreateOrUpdate', 'Webhooks.Get', 'Webhooks.List', 'Webhooks.Update', 'Webhooks.Delete',
+      'Webhooks.Ping', 'Webhooks.GetCallbackConfig', 'Webhooks.ListEvents',
+      'Replications.CreateOrUpdate', 'Replications.Get', 'Replications.List', 'Replications.Update', 'Replications.Delete',
       'Oci.ManifestPutGetDeleteLocal',
       'Acr.CatalogAndTagsLocal',
     ],
@@ -478,7 +482,7 @@ export const tier1Capabilities = [
     knownGaps: [
       'Premium network rules are stored but do not restrict access to the local registry.',
       'Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.',
-      'No ACR Tasks, content trust, geo-replication, webhooks, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.',
+      'Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.',
     ],
   },
   {
@@ -1779,7 +1783,6 @@ const handledResourceTypeNames = [
   'Microsoft.ApiManagement/deletedServices',
   'Microsoft.Authorization/locks', 'Microsoft.CognitiveServices/accounts/models', 'Microsoft.CognitiveServices/accounts/raiPolicies',
   'Microsoft.CognitiveServices/accounts/usages', 'Microsoft.Compute/virtualMachineScaleSets/virtualMachines', 'Microsoft.Compute/virtualMachines/extensions',
-  'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks',
   'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings',
   'Microsoft.ContainerService/managedClusters/upgradeProfiles', 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/throughputSettings',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/throughputSettings', 'Microsoft.Insights/metricAlerts/status', 'Microsoft.Insights/metrics',

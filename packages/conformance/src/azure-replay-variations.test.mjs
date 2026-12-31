@@ -493,3 +493,205 @@ test('gateway certificates stay out of answers and survive a tag update and a wr
   assert.deepEqual([stored().data, stored().password], [next.data, next.password]);
   for (const { body } of answers) for (const value of [...Object.values(site), ...Object.values(next)]) assert.ok(!JSON.stringify(body).includes(value));
 });
+
+test('ARM rejects malformed identity and tags before provider writes', async () => {
+  const store = new ResourceStore();
+  const send = await poolFixture(store);
+  const malformed = [{ identity: 'x' }, { identity: [] }, { identity: 5 }, { identity: { type: {} } },
+    { identity: { type: 'x' } }, { tags: 'x' }];
+  for (const path of [`${base}Microsoft.Storage/storageAccounts/badidentity?api-version=2023-05-01`,
+    `${base}Microsoft.KeyVault/vaults/badidentity?api-version=2023-07-01`,
+    ...['site', 'site/slots/stage'].map(name => `${base}Microsoft.Web/sites/${name}?api-version=2023-12-01`)]) {
+    // PATCH of sites and slots is not implemented.
+    for (const method of path.includes('Microsoft.Web') ? ['PUT'] : ['PUT', 'PATCH']) for (const fields of malformed) {
+      const result = await send(method, path, { location: 'westus2', ...fields });
+      assert.deepEqual([result.status, result.body.error.code], [400, 'InvalidRequestContent']);
+      assert.match(result.body.error.message, /^The request content was invalid and could not be deserialized/);
+    }
+  }
+  assert.equal(store.resources.size, 0);
+});
+
+test('policy denies a malformed write before its values are checked', async () => {
+  const send = await poolFixture();
+  const scope = `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/`, version = '?api-version=2023-04-01';
+  await send('PUT', scope + 'policyDefinitions/accounts' + version, { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.Storage/storageAccounts' }, then: { effect: 'deny' } } } });
+  await send('PUT', scope + 'policyAssignments/accounts' + version, { properties: { policyDefinitionId: scope + 'policyDefinitions/accounts' } });
+  for (const fields of [{ identity: 'x' }, { tags: 'x' }, { properties: { networkAcls: 'x' } }]) {
+    const result = await send('PUT', `${base}Microsoft.Storage/storageAccounts/denied?api-version=2023-05-01`, { location, kind: 'StorageV2', sku: { name: 'Standard_LRS' }, ...fields });
+    assert.deepEqual([result.status, result.body.error.code], [403, 'RequestDisallowedByPolicy']);
+  }
+  // The stored resource is the one that policy saw.
+  await send('DELETE', scope + 'policyAssignments/accounts' + version);
+  const networkAcls = { defaultAction: 'Deny', ipRules: null };
+  const path = `${base}Microsoft.Storage/storageAccounts/allowed?api-version=2023-05-01`;
+  assert.ok((await send('PUT', path, { location, kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { networkAcls } })).status < 300);
+  assert.deepEqual((await send('GET', path)).body.properties.networkAcls, networkAcls);
+});
+
+test('invalid storage rules and vault properties cannot create or overwrite resources', async () => {
+  const store = new ResourceStore();
+  const send = await poolFixture(store);
+  const storage = { location: 'westus2', sku: { name: 'Standard_LRS' }, kind: 'StorageV2' };
+  const vault = { location: 'westus2', properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
+  const rules = ['ipRules', 'ipv6Rules', 'resourceAccessRules'].flatMap(field => [
+    [{ networkAcls: { defaultAction: 'Allow', [field]: 'x' } }, 'RequestIsNotValidJson'],
+    [{ networkAcls: { defaultAction: 'Allow', [field]: [null] } }, field === 'ipRules' ? undefined : 'InvalidValuesForRequestParameters'],
+    [{ networkAcls: { [field]: ['x'] } }],
+  ]);
+  const invalid = [{ tenantId: {} }, { tenantId: 'x' }, { tenantId: ` ${subscriptionId} ` },
+    { accessPolicies: [{ tenantId: `${subscriptionId}\n` }] }, { accessPolicies: [null] }, { accessPolicies: 'x' },
+    { accessPolicies: [{ tenantId: {} }] }, { enablePurgeProtection: {} }, { enablePurgeProtection: 'x' }, { enableSoftDelete: {} }];
+  for (const [path, valid, cases] of [
+    [`${base}Microsoft.Storage/storageAccounts/invalidrules?api-version=2023-05-01`, storage, rules],
+    [`${base}Microsoft.KeyVault/vaults/input-vault?api-version=2023-07-01`, vault, invalid.map(value => [value, 'BadRequest'])],
+  ]) {
+    for (const method of ['PUT', 'PATCH']) {
+      if (method === 'PATCH') {
+        assert.ok((await send('PUT', path, valid)).status < 300);
+        await send('GET', path);
+      }
+      const before = structuredClone([...store.resources]);
+      for (const body of [{ toJSON: () => null }, [], { properties: 'x' }]) {
+        assert.equal((await send(method, path, body)).status, 400);
+      }
+      for (const [properties, code] of cases) {
+        const payload = method === 'PUT' ? { ...valid, properties: { ...valid.properties, ...properties } } : { properties };
+        const result = await send(method, path, payload);
+        assert.equal(result.status, 400, JSON.stringify(result.body));
+        if (code) assert.equal(result.body.error.code, code);
+        else assert.notEqual(result.body.error.code, 'InvalidValuesForRequestParameters');
+        if (properties.accessPolicies?.[0] === null) assert.equal(result.body.error.message, 'accessPolicies[0] is null or absent, but must be specified');
+      }
+      assert.deepEqual([...store.resources], before);
+    }
+    await send('GET', path);
+    const properties = valid === storage ? { networkAcls: { ipv6Rules: null, resourceAccessRules: null, ipRules: null } }
+      : { enablePurgeProtection: null, enableSoftDelete: null, accessPolicies: null };
+    const before = (await send('GET', path)).body;
+    const patched = await send('PATCH', path, { identity: null, tags: null, properties });
+    assert.equal(patched.status, 200);
+    assert.deepEqual(patched.body.tags, before.tags);
+    for (const field of Object.keys(properties)) assert.deepEqual(patched.body.properties[field], before.properties[field]);
+  }
+});
+
+test('vaults and access policies accept compact and brace-enclosed tenant GUIDs', async () => {
+  const send = await poolFixture();
+  const path = base + 'Microsoft.KeyVault/vaults/tenant-formats?api-version=2023-07-01';
+  const id = crypto.randomUUID();
+  for (const tenantId of [id.replaceAll('-', ''), `{${id}}`]) {
+    const properties = { tenantId, sku: { family: 'A', name: 'standard' },
+      accessPolicies: [{ tenantId, objectId: crypto.randomUUID(), permissions: {} }] };
+    assert.equal((await send('PUT', path, { location, properties })).status, 200);
+    await send('GET', path);
+    assert.equal((await send('PATCH', path, { properties })).status, 200);
+  }
+});
+
+test('a refused recovery leaves the deleted vault intact', async () => {
+  const store = new ResourceStore();
+  const send = await poolFixture(store);
+  const path = base + 'Microsoft.KeyVault/vaults/recover-input?api-version=2023-07-01';
+  const properties = { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] };
+  assert.equal((await send('PUT', path, { location, properties })).status, 200);
+  await send('DELETE', path);
+  const before = structuredClone(store.deletedVaults.get('recover-input'));
+  assert.ok(before);
+  const recover = fields => send('PUT', path, { location, properties: { ...properties, createMode: 'recover', ...fields } });
+  assert.equal((await recover({ enableSoftDelete: {} })).status, 400);
+  assert.deepEqual(store.deletedVaults.get('recover-input'), before);
+  const scope = `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/`, version = '?api-version=2023-04-01';
+  const append = (field, value) => send('PUT', scope + 'policyDefinitions/vaults' + version, { properties: { mode: 'All', policyRule: {
+    if: { field: 'type', equals: 'Microsoft.KeyVault/vaults' }, then: { effect: 'append', details: [{ field: 'Microsoft.KeyVault/vaults/' + field, value }] } } } });
+  await append('enableSoftDelete', 'x');
+  await send('PUT', scope + 'policyAssignments/vaults' + version, { properties: { policyDefinitionId: scope + 'policyDefinitions/vaults' } });
+  const refused = await recover();
+  assert.equal(refused.body.error.message, 'Bad JSON content found in the request.');
+  assert.deepEqual(store.deletedVaults.get('recover-input'), before);
+  await append('createMode', 'recover');
+  assert.equal((await send('PUT', path, { location, properties })).status, 409);
+  assert.deepEqual(store.deletedVaults.get('recover-input'), before);
+  await send('DELETE', scope + 'policyAssignments/vaults' + version);
+  assert.equal((await recover()).status, 200);
+  assert.equal(store.deletedVaults.size, 0);
+});
+
+test('parent absence takes precedence over child API version and secret name errors', async () => {
+  const send = await poolFixture();
+  const accountId = `${base}Microsoft.Storage/storageAccounts/parentcheck`;
+  const vault = `${base}Microsoft.KeyVault/vaults/parent-check`;
+  const secret = name => send('PUT', `${vault}/secrets/${name}?api-version=2023-07-01`, { properties: { value: crypto.randomUUID() } });
+  for (const exists of [false, true]) {
+    if (exists) {
+      assert.ok((await send('PUT', `${accountId}?api-version=2023-05-01`, {
+        location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, identity: null, tags: null,
+      })).status < 300);
+      assert.equal((await send('PUT', `${vault}?api-version=2023-07-01`, { location: 'westus2',
+        properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [], enableSoftDelete: null },
+      })).status, 200);
+    }
+    for (const child of ['blobServices/default/containers', 'queueServices/default/queues']) {
+      const result = await send('PUT', `${accountId}/${child}/box?api-version=1999-01-01`, { properties: {} });
+      assert.deepEqual([result.status, result.body.error.code], exists ? [400, 'NoRegisteredProviderFound'] : [404, 'ParentResourceNotFound']);
+    }
+    for (const name of ['bad_name', 'bad%20name', 'a'.repeat(128)]) {
+      const result = await secret(name);
+      assert.equal(result.status, 404);
+      if (exists) assert.equal(result.headers['content-length'], '0');
+      else assert.equal(result.body.error.code, 'ParentResourceNotFound');
+    }
+  }
+  assert.equal((await secret('-allowed')).status, 200);
+  const resources = [{ type: 'Microsoft.KeyVault/vaults/secrets', apiVersion: '2023-07-01', name: 'parent-check/bad_name', properties: { value: crypto.randomUUID() } }];
+  const validation = await send('POST', `${base}Microsoft.Resources/deployments/names/validate?api-version=2025-04-01`, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources } } });
+  assert.match(JSON.stringify(validation.body), /Secret names must be 1 through 127 characters/);
+});
+
+const account = { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'firstaccount',
+  location, kind: 'StorageV2', sku: { name: 'Standard_LRS' } };
+const deploymentPath = base + 'Microsoft.Resources/deployments/inputs?api-version=2025-04-01';
+const site = { type: 'Microsoft.Web/sites', apiVersion: '2023-12-01', name: 'orders', location, kind: 'app', properties: {} };
+for (const [resource, code] of [
+  [{ ...account, name: 'secondaccount', properties: { networkAcls: { ipv6Rules: [null] } } }, 'InvalidValuesForRequestParameters'],
+  [{ type: 'Microsoft.KeyVault/vaults', apiVersion: '2024-11-01', name: 'orders-vault', location, identity: 'x',
+    properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } }, 'InvalidRequestContent'],
+  [{ ...site, identity: { type: {} } }, 'InvalidRequestContent'],
+  [{ ...site, type: 'Microsoft.Web/sites/slots', name: 'orders/stage', tags: 'x' }, 'InvalidRequestContent'],
+]) {
+  test(`${resource.type} rejects malformed input at its deployment step`, async () => {
+    const store = new ResourceStore();
+    const send = await poolFixture(store);
+    const resources = [account, resource];
+    const body = { properties: { mode: 'Incremental', template: {
+      $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources,
+    } } };
+    if (resource.type === 'Microsoft.KeyVault/vaults') {
+      const validation = await send('POST', deploymentPath.replace('?', '/validate?'), body);
+      assert.equal(validation.body.error.code, 'InvalidTemplate');
+    }
+    await send('PUT', deploymentPath, body);
+    const result = (await send('GET', deploymentPath)).body.properties;
+    assert.equal(result.provisioningState, 'Failed');
+    assert.equal(result.error.details[0].code, code);
+    if (code === 'InvalidRequestContent') assert.match(result.error.details[0].message, /^The request content was invalid and could not be deserialized/);
+    assert.deepEqual([...store.resources.keys()], [`${base}${account.type}/${account.name}`.toLowerCase()]);
+  });
+}
+
+test('storage deployment reads updated kind and location tags after dependencies are written', async () => {
+  const send = await poolFixture();
+  const first = base + account.type + '/' + account.name;
+  const third = base + account.type + '/thirdaccount';
+  const deploy = resources => send('PUT', deploymentPath, { properties: { mode: 'Incremental', template: { resources } } });
+  assert.equal((await deploy([{ ...account, tags: { kind: 'invalid', location: 'invalid' } }])).status, 201);
+  const result = await deploy([{ ...account, tags: { kind: account.kind, location } },
+    { ...account, name: 'thirdaccount', properties: { largeFileSharesState: 'Enabled' } },
+    { ...account, name: 'secondaccount', dependsOn: [first, third],
+      kind: `[reference('${first}', '2023-05-01', 'Full').tags.kind]`,
+      location: `[reference('${first}', '2023-05-01', 'Full').tags.location]`,
+      properties: { largeFileSharesState: `[reference('${third}', '2023-05-01').largeFileSharesState]` } }]);
+  assert.equal(result.body.properties?.provisioningState, 'Succeeded', JSON.stringify(result.body));
+});

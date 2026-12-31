@@ -1,3 +1,4 @@
+import { templateIdentityFlags } from './template-identity.mjs';
 import { cosmosThroughputTypes } from './cosmos-throughput.mjs';
 import { customRoleAtScope, isBuiltinRole } from './builtin-role-definitions.mjs';
 import { balancerCollections } from '../../core/src/resource-store.mjs';
@@ -314,7 +315,7 @@ function validateAppServiceName(resourceType, providerRoute) {
   return null;
 }
 
-function validateKeyVaultName(resourceType, providerRoute) {
+export function validateKeyVaultName(resourceType, providerRoute) {
   if (resourceType === 'Microsoft.KeyVault/vaults') {
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'vaults');
     if (!validVaultName(name)) {
@@ -3064,6 +3065,60 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
 
 function monitorError(status, code, message, exception = 'Microsoft.AppInsights.Nexus.ResourceStore.ResourceStoreException') {
   return { status, body: { error: { code, message, innererror: { trace: [exception] } } } };
+}
+
+export const checksResourceEnvelope = type => ['Microsoft.Storage/storageAccounts', 'Microsoft.KeyVault/vaults',
+  'Microsoft.Web/sites', 'Microsoft.Web/sites/slots'].includes(type);
+
+const guid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
+const tenantGuid = new RegExp(`^(?:[a-f0-9]{32}|${guid}|\\{${guid}\\})$`, 'i');
+
+export function validateResourceInputs(resourceType, body, direct = false) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const { identity, tags, properties } = body;
+  const invalid = detail => envelopedError(400, 'InvalidRequestContent', `The request content was invalid and could not be deserialized: '${detail}'.`);
+  if (Array.isArray(identity)) return invalid('Cannot deserialize the current JSON array into a resource identity.');
+  if (identity != null && !plain(identity)) return invalid("Error converting value to type 'ResourceIdentity'. Path 'identity'.");
+  if (identity?.type != null) {
+    if (typeof identity.type === 'object') return invalid(`Unexpected token ${Array.isArray(identity.type) ? 'StartArray' : 'StartObject'} when parsing enum. Path 'identity.type'.`);
+    if (templateIdentityFlags(identity) === null) return invalid("Error converting value to type 'ResourceIdentityType'. Path 'identity.type'.");
+  }
+  if (tags != null && !plain(tags)) {
+    // A direct PUT gets its recorded text from the request.
+    return direct ? validateTagShape(resourceType, tags) : invalid("Error converting value to type 'TagsValidationDictionary'. Path ''.");
+  }
+  if (resourceType === 'Microsoft.KeyVault/vaults' && properties != null) {
+    const badJson = envelopedError(400, 'BadRequest', 'Bad JSON content found in the request.');
+    const invalidTenant = id => id != null && !(typeof id === 'string' && tenantGuid.test(id));
+    if (!plain(properties)) return envelopedError(400, 'InvalidRequestContent', 'The properties must be an object.');
+    if (invalidTenant(properties.tenantId)) return badJson;
+    for (const field of ['enablePurgeProtection', 'enableSoftDelete']) {
+      if (properties[field] != null && typeof properties[field] !== 'boolean') return badJson;
+    }
+    const policies = properties.accessPolicies;
+    if (policies != null && !Array.isArray(policies)) return badJson;
+    for (const [index, policy] of (policies ?? []).entries()) {
+      if (policy == null) return envelopedError(400, 'BadRequest', `accessPolicies[${index}] is null or absent, but must be specified`);
+      if (!plain(policy) || invalidTenant(policy.tenantId)) return badJson;
+    }
+  }
+  if (resourceType === 'Microsoft.Storage/storageAccounts' && properties != null) {
+    const acls = properties.networkAcls;
+    if (acls == null) return null;
+    const badJson = envelopedError(400, 'RequestIsNotValidJson', 'The request cannot be interpreted as valid Json.');
+    if (!plain(acls)) return badJson;
+    for (const field of ['ipRules', 'ipv6Rules', 'resourceAccessRules']) {
+      const rules = acls[field];
+      if (rules == null) continue;
+      if (!Array.isArray(rules)) return badJson;
+      if (field !== 'ipRules' && rules.includes(null)) {
+        return envelopedError(400, 'InvalidValuesForRequestParameters',
+          `Values for request parameters are invalid: networkAcls.${field}[*]. For more information, see - https://aka.ms/storagenetworkruleset`);
+      }
+      if (!rules.every(plain)) return envelopedError(400, 'BadRequest', `Each entry in networkAcls.${field} must be an object.`);
+    }
+  }
+  return null;
 }
 
 export function capturedProviderValidation({ isDeferred, store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {

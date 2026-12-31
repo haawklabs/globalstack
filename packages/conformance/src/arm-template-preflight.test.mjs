@@ -401,7 +401,8 @@ test('vault access policies can depend on a new identity', async t => {
   await deploy('invalid-policies', plan);
   const failed = (await request('GET', deployment('invalid-policies'))).body.properties;
   assert.equal(failed.provisioningState, 'Failed');
-  assert.match(failed.error.details[0].message, /accessPolicies must be an array/);
+  assert.equal(failed.error.details[0].code, 'BadRequest');
+  assert.equal(failed.error.details[0].message, 'Bad JSON content found in the request.');
   assert.equal((await request('GET', path)).status, 404);
   vault.properties.accessPolicies = `[if(empty(reference(${id}, '2023-01-31').principalId), 'invalid', json('[]'))]`;
   assert.equal((await validate()).status, 200);
