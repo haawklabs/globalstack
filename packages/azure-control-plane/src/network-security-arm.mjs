@@ -1,4 +1,4 @@
-import { validateBalancerRules } from './provider-validation.mjs';
+import { validateBalancerRules, validateNameAndLocation } from './provider-validation.mjs';
 import { validateHeaderValue } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { isIPv4 } from 'node:net';
@@ -356,6 +356,8 @@ export function createNetworkSecurityPlane({ store }) {
     if (existing && !sameLocation(existing.location, body.location)) {
       return locationConflict(name, existing.location, route.resourceGroupName, body.location);
     }
+    const refused = !existing && validateNameAndLocation(type, body.location, route);
+    if (refused) return refused;
     const unknown = Object.keys(body).find(key => body[key] !== undefined && ![...echoedKeys, ...allowed].includes(key));
     if (unknown) return gap(`The top-level property '${unknown}' was not captured against Azure.`);
     if (body.tags !== undefined && (!plain(body.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) {

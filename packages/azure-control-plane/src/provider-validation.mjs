@@ -5,6 +5,7 @@ import { balancerCollections, zonalNetworkTypes } from '../../core/src/resource-
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
+import { azureResourceType, unavailableLocation } from './provider-metadata.mjs';
 import { changes, validateDocumentedValues, validServerPassword } from './documented-values.mjs';
 import { validateNamespaceSku, validateServerSku } from './sku-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
@@ -2037,9 +2038,9 @@ function validatePublicIpPayload(resourceType, body, providerRoute) {
 
   const properties = body.properties ?? body;
   const allocationMethod = properties.publicIPAllocationMethod;
-  if (body.sku?.name === 'Standard' && (allocationMethod == null || allocationMethod === 'Dynamic')) {
+  if (['Standard', 'StandardV2'].includes(body.sku?.name) && (allocationMethod == null || allocationMethod === 'Dynamic')) {
     return envelopedError(400, 'StandardAndStandardV2SkuPublicIPAddressesMustBeStatic',
-      `Standard sku publicIp ${resourcePath(providerRoute, resourceType)} must have AllocationMethod set to Static.`);
+      `${body.sku.name} sku publicIp ${resourcePath(providerRoute, resourceType)} must have AllocationMethod set to Static.`);
   }
   if (!['Static', 'Dynamic'].includes(allocationMethod)) {
     return envelopedError(400, 'PublicIPAddressAllocationMethodInvalid', 'Public IP address properties.publicIPAllocationMethod must be Static or Dynamic.');
@@ -2051,7 +2052,7 @@ function validatePublicIpPayload(resourceType, body, providerRoute) {
   }
 
   const skuName = body.sku?.name ?? properties.sku?.name ?? null;
-  if (skuName && !['Basic', 'Standard'].includes(skuName)) {
+  if (skuName && !['Basic', 'Standard', 'StandardV2'].includes(skuName)) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
 
@@ -3145,11 +3146,17 @@ const nameRules = [
   validateDataMigrationName,
 ];
 
-/** The rules of a write that read only the name and the location of a resource. */
-export function validateNameAndLocation(resourceType, location, providerRoute) {
-  if (locationValidatedResourceTypes.has(resourceType)) {
+/** The rules of a write that read only the name and the location of a resource. The location that a resource has stays valid, also none. */
+export function validateNameAndLocation(resourceType, location, providerRoute, stored) {
+  const kept = stored && (location ?? undefined) === stored.location;
+  if (!kept && locationValidatedResourceTypes.has(resourceType)) {
     if (!location) return locationRequired();
-    if (malformedLocation(location)) return invalidResourceLocation(location);
+    if (typeof location !== 'string' || malformedLocation(location)) return invalidResourceLocation(location);
+    const [namespace, ...names] = resourceType.split('/');
+    // No recorded answer shows a region check of a nested type. A SQL database is the one that people give a region of its own.
+    const checked = names.length === 1 || resourceType === 'Microsoft.Sql/servers/databases';
+    const unavailable = checked && unavailableLocation(azureResourceType(namespace, names.join('/')), location);
+    if (unavailable) return unavailable;
   }
   for (const rule of nameRules) {
     const error = rule(resourceType, providerRoute);
@@ -3337,7 +3344,7 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
     return null;
   }
 
-  const envelopeError = validateNameAndLocation(resourceType, body.location, providerRoute);
+  const envelopeError = validateNameAndLocation(resourceType, body.location, providerRoute, stored);
   if (envelopeError) return envelopeError;
 
   const apiManagementPayloadValidation = validateApiManagementPayload(resourceType, body);
