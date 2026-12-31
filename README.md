@@ -70,10 +70,10 @@ Optional [role checks](docs/evaluation/role-checks.md) restrict management acces
 
 ## Quickstart
 
-For release 0.1.10, install Node.js 22.23.0 or newer and npm 10.9.9 or newer.
+For release 0.2.0, install Node.js 22.23.0 or newer and npm 10.9.9 or newer.
 
 ```bash
-npm install --global globalstack-azure@0.1.10
+npm install --global globalstack-azure@0.2.0
 globalstack start
 ```
 
@@ -94,7 +94,7 @@ For HTTPS, start with `globalstack start --tls` (port 4771, configurable with `G
 ## Try the demo from source
 
 ```bash
-git clone --branch v0.1.10 --depth 1 https://github.com/haawklabs/globalstack.git
+git clone --branch v0.2.0 --depth 1 https://github.com/haawklabs/globalstack.git
 cd globalstack
 npm ci
 npm run demo
@@ -105,7 +105,7 @@ The demo starts a temporary server by default. Set `GLOBALSTACK_ENDPOINT` to reu
 ## Run the container
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.10
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.2.0
 ```
 
 Run the health check above in another terminal. Publish any additional [ports](docs/endpoints.md) your application needs. Some services require a configured backend or Docker workloads.

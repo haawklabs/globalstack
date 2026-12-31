@@ -2,7 +2,9 @@
 
 All notable changes to GlobalStack are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2027-01-01
+
+This version refuses more requests that Azure also refuses, such as a SKU, location or setting that does not exist, and nested deployments to a target that GlobalStack does not have. A template that passed before can fail now. `globalstack preflight` shows most of these problems without deploying.
 
 ### Added
 
