@@ -65,7 +65,8 @@ export function preserveSiteSettings(config, stored, webApp) {
 export function validateSiteSettings(config, webApp = false) {
   if (!object(config)) return badRequest('The parameter SiteConfig has an invalid value.');
   for (const key of ['appSettings', 'connectionStrings']) {
-    if (config[key] != null && !(Array.isArray(config[key]) && config[key].every(object))) {
+    // A policy that removes an entry leaves a hole, which every skips.
+    if (config[key] != null && !(Array.isArray(config[key]) && [...config[key]].every(object))) {
       return badRequest(`The parameter ${key} has an invalid value.`);
     }
   }
@@ -186,37 +187,80 @@ function webAppTarget(store, providerRoute) {
     target: store.resources.get(`${base}/${targetPath}`.toLowerCase()), site: store.resources.get(`${base}/sites/${parts[1]}`.toLowerCase()) };
 }
 
-/** The body as policy has to see it: a site or config/web write keeps the stored lists that it leaves out or sends as null. */
-export function withKeptSiteSettings(store, providerRoute, body) {
-  const route = object(body?.properties) && providerRoute.providerNamespace.toLowerCase() === 'microsoft.web' && /^sites\//i.test(providerRoute.typePath)
-    ? webAppTarget(store, { ...providerRoute, typePath: providerRoute.typePath.split('/').length === 2 ? `${providerRoute.typePath}/` : providerRoute.typePath }) : null;
-  if (!route) return body;
-  const { target, slotted, site } = route, rest = route.rest.filter(Boolean).join('/');
-  if (rest === '') {
-    if (!object(body.properties.siteConfig)) return body;
-    const siteConfig = { ...body.properties.siteConfig };
-    preserveSiteSettings(siteConfig, target?.properties?.siteConfig);
-    return { ...body, properties: { ...body.properties, siteConfig } };
-  }
-  if (rest !== 'config/web') return body;
-  const stored = slotted || isWebAppKind(site?.kind) ? target?.properties?.siteConfig
-    : target && store.resources.get(`${target.id}/config/web`.toLowerCase())?.properties;
-  const properties = { ...body.properties };
-  preserveSiteSettings(properties, stored);
-  return { ...body, properties };
+const settingLists = ['appSettings', 'connectionStrings'];
+
+// What a config/web write stores. A Function App has a document of its own, which every write is merged into.
+function webConfig({ store, target, slotted, site }, sent, patch) {
+  const own = !slotted && !isWebAppKind(site?.kind);
+  const stored = own ? target && store.resources.get(`${target.id}/config/web`.toLowerCase())?.properties : target?.properties?.siteConfig;
+  // The store computes the provisioning state of that document, so policy sees only one that was sent.
+  const properties = { ...(own || patch ? stored : {}), ...(own && { provisioningState: undefined }), ...sent, appSettings: sent.appSettings, connectionStrings: sent.connectionStrings };
+  preserveSiteSettings(properties, stored, own ? undefined : isWebAppKind(target?.kind));
+  for (const key of ['provisioningState', ...settingLists]) if (properties[key] === undefined) delete properties[key];
+  return { stored, properties };
 }
 
-/** Takes out again what withKeptSiteSettings added, unless a policy changed it. The write restores those lists itself. */
-export function withoutKeptSiteSettings(body, sent, seen) {
-  if (!object(body?.properties)) return body;
-  const lists = ['appSettings', 'connectionStrings'];
-  const strip = (now, before, view) => ({ ...Object.fromEntries(Object.entries(now).filter(([key, value]) =>
-    !lists.includes(key) || before?.[key] != null || view?.[key] == null || !isDeepStrictEqual(value, view[key]))),
-  // A list that a policy took out is cleared, not kept.
-  ...Object.fromEntries(lists.filter(key => view?.[key] != null && now[key] == null).map(key => [key, []])) });
-  const properties = strip(body.properties, sent?.properties, seen?.properties);
-  if (object(properties.siteConfig)) properties.siteConfig = strip(properties.siteConfig, sent?.properties?.siteConfig, seen?.properties?.siteConfig);
-  return { ...body, properties };
+const webConfigWrite = ({ base, parts }, { stored, properties }) => ({ id: `${base}/${parts.join('/')}`, name: parts.filter((_, index) => index % 2 === 1).join('/'), type: 'Microsoft.Web/sites/config', body: { properties }, kept: { stored } });
+
+/** A write as policy has to see it: with the stored site, config/web or Redis settings that it keeps, which `kept` names. */
+export function withKeptSettings(store, providerRoute, write) {
+  const { properties: sent = {} } = write.body ?? {}, type = lower(write.type);
+  if (!object(write.body) || !object(sent)) return write;
+  if (/^microsoft\.web\/sites(\/slots)?\/config$/.test(type) && /\/web$/i.test(write.id)) {
+    const route = webAppTarget(store, providerRoute);
+    return { ...write, ...webConfigWrite(route, webConfig({ ...route, store }, sent)) };
+  }
+  const key = { 'microsoft.web/sites': 'siteConfig', 'microsoft.web/sites/slots': 'siteConfig', 'microsoft.cache/redis': 'redisConfiguration' }[type];
+  const stored = store.resources.get(write.id.toLowerCase())?.properties?.[key], omitted = sent[key] == null, value = sent[key] ?? stored;
+  if (!key || !object(value)) return write;
+  const config = { ...value };
+  if (key === 'siteConfig') preserveSiteSettings(config, stored);
+  const { kind } = write.body, app = store.resources.get(write.id.toLowerCase().replace(/\/slots\/[^/]+$/, ''));
+  return { ...write, body: { ...write.body, properties: { ...sent, [key]: config } }, kept: { key, stored, omitted, webApp: isWebAppKind(typeof kind === 'string' ? kind : app?.kind) } };
+}
+
+const redisSecret = /storage-connection-string/i, listName = /^(appSettings|connectionStrings)$/i;
+const isSecret = ([field, value]) => /^(value|connectionString)$/i.test(field) && value != null;
+
+/** The settings that policy output may show: a secret that the write keeps is hidden. */
+export function withoutKeptSecrets(properties, { key, stored }) {
+  const redis = key === 'redisConfiguration', named = redis ? redisSecret : listName;
+  const kept = new Set(Object.entries(stored ?? {}).flatMap(([name, value]) => !named.test(name) ? [] : redis ? [value]
+    : [value].flat().filter(object).flatMap(item => Object.entries(item).filter(isSecret).map(([, secret]) => secret))).map(value => JSON.stringify(value)));
+  const cover = value => kept.has(JSON.stringify(value)) ? '********' : value;
+  const hide = config => Object.fromEntries(Object.entries(config).map(([name, value]) => {
+    if (value == null || !named.test(name)) return [name, value];
+    if (redis) return [name, cover(value)];
+    // Only a kept list can be malformed here.
+    if (!Array.isArray(value) || !value.every(object)) return [name, '********'];
+    return [name, value.map(item => Object.fromEntries(Object.entries(item).map(entry => isSecret(entry) ? [entry[0], cover(entry[1])] : entry)))];
+  }));
+  return !key ? hide(properties) : object(properties[key]) ? { ...properties, [key]: hide(properties[key]) } : properties;
+}
+
+const removesKept = () => envelopedError(501, 'GlobalStackPolicyEffectNotSupported', 'A policy removes stored settings that this write keeps, which is not supported locally.');
+const withoutSettings = properties => properties === undefined ? removesKept() : object(properties) ? null : badRequest('The parameter SiteConfig has an invalid value.');
+
+/** Takes out again what withKeptSettings added, unless a policy changed it. Returns { body } or { error }. */
+export function withoutKeptSettings(body, sent, { body: { properties: seen }, kept: { key, stored, omitted, webApp } }) {
+  const properties = { ...body.properties }, now = properties[key], view = seen[key];
+  if (omitted && now == null) return { error: removesKept() };
+  if (omitted && (!object(now) || key === 'redisConfiguration' && Object.entries(now).some(([name, value]) => redisSecret.test(name)
+    && value != null && typeof value !== 'string' && !isDeepStrictEqual(value, stored[name])))) return { error: badRequest(`The parameter ${key} has an invalid value.`) };
+  if (omitted && isDeepStrictEqual(now, view)) delete properties[key];
+  else if (key === 'siteConfig' && object(now)) {
+    const config = properties[key] = { ...now };
+    for (const name of settingLists) {
+      if (view[name] == null) continue;
+      // A list that a policy took out is cleared, not kept.
+      if (now[name] == null) config[name] = [];
+      else if (sent.properties?.[key]?.[name] == null && isDeepStrictEqual(now[name], view[name])) delete config[name];
+    }
+    if (omitted) preserveSiteSettings(config, stored, webApp);
+    const error = omitted && validateSiteSettings(config, webApp);
+    if (error) return { error };
+  }
+  return { body: { ...body, properties } };
 }
 
 const configWrites = new Set(['appsettings', 'connectionstrings', 'web', 'slotconfignames']);
@@ -229,7 +273,7 @@ const missing = (providerRoute, targetPath) => ({ status: 404, body: { error: { 
  * Applies a config write (appsettings, connectionstrings, web, slotConfigNames) to a web app or slot record and resyncs it.
  * Used by direct ARM calls and by template deployments of Microsoft.Web/sites/config. Returns null for other routes.
  */
-export function applyWebAppConfigWrite({ store, providerRoute, method, body, apiVersion, onResourcePut }) {
+export function applyWebAppConfigWrite({ store, providerRoute, method, body, apiVersion, onResourcePut, evaluate = () => ({}) }) {
   const route = webAppTarget(store, providerRoute);
   if (!route || route.rest.length !== 2 || route.rest[0] !== 'config' || !configWrites.has(route.rest[1]) || !['PUT', 'PATCH'].includes(method)) return null;
   const { target, site, slotted, rest, parts, targetRoute } = route;
@@ -237,10 +281,21 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
     if (rest[1] !== 'web') return null;
     if (!target) return missing(providerRoute, route.targetPath);
     if (!object(body?.properties)) return badRequest('The parameter SiteConfig has an invalid value.');
-    const stored = store.resources.get((target.id + '/config/web').toLowerCase());
     const error = validateSiteSettings(body.properties);
-    if (!error) preserveSiteSettings(body.properties, stored?.properties, false);
-    return error;
+    if (error) return error;
+    const seen = webConfig({ ...route, store }, body.properties), gate = evaluate(webConfigWrite(route, seen));
+    if (gate.error) return gate.error;
+    preserveSiteSettings(body.properties, seen.stored, false);
+    if (!gate.changed) return null;
+    const { properties } = gate.view, unusable = withoutSettings(properties);
+    if (unusable) return unusable;
+    for (const key of settingLists) if (seen.properties[key] != null) properties[key] ??= [];
+    const removed = Object.keys(seen.properties).filter(key => !Object.hasOwn(properties, key));
+    if (removed.some(key => Object.hasOwn(seen.stored ?? {}, key))) return removesKept();
+    for (const key of removed) delete body.properties[key];
+    const changed = Object.fromEntries(Object.entries(properties).filter(([key, value]) => !isDeepStrictEqual(value, seen.properties[key])));
+    Object.assign(body.properties, changed);
+    return validateSiteSettings(changed);
   }
   if (!target) return missing(providerRoute, route.targetPath);
   const name = rest[1], config = target.properties?.siteConfig ?? {};
@@ -268,11 +323,16 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
   }
   if (name === 'web') {
     if (!object(body?.properties)) return badRequest('The parameter SiteConfig has an invalid value.');
-    const { appSettings, connectionStrings } = body.properties;
-    const next = { ...(method === 'PATCH' ? config : {}), ...body.properties, appSettings, connectionStrings };
-    preserveSiteSettings(next, config, isWebAppKind(target.kind));
-    // Only the lists that were sent are checked here.
-    return update(next, { ...next, appSettings, connectionStrings }) ?? ok(configResource(target, 'web', target.properties.siteConfig));
+    const { properties: next } = webConfig({ ...route, store }, body.properties, method === 'PATCH');
+    // Only the lists that were sent, or that a policy set, are checked here.
+    const checked = (now, sent) => validateSiteConfig({ ...now, ...Object.fromEntries(settingLists.map(key => [key, sent(key) ? now[key] : undefined])) });
+    const error = checked(next, key => body.properties[key] != null);
+    if (error) return error;
+    const gate = evaluate(webConfigWrite(route, { stored: config, properties: next }));
+    if (gate.error) return gate.error;
+    const properties = gate.changed ? gate.view.properties : next;
+    const invalid = withoutSettings(properties) || gate.changed && checked(properties, key => !isDeepStrictEqual(properties[key], next[key]));
+    return invalid || (update(properties, {}) ?? ok(configResource(target, 'web', target.properties.siteConfig)));
   }
   if (name === 'slotconfignames' && method === 'PUT' && !slotted) {
     const p = body?.properties;
@@ -292,7 +352,7 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
  * ARM operations specific to web apps and deployment slots. Returns { status, body } when the route was handled,
  * or null to leave the request to the generic provider.
  */
-export async function handleWebAppArm({ store, providerRoute, method, readBody, apiVersion, onResourcePut, onResourceDelete, appServiceRouter = null }) {
+export async function handleWebAppArm({ store, providerRoute, method, readBody, apiVersion, onResourcePut, onResourceDelete, appServiceRouter = null, evaluate }) {
   const route = webAppTarget(store, providerRoute);
   if (!route || route.rest.length === 0) return null;
   const { parts, slotted, targetPath, rest, base, target, site, targetRoute } = route;
@@ -300,7 +360,7 @@ export async function handleWebAppArm({ store, providerRoute, method, readBody, 
     || (!slotted && !isWebAppKind(site?.kind) && !(rest[0] === 'config' && sharedSiteConfig.has(rest[1])))) return null;
   if (!slotted && ['restart', 'stop', 'start'].includes(rest[0])) return null;
   if (rest[0] === 'config' && rest.length === 2 && configWrites.has(rest[1]) && ['PUT', 'PATCH'].includes(method)) {
-    return applyWebAppConfigWrite({ store, providerRoute, method, body: await readBody(), apiVersion, onResourcePut });
+    return applyWebAppConfigWrite({ store, providerRoute, method, body: await readBody(), apiVersion, onResourcePut, evaluate });
   }
   if (!target) return missing(providerRoute, targetPath);
   const sync = async (resource, resourceRoute = targetRoute) => {

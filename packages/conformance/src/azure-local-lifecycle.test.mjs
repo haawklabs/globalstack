@@ -2009,7 +2009,7 @@ test('Redis PATCH validates the merged settings before replacing tags', async ()
   assert.equal(raw().properties.redisConfiguration['maxmemory-policy'], 'allkeys-lru');
 });
 
-test('policy sees the credentials that a null field keeps', async () => {
+test('policy sees the credentials that a null field and an omitted Redis configuration keep', async () => {
   const store = new ResourceStore(), call = createReplayTransport({ store }), group = subscriptionPath + '/resourceGroups/kept', location = 'eastus';
   await call('PUT', group + '?api-version=2021-04-01', { location });
   const scope = subscriptionPath + '/providers/Microsoft.Authorization/', version = '?api-version=2023-04-01';
@@ -2028,6 +2028,58 @@ test('policy sees the credentials that a null field keeps', async () => {
       if: { field: `${type}/${field}`, exists: true }, then: { effect: 'deny' } } } });
     await call('PUT', `${scope}policyAssignments/kept${index}${version}`, { properties: { policyDefinitionId: `${scope}policyDefinitions/kept${index}` } });
     assert.equal((await write(null)).status, 403);
+    if (type !== 'Microsoft.Cache/redis') {
+      assert.ok((await write(undefined)).status < 300, 'Only a cache is evaluated with what the request leaves out.');
+      continue;
+    }
+    assert.equal((await write(undefined)).status, 403);
+    const secret = value['rdb-storage-connection-string'], connection = `${type}/redisConfiguration.rdb-storage-connection-string`, current = () => store.resources.get(id.toLowerCase()).properties[field];
+    const define = (condition, then) => call('PUT', `${scope}policyDefinitions/kept${index}${version}`, { properties: { mode: 'All', policyRule: { if: condition, then } } });
+    const deployment = `${group}/providers/Microsoft.Resources/deployments/kept?api-version=2022-09-01`, template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
+      contentVersion: '1.0.0.0', resources: [{ type, apiVersion, name: `kept${index}`, location, ...body }] };
+    // The secret is compared as it is, and hidden where it is copied to.
+    await call('PUT', `${scope}policyDefinitions/copy${version}`, { properties: { mode: 'All', policyRule: { if: { field: 'type', equals: type },
+      then: { effect: 'append', details: [{ field: 'tags.copy', value: `[field('${connection}')]` }] } } } });
+    await call('PUT', `${scope}policyAssignments/copy${version}`, { properties: { policyDefinitionId: `${scope}policyDefinitions/copy` } });
+    await define({ allOf: [{ field: connection, equals: secret }, { field: 'tags.copy', exists: true }] }, { effect: 'deny' });
+    const denied = await write(undefined), refused = await call('PUT', deployment, { properties: { mode: 'Incremental', template } });
+    assert.equal(denied.status, 403);
+    assert.equal(refused.body.error?.code, 'InvalidTemplateDeployment');
+    assert.ok(!JSON.stringify([denied.body, refused.body, (await call('GET', '/_globalstack/policy/events')).body]).includes(secret));
+    const moved = await write({ ...value, 'aof-storage-connection-string-0': secret });
+    assert.equal(moved.status, 403);
+    await call('PUT', `${scope}policyDefinitions/copy${version}`, { properties: { mode: 'All', policyRule: { if: { field: 'type', equals: type },
+      then: { effect: 'append', details: [{ field: 'tags.copy', value: `[field('${type}/redisConfiguration.aof-storage-connection-string-0')]` }] } } } });
+    assert.ok(!JSON.stringify((await write({ ...value, 'aof-storage-connection-string-0': secret })).body).includes(secret));
+    await call('DELETE', `${scope}policyAssignments/copy${version}`);
+    assert.deepEqual(current(), stored);
+    await define({ field: connection, equals: secret }, { effect: 'append', details: [{ field: `${type}/redisConfiguration.maxmemory-policy`, value: 'allkeys-lru' }] });
+    assert.ok((await write(undefined)).status < 300);
+    assert.deepEqual(current(), { ...stored, 'maxmemory-policy': 'allkeys-lru' });
+    const changed = structuredClone(current());
+    await define({ field: connection, equals: secret }, { effect: 'modify', details: { roleDefinitionIds: [`/providers/Microsoft.Authorization/roleDefinitions/${crypto.randomUUID()}`],
+      operations: [{ operation: 'addOrReplace', field: connection, value: 42 }] } });
+    assert.equal((await write(undefined)).status, 400);
+    // A policy that matches a kept field cannot complete a request whose properties are null.
+    await define({ field: `${type}/redisConfiguration.maxmemory-policy`, exists: true }, { effect: 'modify', details: { roleDefinitionIds: [`/providers/Microsoft.Authorization/roleDefinitions/${crypto.randomUUID()}`],
+      operations: [{ operation: 'addOrReplace', field: `${type}/.sku`, value: body.properties.sku }, { operation: 'addOrReplace', field: `${type}/redisConfiguration.maxmemory-policy`, value: 'noeviction' }] } });
+    assert.equal((await call('PUT', path, { location, properties: null })).status, 400);
+    assert.deepEqual(current(), changed);
+    // One that an earlier version stored that way stays.
+    const cache = store.resources.get(id.toLowerCase()), older = { ...changed, 'aof-storage-connection-string-0': { old: 1 } };
+    store.change(cache, { properties: { ...cache.properties, [field]: older } });
+    await define({ field: 'type', equals: type }, { effect: 'modify', details: { roleDefinitionIds: [`/providers/Microsoft.Authorization/roleDefinitions/${crypto.randomUUID()}`],
+      operations: [{ operation: 'addOrReplace', field: `${type}/redisConfiguration.maxmemory-policy`, value: 'volatile-lru' }] } });
+    assert.ok((await write(undefined)).status < 300);
+    assert.deepEqual(current(), { ...older, 'maxmemory-policy': 'volatile-lru' });
+    store.change(store.resources.get(id.toLowerCase()), { properties: { ...cache.properties, [field]: changed } });
+    await define({ field: 'type', equals: type }, { effect: 'modify', details: { roleDefinitionIds: [`/providers/Microsoft.Authorization/roleDefinitions/${crypto.randomUUID()}`],
+      operations: [{ operation: 'remove', field: `${type}/redisConfiguration` }] } });
+    for (const left of [undefined, null]) assert.equal((await write(left)).body.error?.code, 'GlobalStackPolicyEffectNotSupported');
+    assert.deepEqual(current(), changed);
+    await call('DELETE', `${scope}policyAssignments/kept${index}${version}`);
+    assert.ok((await write({ 'maxmemory-policy': 'noeviction' })).status < 300);
+    assert.deepEqual(current(), { ...stored, 'maxmemory-policy': 'noeviction' });
   }
 });
 
