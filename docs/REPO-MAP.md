@@ -78,6 +78,8 @@ flowchart TD
 - `packages/core/src/azure-tier1-capabilities.mjs`
 - `packages/core/src/bounded-regex.mjs`
 - `packages/core/src/cognitive-models.mjs`
+- `packages/core/src/error-catalog.json`
+- `packages/core/src/error-catalog.mjs`
 - `packages/core/src/event-grid-storage-contract.mjs`
 - `packages/core/src/group-inventory.mjs`
 - `packages/core/src/handler-failure.mjs`
@@ -259,6 +261,7 @@ flowchart TD
 - `packages/azure-data-plane/src/openai-usage.mjs`
 - `packages/azure-data-plane/src/optional-modules.mjs`
 - `packages/azure-data-plane/src/outbound-policy.mjs`
+- `packages/azure-data-plane/src/portal-explain.mjs`
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
@@ -449,6 +452,7 @@ flowchart TD
 - `packages/conformance/src/entra-read-access.test.mjs`
 - `packages/conformance/src/entra-user-flows.test.mjs`
 - `packages/conformance/src/episode-identity.test.mjs`
+- `packages/conformance/src/error-catalog.test.mjs`
 - `packages/conformance/src/event-grid-event-hubs.test.mjs`
 - `packages/conformance/src/event-grid-malformed-uri.test.mjs`
 - `packages/conformance/src/event-hub-metadata.test.mjs`

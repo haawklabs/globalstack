@@ -35,7 +35,7 @@ function operationOf(method, params, level) {
 }
 
 function addressInRange(address, value) {
-  const range = sasAddressRange(value), source = sasAddressRange(String(address ?? '').replace(/^::ffff:/, ''))?.[0];
+  const range = sasAddressRange(value), source = sasAddressRange(address)?.[0];
   return Boolean(range) && range[0] <= source && source <= range[1];
 }
 
@@ -71,8 +71,9 @@ export function authorizeSas({ req, url, account, level, containerName, blobName
   if (now < start || now >= expiry) {
     return unauthenticated(`Signature not valid in the specified time frame: Start [${date(start)}] - Expiry [${date(expiry)}] - Current [${date(now)}]`);
   }
-  if (params.has('sip') && !addressInRange(req.socket?.remoteAddress, value('sip'))) return refuse(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
-  if (value('spr') === 'https' && !req.socket?.encrypted) return refuse(400, 'AccountRequiresHttps', 'The account being accessed does not support http.', account.accountName);
+  const client = String(req.socket?.remoteAddress ?? '').replace(/^::ffff:/, '');
+  if (params.has('sip') && !addressInRange(client, value('sip'))) return mismatch('AuthorizationSourceIPMismatch', `source IP ${client}`);
+  if (value('spr') === 'https' && !req.socket?.encrypted) return mismatch('AuthorizationProtocolMismatch', 'protocol');
 
   if (!service && !value('ss').includes('b')) return mismatch('AuthorizationServiceMismatch', 'service');
   const operation = operationOf(req.method, params, level);
