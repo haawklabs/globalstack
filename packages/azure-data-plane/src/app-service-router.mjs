@@ -133,7 +133,9 @@ export class AppServiceRouter {
     entry.deploying = { deployment, previous: entry.content };
     entry.content = { deploymentId: deployment.id, files };
     if (resource.properties?.state === 'Stopped' || resource.properties?.enabled === false) {
-      deployment.message = `Content stored. ${files.size} files run when the web app is started.`;
+      const { state, enabled } = resource.properties;
+      const needed = [enabled === false && 'enabled', state === 'Stopped' && 'started'].filter(Boolean).join(' and ');
+      deployment.message = `Content stored. ${files.size} files run when the web app is ${needed}.`;
       return this.completeDeployment(entry, deployment, true, deployment.message);
     }
     this.lifecycle.sync(resource);

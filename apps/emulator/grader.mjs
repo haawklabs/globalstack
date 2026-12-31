@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { endFailedRequest, reportHandlerFailure } from '../../packages/core/src/handler-failure.mjs';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { propertiesWithStepBodies } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
@@ -641,14 +642,6 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) }).end(body);
   }
 
-  // One line of JSON, so that text an agent put into an error message cannot pass for a line of its own.
-  // Anything can be thrown, so reading it may throw too; the rest of the line is written all the same.
-  function reportHandlerFailure(chainId, seq, listener, error) {
-    const text = (read, length) => { try { return String(read()).slice(0, length); } catch { return null; } };
-    const record = { chainId, seq, listener, message: text(() => error?.message ?? error, 1024), stack: text(() => error?.stack ?? '', 4096), at: new Date().toISOString() };
-    console.error(`[globalstack] handler failed ${JSON.stringify(record)}`);
-  }
-
   /**
    * Records every request the HTTP server answers and withholds the routes agents must not reach. `hostedListener` names
    * the listener whose handler answers a request that this server hands on by its Host, or null.
@@ -712,22 +705,18 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       const end = res.end;
       res.end = function recordedEnd(...args) { const result = end.apply(this, args); settle(); return result; };
       waiting.add(settle);
-      const failed = error => {
+      // Also called by a handler that answers its own failure, before it answers.
+      const noteFailure = req.handlerFailed = error => {
         handlerFailed = true;
-        request.running = false;
         if (flight === flights) log.handlerFailure(arrival, settled);
-        reportHandlerFailure(chainId, arrival, listener, error);
+        reportHandlerFailure({ chainId, seq: arrival, listener }, error);
+      };
+      const failed = error => {
+        request.running = false;
+        noteFailure(error);
         // The answer was finished, or the client left, before the failure.
         if (settled) return;
-        try {
-          if (res.headersSent || res.destroyed || req.socket.destroyed) req.socket.destroy();
-          else {
-            // What the handler had prepared, such as a reason phrase or a content encoding, does not describe this answer.
-            res.statusMessage = '';
-            for (const name of res.getHeaderNames()) res.removeHeader(name);
-            deny(res, 500, 'InternalError', 'The request could not be completed.');
-          }
-        } catch { req.socket.destroy(); }
+        endFailedRequest(req, res, () => deny(res, 500, 'InternalError', 'The request could not be completed.'));
         settle();
       };
       const finished = () => {

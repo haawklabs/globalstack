@@ -45,6 +45,12 @@ def free_ports(count):
     raise RuntimeError("no free ports for the emulator")
 
 
+def listener_ports(*more):
+    """The environment that gives every listener a port of its own. A reset closes some of them and opens them again."""
+    names = sorted({*re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8")), *more})
+    return dict(zip(names, map(str, free_ports(len(names)))))
+
+
 def fetch(path):
     connection = http.client.HTTPConnection("127.0.0.1", PORTS["arm"], timeout=60)
     try:
@@ -65,11 +71,11 @@ def roles():
 
 
 def start_emulator(folder):
-    PORTS.update(zip(("arm", "tls", "grader", "graph"), free_ports(4)))
-    environment = {name: "0" for name in re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8"))}
+    environment = listener_ports("GLOBALSTACK_TLS_PORT")
+    PORTS.update({name: int(environment[f"GLOBALSTACK_{name.upper()}_PORT"]) for name in ("arm", "tls", "grader", "graph")})
     environment |= {name: os.environ[name] for name in ("PATH", "GLOBALSTACK_GRADER_TOKEN", "GLOBALSTACK_EVALUATION_PROFILE")}
-    environment |= {"HOME": folder, "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(PORTS["arm"]), "GLOBALSTACK_TLS_PORT": str(PORTS["tls"]),
-                    "GLOBALSTACK_TLS_DIR": folder + "/tls", "GLOBALSTACK_AZURE_PROXY": "strict", "GLOBALSTACK_OUTBOUND": "deny", "GLOBALSTACK_GRADER_PORT": str(PORTS["grader"])}
+    environment |= {"HOME": folder, "GLOBALSTACK_IOTHUB_MQTT_PORT": "off",
+                    "GLOBALSTACK_TLS_DIR": folder + "/tls", "GLOBALSTACK_AZURE_PROXY": "strict", "GLOBALSTACK_OUTBOUND": "deny"}
     environment |= roles()
     errors = Path(folder, "stderr")
     with errors.open("wb") as file:

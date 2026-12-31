@@ -282,7 +282,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   for (const [name, server] of Object.entries(servers)) {
     // A listener that brings no Host and Origin check of its own gets the default one.
     ensureHostAllowlist(server);
-    guardRequests(server, gate);
+    guardRequests(server, gate, { listener: name, rethrow: Boolean(grader) });
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
     gate?.track(server);
   }

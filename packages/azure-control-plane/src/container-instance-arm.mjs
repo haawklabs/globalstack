@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { jsonEndOffset } from './network-security-arm.mjs';
-import { facadeOrigin, readBody, sendJson } from './server-support.mjs';
+import { facadeOrigin, localIdentity, readBody, sendJson } from './server-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const emptyList = value => Array.isArray(value) && value.length === 0;
@@ -362,7 +362,7 @@ export function createContainerGroupPlane({ store, runtime = null }) {
         const properties = store.resources.get(lower(identityId))?.properties ?? {};
         return [identityId, { principalId: properties.principalId, clientId: properties.clientId }];
       })),
-      tenantId: '00000000-0000-0000-0000-000000000000', type: identity.type,
+      tenantId: localIdentity.tenantId, type: identity.type,
     };
   }
 

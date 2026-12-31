@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
-  parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
+  invalidNamespace, parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
   deployerKey, guardKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
@@ -555,6 +555,8 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       const id = resourceId(operation.providerRoute);
       if (declaredIds.has(id.toLowerCase())) invalid(`The resource '${id}' is defined multiple times in a template.`, 'properties.template.resources');
       declaredIds.add(id.toLowerCase());
+      const unknown = level !== 'Template' && invalidNamespace(operation.providerRoute.providerNamespace);
+      if (unknown) return unknown;
       if (/\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(id)) plans.set(id.toLowerCase(), operation.body);
     }
     for (const operation of expanded.operations) {

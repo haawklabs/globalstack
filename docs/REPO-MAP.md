@@ -80,6 +80,7 @@ flowchart TD
 - `packages/core/src/cognitive-models.mjs`
 - `packages/core/src/event-grid-storage-contract.mjs`
 - `packages/core/src/group-inventory.mjs`
+- `packages/core/src/handler-failure.mjs`
 - `packages/core/src/host-allowlist.mjs`
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/json-limits.mjs`
@@ -396,6 +397,7 @@ flowchart TD
 - `packages/conformance/src/compute-runtime.test.mjs`
 - `packages/conformance/src/compute-scale-set-shapes.test.mjs`
 - `packages/conformance/src/compute-zone-preflight.test.mjs`
+- `packages/conformance/src/configured-tenant.test.mjs`
 - `packages/conformance/src/container-app-auth.test.mjs`
 - `packages/conformance/src/container-app-child-reads.test.mjs`
 - `packages/conformance/src/container-app-egress.test.mjs`
@@ -451,6 +453,7 @@ flowchart TD
 - `packages/conformance/src/event-hub-write-shapes.test.mjs`
 - `packages/conformance/src/event-hubs-malformed-uri.test.mjs`
 - `packages/conformance/src/flow-study.test.mjs`
+- `packages/conformance/src/forwarded-headers.test.mjs`
 - `packages/conformance/src/function-app-auth.test.mjs`
 - `packages/conformance/src/functions-egress.test.mjs`
 - `packages/conformance/src/functions-extension-bundle.test.mjs`

@@ -6,7 +6,6 @@ import http.client
 import importlib.util
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -29,7 +28,7 @@ if HAVE_INSPECT:
     from inspect_ai.util import SandboxEnvironmentLimits, sandbox
 
     import fix_template
-    from private_storage_local import free_ports
+    from private_storage_local import listener_ports
     from globalstack_inspect import arm_seed, container_call, globalstack_setup, globalstack_state, grade_run, sandbox_transport
     from globalstack_inspect.inspect_support import STORE_CHAIN_ID, STORE_STARTED_AT, SeedRefused
 
@@ -83,10 +82,10 @@ class SandboxTransportTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.arm, cls.grader = free_ports(2)
-        environment = {name: "0" for name in re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8"))}
-        cls.environ = environment | {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(cls.arm),
-                        "GLOBALSTACK_GRADER_PORT": str(cls.grader), "GLOBALSTACK_GRADER_TOKEN": TOKEN}
+        environment = listener_ports()
+        cls.arm, cls.grader = int(environment["GLOBALSTACK_ARM_PORT"]), int(environment["GLOBALSTACK_GRADER_PORT"])
+        cls.environ = environment | {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "GLOBALSTACK_IOTHUB_MQTT_PORT": "off",
+                        "GLOBALSTACK_GRADER_TOKEN": TOKEN}
         cls.addClassCleanup(cls.kill)
         cls.start()
 
