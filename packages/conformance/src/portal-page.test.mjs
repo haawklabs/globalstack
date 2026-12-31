@@ -36,12 +36,15 @@ test('the portal labels common resource types by service', () => {
   assert.equal(label('Microsoft.Cache/redisEnterprise'), 'Redis');
 });
 
-test('access denials count as errors separately from other client responses', () => {
+test('only service denials count as refused, separate from failures and other client responses', () => {
   const context = vm.createContext({ document: stub, window: stub, EventSource: stub, fetch: stub, setInterval: () => 0, setTimeout: () => 0 });
   vm.runInContext(inlineScript(), context);
   const statuses = [0, 200, 401, 403, 404, 429, 500];
-  assert.deepEqual(statuses.filter(context.failed), [0, 401, 403, 500]);
-  assert.deepEqual(statuses.filter(context.otherClient), [404, 429]);
+  assert.deepEqual(statuses.filter(context.failed), [0, 500]);
+  const calls = statuses.map(status => ({ from: 'worker', to: 'search', status }));
+  assert.deepEqual(calls.filter(context.refused).map(h => h.status), [401, 403]);
+  assert.deepEqual(calls.filter(context.otherClient).map(h => h.status), [404, 429]);
+  assert.ok(context.otherClient({ from: 'client', to: 'scanner', status: 403 }));
 });
 
 test('flow map names fit the node and retain distinguishing suffixes', () => {
@@ -53,4 +56,60 @@ test('flow map names fit the node and retain distinguishing suffixes', () => {
   text.textContent = 'worker';
   context.fitNodeLabel(text, 120);
   assert.equal(text.textContent, 'worker');
+});
+
+test('document processing map separates labels at 1280px and highlights refused service calls', () => {
+  const elements = [];
+  const map = {
+    clientWidth: 1280 - 40 - 360 - 16 - 2, // Main padding, sidebar, gap and panel borders.
+    style: {}, replaceChildren() {}, setAttribute() {}, querySelectorAll: () => [],
+    append: item => elements.push(item), insertBefore() {},
+  };
+  const counters = {};
+  const document = {
+    getElementById: id => id === 'map' ? map : counters[id] ??= {},
+    addEventListener() {}, querySelectorAll: () => [],
+    createElementNS: (_, tag) => ({
+      tag, style: {}, append() {}, setAttribute(key, value) { this[key] = value; },
+      getBBox() {
+        const width = this.textContent.length * 6;
+        return { x: this.x - (this['text-anchor'] === 'end' ? width : width / 2), y: this.y - 10, width, height: 12 };
+      },
+    }),
+  };
+  const context = vm.createContext({ document, window: stub, EventSource: stub, setInterval: stub, requestAnimationFrame: stub });
+  vm.runInContext(inlineScript(), context);
+  context.renderGroups = context.renderFeed = stub;
+  const resources = ['worker', 'scanner', 'processor', 'search', 'storage', 'vault', 'queue'].map((name, i) => ({
+    name, id: name, hosts: [name], type: i === 0 ? 'Microsoft.Web/sites' : i < 3 ? 'Microsoft.App/containerApps' : 'Microsoft.Storage/storageAccounts',
+  }));
+  const hops = [
+    ['worker', 'search', 403], ['worker', 'storage', 404], ['worker', 'vault', 200],
+    ['worker', 'queue', 200], ['scanner', 'storage', 200], ['worker', 'scanner', 200],
+  ].map(([from, to, status], i) => ({ from, to, status, at: new Date().toISOString(), seq: i + 1, ms: 12 }));
+  context.applySnapshot({ groups: [{ resources }], hops });
+  context.render();
+  assert.equal(counters.sRefused.textContent, 1);
+  assert.equal(counters.sErr.textContent, 0);
+  assert.equal(counters.sClient.textContent, 1);
+  const paths = elements.filter(item => item.tag === 'path');
+  const [start, , control1, , control2, , end] = paths.at(-1).d.replace(/[MC]/g, '').split(' ').map(Number);
+  assert.ok(start === end && control1 > start && control2 > end);
+  assert.match(paths[0].class, /err/);
+  assert.doesNotMatch(paths[1].class, /err/);
+  const labels = elements.filter(item => item.tag === 'text');
+  assert.equal(labels[0].textContent, '1 call · 12 ms · 1 refused (403)');
+  assert.equal(labels[1].textContent, '1 call · 12 ms');
+  const boxes = labels.map(label => {
+    const box = label.getBBox();
+    const [dx, dy] = label.transform.slice('translate('.length, -1).split(' ').map(Number);
+    return { ...box, x: box.x + dx, y: box.y + dy };
+  });
+  assert.equal(boxes.length, hops.length);
+  for (const [i, a] of boxes.entries()) {
+    assert.ok(a.x >= 0 && a.x + a.width <= map.clientWidth && a.y >= 26 && a.y + a.height <= parseFloat(map.style.height));
+    for (const b of boxes.slice(0, i)) {
+      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
+    }
+  }
 });
