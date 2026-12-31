@@ -79,6 +79,15 @@ const commands = {
       'import replaces the state of the running instance with the file. reset removes every resource.',
       'The state holds resources and the contents of Storage, Key Vault and App Configuration.'],
   },
+  explain: {
+    summary: 'Print the cause and fix of an Azure error',
+    usage: 'globalstack explain <code or message>',
+    positionals: true,
+    options: {},
+    notes: () => ['Takes an error code or a pasted error, also from standard input: az deployment group create ... 2>&1 | globalstack explain',
+      'For nested errors it explains the innermost codes it knows. It needs no running emulator.',
+      'The exit code is 1 when the text holds no known error.'],
+  },
 };
 const globalOptions = {
   help: { type: 'boolean', short: 'h', description: 'Show help' },
@@ -511,6 +520,10 @@ async function state(values, { stdout, stderr }, [action, file]) {
   return 0;
 }
 
+async function explain(_values, io, words) {
+  return (await import('./explain.mjs')).explain(words, io);
+}
+
 /** Runs the CLI and resolves to an exit code, or undefined while the emulator keeps running. */
 export async function main(argv, io = { stdout: process.stdout, stderr: process.stderr }) {
   let parsed;
@@ -524,7 +537,7 @@ export async function main(argv, io = { stdout: process.stdout, stderr: process.
       io.stdout.write(`${globalstackVersion}\n`);
       return 0;
     }
-    return await { start, status, env: environment, state, doctor, check }[parsed.command](parsed.values, io, parsed.positionals);
+    return await { start, status, env: environment, state, doctor, check, explain }[parsed.command](parsed.values, io, parsed.positionals);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr.write(`${error.message}\nRun "globalstack --help" for usage.\n`);

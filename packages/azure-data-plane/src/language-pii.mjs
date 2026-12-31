@@ -45,6 +45,7 @@ const presidioFor = Object.fromEntries(Object.entries(presidioCategories).map(([
 const lower = value => String(value ?? '').toLowerCase();
 
 function send(res, status, body) {
+  if (status >= 400) res.explainError?.(body?.error);
   const payload = JSON.stringify(body);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(payload),
     'apim-request-id': randomUUID(), 'x-envoy-upstream-service-time': '1' });

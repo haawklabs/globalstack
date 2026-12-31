@@ -582,10 +582,10 @@ test('service and account SAS limit a Blob request to what was signed', async t 
   await check('GET', file + container({ sp: 'lr' }), failed, 'Signature fields not well formed.');
   await check('GET', file + blob({ se: '' }), failed, 'se is mandatory. Cannot be empty');
   await check('GET', file + blob({ si: 'nopolicy', se: '', sp: '' }), failed, 'SAS identifier cannot be found for specified signed identifier');
-  await check('GET', file + blob({ sip: '203.0.113.1' }), [403, 'AuthorizationFailure']);
+  await check('GET', file + blob({ sip: '203.0.113.1' }), [403, 'AuthorizationSourceIPMismatch'], 'using this source IP 127.0.0.1.');
   await check('GET', file + blob({ sip: '127.0.0.0-127.0.0.9' }), 200);
   await check('GET', file + blob({ sip: '127.0.0.1' }), 200, null, { remoteAddress: '::ffff:127.0.0.1' });
-  await check('GET', file + blob({ spr: 'https' }), [400, 'AccountRequiresHttps'], '<AccountName>', { encrypted: false });
+  await check('GET', file + blob({ spr: 'https' }), [403, 'AuthorizationProtocolMismatch'], 'using this protocol.', { encrypted: false });
   await check('GET', file + blob({ spr: 'https' }), 200);
   await check('GET', file + blob({ spr: 'https,http' }), 200, null, { encrypted: false });
   for (const extra of ['skoid=x', 'ses=scope', 'snapshot=x', 'sdd=1', 'versionid=2026-01-01T00:00:00.0000000Z', 'SIP=127.0.0.1', 'sp=rw']) {
@@ -623,7 +623,7 @@ test('service and account SAS limit a Blob request to what was signed', async t 
   const limited = await issue('ListServiceSas', { ...serviceBody, canonicalizedResource: '/blob/tokenaccount/landing', signedResource: 'c', signedPermission: 'rl',
     signedIp: '127.0.0.1', signedProtocol: 'https,http', rsct: 'text/csv' });
   await check('GET', list + limited.serviceSasToken, 200);
-  await check('GET', list + limited.serviceSasToken, [403, 'AuthorizationFailure'], null, { remoteAddress: '203.0.113.1' });
+  await check('GET', list + limited.serviceSasToken, [403, 'AuthorizationSourceIPMismatch'], null, { remoteAddress: '203.0.113.1' });
   const invalid = field => [400, 'InvalidValuesForRequestParameters', `Values for request parameters are invalid: ${field}.`];
   assert.deepEqual(await issue('ListAccountSas', { ...accountBody, signedExpiry: undefined }), invalid('signedExpiry'));
   assert.deepEqual(await issue('ListAccountSas', { ...accountBody, signedPermission: 'q' }), invalid('signedPermission'));
