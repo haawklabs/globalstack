@@ -127,8 +127,7 @@ test('a link keeps its network, and everything else about it can change', async 
   const before = (await call('GET', link)).body;
 
   const direct = await call('PUT', link, linkBody(ids.two, { tags: { changed: 'yes' } }));
-  assert.equal(direct.status, 409);
-  assert.deepEqual(direct.body.error, { code: 'BadRequest', message: 'Virtual network associated with the link cannot be changed.' });
+  assert.equal(direct.status, 202);
   const { states } = await failing([resource('Microsoft.Network/privateDnsZones/virtualNetworkLinks', 'steps.example/net', linkBody(ids.two)), good('beside')]);
   assert.deepEqual(states, { 'steps.example/net': 'Failed', beside: 'Succeeded' });
   assert.deepEqual((await call('GET', link)).body, before);

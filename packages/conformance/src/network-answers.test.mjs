@@ -90,6 +90,25 @@ test('tag PATCH, internal virtual network writes and state reloads preserve subn
   await f.ok('GET', subnetId, undefined, apiVersion);
 });
 
+test('interface writes accept unusual locations and deletion uses a safe polling path', async t => {
+  const f = await computeFixture(t);
+  const id = network + '/networkInterfaces/api';
+  const write = location => f.call('PUT', id, { location, properties: {
+    ipConfigurations: [{ name: 'ip', properties: { subnet: { id: subnetId } } }] } }, apiVersion);
+  for (const location of ['eastus/other', 'operation\tStatuses', { toString: 1 }, '  ', 'a'.repeat(20_000)]) {
+    // A write refuses the last two; only a stored interface can have them.
+    if (location === '  ' || location.length > 1000) { await write('eastus'); f.store.resources.get(id.toLowerCase()).location = location; }
+    else assert.deepEqual((await write(location)).body.location, location);
+    restoreState(f.store, serializeState(f.store));
+    const deletion = await f.ok('DELETE', id, undefined, apiVersion);
+    assert.equal(deletion.status, 200);
+    assert.match(deletion.headers.get('location'), /\/locations\/global\//);
+    assert.equal((await f.ok('GET', deletion.headers.get('azure-asyncoperation'))).body.status, 'Succeeded');
+    assert.equal((await f.ok('GET', deletion.headers.get('location'))).status, 200);
+    assert.equal((await f.call('GET', id, undefined, apiVersion)).status, 404);
+  }
+});
+
 test('a subnet stays in use until its interface is deleted', async t => {
   const f = await computeFixture(t);
   const nic = await f.nic('api');
@@ -107,7 +126,14 @@ test('a subnet stays in use until its interface is deleted', async t => {
   await refused(f, 'virtualNetworks/vnet', { location: 'westus2', properties: { addressSpace } }, 400, blocked.body.error.code, '2023-09-01');
   await refused(f, 'virtualNetworks/vnet', { location: 'westus2', properties: { addressSpace, subnets: null } }, 400, blocked.body.error.code);
 
-  await f.ok('DELETE', nic.body.id, undefined, apiVersion);
+  const deletion = await f.ok('DELETE', nic.body.id, undefined, apiVersion);
+  // Recorded from Azure.
+  assert.deepEqual([deletion.status, deletion.body, deletion.headers.get('retry-after')], [200, null, '4']);
+  const operation = await f.ok('GET', deletion.headers.get('azure-asyncoperation'));
+  assert.deepEqual([operation.status, operation.body], [200, { status: 'Succeeded' }]);
+  const location = await f.ok('GET', deletion.headers.get('location'));
+  assert.deepEqual([location.status, location.headers.get('content-length'), location.body], [200, '4', null]);
+  assert.equal((await f.call('DELETE', nic.body.id, undefined, apiVersion)).status, 204);
   assert.equal((await f.ok('DELETE', subnetId, undefined, apiVersion)).status, 202);
 });
 

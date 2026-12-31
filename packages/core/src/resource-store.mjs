@@ -693,6 +693,7 @@ export class ResourceStore {
     // What the grader reads about each deployment beyond its record; see deployment-evidence.mjs.
     this.deploymentEvidence = null;
     this.asyncOperations = new Map();
+    this.clearAsyncOperations();
     this.heldProvisioning = new Map();
     this.serviceKeys = new Map();
     this.searchKeys = new Map();
@@ -2001,6 +2002,13 @@ export class ResourceStore {
     }
   }
 
+  clearAsyncOperations() {
+    this.asyncOperations.clear();
+    // The IDs in asyncOperations by how they end. One lasting iterator finds the oldest: a new one would first pass every deleted ID.
+    const queue = (ids = new Set()) => ({ ids, order: ids.values() });
+    this.operationQueues = { Succeeded: queue(), Failed: queue() };
+  }
+
   registerAsyncOperation(operationId, { providerRoute, result }) {
     if (!operationId || !providerRoute) return;
     const resourceId = normalizeResourceId(
@@ -2010,21 +2018,32 @@ export class ResourceStore {
       providerRoute.typePath,
       providerRoute.scopeId ?? null,
     ).toLowerCase();
-    this.asyncOperations.set(String(operationId).toLowerCase(), {
-      resourceId,
-      terminalStatus: result?.deferredProvisioningError ? 'Failed' : 'Succeeded',
-      error: result?.deferredProvisioningError ? deepClone(result.deferredProvisioningError) : null,
+    const id = String(operationId).toLowerCase(), error = result?.operationError ?? result?.deferredProvisioningError;
+    const terminalStatus = error ? 'Failed' : 'Succeeded';
+    this.asyncOperations.set(id, {
+      // A refused change leaves the stored resource as it is.
+      resourceId: result?.operationError ? null : resourceId,
+      terminalStatus,
+      error: error ? deepClone(error) : null,
       retryAfterSeconds: result?.retryAfterSeconds ?? 0,
       ...(result?.deletion ? { deletion: result.deletion } : {}),
+      ...(result?.until ? { until: result.until } : {}),
     });
-    if (this.asyncOperations.size <= 1000) return;
-    // An operation that is not kept polls as Succeeded, so one that failed or still runs stays.
-    for (const [id, operation] of this.asyncOperations) {
-      if (operation.terminalStatus !== 'Succeeded' || lifecycleStateFor(this.resources.get(operation.resourceId))?.heldUntil > this.clock.now()) continue;
-      this.asyncOperations.delete(id);
-      return;
+    // Failed operations stay readable longer, and do not push out the others.
+    const { ids, order } = this.operationQueues[terminalStatus];
+    ids.add(id);
+    // Two for each one added, so that the queue shrinks again after many ran at once.
+    for (let left = 2; left && ids.size > (error ? 10_000 : 1000); left -= 1) {
+      const oldest = order.next().value;
+      ids.delete(oldest);
+      // One that is not kept polls as Succeeded, unless it failed, so one that still runs goes to the back instead.
+      if (!error && this.#runsUntil(this.asyncOperations.get(oldest)) > this.clock.now()) ids.add(oldest);
+      else this.asyncOperations.delete(oldest);
     }
   }
+
+  /** An operation that knows its own end does not follow a later hold of the resource, such as that of a deletion. */
+  #runsUntil(operation) { return operation?.until ?? lifecycleStateFor(this.resources.get(operation?.resourceId))?.heldUntil; }
 
   asyncOperationStatus(operationId) {
     const operation = this.asyncOperations.get(String(operationId ?? '').toLowerCase());
@@ -2036,8 +2055,9 @@ export class ResourceStore {
     }
     const resource = this.resources.get(operation.resourceId);
     // The in-progress body is the one captured from Azure in fixtures/azure-scenario-captures/network-security-and-prefix.json.
-    if (lifecycleStateFor(resource)?.heldUntil > this.clock.now()) return { status: 'InProgress' };
-    if (resource) {
+    if (this.#runsUntil(operation) > this.clock.now()) return { status: 'InProgress' };
+    // The hold ends the resource of an operation that knows its own end.
+    if (resource && operation.until === undefined) {
       this.completeResourceAsync(resource, {
         terminalStatus: operation.terminalStatus,
         error: operation.error,

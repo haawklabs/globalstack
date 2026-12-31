@@ -445,7 +445,7 @@ test('a link is removed after its delete was answered, and the log names the del
     assert.ok(Date.now() < end, `the delete did not end: ${JSON.stringify(result)}`);
     await pause(100);
   }
-  assert.equal(result.status, 204, result.text);
+  assert.deepEqual([result.status, result.json], [200, {}]);
   assert.equal((await own.arm('GET', operationPath)).json.status, 'Succeeded');
   assert.equal((await own.arm('GET', link + version)).status, 404);
   assert.equal(await redeploy(), 'Succeeded');

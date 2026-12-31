@@ -1,4 +1,4 @@
-import { applicationGroupError } from './network-security-arm.mjs';
+import { applicationGroupError, createNetworkSecurityPlane } from './network-security-arm.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
@@ -189,6 +189,7 @@ function stateFor(store) {
  */
 export function createComputeControlPlane({ store, runtime = null }) {
   const state = stateFor(store);
+  const network = createNetworkSecurityPlane({ store });
   const stored = id => store.resources.get(lower(canonicalId(id) ?? id));
   const groupId = route => `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`;
   const resourceId = (route, typePath) => `${groupId(route)}/providers/${route.providerNamespace}/${typePath}`;
@@ -1113,10 +1114,14 @@ export function createComputeControlPlane({ store, runtime = null }) {
       if (parts.length === 2 && method === 'GET') return nic ? sendJson(res, 200, store.getResource(providerRoute)) : send(notFound('Microsoft.Network/networkInterfaces', parts[1], providerRoute.resourceGroupName));
       if (parts.length === 2 && method === 'DELETE') {
         if (!nic) { res.writeHead(204); return res.end(); }
+        // An interface can be stored with a location that does not fit in a polling address.
+        const location = typeof nic.location === 'string' && /^ *[a-z0-9][a-z0-9 ]{0,99}$/i.test(nic.location) ? nic.location : 'global';
+        const invalid = network.operationError(providerRoute, location, apiVersion, req);
+        if (invalid) return send(invalid);
         const result = deleteNetworkInterface(nic.id);
         if (result !== true) return send(result);
         onDelete?.({ providerRoute, resourceType: type, resource: nic });
-        res.writeHead(200, { 'content-length': 0 }); return res.end();
+        res.writeHead(200, { ...network.operationHeaders(req, providerRoute, location, apiVersion, { result: true, retryAfter: '4', scope: nic.id }), 'content-length': 0 }); return res.end();
       }
       if (lowered[2] === 'ipconfigurations' && method === 'GET' && nic) {
         const configs = nic.properties.ipConfigurations ?? [];

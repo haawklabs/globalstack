@@ -310,16 +310,30 @@ function isLocalRoute(target) {
   try { return armRequestPath(target).pathname.startsWith('/_globalstack/'); } catch { return false; }
 }
 
+/** The key of the operation that a polling address names, or undefined: its ID, or for a private DNS operation also its group. */
+function operationKey(address) {
+  const [, id, scope, dnsId] = /\/providers\/Microsoft\.Resources\/operationStatuses\/([^/?]+)|(\/resourceGroups\/[^/]+)\/providers\/Microsoft\.Network\/privateDnsOperation(?:Statuses|Results)\/([^/?]+)(?:\?|$)/i.exec(address) ?? [];
+  return (id ?? (dnsId && `${decodeURIComponent(scope)}/${dnsId}`))?.toLowerCase();
+}
+
+const linkType = 'Microsoft.Network/privateDnsZones/virtualNetworkLinks';
+/** The headers of an accepted write or deletion of a link. Its polling addresses are in its group, as recorded from Azure. */
+function linkOperationHeaders(req, route, operationId, apiVersion, retryAfter = 1) {
+  const base = `${facadeOrigin(req)}/subscriptions/${route.subscriptionId}/resourceGroups/${encodeURIComponent(route.resourceGroupName)}/providers/Microsoft.Network/privateDnsOperation`;
+  const query = `?api-version=${encodeURIComponent(apiVersion)}`;
+  return { 'azure-asyncoperation': `${base}Statuses/${operationId}${query}`, location: `${base}Results/${operationId}${query}`, 'retry-after': String(retryAfter) };
+}
+
 // Azure stamps every Resource Manager answer with these IDs, and clients log them. Operation IDs handed out in polling
 // headers are remembered so that only those can be polled.
-export function withArmResponseHeaders(req, res, issuedOperations = new Set()) {
+export function withArmResponseHeaders(req, res, rememberOperation = () => {}) {
   const writeHead = res.writeHead;
   res.writeHead = function (status, ...rest) {
     const requestId = randomUUID();
     const sent = rest.find(item => item && typeof item === 'object') ?? {};
     for (const [name, value] of Object.entries(sent)) {
-      const operation = /^(azure-asyncoperation|location)$/i.test(name) && /\/operationStatuses\/([^/?]+)/i.exec(String(value));
-      if (operation && !/\/Microsoft\.Resources\/deployments\//i.test(value)) issuedOperations.add(operation[1].toLowerCase());
+      const operation = /^(azure-asyncoperation|location)$/i.test(name) && operationKey(value);
+      if (operation) rememberOperation(operation);
     }
     if (!res.headersSent && !isLocalRoute(req.url)) {
       const correlation = req.headers['x-ms-correlation-request-id'];
@@ -479,15 +493,14 @@ export function createArmRequestHandler({
   }
   const previews = deploymentPreviews(store, { evaluationMode });
   const completedDeletions = new Map();
-  /** The Location URL of a deletion, which answers `status` once no operation with the same `id` runs. */
-  function deletionLocation(req, subscriptionId, apiVersion, status = 204, id = randomUUID()) {
+  function deletionLocation(req, subscriptionId, apiVersion, status = 204) {
     const now = Date.now();
     // Receipts share a lifetime and are inserted in expiry order.
     for (const [path, { expiry }] of completedDeletions) {
       if (expiry >= now) break;
       completedDeletions.delete(path);
     }
-    const operationPath = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationResults/${id}`;
+    const operationPath = `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/operationResults/${randomUUID()}`;
     completedDeletions.set(operationPath.toLowerCase(), { expiry: now + 300000, status });
     return `${facadeOrigin(req)}${operationPath}?api-version=${encodeURIComponent(apiVersion ?? '2022-09-01')}`;
   }
@@ -495,7 +508,7 @@ export function createArmRequestHandler({
     res.writeHead(202, { location: deletionLocation(req, subscriptionId, url.searchParams.get('api-version'), status), 'retry-after': '0' });
     res.end();
   }
-  // As short as other held operations are by default. Azure asked for 30 seconds in the one recorded case.
+  // As short as other held operations are by default. Azure asks for 30 seconds.
   const linkDeletionSeconds = 1;
   function deleteLinkLater(req, res, { providerRoute, resourceType, resource, apiVersion }) {
     const remove = store.charge();
@@ -504,10 +517,9 @@ export function createArmRequestHandler({
       onResourceDelete?.({ store, providerRoute, resourceType, resource });
     }) });
     const operationId = randomUUID();
-    store.registerAsyncOperation(operationId, { providerRoute, result: { retryAfterSeconds: linkDeletionSeconds, deletion } });
-    const operationUrl = `${facadeOrigin(req)}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/${operationId}?api-version=2022-09-01`;
-    return sendJson(res, 202, undefined, { 'azure-asyncoperation': operationUrl,
-      location: deletionLocation(req, providerRoute.subscriptionId, apiVersion, 204, operationId), 'retry-after': String(linkDeletionSeconds) });
+    const headers = linkOperationHeaders(req, providerRoute, operationId, apiVersion, linkDeletionSeconds);
+    store.registerAsyncOperation(operationKey(headers.location), { providerRoute, result: { retryAfterSeconds: linkDeletionSeconds, deletion } });
+    return sendJson(res, 202, undefined, headers);
   }
   const postgresTypes = new Set(['Microsoft.DBforPostgreSQL/flexibleServers', 'Microsoft.DBforPostgreSQL/flexibleServers/databases']);
   const serverFirewallTypes = ['Microsoft.DBforPostgreSQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/firewallRules'];
@@ -662,6 +674,7 @@ export function createArmRequestHandler({
   };
 
   function invalidResourceBody(resourceType, body) {
+    if (resourceType.startsWith('Microsoft.Network/privateDnsZones/')) return !plain(body) || (body.properties != null && !plain(body.properties));
     if (!['Microsoft.Cache/redis', 'Microsoft.ApiManagement/service', 'Microsoft.Web/sites', 'Microsoft.Web/sites/slots',
       'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config'].includes(resourceType)) return false;
     return !plain(body) || (body.properties !== undefined && !plain(body.properties));
@@ -1759,17 +1772,33 @@ export function createArmRequestHandler({
         return { status: 409, body: { code: 'Conflict', message: 'The CNAME record could not be created because another record with the same name already exists in this zone.' } };
       }
     }
-    if (resourceType === 'Microsoft.Network/privateDnsZones/virtualNetworkLinks') {
+    if (resourceType === linkType) {
       const linked = store.resources.get(resourceId.toLowerCase())?.properties?.virtualNetwork?.id;
-      // Captured in a deployment only, where the write is accepted and fails later. A direct PUT gets the same error at once.
-      if (linked && linked.toLowerCase() !== body.properties.virtualNetwork.id.toLowerCase()) {
-        return { status: 409, body: { error: { code: 'BadRequest', message: 'Virtual network associated with the link cannot be changed.' } },
-          deploymentError: { code: 'ResourceDeploymentFailure', target: resourceId,
-            message: "The resource write operation failed to complete successfully, because it reached terminal provisioning state 'Failed'." } };
-      }
+      const changesNetwork = linked && linked.toLowerCase() !== body.properties.virtualNetwork.id.toLowerCase();
       // Not captured from Azure. Accepting the write would lose it when the deletion ends.
-      if (store.isDeleting(resourceId.toLowerCase())) {
+      if ((direct || !changesNetwork) && store.isDeleting(resourceId.toLowerCase())) {
         return { status: 409, body: { error: { code: 'Conflict', message: `The resource '${resourceId}' is being deleted. Wait for the deletion to end and send the request again.` } } };
+      }
+      if (changesNetwork) {
+        const error = { code: 'BadRequest', message: 'Virtual network associated with the link cannot be changed.' };
+        if (!direct) {
+          return { status: 409, body: { error }, deploymentError: { code: 'ResourceDeploymentFailure', target: resourceId,
+            message: "The resource write operation failed to complete successfully, because it reached terminal provisioning state 'Failed'." } };
+        }
+        if (!store.records) checkTags(resourceType, body.tags);
+        else {
+          // The limits of an ordinary write hold too, so make that write and always take it back. The store takes back only what it refused.
+          const undo = new StoreRefusal(409, error.code, error.message);
+          let failure = null;
+          try {
+            store.atomic(() => {
+              try { store.putResource({ ...providerRoute, apiVersion, body, capability, recoverFailedProvisioning: true }); } catch (thrown) { failure = thrown; }
+              throw undo;
+            });
+          } catch (thrown) { if (thrown !== undo) throw thrown; }
+          if (failure) throw failure;
+        }
+        return { status: 202, body: {}, asyncOperation: true, operationError: error };
       }
     }
     if (resourceType === 'Microsoft.Network/privateEndpoints') {
@@ -1872,6 +1901,12 @@ export function createArmRequestHandler({
       if (!task.error) {
         result.resource = task.body;
       }
+    }
+    if (direct && resourceType === linkType) {
+      // A write during an injected delay ends as the one that is delayed.
+      const key = resourceId.toLowerCase(), pending = store.heldProvisioning.has(key) ? store.resources.get(key).globalstack.lifecycleState : null;
+      return { status: 202, body: {}, asyncOperation: true, completedCreate: !pending, deferredProvisioningError: pending?.error,
+        until: pending?.heldUntil, retryAfterSeconds: fault?.retryAfterSeconds ?? 1 };
     }
     if (serverFirewallTypes.includes(resourceType)) {
       return {
@@ -2447,9 +2482,11 @@ export function createArmRequestHandler({
   }
 
   const issuedOperations = new Set();
+  // An issued operation that is no longer kept polls as Succeeded, which one that failed must not.
+  const rememberOperation = id => { if (store.asyncOperations.get(id)?.terminalStatus !== 'Failed') issuedOperations.add(id); };
   return (req, res) => withRequestBudget(() => handleRequest(req, res));
   async function handleRequest(req, res) {
-    withArmResponseHeaders(req, res, issuedOperations);
+    withArmResponseHeaders(req, res, rememberOperation);
     if (store.heldProvisioning.size) store.settleHeldProvisioning();
     const startedAt = Date.now();
     let pathname = '/';
@@ -2478,7 +2515,7 @@ export function createArmRequestHandler({
         if (!req.armCaller) return sendJson(res, 401, { error: { code: 'InvalidAuthenticationToken', message: 'The access token is invalid.' } });
         const subscriptionError = authorizeRequest({ headers: { authorization: `Bearer ${localIdentity.accessToken}` } }, method, pathname);
         if (subscriptionError) return sendJson(res, subscriptionError.status, subscriptionError.body, subscriptionError.headers);
-        const target = armRequestAction(method, pathname);
+        const target = armRequestAction(method, (method === 'GET' && networkSecurityPlane.operationScope(pathname)) || pathname);
         let requested = null;
         if (target && /^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(target.action)) {
           requested = { existingId: target.scope, properties: method === 'PUT' ? (await readBody(req))?.properties ?? null : null };
@@ -2634,29 +2671,25 @@ export function createArmRequestHandler({
       if (method === 'GET' && deletionResult) {
         const { expiry, status } = completedDeletions.get(pathname.toLowerCase()) ?? {};
         if (!expiry || expiry < Date.now()) return sendError(res, 404, 'OperationNotFound', 'The deletion operation was not found.');
-        const operationId = pathname.split('/').at(-1).toLowerCase();
-        if (store.asyncOperationStatus(operationId)?.status === 'InProgress') {
-          res.writeHead(202, { location: `${facadeOrigin(req)}${req.url}`, 'retry-after': String(store.asyncOperations.get(operationId).retryAfterSeconds), 'content-length': 0 });
-          res.end(); return;
-        }
         res.writeHead(status); res.end(); return;
       }
 
-      if (method === 'GET' && lowerSegments(pathname).includes('operationstatuses')) {
-        const rawOperationSegments = segments(pathname);
-        const operationIndex = rawOperationSegments.findIndex(segment => segment.toLowerCase() === 'operationstatuses');
-        const operationId = operationIndex >= 0 ? rawOperationSegments[operationIndex + 1] : null;
-        const operationStatus = store.asyncOperationStatus?.(operationId);
+      const polled = method === 'GET' && operationKey(`/${rawSegments.map(encodeURIComponent).join('/')}`);
+      if (polled) {
+        const operationStatus = store.asyncOperationStatus?.(polled), privateDns = polled.startsWith('/');
+        if (privateDns && (operationStatus ? operationStatus.status === 'Succeeded' : issuedOperations.has(polled))) {
+          return sendJson(res, 200, lowered.at(-2) === 'privatednsoperationresults' ? {} : { status: 'Succeeded' });
+        }
         if (operationStatus) {
-          return sendJson(res, 200, operationStatus, operationStatus.status === 'InProgress'
-            ? { 'retry-after': String(store.asyncOperations.get(String(operationId).toLowerCase()).retryAfterSeconds) } : {});
+          return sendJson(res, privateDns && operationStatus.status === 'InProgress' ? 202 : 200, operationStatus, operationStatus.status === 'InProgress'
+            ? { 'retry-after': String(store.asyncOperations.get(polled).retryAfterSeconds) } : {});
         }
         // Captured from Azure on 2026-12-10 for an operation ID it never issued.
-        if (!issuedOperations.has(String(operationId).toLowerCase())) {
+        if (!issuedOperations.has(polled)) {
           return sendJson(res, 404, { message: `No HTTP resource was found that matches the request URI 'https://management.azure.com${req.url}'.` });
         }
         // A completed create has no pending work, even if the resource ID has been reused.
-        if (!operationId.toLowerCase().startsWith('completed-')) store.completeAsyncProvisioning();
+        if (!polled.startsWith('completed-')) store.completeAsyncProvisioning();
         return sendJson(res, 200, {
           status: 'Succeeded',
           properties: {
@@ -4652,10 +4685,12 @@ export function createArmRequestHandler({
             result.body = apiManagementProductApiContract(result.body, linkedApi);
           }
           const operationId = `${result.completedCreate ? 'completed-' : ''}${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+          const linkHeaders = result.asyncOperation && resourceType === linkType && linkOperationHeaders(req, providerRoute, operationId, apiVersion, result.retryAfterSeconds);
           const operationUrl = `${facadeOrigin(req)}/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/${operationId}?api-version=2022-09-01`;
           if (result.asyncOperation && !result.completedCreate) {
-            store.registerAsyncOperation?.(operationId, { providerRoute, result });
+            store.registerAsyncOperation?.(operationKey(linkHeaders ? linkHeaders.location : operationUrl), { providerRoute, result });
           }
+          if (linkHeaders) return sendJson(res, result.status, result.body, linkHeaders);
           // Location answers with the resource itself, which is what a client that takes the final state from it expects.
           return sendJson(res, result.status, result.body, result.asyncOperation ? {
             'azure-asyncoperation': operationUrl,
