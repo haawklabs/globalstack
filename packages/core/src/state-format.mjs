@@ -25,6 +25,7 @@ export class StateFormatError extends Error {
  * Running operations and request history are not part of it.
  */
 export function serializeState(store, { savedAt = new Date().toISOString(), generator = null, dataPlanes = null } = {}) {
+  store.expireDeleted(store.deletedVaults);
   const document = { format: stateFormat, version: stateFormatVersion, savedAt, ...(generator ? { generator } : {}), subscriptionId: store.subscriptionId };
   for (const section of sections) document[section] = [...store[section].entries()].map(([key, value]) => ({ key, value }));
   // A deletion that still runs is saved as finished: a loaded state has nothing that would end it.

@@ -364,10 +364,9 @@ test('blobs, queue messages, table entities, keys and key-values round-trip thro
 });
 
 test('the contents codec keeps types and refuses values it cannot save', () => {
-  const value = { map: new Map([['a', new Map([[1, Buffer.from('x')]])]]), set: new Set([1n]), when: new Date(0), none: null, nan: NaN, list: [undefined, 1] };
+  const value = { map: new Map([['a', new Map([[1, Buffer.from('x')]])]]), set: new Set([1n]), when: new Date(0), none: null, tags: { $map: 1, plain: null }, odd: JSON.parse('{"__proto__":"x"}'), nan: NaN, list: [undefined, 1] };
   assert.deepEqual(decodeContents(JSON.parse(JSON.stringify(encodeContents(value)))), value);
   assert.throws(() => encodeContents({ run: () => {} }), /Cannot save \$\.run: unsupported value of type Function/);
-  assert.throws(() => encodeContents({ $map: 1 }), /must not start with/);
   assert.throws(() => decodeContents({ $surprise: 1 }), /Unknown tag/);
 });
 
