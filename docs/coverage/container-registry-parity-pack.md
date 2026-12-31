@@ -4,7 +4,7 @@ This pack is the current local evidence boundary for the Tier 1 `container-regis
 
 ## Scope
 
-- ARM supports `Microsoft.ContainerRegistry/registries` and `Microsoft.ContainerRegistry/registries/scopeMaps`. User defined scope maps have no effect on access. Lists omit built in maps.
+- ARM supports `Microsoft.ContainerRegistry/registries`, `Microsoft.ContainerRegistry/registries/scopeMaps`, `Microsoft.ContainerRegistry/registries/webhooks` and `Microsoft.ContainerRegistry/registries/replications`. User defined scope maps have no effect on access. Lists omit built in maps.
 - Captured provider validation preserved for missing `location`, invalid `location`, missing `api-version`, and missing `sku`.
 - Local ARM supports registry creation and template deployment with `sku.name`, plus get, list and delete. PATCH accepts tags, `sku.name` (Basic, Standard or Premium), `adminUserEnabled` and `publicNetworkAccess`. PUT and PATCH accept an empty `policies.retentionPolicy` on all tiers. A nonempty policy requires Premium. Retention never removes manifests. PUT and PATCH store Premium `networkRuleSet` settings without restricting local registry access.
 - PUT and PATCH accept `dataEndpointEnabled` (default false). Enabling it requires Premium and adds one regional host to the read only `dataEndpointHostNames` list. The registry itself still serves layers. `anonymousPullEnabled` (default false, Standard or Premium) is stored and does not change who can pull.
@@ -35,7 +35,7 @@ This is local parity evidence for the enumerated cases only. It is not a 99%-com
 Still explicit gaps:
 
 - Full Docker blob upload/download protocol, blob mount, resumable upload, and digest edge cases.
-- ACR Tasks, webhooks, geo-replication, private endpoints, content trust, quarantine, signing, OCI referrers, repository attributes, scope map enforcement, throttling, and audit/event behavior.
+- Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. Other gaps include ACR Tasks, private endpoints, content trust, quarantine, signing, OCI referrers, repository attributes, scope map enforcement, throttling, and audit/event behavior.
 - Exhaustive live Azure parameter variance, async state, retry, identity/RBAC, and provider/IaC edge captures.
 
 Unknown ACR data-plane routes must keep failing closed until they are reconciled against live Azure behavior or an intentionally documented local contract.

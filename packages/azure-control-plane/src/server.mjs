@@ -38,10 +38,10 @@ import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } f
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
-import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, validateShareWrite } from './provider-validation.mjs';
+import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, checksResourceEnvelope, validateKeyVaultName, validateResourceInputs, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
-import { validateDeployment } from './deployment-validation.mjs';
+import { regionName, registryError, replicationType, validateDeployment, validateRegistryChild, webhookType } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse, cosmosThroughputTypes, ownThroughput } from './cosmos-throughput.mjs';
 import { handleStateRequest } from './state-endpoint.mjs';
@@ -426,7 +426,9 @@ export function createArmRequestHandler({
     try {
       const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun,
         hide: kept && (view => ({ ...view, properties: withoutKeptSecrets(view.properties, kept) })) });
-      if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } } };
+      // The evaluated values of a webhook can hold its private callback address and headers, or a copy that a policy made.
+      if (type === webhookType) for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
+      if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } }, view: outcome.view };
       if (type === 'Microsoft.App/containerApps' && outcome.changed
         && ['managedEnvironmentId', 'environmentId'].some(name => outcome.view.properties?.[name] !== body?.properties?.[name])) {
         return { error: envelopedError(501, 'GlobalStackResourceTypeNotEmulated', 'A policy that changes the environment of an app is not supported locally.') };
@@ -557,6 +559,9 @@ export function createArmRequestHandler({
   const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
   const immutabilityPolicy = 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies';
   const policyMismatch = (policy, match) => match !== undefined && (!policy || (match.trim() !== '*' && !match.split(',').some(tag => tag.trim() === policy.etag)));
+  const isRegistryChild = type => type === webhookType || type === replicationType;
+  const webhookLimits = { Basic: 2, Standard: 10, Premium: 500 };
+  const registryChildren = (registry, type) => store.resources.ofType(type).filter(({ id }) => id.toLowerCase().startsWith(`${registry.id}/`.toLowerCase()));
   const patchableAccounts = {
     'Microsoft.Storage/storageAccounts/fileServices/shares': { label: 'file share', fields: '*', keys: ['properties'] },
     'Microsoft.ContainerService/managedClusters': { label: 'managed cluster', keys: ['tags'], fields: [] },
@@ -592,6 +597,8 @@ export function createArmRequestHandler({
       kafkaEnabled: value => typeof value === 'boolean',
       zoneRedundant: value => typeof value === 'boolean',
     } },
+    [webhookType]: { label: 'registry webhook', fields: ['actions', 'serviceUri', 'customHeaders', 'status', 'scope'] },
+    [replicationType]: { label: 'registry replication', fields: ['regionEndpointEnabled', 'zoneRedundancy'] },
     'Microsoft.ContainerRegistry/registries/scopeMaps': { label: 'scope map', keys: ['properties'], fields: ['description', 'actions'] },
     'Microsoft.ContainerRegistry/registries': { label: 'container registry', skus: ['Basic', 'Standard', 'Premium'], properties: {
       anonymousPullEnabled: value => typeof value === 'boolean',
@@ -692,12 +699,22 @@ export function createArmRequestHandler({
     const vault = resourceType === 'Microsoft.KeyVault/vaults';
     const invalid = (message, vaultCode) => envelopedError(400, vault && vaultCode ? vaultCode : 'InvalidRequestBody', message);
     if (!plain(body)) return invalid('PATCH requires a JSON object.', body === null ? 'InvalidResource' : 'InvalidRequestContent');
+    const inputError = checksResourceEnvelope(resourceType) && validateResourceInputs(resourceType, body);
+    if (inputError) return inputError;
     const storageError = validateAzureFilesPayload(resourceType, body);
     if (storageError) return storageError;
     const keys = entry.keys ?? (fields ? ['tags', 'properties']
       : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])]);
+    if (isRegistryChild(resourceType)) {
+      const given = value => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null));
+      body = given(body);
+      if (plain(body.properties)) body.properties = given(body.properties);
+      // The registry keeps the status when it does not know the new one.
+      if (resourceType === webhookType && typeof body.properties?.status === 'string' && !['enabled', 'disabled'].includes(body.properties.status)) delete body.properties.status;
+    }
     // Members that are ignored when they are null. Any other null member is refused below.
-    const ignored = [...(resourceType === 'Microsoft.Storage/storageAccounts' ? ['sku'] : []), ...(fields ? [] : ['properties'])];
+    const ignored = [...(resourceType === 'Microsoft.Storage/storageAccounts' ? ['sku'] : []), ...(fields ? [] : ['properties']),
+      ...(checksResourceEnvelope(resourceType) ? ['identity', 'tags'] : [])];
     body = Object.fromEntries(Object.entries(body).filter(([key, value]) => value !== null || !ignored.includes(key)));
     if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
       return invalid('PATCH tags must be an object of string values.');
@@ -723,11 +740,12 @@ export function createArmRequestHandler({
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
     body.properties ??= {};
-    if (vault) {
+    if (checksResourceEnvelope(resourceType)) {
       const withoutNulls = value => Array.isArray(value) ? value.map(withoutNulls)
         : plain(value) ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null).map(([key, item]) => [key, withoutNulls(item)])) : value;
       const sent = body.properties;
-      body.properties = withoutNulls(sent);
+      const { networkAcls, ...others } = sent;
+      body.properties = vault ? withoutNulls(sent) : { ...others, ...(networkAcls != null && { networkAcls: withoutNulls(networkAcls) }) };
       // One that held only nulls changes nothing.
       for (const key of ['networkAcls', 'sku']) {
         if (plain(sent[key]) && Object.keys(sent[key]).length && !Object.keys(body.properties[key]).length) delete body.properties[key];
@@ -797,7 +815,8 @@ export function createArmRequestHandler({
     const state = existing.properties.provisioningState;
     if (state === 'Failed') return envelopedError(409, 'Conflict', `Cannot PATCH the ${label} because provisioning failed.`);
     if (state !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
-    const properties = fields ? mergePatch(existing.properties, body.properties) : body.properties;
+    const properties = resourceType === webhookType ? { ...existing.properties, ...store.registryWebhooks.get(existing.id.toLowerCase()), ...body.properties }
+      : fields ? mergePatch(existing.properties, body.properties) : body.properties;
     if (storage && properties.networkAcls) {
       properties.networkAcls = mergePatch(existing.properties.networkAcls, properties.networkAcls);
     }
@@ -813,7 +832,7 @@ export function createArmRequestHandler({
       ...(body.identity !== undefined ? { identity: body.identity } : existing.identity ? { identity: existing.identity } : {}),
     } });
     if (result.status >= 400) return result;
-    return { status: 200, body: store.getResource(providerRoute) };
+    return { status: resourceType === replicationType ? 201 : 200, body: store.getResource(providerRoute) };
   }
 
   const privateRecordTypes = ['SOA', 'A', 'AAAA', 'CNAME', 'MX', 'PTR', 'SRV', 'TXT'];
@@ -870,7 +889,7 @@ export function createArmRequestHandler({
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  function writeProviderResource({ providerRoute, apiVersion, body, policyAction, ifMatch, policyBase = null, tagUpdate = false, provisioningFault = null, direct = false, caller = null }) {
+  function writeProviderResource({ providerRoute, apiVersion, body, policyAction, ifMatch, policyBase = null, tagUpdate = false, provisioningFault = null, direct = false, caller = null, homeReplication = false }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -878,6 +897,7 @@ export function createArmRequestHandler({
     if (invalidResourceBody(resourceType, body) && !(['Microsoft.Cache/redis', 'Microsoft.ApiManagement/service'].includes(resourceType) && body?.properties === null)) {
       return envelopedError(400, 'BadRequest', 'The request body and properties must be objects.');
     }
+    if (checksResourceEnvelope(resourceType) && !plain(body)) return envelopedError(400, 'InvalidRequestContent', 'The request body must be an object.');
     const outside = profile?.refusedWrite(resourceType, body);
     if (outside) return outside;
     const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
@@ -1086,6 +1106,12 @@ export function createArmRequestHandler({
       if (config === null && store.resources.get(resourceId.toLowerCase())?.properties.siteConfig != null) delete body.properties.siteConfig;
     }
     if (!policyBase) body = withKeptShareProtocol(resourceType, resourceId, body);
+    const registryChild = isRegistryChild(resourceType);
+    if (registryChild) {
+      const checked = validateRegistryChild(resourceType, resourceId, body);
+      if (checked.status) return checked;
+      body = checked;
+    }
     let write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
     // The write of config/web asks policy itself, once, with what it stores.
@@ -1116,10 +1142,29 @@ export function createArmRequestHandler({
       if (merged.error) return merged.error;
       body = merged.body;
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
+      if (registryChild) {
+        // Without the private callback values, the policies must give the same readable fields.
+        const readable = value => appSecretMetadata(resourceType, value);
+        const same = () => {
+          try { return isDeepStrictEqual(readable(policyGate({ ...write, body: readable(write.body), apiVersion, dryRun: true }).view), readable(gate.view)); }
+          catch { return false; /* an expression that needs one of the values */ }
+        };
+        const checked = validateRegistryChild(resourceType, resourceId, body);
+        if (checked.status) return checked;
+        // A value that would be replaced by a default was not the one the policies judged.
+        if (Object.entries(checked.properties).some(([key, value]) => !isDeepStrictEqual(value, body.properties[key])) || resourceType === webhookType && !same()) {
+          return envelopedError(501, 'GlobalStackPolicyEffectNotSupported', 'A policy removes a setting of this resource, or changes it from its private callback values, which is not supported.');
+        }
+        body = checked;
+      }
       // A policy can set a field too. What policy left alone was checked before or is stored.
-      // Two levels reach the entries of tags and metadata; nothing deeper is checked.
+      // Two levels reach individual tags, metadata entries and network rule lists.
       const differing = (now, before, depth = 0) => Object.fromEntries(Object.entries(now).filter(([key, value]) => !isDeepStrictEqual(value, before[key]))
         .map(([key, value]) => [key, depth < 2 && plain(value) && plain(before[key]) ? differing(value, before[key], depth + 1) : value]));
+      if (policyBase && checksResourceEnvelope(resourceType)) {
+        const error = validateResourceInputs(resourceType, differing(body, write.body));
+        if (error) return error;
+      }
       const difference = resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares' && differing(body, write.body);
       const changed = difference && (difference.properties ?? {});
       const invalid = difference && validateShareWrite(difference);
@@ -1129,6 +1174,11 @@ export function createArmRequestHandler({
         return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
       }
     }
+    const inputError = !policyBase && checksResourceEnvelope(resourceType) && validateResourceInputs(resourceType, body, direct);
+    if (inputError) return inputError;
+    // Recovery consumes the deleted vault, so it follows the input checks. Only the request can ask for it.
+    const nameTaken = direct && deletedVaultConflict(store, resourceType, write.name, write.body);
+    if (nameTaken) return nameTaken;
     if (virtualNetwork && !policyBase) {
       // Resolve PUT omissions before range and in-use checks so both see the same replacement as the store.
       const { subnets = body.subnets } = body.properties ?? {};
@@ -1430,6 +1480,37 @@ export function createArmRequestHandler({
     }
     const fields = body?.properties ?? {};
     const hasText = key => typeof fields[key] === 'string' && fields[key].trim();
+    let homeReplica, unusedReplica;
+    if (registryChild) {
+      const registry = requiredParent, location = regionName(body.location), home = regionName(registry.location);
+      const existing = store.resources.get(resourceId.toLowerCase());
+      if (existing && regionName(existing.location) !== location) {
+        return envelopedError(409, 'InvalidResourceLocation', `The resource already exists in location '${existing.location}'.`);
+      }
+      const others = registryChildren(registry, replicationType).filter(({ id }) => id.toLowerCase() !== resourceId.toLowerCase());
+      const taken = others.some(replica => regionName(replica.location) === location);
+      if (resourceType === webhookType) {
+        if (!existing && location !== home && !taken) {
+          return registryError('RegistryResourceNotFoundInSpecifiedRegion', 'Create a webhook in the registry home region or one of the replication regions.', 404);
+        }
+        if (!existing && registryChildren(registry, webhookType).length >= webhookLimits[registry.sku?.name]) {
+          return registryError('QuotaExceeded', `Quota exceeded for resource type webhooks for the registry SKU ${registry.sku.name}.`);
+        }
+      } else {
+        const name = resourceId.split('/').at(-1).toLowerCase();
+        if (registry.sku?.name !== 'Premium') return registryError('ResourceTypeNotSupportedForRegistry', 'Replications require a Premium registry.');
+        if (taken || location === home && !existing && !homeReplication) {
+          return registryError('MultipleReplicationsPerRegionNotSupported', `Only one replication in region ${location.toUpperCase()} is supported.`);
+        }
+        const status = existing && !policyBase ? existing.properties.status : { displayStatus: 'Ready', timestamp: store.nowIso() };
+        body = { ...body, properties: { ...fields, status } };
+        // The first replication also shows the home region as one, unless its name is taken.
+        if (!existing && location !== home && name !== home && !others.some(({ id }) => id.toLowerCase().endsWith(`/${home}`))) {
+          homeReplica = { providerRoute: { ...parent, typePath: `${parent.typePath}/replications/${home}` }, apiVersion, caller, homeReplication: true,
+            body: { location: registry.location, properties: { zoneRedundancy: registry.properties.zoneRedundancy === 'Enabled' ? 'Enabled' : 'Disabled' } } };
+        }
+      }
+    }
     if (resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
       const repository = /^repositories\/(?:[^/\s]+\/)+(content|metadata)\/(read|write|delete)$/;
       const gateway = /^gateway\/[^/\s]+\/(config|message)\/(read|write)$/;
@@ -1624,6 +1705,7 @@ export function createArmRequestHandler({
         if (record.serialNumber === undefined) record.serialNumber = prior.serialNumber;
       }
     }
+    if (direct && resourceType === 'Microsoft.KeyVault/vaults/secrets' && validateKeyVaultName(resourceType, providerRoute)) return { status: 404 };
     const validation = capturedProviderValidation({ store, method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
@@ -1662,7 +1744,25 @@ export function createArmRequestHandler({
       body = { ...body, properties: { ...body.properties, reserved: planIsLinux(serverFarm) } };
     }
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
-      const stored = store.getResource(providerRoute)?.properties;
+      const registry = store.getResource(providerRoute);
+      if (registry) {
+        const replicas = registryChildren(registry, replicationType), home = regionName(registry.location);
+        if (replicas.length && regionName(body.location) !== home) {
+          return registryError('Conflict', 'Cannot change the registry location while replications exist.', 409);
+        }
+        if (registryChildren(registry, webhookType).length > webhookLimits[body.sku.name]) {
+          return registryError('Conflict', 'The registry has too many webhooks for the requested SKU.', 409);
+        }
+        if (body.sku.name !== 'Premium' && replicas.length) {
+          if (replicas.some(({ location }) => regionName(location) !== home)) {
+            return registryError('Conflict', 'Cannot update the registry SKU due to reason: Registry has active replications in other regions. Please remove them before proceeding.', 409);
+          }
+          const locked = lockedOperation(store, 'DELETE', replicas[0].id);
+          if (locked) return locked;
+          unusedReplica = providerRouteFromResourceId(replicas[0].id);
+        }
+      }
+      const stored = registry?.properties;
       const previous = stored?.policies;
       const rules = stored?.networkRuleSet;
       if (body.sku.name !== 'Premium' && stored?.dataEndpointEnabled && body.properties?.dataEndpointEnabled === undefined) {
@@ -1837,6 +1937,19 @@ export function createArmRequestHandler({
       if (newPlan) store.deleteResource(newPlan.route);
       throw error;
     }
+    if (resourceType === webhookType) {
+      const key = resourceId.toLowerCase(), { serviceUri, customHeaders } = fields;
+      store.registryWebhooks.set(key, { serviceUri, customHeaders });
+      if (result.created) store.registryWebhookEvents.delete(key);
+    }
+    if (homeReplica) {
+      const created = writeProviderResource(homeReplica);
+      if (created.status >= 400) {
+        store.deleteResource(providerRoute);
+        return created;
+      }
+    }
+    if (unusedReplica) store.deleteResource(unusedReplica);
     if (keepRevision) store.onceKept(keepRevision);
     if (resourceType === 'Microsoft.App/managedEnvironments/storages') {
       store.appSecrets.set(result.resource.id.toLowerCase(), [{ name: 'accountKey', value: fields.azureFile.accountKey }]);
@@ -1900,6 +2013,7 @@ export function createArmRequestHandler({
     }
     // The emulator returns 200 on creation for these types.
     const createdOkTypes = new Set([
+      webhookType.toLowerCase(),
       'microsoft.sql/servers/sqlvulnerabilityassessments',
       'microsoft.sql/servers/connectionpolicies',
       'microsoft.apimanagement/service/apiversionsets',
@@ -1907,6 +2021,7 @@ export function createArmRequestHandler({
       'microsoft.app/managedenvironments/daprcomponents',
       'microsoft.containerservice/managedclusters/maintenanceconfigurations',
       'microsoft.operationalinsights/workspaces/savedsearches',
+      'microsoft.keyvault/vaults/secrets',
       'microsoft.storage/storageaccounts/blobservices/containers/immutabilitypolicies',
       'microsoft.storage/storageaccounts/managementpolicies',
       'microsoft.storage/storageaccounts/queueservices/queues',
@@ -2258,6 +2373,9 @@ export function createArmRequestHandler({
             type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
           target.body = withKeptShareProtocol(type, target.id, evaluated);
           target = withKeptSettings(store, route, target);
+          // Policies see the defaults, as they do on a direct write.
+          const checked = isRegistryChild(type) && validateRegistryChild(type, target.id, evaluated);
+          if (checked && !checked.status) target.body = checked;
         } else continue;
         const gate = policyGate({ ...target, apiVersion: operation.apiVersion ?? null, dryRun: true });
         if (gate.error?.body.error.code === policyLimitCode) {
@@ -3098,6 +3216,9 @@ export function createArmRequestHandler({
           return sendError(res, 409, 'MissingSubscriptionRegistration',
             `The subscription is not registered to use namespace '${providerRoute.providerNamespace}'. See https://aka.ms/rps-not-found for how to register subscriptions.`);
         }
+        if (isRegistryChild(resourceType) && isCollectionRoute(providerRoute) && method !== 'GET') {
+          return sendError(res, 405, 'MethodNotAllowed', 'Specify a registry webhook or replication.');
+        }
         if (resourceType === 'Microsoft.Cdn/profiles/originGroups' && method === 'PUT'
             && !store.getResource({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') })) {
           return sendError(res, 404, 'ParentResourceNotFound', 'The CDN profile was not found.');
@@ -3385,6 +3506,22 @@ export function createArmRequestHandler({
           return sendJson(res, 200, keys);
         }
 
+        const webhookAction = method === 'POST' && providerRoute.providerNamespace === 'Microsoft.ContainerRegistry'
+          && /^(registries\/[^/]+\/webhooks\/[^/]+)\/(ping|getCallbackConfig|listEvents)$/i.exec(providerRoute.typePath);
+        if (webhookAction) {
+          const webhook = store.getResource({ ...providerRoute, typePath: webhookAction[1] }), key = webhook?.id.toLowerCase();
+          const config = store.registryWebhooks.get(key), events = store.registryWebhookEvents.get(key) ?? [];
+          if (!webhook || !config) return sendError(res, 404, 'ParentResourceNotFound', 'The webhook was not found.');
+          const action = webhookAction[2].toLowerCase();
+          if (action === 'getcallbackconfig') return sendJson(res, 200, config);
+          if (action === 'listevents') return sendJson(res, 200, { value: events });
+          // Nothing is sent. The event leaves out the callback address.
+          const content = { id: randomUUID(), timestamp: store.nowIso(), action: 'ping' };
+          const headers = { 'User-Agent': 'AzureContainerRegistry/1.0', 'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': String(Buffer.byteLength(JSON.stringify(content))) };
+          store.registryWebhookEvents.set(key, [{ eventRequestMessage: { content, headers, method: 'POST', version: '1.1' } }, ...events].slice(0, 100));
+          return sendJson(res, 200, { id: content.id });
+        }
         const listAction = resourceListActionRoute(providerRoute);
         if (listAction && (method === 'POST' || (method === 'GET' && listAction.action === 'readonlykeys'))) {
           if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
@@ -4644,8 +4781,6 @@ export function createArmRequestHandler({
               .filter(([key, value]) => value !== null || !['appSettings', 'connectionStrings'].includes(key)));
             body.properties = { ...stored, ...sent };
           }
-          const nameTaken = deletedVaultConflict(store, resourceType, providerRoute.typePath.split('/').at(-1), body);
-          if (nameTaken) return sendJson(res, nameTaken.status, nameTaken.body);
           if (resourceType === 'Microsoft.KeyVault/vaults/accessPolicies') {
             const [vaultName, , operation] = providerRoute.typePath.split('/').slice(1);
             const vaultRoute = { ...providerRoute, typePath: `vaults/${vaultName}` };
@@ -4861,6 +4996,13 @@ export function createArmRequestHandler({
             return sendError(res, 405, 'MethodNotAllowed', 'Specify an elastic pool to delete.');
           }
           const deletedResource = store.getResource(providerRoute);
+          if (resourceType === replicationType && deletedResource) {
+            const registry = store.getResource(nearestCapabilityParentRoute(providerRoute));
+            if (registry && regionName(deletedResource.location) === regionName(registry.location) && registryChildren(registry, replicationType).length > 1) {
+              const { status, body } = registryError('HomeReplicationCannotBeDeleted_MultipleReplications', 'Cannot delete the home replication while other replications are active.');
+              return sendJson(res, status, body);
+            }
+          }
           if (deletedResource?.type === 'Microsoft.App/managedEnvironments' && environmentApps(deletedResource).length) {
             return sendError(res, 409, 'ManagedEnvironmentInUse', 'A container app still references this environment.');
           }
@@ -4945,7 +5087,7 @@ export function createArmRequestHandler({
             ]);
             return sendJson(res, storageDeleteNoContentTypes.has(resourceType) ? 204 : 200);
           }
-          if (resourceType === 'Microsoft.EventGrid/topics') return sendJson(res, 202);
+          if (resourceType === 'Microsoft.EventGrid/topics' || resourceType === replicationType) return sendJson(res, 202);
           if (resourceType === 'Microsoft.ContainerService/managedClusters' || postgresTypes.has(resourceType)) return sendJson(res, 202);
           // The emulator completes these deletes immediately.
           if (/^Microsoft\.DocumentDB\/databaseAccounts(\/tables|\/sqlDatabases(\/containers(\/(storedProcedures|userDefinedFunctions|triggers))?)?)?$/i.test(resourceType)) return sendJson(res, 204);

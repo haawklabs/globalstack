@@ -118,7 +118,7 @@ test('Key Vault ARM secret values remain write-only while authorized data-plane 
       tenantId: '00000000-0000-0000-0000-000000000000', sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true,
     } })).status, 200);
     const created = await request('PUT', `${id}?api-version=2023-07-01`, { properties: { value: values[0], contentType: 'text/plain' } });
-    assert.equal(created.status, 201); assert.equal(created.body.properties.contentType, 'text/plain');
+    assert.equal(created.status, 200); assert.equal(created.body.properties.contentType, 'text/plain');
     assert.equal(Object.hasOwn(created.body.properties, 'value'), false);
     assert.equal(store.resources.get(id.toLowerCase()).properties.value, values[0]);
     assert.equal((await request('GET', `${id}?api-version=2023-07-01`)).status, 200);
