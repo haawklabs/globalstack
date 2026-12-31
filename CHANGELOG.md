@@ -4,6 +4,11 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+
+- `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
+- Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
+
 ### Changed
 
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
@@ -11,6 +16,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Fixed
 
+- A shared access signature for Blob storage with `spr=https` that arrives over HTTP answers `403 AuthorizationProtocolMismatch`, as Microsoft documents, instead of `400 AccountRequiresHttps`. From an address outside its `sip` range it answers `403 AuthorizationSourceIPMismatch` instead of `403 AuthorizationFailure`.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.

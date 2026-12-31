@@ -1,0 +1,908 @@
+{
+  "SubscriptionNotFound": {
+    "cause": "The subscription ID in the request does not exist, or the signed-in tenant does not contain it.",
+    "fix": "Compare the ID with \"az account list\", select the right one with \"az account set --subscription <id>\", and sign in to the tenant that owns it.",
+    "message": "subscription '[^']+' could not be found"
+  },
+  "MissingApiVersionParameter": {
+    "cause": "The management request has no api-version query parameter. Azure Resource Manager requires one on every request.",
+    "fix": "Add ?api-version=<version> to the URL, with a version the resource type supports.",
+    "message": "api-version query parameter \\(\\?api-version=\\) is required"
+  },
+  "LocationRequired": {
+    "cause": "The body of a create request, or a resource in the template, has no location, and this resource type needs one.",
+    "fix": "Set the location property to a region such as \"eastus\". In a template, [resourceGroup().location] uses the region of the group.",
+    "message": "location property is required for this definition"
+  },
+  "ParentResourceNotFound": {
+    "cause": "The request creates or changes a child resource, such as a subnet or a secret, and its parent does not exist yet.",
+    "fix": "Create the parent first. In a template, add dependsOn (or use the parent property in Bicep) so that the parent is deployed before the child, and check the parent's name and resource group.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-parent-resource",
+    "message": "because the parent resource '[^']+' could not be found"
+  },
+  "ResourceNotFound": {
+    "cause": "No resource with this name and type exists in the resource group that the request names. It was never created, was deleted, or is in another group or subscription. Table Storage uses the same code for a missing entity.",
+    "fix": "Check the name, type, resource group and subscription. In a template, add dependsOn when the resource is created in the same deployment.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-not-found",
+    "message": "aka\\.ms/ARMResourceNotFoundFix",
+    "local": "A storage listener also answers this when the instance has no storage account of the name in the URL."
+  },
+  "NoRegisteredProviderFound": {
+    "cause": "The resource type has no support for this combination of API version and location.",
+    "fix": "Use one of the API versions, and a location, that the message lists. If the message lists none, check the spelling of the type and whether its provider is registered in the subscription.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider",
+    "message": "No registered resource provider found for location"
+  },
+  "InvalidResourceLocation": {
+    "cause": "The location is not a valid region name, or a resource with this name already exists in the group in another region. A resource cannot be moved to another region by writing it again.",
+    "fix": "Correct the region name. If the resource exists elsewhere, use its current location, choose another name, or delete it first.",
+    "message": "specified location '[^']*' is invalid|already exists in location '[^']+' in resource group"
+  },
+  "InvalidRequestContent": {
+    "cause": "The request body is JSON, but a value does not have the type the API expects, such as a string where an object or a number belongs, or a property is not known.",
+    "fix": "The message names the path of the value. Correct it there.",
+    "message": "request content was invalid and could not be deserialized"
+  },
+  "BadRequest": {
+    "cause": "The service refused the request as invalid. Many services use this general code, so only the message says what is wrong: often a missing \"properties\" object, a missing property or an unsupported value.",
+    "fix": "Read the message, correct the property it names, and compare the body with the reference of this resource type and API version."
+  },
+  "InvalidRequest": {
+    "cause": "The service could read the request but not accept it, usually because a required property is missing or a value is not allowed. Only the message says which.",
+    "fix": "Read the message, then add or correct the property it names."
+  },
+  "ResourceTypeNotSupported": {
+    "cause": "The operation does not exist for the resource type it was sent to. Diagnostic settings, for example, are available only for some types.",
+    "fix": "Check that the resource ID in the URL or scope is complete and names a type that supports the operation.",
+    "message": "does not support diagnostic settings"
+  },
+  "StorageAccountIsNotProvisioned": {
+    "cause": "The storage account is still being created or changed, so it does not accept operations on its services yet.",
+    "fix": "Wait until the provisioningState of the account is Succeeded, then try again. In a template, make the child resource depend on the account.",
+    "message": "storage account provisioning state must be 'Succeeded'"
+  },
+  "InvalidRequestFormat": {
+    "cause": "The network provider could not parse the request body. An inner error, usually InvalidJson, names the property.",
+    "fix": "Look at the inner error in \"details\" and correct the property at the path it gives.",
+    "message": "^\\s*Cannot parse the request\\.\\s*$"
+  },
+  "InvalidJson": {
+    "cause": "A property in the request body is unknown to this resource type or API version, sits at the wrong level, or has a value outside the allowed set.",
+    "fix": "The message gives the path. Correct the value, move the property to where the schema has it, or use an API version that knows it.",
+    "message": "^Could not find member '[^']+' on object of type"
+  },
+  "LocationNotAvailableForResourceType": {
+    "cause": "The resource type is not offered in this region. Some types, such as Azure Front Door profiles, exist only in the location \"global\".",
+    "fix": "Use one of the regions the message lists.",
+    "message": "is not available for resource type '[^']+'\\. List of available regions"
+  },
+  "NotFound": {
+    "cause": "Something the request names does not exist: the resource itself, or one it refers to, such as an App Service plan or a public IP address.",
+    "fix": "The message names what is missing. Create it first, or correct the ID."
+  },
+  "InvalidParameterValue": {
+    "cause": "A value is outside what the service allows, such as an unknown SKU or a name with characters that are not permitted.",
+    "fix": "Correct the parameter that the message names.",
+    "message": "Invalid value given for parameter"
+  },
+  "LinkedInvalidPropertyId": {
+    "cause": "A property that must hold the full resource ID of another resource holds something else, such as a bare name or a placeholder that was not replaced.",
+    "fix": "Use the full ID, starting with /subscriptions/<id>/. In a template, build it with resourceId() or take the id of the resource.",
+    "message": "Property id '[^']*' at path '[^']+' is invalid"
+  },
+  "InvalidResourceName": {
+    "cause": "The name breaks the naming rules of the resource type: its length, its characters, or how it starts and ends. Blob storage uses the same code for container and blob names.",
+    "fix": "Choose a name that follows the rules in the message. Container names use 3 to 63 lowercase letters, digits and single hyphens.",
+    "message": "[Rr]esource name '?\\S+ is invalid\\. (The name|It) can"
+  },
+  "ContainerNotFound": {
+    "cause": "The blob container does not exist in the storage account. Azure Container Instances uses the same code for a container that is not in the container group.",
+    "fix": "Create the container before you use it, and check its name and the account or group. A container that was just deleted cannot be used either.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes",
+    "message": "specified container does not exist|container '[^']+' does not exist in container group"
+  },
+  "MissingSubscriptionRegistration": {
+    "cause": "The subscription is not registered for the resource provider of this type.",
+    "fix": "Run \"az provider register --namespace <namespace>\" with the namespace in the message, wait until its state is Registered, then try again. Registering needs a role such as Contributor on the subscription.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider",
+    "message": "subscription is not registered to use namespace"
+  },
+  "DeleteNotSupported": {
+    "cause": "Resources of this type cannot be deleted through the management API. Key Vault secrets are an example.",
+    "fix": "Delete it through the service's own API, such as the Key Vault data plane (\"az keyvault secret delete\"), or delete the parent.",
+    "message": "resource type does not support delete operation"
+  },
+  "InvalidParameter": {
+    "cause": "A required parameter is missing or a value is not allowed. Azure Kubernetes Service, for example, answers so when a cluster has neither an identity nor a service principal.",
+    "fix": "Set or correct the parameter that the message names.",
+    "message": "Required parameter \\S+ is missing \\(null\\)"
+  },
+  "InvalidProperty": {
+    "cause": "A property has a value or type that the service does not accept.",
+    "fix": "Correct the property that the message names, following the reference of this resource type.",
+    "message": "The property '[^']+' is not valid"
+  },
+  "MissingRequiredParameter": {
+    "cause": "A property that the service requires is missing or empty, such as sku.tier, administratorLogin or version on a database server.",
+    "fix": "Add the property that the message names.",
+    "message": "Parameter '[^']+' must be specified\\. This parameter cannot be NULL"
+  },
+  "NoAddressPrefixOrPoolProvided": {
+    "cause": "A virtual network or subnet was sent without an address range.",
+    "fix": "Set addressSpace.addressPrefixes on the network, or addressPrefix on the subnet, in CIDR form such as 10.0.0.0/16. A reference to an IP address manager pool also works.",
+    "message": "Address prefix and ipam pool reference are both empty"
+  },
+  "ValidationFailed": {
+    "cause": "The request failed validation, and the outer error does not say why.",
+    "fix": "Read the entries under \"details\". Each has its own code and message.",
+    "message": "request validation failed, check error details"
+  },
+  "ValidationError": {
+    "cause": "One or more fields hold values the service does not accept. In API Management this is often policy XML with a missing, misplaced or unknown element.",
+    "fix": "Read the entries under \"details\". For a policy, they give the element, line and column.",
+    "message": "One or more fields contain incorrect values"
+  },
+  "QueueNotFound": {
+    "cause": "The queue does not exist in the storage account.",
+    "fix": "Create the queue first, and check its name and the account in the URL.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/queue-service-error-codes",
+    "message": "specified queue does not exist"
+  },
+  "InvalidResourceReference": {
+    "cause": "A network resource refers to another one that does not exist or is in another region than the resource that refers to it.",
+    "fix": "Create the referenced resource first, in the same region, and correct its ID. In a template, add dependsOn when both are deployed together.",
+    "message": "referenced by resource \\S+ was not found"
+  },
+  "CustomerSubscriptionNotRegisteredWithSqlRp": {
+    "cause": "A Synapse workspace needs the Microsoft.Sql resource provider, and the subscription is not registered for it.",
+    "fix": "Run \"az provider register --namespace Microsoft.Sql\", wait until its state is Registered, then try again.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider",
+    "message": "needs to be registered with Microsoft\\.Sql resource provider"
+  },
+  "DefaultDataLakeStorageNotSpecified": {
+    "cause": "A Synapse workspace was sent without its default Data Lake Storage account.",
+    "fix": "Set properties.defaultDataLakeStorage with accountUrl and filesystem.",
+    "message": "Default data lake storage section not specified"
+  },
+  "InvalidAddressPrefixFormat": {
+    "cause": "An address range of a virtual network or subnet is not valid CIDR notation.",
+    "fix": "Use an address and a prefix length from 0 to 32 for IPv4, such as 10.0.1.0/24.",
+    "message": "Address prefix \\S+ of resource \\S+ is not formatted correctly"
+  },
+  "InvalidRequestBody": {
+    "cause": "The body, or a value in it, is not what the service expects.",
+    "fix": "Correct the parameter that the message names. If it names \"properties\", that object is missing or empty.",
+    "message": "value of the parameter '[^']+' is invalid"
+  },
+  "InvalidResourceType": {
+    "cause": "The provider namespace has no resource type of this name in the given API version.",
+    "fix": "Use one of the API versions the message lists, and check the spelling of the type.",
+    "message": "resource type '[^']+' could not be found in the namespace"
+  },
+  "SystemAssignedManagedIdentityNotSpecified": {
+    "cause": "A Synapse workspace needs a system-assigned managed identity, and the request has none.",
+    "fix": "Add \"identity\": { \"type\": \"SystemAssigned\" }.",
+    "message": "should have an identity section with Type = SystemAssigned"
+  },
+  "TableAlreadyExists": {
+    "cause": "A table with this name exists in the storage account. Table names ignore letter case.",
+    "fix": "Use the existing table, or call the \"create if not exists\" method of the client library.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes",
+    "message": "table specified already exists"
+  },
+  "UnsupportedRequestContent": {
+    "cause": "The body is not well-formed JSON, or a property has the wrong shape, such as a string where a list belongs.",
+    "fix": "Compare the body with the reference of this resource type and API version.",
+    "message": "Request content is not well formed or supported"
+  },
+  "UpdateConditionNotSatisfied": {
+    "cause": "The ETag in If-Match no longer matches the table entity: something changed it after you read it.",
+    "fix": "Read the entity again, apply your change to the new version and send it with the new ETag. Use If-Match: * only when overwriting other changes is acceptable.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes",
+    "message": "update condition specified in the request was not satisfied"
+  },
+  "UserAssignedOnlyManagedIdentity": {
+    "cause": "A Synapse workspace was requested with only a user-assigned identity. It always needs the system-assigned one.",
+    "fix": "Set the identity type to \"SystemAssigned\" or \"SystemAssigned,UserAssigned\".",
+    "message": "cannot be created with only UserAssigned identity"
+  },
+  "ValidateResourceInfoFailedWithInvalidSkuName": {
+    "cause": "The SKU name of an Event Hubs or Service Bus namespace is not one the service offers.",
+    "fix": "Use Basic, Standard or Premium.",
+    "message": "^\\s*Sku name '[^']*' is invalid"
+  },
+  "DeploymentFailed": {
+    "cause": "At least one resource of the deployment failed. This code only wraps the real error.",
+    "fix": "Read the codes under \"details\", or list the failed steps with \"az deployment operation group list --resource-group <group> --name <deployment>\", and look up the inner code.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors",
+    "message": "At least one resource deployment operation failed"
+  },
+  "DeploymentNotFound": {
+    "cause": "No deployment with this name exists at this scope.",
+    "fix": "Check the name, the resource group and whether the deployment ran at group or subscription scope.",
+    "message": "Deployment '[^']+' could not be found",
+    "unconfirmed": true
+  },
+  "ResourceDeploymentFailure": {
+    "cause": "A resource was accepted, but its provisioning ended in the state Failed. This code does not say why.",
+    "fix": "Look at the inner error if there is one, list the steps with \"az deployment operation group list\", and check the resource and its activity log.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors",
+    "message": "reached terminal provisioning state 'Failed'"
+  },
+  "NetcfgSubnetRangesOverlap": {
+    "cause": "The address range of a subnet overlaps with another subnet of the same virtual network.",
+    "fix": "Choose a range inside the address space of the network that no other subnet uses. A template must also list or respect the subnets that exist already.",
+    "message": "IP address range overlaps with that of an existing subnet"
+  },
+  "InUseNetworkSecurityGroupCannotBeDeleted": {
+    "cause": "A subnet or network interface still uses the network security group.",
+    "fix": "Remove the group from the resources the message lists, then delete it.",
+    "message": "Network security group \\S+ cannot be deleted because it is in use"
+  },
+  "SecurityRuleConflict": {
+    "cause": "Two rules of one network security group have the same priority and direction.",
+    "fix": "Give each rule its own priority from 100 to 4096 within a direction. A lower number is applied first.",
+    "docs": "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview",
+    "message": "Rules cannot have the same Priority and Direction"
+  },
+  "SecurityRuleInvalidPriority": {
+    "cause": "The priority of a network security rule is outside the range 100 to 4096.",
+    "fix": "Use a number from 100 to 4096 that no other rule of the same direction has.",
+    "docs": "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview",
+    "message": "Security rule has invalid Priority"
+  },
+  "StandardAndStandardV2SkuPublicIPAddressesMustBeStatic": {
+    "cause": "A public IP address with the Standard SKU was requested with dynamic allocation.",
+    "fix": "Set publicIPAllocationMethod to \"Static\".",
+    "docs": "https://learn.microsoft.com/azure/virtual-network/ip-services/public-ip-addresses",
+    "message": "must have AllocationMethod set to Static"
+  },
+  "InvalidAccountType": {
+    "cause": "The SKU of the storage account does not exist.",
+    "fix": "Use a valid sku.name such as Standard_LRS, Standard_ZRS, Standard_GRS or Premium_LRS.",
+    "message": "AccountType \\S+ is invalid"
+  },
+  "InaccessibleImage": {
+    "cause": "Azure Container Instances cannot pull the image: the name or tag is wrong, the image does not exist, or the registry needs credentials.",
+    "fix": "Check the image reference, and set imageRegistryCredentials or a managed identity for a private registry.",
+    "docs": "https://learn.microsoft.com/azure/container-instances/container-instances-troubleshooting",
+    "message": "is not accessible\\. Please check the image and registry credential"
+  },
+  "ContainerGroupTransitioning": {
+    "cause": "An earlier operation on the container group has not finished.",
+    "fix": "Wait until the provisioning state of the group is Succeeded or Failed, then try again.",
+    "message": "container group '[^']+' is still transitioning"
+  },
+  "ContainerGroupQuotaReached": {
+    "cause": "The container group needs more cores or groups than the quota of the subscription in this region allows.",
+    "fix": "Request less, delete container groups you do not need, use another region, or ask for a higher quota.",
+    "message": "container group quota '[^']+' exceeded in region"
+  },
+  "NamespaceInTransition": {
+    "cause": "The Service Bus or Event Hubs namespace is still being created or changed.",
+    "fix": "Wait until its provisioningState is Succeeded, then try again. In a template, make queues and hubs depend on the namespace.",
+    "message": "is in transitioning state, its current state is"
+  },
+  "RoleAssignmentNotFound": {
+    "cause": "No role assignment with this ID exists at the scope in the request.",
+    "fix": "List the assignments with \"az role assignment list --scope <scope>\" and use the name (a GUID) and scope shown there.",
+    "docs": "https://learn.microsoft.com/azure/role-based-access-control/troubleshooting",
+    "message": "role assignment '[^']+' is not found"
+  },
+  "RoleDefinitionDoesNotExist": {
+    "cause": "No role definition with this ID exists. A custom role may have been deleted or belong to another tenant.",
+    "fix": "Look up the ID with \"az role definition list --name <role name>\". IDs of built-in roles are the same in every tenant.",
+    "docs": "https://learn.microsoft.com/azure/role-based-access-control/troubleshooting",
+    "message": "specified role definition with ID '[^']+' does not exist"
+  },
+  "InternalServerError": {
+    "cause": "The service failed while it handled the request. The request itself may be correct.",
+    "fix": "Try again after a pause. If it continues, open a support request with the correlation or activity ID from the response.",
+    "message": "Encountered an internal server error"
+  },
+  "BlobNotFound": {
+    "cause": "The blob does not exist in this container, or was deleted.",
+    "fix": "Check the account, container and blob name. Blob names are case-sensitive.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes",
+    "message": "specified blob does not exist"
+  },
+  "ShareNotFound": {
+    "cause": "The file share does not exist in the storage account.",
+    "fix": "Create the share first, and check its name and the account in the URL.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/file-service-error-codes",
+    "message": "specified share does not exist"
+  },
+  "ContainerAlreadyExists": {
+    "cause": "A blob container with this name exists in the storage account.",
+    "fix": "Use the existing container, or call the \"create if not exists\" method of the client library.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes",
+    "message": "specified container already exists"
+  },
+  "OutOfRangeInput": {
+    "cause": "A value in the request is outside the permitted range. For storage this is often a container or queue name that is too short or too long.",
+    "fix": "Correct the value. Container and queue names have 3 to 63 characters.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "message": "resource name length is not within the permissible limits"
+  },
+  "MissingRequiredHeader": {
+    "cause": "A header that the storage operation requires is missing.",
+    "fix": "Add the header that the response names. Put Blob, for example, needs x-ms-blob-type. The client libraries set these headers for you.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "message": "HTTP header that(?:'|&apos;)s mandatory for this request is not specified"
+  },
+  "InvalidHeaderValue": {
+    "cause": "A header of the storage request has a value or format that is not accepted, such as several byte ranges in one request or an x-ms-version the service does not know.",
+    "fix": "Correct the header that the response names.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes"
+  },
+  "InvalidXmlDocument": {
+    "cause": "The XML body of the storage request is not well-formed.",
+    "fix": "Send valid XML with every special character escaped, or use a client library. Queue messages need a <QueueMessage> document.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "message": "XML specified is not syntactically valid"
+  },
+  "InvalidRange": {
+    "cause": "The requested byte range starts after the end of the blob, or the blob is empty.",
+    "fix": "Read the size of the blob first and ask for a range inside it.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "ConditionNotMet": {
+    "cause": "A condition in the request, such as If-Match with an ETag or If-Unmodified-Since, is not true for the current version of the blob or container.",
+    "fix": "Read the properties again and send the request with the current ETag. Someone else may have changed the data in between.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/specifying-conditional-headers-for-blob-service-operations"
+  },
+  "NoAuthenticationInformation": {
+    "cause": "The storage request carries no credentials, and the data is not public.",
+    "fix": "Sign in with a credential of the client library, or use a shared access signature or an account key.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "message": "Please refer to the information in the www-authenticate header"
+  },
+  "AuthenticationFailed": {
+    "cause": "The service could not verify the credentials. On the management API the Authorization header is missing. For storage this is a wrong account key, a signature that does not match the request, an expired shared access signature, or a client clock that is off.",
+    "fix": "On the management API, sign in and send the token. For storage, read AuthenticationErrorDetail in the response, check the key and account name, create a new signature, and check the clock.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "message": "Make sure the value of Authorization header is formed correctly|The 'Authorization' header is missing"
+  },
+  "InvalidAuthenticationInfo": {
+    "cause": "The Authorization header of a storage request is malformed, or its token is expired or meant for another service.",
+    "fix": "Ask for a token for https://storage.azure.com/, or sign the request with the account key.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "local": "The storage listeners do not accept the fixed local token. Use an account key from listKeys."
+  },
+  "AuthorizationFailure": {
+    "cause": "Storage knows the caller but does not let the request through. Most often the firewall or public network access setting of the account blocks the client's network.",
+    "fix": "Check networkAcls and publicNetworkAccess of the account, and connect from an allowed network or through a private endpoint. Most limits of a shared access signature have codes of their own, such as AuthorizationPermissionMismatch.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes"
+  },
+  "AuthorizationPermissionMismatch": {
+    "cause": "The identity or shared access signature has no permission for this storage operation. Owner and Contributor do not give access to data with a token.",
+    "fix": "Assign a data role such as Storage Blob Data Reader or Storage Blob Data Contributor and wait some minutes for it to take effect, or create a signature with the permission.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes",
+    "message": "not authorized to perform this operation using this permission"
+  },
+  "AuthorizationSourceIPMismatch": {
+    "cause": "The shared access signature allows only certain IP addresses (sip), and the request came from another one.",
+    "fix": "Send the request from an allowed address, or create a signature whose range includes the client.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes",
+    "message": "not authorized to perform this operation using this source IP"
+  },
+  "AuthorizationProtocolMismatch": {
+    "cause": "The shared access signature allows only HTTPS (spr=https), and the request came over HTTP.",
+    "fix": "Use an https:// URL.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes",
+    "local": "Use the HTTPS listener (\"globalstack start --tls\"), or create the signature with spr=https,http.",
+    "message": "not authorized to perform this operation using this protocol"
+  },
+  "AuthorizationServiceMismatch": {
+    "cause": "The account shared access signature does not cover this storage service.",
+    "fix": "Create a signature whose signed services (ss) include it: b for blobs, q for queues, t for tables, f for files.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes",
+    "message": "not authorized to perform this operation using this service"
+  },
+  "AuthorizationResourceTypeMismatch": {
+    "cause": "The account shared access signature does not cover this kind of resource.",
+    "fix": "Create a signature whose signed resource types (srt) include it: s for the service, c for containers, o for objects such as blobs.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes",
+    "message": "not authorized to perform this operation using this resource type"
+  },
+  "FeatureVersionMismatch": {
+    "cause": "The stored access policy uses the create or add permission, and Get ACL was called with a storage version before 2015-04-05.",
+    "fix": "Send a newer x-ms-version.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes"
+  },
+  "RequestForbiddenByContainerEncryptionPolicy": {
+    "cause": "The container does not let a request override its default encryption scope, and the signature names another scope (ses).",
+    "fix": "Create the signature with the default encryption scope of the container.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/sas-error-codes",
+    "message": "forbidden by the container encryption policy"
+  },
+  "KeyBasedAuthenticationNotPermitted": {
+    "cause": "The storage account has allowSharedKeyAccess set to false, so account keys and signatures made with them are refused.",
+    "fix": "Use a Microsoft Entra ID credential with a data role. Allow shared keys again only if that is what you want.",
+    "message": "Key based authentication is not permitted",
+    "docs": "https://learn.microsoft.com/troubleshoot/azure/azure-storage/blobs/authentication/storage-troubleshoot-403-errors"
+  },
+  "PublicAccessNotPermitted": {
+    "cause": "The request has no credentials and the container or blob is not public, or the storage account has allowBlobPublicAccess set to false, so a container cannot be made public.",
+    "fix": "Use credentials or a shared access signature. Allow public access on the account only if the data is meant for everyone.",
+    "message": "Public access is not permitted on this storage account",
+    "docs": "https://learn.microsoft.com/troubleshoot/azure/azure-storage/blobs/authentication/storage-troubleshoot-publicaccessnotpermitted-error"
+  },
+  "AccountRequiresHttps": {
+    "cause": "The storage account requires secure transfer, and the request came over HTTP.",
+    "fix": "Use an https:// URL.",
+    "message": "account being accessed does not support http",
+    "unconfirmed": true
+  },
+  "BlobAlreadyExists": {
+    "cause": "The blob exists, and the request asked not to overwrite it.",
+    "fix": "Allow overwriting in the client library, or choose another name.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "ContainerBeingDeleted": {
+    "cause": "The container was deleted a moment ago, and its name is not free yet.",
+    "fix": "Wait at least 30 seconds and try again, or use another name.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "LeaseIdMissing": {
+    "cause": "The blob or container has an active lease, and the request does not name it.",
+    "fix": "Send the lease ID in x-ms-lease-id, or wait until the lease ends or break it.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "LeaseAlreadyPresent": {
+    "cause": "The blob or container already has a lease. It may be your own from an earlier request.",
+    "fix": "If the lease is yours, renew it or acquire it with the same lease ID. Otherwise wait until it ends, or break it if its owner is gone.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "LeaseNotPresentWithLeaseOperation": {
+    "cause": "The request renews, changes or releases a lease, but the blob or container has none.",
+    "fix": "Acquire a lease first.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "LeaseIdMismatchWithLeaseOperation": {
+    "cause": "The lease ID in the request is not the one of the lease.",
+    "fix": "Send the ID that acquiring or changing the lease returned.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "LeaseIsBreakingAndCannotBeAcquired": {
+    "cause": "The lease is being broken and has not ended yet.",
+    "fix": "Wait for the break period to end, then acquire the lease.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "LeaseIsBreakingAndCannotBeChanged": {
+    "cause": "The lease is being broken, so its ID cannot change.",
+    "fix": "Wait for the break period to end, then acquire a new lease.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "LeaseIsBrokenAndCannotBeRenewed": {
+    "cause": "The lease was broken, and a broken lease cannot be renewed.",
+    "fix": "Acquire a new lease.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "InvalidBlockList": {
+    "cause": "The block list names a block that was not uploaded, or is malformed.",
+    "fix": "Upload every block first, and commit the same block IDs.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "BlockListTooLong": {
+    "cause": "The block list has more than 50,000 blocks.",
+    "fix": "Upload larger blocks, so that fewer are needed.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "BlockCountExceedsLimit": {
+    "cause": "The blob has too many committed or uncommitted blocks. At most 50,000 can be committed.",
+    "fix": "Upload larger blocks, or commit the ones you have.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/blob-service-error-codes"
+  },
+  "TableNotFound": {
+    "cause": "The table does not exist in the storage account.",
+    "fix": "Create the table first, and check its name and the account in the URL.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes"
+  },
+  "EntityAlreadyExists": {
+    "cause": "The table has an entity with the same PartitionKey and RowKey.",
+    "fix": "Use an upsert (insert or replace), or other keys.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes"
+  },
+  "EntityNotFound": {
+    "cause": "The table has no entity with this partition key and row key.",
+    "fix": "Check the table and both keys.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes"
+  },
+  "EntityTooLarge": {
+    "cause": "The entity is larger than a table allows.",
+    "fix": "Store large values in a blob and keep its address in the entity.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes"
+  },
+  "TableBeingDeleted": {
+    "cause": "A table with this name was just deleted, and the deletion is still running.",
+    "fix": "Wait and retry, or use another name.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes"
+  },
+  "QueueAlreadyExists": {
+    "cause": "The storage account already has a queue with this name.",
+    "fix": "Use the queue, or choose another name.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/queue-service-error-codes"
+  },
+  "QueueBeingDeleted": {
+    "cause": "A queue with this name was just deleted, and the deletion is still running.",
+    "fix": "Wait and retry, or use another name.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/queue-service-error-codes"
+  },
+  "MessageNotFound": {
+    "cause": "The queue has no message with this ID. It was deleted or has expired.",
+    "fix": "Nothing is left to do if you wanted to delete it. Otherwise receive the next message.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/queue-service-error-codes"
+  },
+  "PopReceiptMismatch": {
+    "cause": "The pop receipt is not the latest one of the message. Another client received the message after its visibility timeout, or it was updated.",
+    "fix": "Use the receipt of the last receive or update, and ask for a longer visibility timeout.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/queue-service-error-codes"
+  },
+  "MessageTooLarge": {
+    "cause": "The queue message is larger than a queue allows.",
+    "fix": "Store the content in a blob and send its address.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/queue-service-error-codes"
+  },
+  "MethodNotAllowed": {
+    "cause": "The address exists but does not support this HTTP method.",
+    "fix": "Check the method and the path against the REST reference of the operation.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes"
+  },
+  "InvalidInput": {
+    "cause": "One of the inputs of the request is not valid.",
+    "fix": "Correct the body, key or query parameter that the message names.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes"
+  },
+  "InvalidUri": {
+    "cause": "The address does not name a resource of the service.",
+    "fix": "Check the path and its percent-encoding.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes"
+  },
+  "InvalidQueryParameterValue": {
+    "cause": "A query parameter has a value the service does not accept.",
+    "fix": "Correct the parameter that the message names.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes"
+  },
+  "OutOfRangeQueryParameterValue": {
+    "cause": "A query parameter is outside the range the service allows.",
+    "fix": "Use a value in the range of the REST reference.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes"
+  },
+  "MissingRequiredQueryParameter": {
+    "cause": "The request lacks a query parameter the operation needs.",
+    "fix": "Add the parameter that the message names.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes"
+  },
+  "InvalidMetadata": {
+    "cause": "A metadata name or value has characters that are not allowed.",
+    "fix": "Correct the x-ms-meta- headers of the request.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes"
+  },
+  "RequestBodyTooLarge": {
+    "cause": "The request body is larger than the operation allows.",
+    "fix": "Send less in one request. Upload a large blob in blocks.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "local": "The emulator also has limits of its own. The message names them."
+  },
+  "InternalError": {
+    "cause": "The service had an internal error.",
+    "fix": "Retry with a growing delay.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/common-rest-api-error-codes",
+    "local": "This is a fault in the emulator. Its error output shows the reason."
+  },
+  "NotImplemented": {
+    "cause": "The service does not implement the operation, or a header or parameter of the request.",
+    "fix": "Read the message for the part that is not supported, and leave it out or use another operation.",
+    "local": "Often a gap of the emulator that works in Azure. The message names it.",
+    "docs": "https://learn.microsoft.com/rest/api/storageservices/table-service-error-codes"
+  },
+  "Forbidden": {
+    "cause": "The caller is known but is not allowed to do this. In Key Vault the access policy, the role assignment or the vault firewall is missing or too narrow. It also refuses a purge under purge protection, a disabled secret version and an operation the key does not allow.",
+    "fix": "Read the message and the inner error code, then give the identity the permission or allow its network.",
+    "docs": "https://learn.microsoft.com/troubleshoot/azure/azure-kubernetes/extensions/troubleshoot-key-vault-csi-secrets-store-csi-driver"
+  },
+  "AccessDenied": {
+    "cause": "The vault uses access policies, and none gives the identity this permission.",
+    "fix": "Add an access policy for the object ID of the identity with the permission in the message, such as \"get\" on secrets.",
+    "docs": "https://learn.microsoft.com/azure/key-vault/general/common-error-codes",
+    "message": "does not have \\S+ \\S+ permission on key vault"
+  },
+  "ForbiddenByRbac": {
+    "cause": "The vault uses Azure role-based access control, and the identity has no role with this action. Owner and Contributor do not give access to secrets, keys or certificates.",
+    "fix": "Assign a data role on the vault, such as Key Vault Secrets User to read secrets or Key Vault Secrets Officer to change them, and wait some minutes.",
+    "docs": "https://learn.microsoft.com/azure/key-vault/general/common-error-codes"
+  },
+  "ForbiddenByPolicy": {
+    "cause": "No access policy of the vault gives the identity this permission.",
+    "fix": "Add an access policy for the object ID of the identity with the permission in the message, such as \"get\" on secrets.",
+    "unconfirmed": true
+  },
+  "ForbiddenByFirewall": {
+    "cause": "The firewall of the vault does not allow the address of the client.",
+    "fix": "Add the address or the subnet to the vault's network rules, or connect through a private endpoint.",
+    "docs": "https://learn.microsoft.com/azure/key-vault/general/common-error-codes"
+  },
+  "ForbiddenByConnection": {
+    "cause": "The vault has public network access disabled, and the request did not come through an approved private endpoint or from a trusted service.",
+    "fix": "Connect from the network of the private endpoint, and check that the endpoint is approved and that the vault name resolves to its private address.",
+    "message": "not from a trusted service nor via an approved private link",
+    "docs": "https://learn.microsoft.com/troubleshoot/azure/azure-kubernetes/extensions/troubleshoot-key-vault-csi-secrets-store-csi-driver"
+  },
+  "Unauthorized": {
+    "cause": "The request has no token, or one that is expired or meant for another service.",
+    "fix": "Sign in again and ask for a token for this service, for example https://vault.azure.net for Key Vault.",
+    "docs": "https://learn.microsoft.com/azure/key-vault/general/rest-error-codes",
+    "unconfirmed": true
+  },
+  "SecretNotFound": {
+    "cause": "The vault has no secret with this name and version. It may be deleted, or be in another vault.",
+    "fix": "Check the vault and the name with \"az keyvault secret list --vault-name <vault>\". A deleted secret can be recovered while soft delete keeps it.",
+    "unconfirmed": true
+  },
+  "SecretDisabled": {
+    "cause": "The secret version exists but is disabled.",
+    "fix": "Enable it with \"az keyvault secret set-attributes --enabled true\", or read another version.",
+    "unconfirmed": true
+  },
+  "KeyNotFound": {
+    "cause": "The vault has no key with this name and version.",
+    "fix": "Check the vault and the name with \"az keyvault key list --vault-name <vault>\".",
+    "unconfirmed": true
+  },
+  "CertificateNotFound": {
+    "cause": "The vault has no certificate with this name and version.",
+    "fix": "Check the vault and the name with \"az keyvault certificate list --vault-name <vault>\".",
+    "unconfirmed": true
+  },
+  "BadParameter": {
+    "cause": "A name or a value in the request to the vault is not valid, for example a secret name with other characters than letters, digits and hyphens.",
+    "fix": "Correct the value that the message names.",
+    "unconfirmed": true
+  },
+  "InvalidAuthenticationToken": {
+    "cause": "The management request has no usable bearer token: it is missing, malformed, expired or for another audience.",
+    "fix": "Sign in again and ask for a token for https://management.azure.com/.",
+    "local": "Send \"Authorization: Bearer globalstack-local-token\". Real Azure tokens are refused.",
+    "message": "Authentication failed\\. The Authorization header is missing",
+    "unconfirmed": true
+  },
+  "InvalidAuthenticationTokenTenant": {
+    "cause": "The token was issued by another tenant than the one the subscription belongs to.",
+    "fix": "Sign in to the right tenant with \"az login --tenant <tenant>\", then select the subscription.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "AuthorizationFailed": {
+    "cause": "The identity has no role that allows this action at this scope, or a new role assignment has not taken effect yet.",
+    "fix": "Assign a role that contains the action in the message at that scope or above. After a new assignment, wait some minutes and refresh the credentials.",
+    "docs": "https://learn.microsoft.com/azure/role-based-access-control/troubleshooting",
+    "message": "does not have authorization to perform action"
+  },
+  "LinkedAuthorizationFailed": {
+    "cause": "The identity may change the resource itself but not use a resource it is linked to, such as a subnet or a managed identity in another group.",
+    "fix": "Assign a role with the action in the message on the linked resource, such as Microsoft.Network/virtualNetworks/subnets/join/action on the subnet.",
+    "docs": "https://learn.microsoft.com/troubleshoot/azure/azure-kubernetes/error-codes/linkedauthorizationfailed-error"
+  },
+  "PrincipalNotFound": {
+    "cause": "The principal ID of a role assignment is not in the directory. Often the identity was created a moment ago and is not replicated yet, or the application ID was used in place of the object ID.",
+    "fix": "Use the object ID of the principal, and set principalType (\"ServicePrincipal\" for a managed identity) so that Azure allows for the replication delay.",
+    "docs": "https://learn.microsoft.com/azure/role-based-access-control/troubleshooting"
+  },
+  "RoleAssignmentExists": {
+    "cause": "The principal has this role at this scope already, under another assignment name.",
+    "fix": "Keep the existing assignment. In a template, build the name from the scope, principal and role with guid() so that it stays the same.",
+    "docs": "https://learn.microsoft.com/azure/role-based-access-control/role-assignments-template"
+  },
+  "RoleAssignmentUpdateNotPermitted": {
+    "cause": "An assignment with this name exists for another principal or role, and those cannot be changed. This often follows when a managed identity was deleted and created again.",
+    "fix": "Delete the old assignment, or include the principal ID in the guid() that makes the name.",
+    "docs": "https://learn.microsoft.com/azure/role-based-access-control/troubleshooting"
+  },
+  "RoleDefinitionHasAssignments": {
+    "cause": "The custom role cannot be deleted while role assignments use it.",
+    "fix": "Remove the assignments of the role, then delete it.",
+    "docs": "https://learn.microsoft.com/azure/role-based-access-control/troubleshooting"
+  },
+  "ResourceGroupNotFound": {
+    "cause": "The resource group does not exist in the selected subscription.",
+    "fix": "Create it with \"az group create --name <name> --location <region>\", or check the name and the selected subscription.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors",
+    "local": "State in memory is lost when the emulator restarts. Create the group again, or set GLOBALSTACK_STATE_DIR.",
+    "message": "Resource group '[^']+' could not be found"
+  },
+  "ResourceGroupBeingDeleted": {
+    "cause": "The resource group is being deleted and accepts no changes.",
+    "fix": "Wait until the deletion has finished and create the group again, or use another name.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "DeploymentActive": {
+    "cause": "A deployment with the same name is still running in this scope. A move of resources is also blocked while any deployment runs in the source or target group.",
+    "fix": "Wait for the deployment or cancel it. For a new deployment you can also use another name.",
+    "docs": "https://learn.microsoft.com/troubleshoot/azure/virtual-machines/windows/move-resources-deployment-active-blocks-move"
+  },
+  "InvalidTemplate": {
+    "cause": "Azure Resource Manager cannot process the template: a syntax error, an unknown function, parameter or variable, a missing dependency or a circular one.",
+    "fix": "The message names the place. Run \"az deployment group validate\" or build the Bicep file to find it before you deploy.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-invalid-template",
+    "message": "Deployment template validation failed"
+  },
+  "InvalidTemplateDeployment": {
+    "cause": "The template is valid, but a resource provider or Azure Policy refused it before the deployment started. This code only wraps the real error.",
+    "fix": "Look up the codes under \"details\".",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "InvalidResourceNamespace": {
+    "cause": "The provider namespace in the resource type or URL does not exist.",
+    "fix": "Correct the namespace, for example Microsoft.Storage.",
+    "message": "resource namespace '[^']+' is invalid",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "RequestDisallowedByPolicy": {
+    "cause": "An Azure Policy assignment with the deny effect refuses the resource.",
+    "fix": "The response names the policy. Change the resource so that it complies, or ask the owner of the policy for an exemption.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-policy-requestdisallowedbypolicy",
+    "message": "was disallowed by policy"
+  },
+  "ScopeLocked": {
+    "cause": "A lock on the resource, its group or the subscription prevents the change or deletion.",
+    "fix": "Find it with \"az lock list\". Remove it only if you are meant to; that needs Owner or User Access Administrator.",
+    "docs": "https://learn.microsoft.com/azure/batch/batch-pool-node-error-checking"
+  },
+  "SkuNotAvailable": {
+    "cause": "The size is not available to this subscription in this region or zone, or has no capacity there now.",
+    "fix": "Look for sizes with \"az vm list-skus --location <region> --output table\" and use another size, zone or region.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-sku-not-available"
+  },
+  "QuotaExceeded": {
+    "cause": "The request needs more than a quota or limit of the service allows. The message names which one.",
+    "fix": "Free some of it, request less, use another region if the quota is per region, or ask for a higher quota.",
+    "docs": "https://learn.microsoft.com/azure/dev-box/how-to-request-quota-increase"
+  },
+  "ResourceQuotaExceeded": {
+    "cause": "The deployment creates resources beyond the quota of the subscription, resource group or region.",
+    "fix": "Create less, delete what you do not need, or ask for a higher quota.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-resource-quota"
+  },
+  "OperationNotAllowed": {
+    "cause": "The service does not allow the operation in the current state. For virtual machines this is most often the core quota of the region.",
+    "fix": "Read the message. If it names a quota, ask for a higher one or use another size or region; otherwise change the state or setting it names.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-resource-quota"
+  },
+  "Conflict": {
+    "cause": "The request does not fit the current state: another operation is running, the name is taken, or a setting cannot be changed any more. Only the message says which.",
+    "fix": "Read the message. Wait for a running operation and try again, or choose another name.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "AnotherOperationInProgress": {
+    "cause": "Another operation on this resource, or on one it depends on, has not finished.",
+    "fix": "Wait and try again. In a template, add dependsOn so that changes of the same resource, such as subnets of one network, run one after the other.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "TooManyRequests": {
+    "cause": "The caller sent more requests than the service allows in this time.",
+    "fix": "Wait for the number of seconds in the Retry-After header, then continue more slowly.",
+    "docs": "https://learn.microsoft.com/troubleshoot/azure/virtual-machines/windows/troubleshooting-throttling-errors"
+  },
+  "StorageAccountAlreadyTaken": {
+    "cause": "The storage account name is in use. These names are unique across all of Azure.",
+    "fix": "Choose another name. In a template, add uniqueString(resourceGroup().id).",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-storage-account-name",
+    "message": "storage account named \\S+ is already taken"
+  },
+  "AccountNameInvalid": {
+    "cause": "The storage account name breaks the naming rules.",
+    "fix": "Use 3 to 24 characters, only lowercase letters and digits.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-storage-account-name",
+    "message": "is not a valid storage account name"
+  },
+  "VaultAlreadyExists": {
+    "cause": "The Key Vault name is in use. These names are unique across all of Azure, and a deleted vault keeps its name while soft delete holds it.",
+    "fix": "Choose another name, or recover or purge your deleted vault. See \"az keyvault list-deleted\".",
+    "docs": "https://learn.microsoft.com/azure/key-vault/general/common-error-codes"
+  },
+  "InUseSubnetCannotBeDeleted": {
+    "cause": "Something still uses the subnet, such as a network interface, a private endpoint or a delegated service.",
+    "fix": "Delete or move the resources the message lists, then delete the subnet.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "SubnetIsFull": {
+    "cause": "The subnet has no free addresses left. Azure keeps five addresses of every subnet for itself.",
+    "fix": "Use a larger subnet or another one, or remove resources from it.",
+    "docs": "https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  "GlobalStackResourceTypeNotEmulated": {
+    "emulatorOnly": true,
+    "cause": "GlobalStack does not emulate this resource type and refuses it instead of pretending.",
+    "fix": "Remove the resource or put it behind a condition for local runs. The type may work in Azure.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#501-globalstackresourcetypenotemulated"
+  },
+  "GlobalStackRouteNotImplemented": {
+    "emulatorOnly": true,
+    "cause": "GlobalStack knows the resource type but does not implement this operation or combination of settings.",
+    "fix": "Leave the operation or setting out of local runs, or test it in Azure.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md"
+  },
+  "GlobalStackTemplateExpressionNotImplemented": {
+    "emulatorOnly": true,
+    "cause": "The template uses a function or expression GlobalStack cannot evaluate.",
+    "fix": "Replace the expression that the message names, for example with a parameter, for local runs.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md"
+  },
+  "GlobalStackTemplateParameterNotImplemented": {
+    "emulatorOnly": true,
+    "cause": "A template parameter is not given inline, and it is not a reference to a secret in a vault of this instance.",
+    "fix": "Create the vault and the secret in GlobalStack first, or pass the value directly for local runs.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md"
+  },
+  "GlobalStackCopyNotImplemented": {
+    "emulatorOnly": true,
+    "cause": "A copy loop in the template has a mode GlobalStack does not support.",
+    "fix": "Use the mode \"serial\" or \"parallel\".",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md"
+  },
+  "GlobalStackWhatIfNotImplemented": {
+    "emulatorOnly": true,
+    "cause": "GlobalStack cannot preview this change with what-if.",
+    "fix": "Deploy to a fresh local instance to see the result, or run what-if in Azure.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md"
+  },
+  "GlobalStackPolicyEffectNotSupported": {
+    "emulatorOnly": true,
+    "cause": "An assigned Azure Policy would change the resource in a way GlobalStack does not support.",
+    "fix": "Remove the policy assignment for local runs, or test it in Azure."
+  },
+  "GlobalStackRoleNotSupported": {
+    "emulatorOnly": true,
+    "cause": "The role definition or assignment uses something GlobalStack does not check, such as a condition.",
+    "fix": "Use a role without it for local runs.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/role-checks.md"
+  },
+  "GlobalStackSubscriptionMismatch": {
+    "emulatorOnly": true,
+    "cause": "The URL names another subscription than the one this instance serves.",
+    "fix": "Use 00000000-0000-0000-0000-000000000000, or set GLOBALSTACK_AZURE_SUBSCRIPTION_ID before you start the emulator.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#403-authorizationfailed-with-globalstacksubscriptionmismatch"
+  },
+  "GlobalStackMicrosoftEulaNotAccepted": {
+    "emulatorOnly": true,
+    "cause": "The feature starts a Microsoft container image, and its license terms were not accepted.",
+    "fix": "Read the terms that the message links to, then set GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#microsoft-license-terms-are-not-accepted"
+  },
+  "GlobalStackFunctionRuntimeNotConfigured": {
+    "emulatorOnly": true,
+    "cause": "The function exists as a record, but no worker is there to run its code.",
+    "fix": "Start GlobalStack with GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1, or name a worker in GLOBALSTACK_FUNCTIONS_WORKERS_FILE.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#docker-workloads-are-disabled"
+  },
+  "GlobalStackAppServiceWorkersDisabled": {
+    "emulatorOnly": true,
+    "cause": "A package was sent to a web app, but Docker workloads are off, so it cannot run.",
+    "fix": "Start GlobalStack with GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 on a trusted machine.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#docker-workloads-are-disabled"
+  },
+  "GlobalStackMessagingDisabled": {
+    "emulatorOnly": true,
+    "cause": "The Service Bus or Event Hubs emulator that holds the messages is not running.",
+    "fix": "Start GlobalStack with GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#docker-workloads-are-disabled"
+  },
+  "GlobalStackCassetteMiss": {
+    "emulatorOnly": true,
+    "cause": "Recorded model answers are replayed, and none matches this request.",
+    "fix": "Record it with GLOBALSTACK_OPENAI_CASSETTE_MODE=record, or send the request exactly as it was recorded.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#recorded-answers"
+  },
+  "HostNotAllowed": {
+    "emulatorOnly": true,
+    "cause": "The Host header has a name GlobalStack does not accept, such as a Compose service name.",
+    "fix": "List the name in GLOBALSTACK_ALLOWED_HOSTS when you start the emulator.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#403-hostnotallowed"
+  },
+  "OriginNotAllowed": {
+    "emulatorOnly": true,
+    "cause": "A web page on an origin GlobalStack does not accept sent the request.",
+    "fix": "List the origin in GLOBALSTACK_ALLOWED_ORIGINS when you start the emulator.",
+    "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#403-hostnotallowed"
+  }
+}

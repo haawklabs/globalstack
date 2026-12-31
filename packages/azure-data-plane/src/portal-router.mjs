@@ -1,6 +1,7 @@
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { createServer } from 'node:http';
 import { portalPage } from './portal-page.mjs';
+import { explainPage } from './portal-explain.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 
@@ -58,7 +59,8 @@ export function portalResource({ store, activityLogStore, flow, id }) {
   return { resource: store.linked()({ ...resource }), hosts, history, hops };
 }
 
-export function createPortalServer({ store, activityLogStore, flow }) {
+export function createPortalServer({ store, activityLogStore, flow, explained = false }) {
+  const page = explained ? portalPage.replace('<span class="live">', '<a class="sub" href="/explain">Error codes</a>$&') : portalPage;
   return createServer(withHostAllowlist((req, res) => {
     const url = new URL(req.url, 'http://portal');
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
@@ -86,7 +88,12 @@ export function createPortalServer({ store, activityLogStore, flow }) {
       res.writeHead(found ? 200 : 404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(found ?? { error: 'not found' }));
       return;
     }
-    if (url.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(portalPage); return; }
+    if (explained && url.pathname === '/explain') {
+      const { status, page } = explainPage(url.searchParams.get('code'));
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(page);
+      return;
+    }
+    if (url.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page); return; }
     res.writeHead(404).end();
   }));
 }

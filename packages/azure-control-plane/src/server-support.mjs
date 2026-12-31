@@ -84,6 +84,7 @@ function unquotedTemplateBody(text) {
 }
 
 export function sendJson(res, status, body, headers = {}) {
+  if (status >= 400) res.explainError?.(body?.error ?? body);
   if (status >= 400 && res.req) res.req.armErrorCode = body?.error?.code ?? body?.code ?? body?.Code;
   if (status >= 400 && body?.error && res.req) {
     if (body.error.code === storageLimitCode) res.req.refusedLimit = 'storedRecords';
