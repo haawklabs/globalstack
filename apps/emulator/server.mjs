@@ -21,7 +21,7 @@ import { createGrader, graderSettings } from './grader.mjs';
 import { createRequestGate, gateSettings } from './request-gate.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { restoreVaultRecovery, serializePrivateState } from '../../packages/core/src/state-directory.mjs';
-import { serializeState } from '../../packages/core/src/state-format.mjs';
+import { parseState, serializeState } from '../../packages/core/src/state-format.mjs';
 import { exportPolicyState, importPolicyState } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
@@ -114,7 +114,11 @@ const grader = graderConfig ? createGrader({
       snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
       return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
     },
-    restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data), pairs: snapshotPairs.get(data) }),
+    async restore(data, restartLog) {
+      const snapshot = deserialize(data);
+      parseState(snapshot.document);
+      return replaceWorld({ restartLog, saved: snapshot, pairs: snapshotPairs.get(data) });
+    },
   },
 }) : null;
 

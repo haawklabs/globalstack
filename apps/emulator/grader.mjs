@@ -932,6 +932,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
           if (snapshot) warnings = [...snapshot.warnings, ...warnings];
         }
         catch (error) {
+          if (error.code === 'InvalidStateFile') return fail(409, 'InvalidSnapshot', `The snapshot cannot be restored, and nothing was changed. ${error.message}`);
           console.error(`[globalstack] grader: ${restore ? 'restore' : 'reset'} failed: ${error.message}`);
           return fail(500, 'ResetFailed', `The ${restore ? 'restore' : 'reset'} did not finish: ${error.message}. Agent-facing listeners can be closed. Send a reset again, or restart the emulator.`);
         }

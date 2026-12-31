@@ -49,7 +49,7 @@ try {
   const readback = await request('GET', resource);
   assert.equal(readback.status, 200);
   assert.equal(readback.body.tags.purpose, 'local-demo');
-  assert.equal((await request('PUT', `${group}/providers/Unsupported.Provider/widgets/demo?api-version=2024-01-01`, { location: 'eastus' })).status, 501);
+  assert.equal((await request('PUT', `${group}/providers/Microsoft.Network/networkWatchers/demo?api-version=2024-05-01`, { location: 'eastus' })).status, 501);
   console.log('PASS: health, ARM template deployment, output resolution, identity readback, and unsupported resource rejection.');
 } finally {
   try {

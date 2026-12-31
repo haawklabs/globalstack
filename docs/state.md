@@ -76,7 +76,7 @@ With a state directory, a grader reset rewrites `state.json` to what a first sta
 
 A reader accepts a document whose `version` is equal to or lower than the version it knows. A missing section is read as empty, so a later version may add sections without breaking older documents.
 
-A document with a higher `version` is rejected with `UnsupportedStateVersion` and nothing is loaded. A document that is not valid JSON, has another `format`, or has a malformed section is rejected with `InvalidStateFile`. In both cases the store keeps what it held before.
+A document with a higher `version` is rejected with `UnsupportedStateVersion` and nothing is loaded. A document that is not valid JSON, has another `format`, or has a malformed section, resource or resource group is rejected with `InvalidStateFile`. In both cases the store keeps what it held before.
 
 The version goes up when a change would make an older reader load the document wrongly. Adding an optional field or section does not change it.
 

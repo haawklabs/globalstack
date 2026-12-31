@@ -309,10 +309,12 @@ GlobalStack does not accept resource types it does not emulate. A request for on
 {
   "error": {
     "code": "GlobalStackResourceTypeNotEmulated",
-    "message": "GlobalStack does not emulate Azure resource type Unsupported.Provider/widgets."
+    "message": "GlobalStack does not emulate Azure resource type Microsoft.Network/networkWatchers."
   }
 }
 ```
+
+A direct request under a resource group for an unknown provider namespace outside `Microsoft.` returns `404 InvalidResourceNamespace`.
 
 The supported services are listed in [Services](services/README.md).
 

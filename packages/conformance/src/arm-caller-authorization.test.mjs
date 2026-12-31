@@ -589,7 +589,7 @@ test('the activity log lists writes, actions and refusals with their caller, new
   const narrowToken = await token(narrow);
   assert.equal((await activity((...args) => call(narrowToken, ...args), since())).status, 403);
   // What the emulator does not have is not logged, and an action on a provider has no resource type.
-  assert.equal((await admin('POST', `${group}/providers/Example.Unknown/widgets/w/invented`)).status, 501);
+  assert.equal((await admin('POST', `${group}/providers/Example.Unknown/widgets/w/invented`)).status, 404);
   assert.equal((await activity(admin, since(" and resourceProvider eq 'Example.Unknown'"))).body.value.length, 0);
   assert.equal((await admin('POST', `/subscriptions/${sub}/providers/Microsoft.Storage/register`, undefined, '2021-04-01')).status, 200);
   const registered = (await activity(admin, since(" and resourceProvider eq 'Microsoft.Storage'"))).body.value[0];
@@ -704,6 +704,10 @@ test('the activity log pages without gaps while new events arrive', async t => {
   for (let index = 0; index < 120; index += 1) await admin('DELETE', `${account}${index}`);
   const first = (await activity(admin, since())).body;
   assert.equal(first.value.length, 200);
+  const again = new URL(first.nextLink);
+  again.searchParams.delete('$skiptoken');
+  const proxied = await fetch(again, { headers: { authorization: `Bearer ${localIdentity.accessToken}`, 'x-forwarded-proto': 'https, http' } });
+  assert.equal(new URL((await proxied.json()).nextLink).protocol, 'https:');
   await admin('DELETE', `${account}late`);
   const next = new URL(first.nextLink);
   const response = await fetch(next, { headers: { authorization: `Bearer ${localIdentity.accessToken}` } });

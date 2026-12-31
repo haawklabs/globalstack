@@ -7,6 +7,15 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ### Added
 
 - `GLOBALSTACK_ROLE_CHECKS=true` checks every management request against role assignments, for service principals and users of the local directory and for managed identities. It is off by default and needs an administrator secret at start. See [Role checks and limited identities](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/role-checks.md).
+- Blob storage serves public containers without a signature and accepts service and account shared access signatures. See [Public containers and shared access signatures](https://github.com/haawklabs/globalstack/blob/main/docs/endpoints.md#public-containers-and-shared-access-signatures).
+- The management API lists the writes, deletions and actions sent to it in the activity log. See [Activity log](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#activity-log).
+
+### Fixed
+
+- A resource `PUT` whose JSON body is not an object is refused, normally with `400`, and stores nothing. For many types `null` gave `500`, and some types were created from an array, a string or a number.
+- A state file with a resource that has no valid id, name, type or properties, or a resource group that has no valid id or name, is refused before anything is replaced. It used to load and break the resource lists.
+- Polling addresses and page links work behind a chain of proxies that sends several values in `x-forwarded-proto`.
+- A resource of an unknown namespace outside `Microsoft.` under a resource group answers `404 InvalidResourceNamespace`.
 
 ### Removed
 

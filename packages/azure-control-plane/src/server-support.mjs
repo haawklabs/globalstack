@@ -114,7 +114,9 @@ export function sendError(res, status, code, message, details = []) {
 }
 
 export function facadeOrigin(req) {
-  const proto = req.headers['x-forwarded-proto'] ?? (req.socket?.encrypted ? 'https' : 'http');
+  // Each proxy adds its own value. The first is the one the client used.
+  const forwarded = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
+  const proto = ['http', 'https'].includes(forwarded) ? forwarded : req.socket?.encrypted ? 'https' : 'http';
   return `${proto}://${req.headers.host ?? '127.0.0.1'}`;
 }
 

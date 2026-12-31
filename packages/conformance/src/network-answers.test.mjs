@@ -162,3 +162,16 @@ test('static addresses distinguish allocated, reserved and external addresses', 
     ] } }, 400, code);
   }
 });
+
+test('a body that is not an object is refused before an address, NAT gateway or application gateway is written', async t => {
+  const f = await computeFixture(t);
+  await f.ok('PUT', `${network}/publicIPAddresses/kept`, { location: 'westus2', properties: { publicIPAllocationMethod: 'Static' } }, apiVersion);
+  const before = structuredClone([...f.store.resources]);
+  for (const path of ['publicIPAddresses/kept', 'publicIPAddresses/new', 'natGateways/new', 'applicationGateways/new']) {
+    for (const body of [null, [], 'text', 5]) {
+      const { status, body: { error } } = await f.call('PUT', `${network}/${path}`, body, apiVersion);
+      assert.deepEqual([status, error.code], [400, 'InvalidRequestFormat'], `${path} ${JSON.stringify(body)}`);
+    }
+  }
+  assert.deepEqual([...f.store.resources], before);
+});
