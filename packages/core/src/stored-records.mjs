@@ -20,9 +20,16 @@ export function checkTags(type, tags) {
   const pairs = Object.entries(tags), longest = /^microsoft\.storage\/storageaccounts$/i.test(type) ? 128 : 512;
   // The limits are documented. The codes and messages are not captured from Azure yet.
   if (pairs.length > 50) throw new StoreRefusal(400, 'TooManyTags', `Too many tags specified. Requested tag count - '${pairs.length}'. Maximum number of tags allowed - '50'.`);
+  const redact = type === 'Microsoft.Insights/privateLinkScopes';
   for (const [name, value] of pairs) {
-    if (name.length > longest) throw new StoreRefusal(400, 'InvalidTagNameLength', `Tag name too large. Following tag name '${name.slice(0, longest)}' exceeded the maximum length. Maximum allowed length for tag name - '${longest}' characters.`);
-    if (typeof value === 'string' && value.length > 256) throw new StoreRefusal(400, 'InvalidTagValueLength', `Tag value too large. Following tag value '${value.slice(0, 256)}' exceeded the maximum length. Maximum allowed length for tag value - '256' characters.`);
+    if (name.length > longest) {
+      const detail = redact ? '' : ` Following tag name '${name.slice(0, longest)}' exceeded the maximum length.`;
+      throw new StoreRefusal(400, 'InvalidTagNameLength', `Tag name too large.${detail} Maximum allowed length for tag name - '${longest}' characters.`);
+    }
+    if (typeof value === 'string' && value.length > 256) {
+      const detail = redact ? '' : ` Following tag value '${value.slice(0, 256)}' exceeded the maximum length.`;
+      throw new StoreRefusal(400, 'InvalidTagValueLength', `Tag value too large.${detail} Maximum allowed length for tag value - '256' characters.`);
+    }
   }
 }
 

@@ -576,10 +576,13 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'CloudWatch Metrics/Alarms',
     azureEquivalent: 'Azure Monitor metrics and alerts',
-    resourceTypes: ['Microsoft.Insights/metricAlerts', 'Microsoft.Insights/actionGroups', 'Microsoft.Insights/activityLogAlerts'],
+    resourceTypes: ['Microsoft.Insights/metricAlerts', 'Microsoft.Insights/actionGroups', 'Microsoft.Insights/activityLogAlerts',
+      'Microsoft.Insights/privateLinkScopes', 'Microsoft.Insights/privateLinkScopes/scopedResources'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-metric-store'],
     implementedOperations: [
+      'PrivateLinkScopes.CreateOrUpdate', 'PrivateLinkScopes.Get', 'PrivateLinkScopes.List', 'PrivateLinkScopes.Delete',
+      'ScopedResources.CreateOrUpdate', 'ScopedResources.Get', 'ScopedResources.List', 'ScopedResources.Delete',
       'MetricAlerts.CreateOrUpdate',
       'MetricAlerts.Get',
       'MetricAlerts.List',
@@ -600,6 +603,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['alert evaluator semantics', 'dimension validation', 'action group failures'],
     knownGaps: [
+      'Monitor private link scopes do not enforce data-plane isolation.',
       'No production alert evaluator, aggregation engine, action execution, or scheduled query rule parity in MVP.',
     ],
   },
@@ -1781,6 +1785,7 @@ export const storedChildResourceTypes = new Set(storedChildResourceTypeNames.map
 // Types a handler serves that are neither a capability's own type nor a stored child: read-only views, sub-resources kept
 // inside their parent, and the Resource Manager's own types. Listed so that every type the server reads has one spelling.
 const handledResourceTypeNames = [
+  'Microsoft.Insights/privateLinkScopes/privateLinkResources', 'Microsoft.Insights/privateLinkScopes/privateEndpointConnections',
   'Microsoft.ApiManagement/deletedServices',
   'Microsoft.Authorization/locks', 'Microsoft.CognitiveServices/accounts/models', 'Microsoft.CognitiveServices/accounts/raiPolicies',
   'Microsoft.CognitiveServices/accounts/usages', 'Microsoft.Compute/virtualMachineScaleSets/virtualMachines', 'Microsoft.Compute/virtualMachines/extensions',

@@ -85,6 +85,7 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/A', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/AAAA', 'ParentResourceNotFound'],
+  ['Microsoft.Insights/privateLinkScopes/scopedResources', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/CAA', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/CNAME', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/MX', 'ParentResourceNotFound'],
@@ -147,6 +148,7 @@ export const storageAccountSkuNames = new Set([
 ]);
 
 export const acceptedDeleteNotFoundResourceTypes = new Set([
+  'Microsoft.Insights/privateLinkScopes',
   'Microsoft.ApiManagement/service',
   'Microsoft.App/containerApps',
   'Microsoft.App/managedEnvironments',
@@ -264,6 +266,22 @@ export function appServiceError(status, code, message) {
 
 export function emptyObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
+}
+
+export function validateMonitorEnvelope(resourceType, { properties, tags, location }, isDeferred) {
+  if (properties != null && !isDeferred?.(properties) && (typeof properties !== 'object' || Array.isArray(properties))) {
+    return envelopedError(400, 'BadRequest', 'Properties must be an object.');
+  }
+  if (tags != null && !isDeferred?.(tags) && (typeof tags !== 'object' || Array.isArray(tags) || Object.values(tags).some(value => value != null && typeof value !== 'string'))) {
+    return envelopedError(400, 'BadRequest', 'Tags must be an object with string values.');
+  }
+  if (location != null && !isDeferred?.(location)) {
+    if (typeof location !== 'string') return envelopedError(400, 'BadRequest', 'Location must be a string.');
+    if (resourceType === 'Microsoft.Insights/privateLinkScopes' && location.toLowerCase() !== 'global') return envelopedError(400, 'LocationNotAvailableForResourceType',
+      "The only available location for resource type 'microsoft.insights/privateLinkScopes' is 'global'.");
+    if (malformedLocation(location)) return envelopedError(400, 'InvalidResourceLocation', 'The location has characters that are not allowed.');
+  }
+  return null;
 }
 
 export function validateTagShape(resourceType, tags) {
