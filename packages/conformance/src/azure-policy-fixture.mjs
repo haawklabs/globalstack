@@ -26,7 +26,7 @@ export async function policyFixture(t, groups = ['policy-rg']) {
   const assign = (scope, name, properties, extra = {}) => call('PUT', `${scope}/providers/Microsoft.Authorization/policyAssignments/${name}`, { properties, ...extra });
   const states = (scope, action = 'queryResults', query = '') => call('POST', `${scope}/providers/Microsoft.PolicyInsights/policyStates/latest/${action}`, undefined, '2019-10-01', query);
   const group = name => `${subscriptionScope}/resourceGroups/${name}`;
-  return { store, call, definition, assign, states, group };
+  return { store, endpoint: `http://127.0.0.1:${arm.address().port}`, call, definition, assign, states, group };
 }
 
 export const allowedLocations = {

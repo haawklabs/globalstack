@@ -5,6 +5,8 @@ import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { createFlowRecorder } from '../../azure-data-plane/src/flow-recorder.mjs';
+import { checkAppCalls } from './support/app-calls.mjs';
 import { createNativeContainerAppPlatform } from '../../azure-data-plane/src/native-container-app-platform.mjs';
 
 const subscription = '11111111-1111-4111-8111-111111111111';
@@ -123,4 +125,19 @@ test('native Container App platform observes service calls with malformed author
     await platform?.dispose();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('the calls of a Container App are recorded, and covered only for the hosts wired for it over HTTP', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'globalstack-container-platform-')), flow = createFlowRecorder();
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const prepare = createNativeContainerAppPlatform({ flow, storageRouter: () => ({ account: () => null }),
+    identityService: { trust: {}, bind: () => ({ identityHeader: 'local-header', handler: (_req, res) => res.end(), revoke() {} }) },
+    serviceEndpoints: [{ setting: 'OPENAI_ENDPOINT', hostPattern: /^pilot\.openai\.azure\.com$/, handler: () => (_req, res) => res.end() }],
+    tcpEndpoints: [{ setting: 'SQL_HOST', hostPattern: /^pilot\.database\.windows\.net$/, start: async () => ({ async dispose() {} }) }] });
+  const platform = await prepare({ signal: new AbortController().signal, directory, gateway: '127.0.0.1', resource: { id: `${group}/providers/Microsoft.App/containerApps/web`, type: 'Microsoft.App/containerApps', name: 'web',
+    properties: { configuration: { ingress: { fqdn: 'web.fixture.globalstack.local' } }, template: { containers: [{ env: [
+      { name: 'OPENAI_ENDPOINT', value: 'https://pilot.openai.azure.com/' }, { name: 'SQL_HOST', value: 'pilot.database.windows.net' }] }] } } } });
+  t.after(() => platform.dispose());
+  await checkAppCalls({ flow, platform, endpoint: platform.env.OPENAI_ENDPOINT, ca: await readFile(join(directory, 'container-web-ca.pem')), app: 'web.fixture.globalstack.local',
+    covered: ['pilot.openai.azure.com'], uncovered: ['pilot.database.windows.net', 'pilotdocs.blob.core.windows.net', 'api.example.com'] });
 });

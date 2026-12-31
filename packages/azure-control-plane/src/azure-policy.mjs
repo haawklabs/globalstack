@@ -5,7 +5,7 @@ import { localIdentity, readBody, segments, sendJson } from './server-support.mj
 import { copied, isTemplateLimit, remembered, step, withPolicyMeter, withRequestBudget } from './arm-expression-meter.mjs';
 import { parsePath, propertyOf, readPath, writePath } from './policy-aliases.mjs';
 import {
-  PolicyRequestError, canonicalEffect, checkParameterValue, evaluateCondition, explainCondition, isApplicable, parameterReferences, policyResourceView,
+  PolicyRequestError, canonicalEffect, checkParameterValue, decidingConditions, evaluateCondition, explainCondition, isApplicable, parameterReferences, policyResourceView,
   policyTagName, policyValue, sameValue, validateParameterDefinitions, validatePolicyRule, writableFieldPath,
 } from './policy-rules.mjs';
 
@@ -582,19 +582,55 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     }
   }
 
-  function complianceRecords() {
-    const records = [];
-    const timestamp = new Date().toISOString();
+  /** The state of every resource under every policy that applies to it, as { view, result, complianceState }. */
+  function compliance({ trace = false } = {}) {
+    const states = [];
     const linked = store.linked();
     const views = [...store.resourceGroups.values(), ...store.resources.values()].map(resource => viewOf(resource, linked));
     for (const view of views) {
-      for (const result of forResource(() => evaluate(view, { unenforced: true }))) {
+      for (const result of forResource(() => evaluate(view, { unenforced: true, trace }))) {
         if (['manual', 'denyAction', 'mutate', 'addToNetworkGroup'].includes(result.effect)) continue;
         const complianceState = complianceOf(view, result);
-        if (complianceState) records.push(stateRecord(view, result, complianceState, timestamp));
+        if (complianceState) states.push({ view, result, complianceState });
       }
     }
-    return records;
+    return states;
+  }
+
+  function complianceRecords() {
+    const timestamp = new Date().toISOString();
+    return compliance().map(({ view, result, complianceState }) => stateRecord(view, result, complianceState, timestamp));
+  }
+
+  /** What failed for a non-compliant resource: the deciding conditions of the rule, or the related resource it lacks. */
+  function violations({ policy, effect, context, evaluatedExpressions }) {
+    const { definition } = policy, rule = definition.properties.policyRule;
+    if (existenceEffects.includes(effect)) {
+      const details = propertyOf(rule.then, 'details');
+      return [{ field: null, missingResource: policyValue(propertyOf(details, 'type'), context), existenceCondition: propertyOf(details, 'existenceCondition') ?? null }];
+    }
+    const decided = decidingConditions(propertyOf(rule, 'if'), evaluatedExpressions).map(({ condition, entry }) => ({
+      field: entry.expressionKind === 'Field' ? entry.expression : propertyOf(propertyOf(condition, 'count'), 'field') ?? null,
+      ...(entry.expressionKind === 'Field' ? {} : { expression: propertyOf(condition, 'value') ?? propertyOf(condition, 'count') }),
+      operator: entry.operator, target: entry.targetValue, value: entry.expressionValue, held: entry.result === 'True' }));
+    // A rule names the type and kind to select the resources it is about.
+    const about = decided.filter(({ field }) => !['type', 'kind'].includes(lower(field)));
+    return about.length ? about : decided;
+  }
+
+  /** The non-compliant resources with the policy and the fields that failed. Local only: Azure's policy states do not hold the fields. */
+  function complianceReport() {
+    const states = compliance({ trace: true });
+    const count = state => states.filter(({ complianceState }) => complianceState === state).length;
+    return { assignments: state.assignments.size, evaluated: states.length, compliant: count('Compliant'), exempt: count('Exempt'),
+      notEvaluated: states.filter(({ complianceState }) => complianceState === 'Error')
+        .map(({ view, result }) => ({ resourceId: view.id, policyAssignmentId: result.assignment.id, reason: result.failure?.message ?? 'The related resource could not be evaluated.' })),
+      nonCompliant: states.filter(({ complianceState }) => complianceState === 'NonCompliant').map(({ view, result }) => {
+        const { assignment, policy, effect, enforced } = result, { definition } = policy;
+        return { resourceId: view.id, resourceType: view.type, policy: definition.properties.displayName ?? definition.name, policyDefinitionId: definition.id,
+          policyDefinitionReferenceId: policy.referenceId, policyAssignmentId: assignment.id, effect, enforced,
+          message: nonComplianceMessage(assignment, policy.referenceId), violations: withPolicyMeter(() => violations(result), 'unenforced') };
+      }) };
   }
 
   function stateRecord(view, { assignment, policy, effect }, complianceState, timestamp) {
@@ -959,6 +995,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
   /** Handles policy and policy insights routes; returns false for any other request. */
   async function handle(req, res, { method, pathname, url, origin }) {
     if (state.pending.size) processPending();
+    if (pathname === '/_globalstack/policy/report' && method === 'GET') { sendJson(res, 200, complianceReport()); return true; }
     if (pathname === '/_globalstack/policy/events' && method === 'GET') { sendJson(res, 200, { value: state.events }); return true; }
     const insights = parseInsightsRoute(pathname);
     if (insights) { await handleInsights(req, res, insights, method, url, origin); return true; }

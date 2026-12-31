@@ -186,6 +186,14 @@ Authentication for the other data planes is described in [Services](services/REA
 
 ## Inspection routes
 
+Paths below `/_globalstack/` are local routes that Azure does not have. Some data-plane listeners have one that shows what they hold, such as the events published to an Event Grid topic. With [role checks](evaluation/role-checks.md) or the [grader interface](evaluation/grader-interface.md#what-changes-on-the-agent-facing-listeners) on, all of them need the token of the administrator or the grader, except the four in the table below, the [trust document](services/README.md#virtual-machines-and-instance-metadata) of the metadata endpoint and the [deployment of a static web app](services/README.md#static-web-apps), which needs the token of the site:
+
+```bash
+curl -H "Authorization: Bearer $GLOBALSTACK_AZURE_ACCESS_TOKEN" http://127.0.0.1:6010/_globalstack/event-grid/topics/orders/events
+```
+
+With only the grader interface on, use `$GLOBALSTACK_GRADER_TOKEN` here. With role checks on, the Key Vault routes answer nobody. The REST surface for the built-in events of an IoT hub is such a path too, so an agent that is evaluated cannot read them there.
+
 The management API has four routes of its own. None of them needs a token.
 
 | Route | Returns |
@@ -195,6 +203,6 @@ The management API has four routes of its own. None of them needs a token.
 | `/_globalstack/coverage` | Support state per capability |
 | `/_globalstack/tls/certificate` | The public certificate of the HTTPS listener as PEM, for clients that must trust it. Never the key. `404 TlsNotEnabled` when the listener is off, `503 Starting` while the emulator starts. |
 
-`/_globalstack/check` returns the security findings that [`globalstack check`](ci/github-actions.md#fail-the-job-on-a-security-finding) prints. It needs a token like any management request.
+`/_globalstack/check` returns the security findings that [`globalstack check`](ci/github-actions.md#fail-the-job-on-a-security-finding) prints. It needs a token like any management request. `/_globalstack/calls` returns the recorded calls between resources and requires the local access token; see [Recorded calls](services/README.md#recorded-calls).
 
-`/_globalstack/state` exports, imports and resets state and requires the local access token; see [State format](state.md). The portal's `/api/state`, `/api/stream`, `/api/resource` and `/api/check` return resources, recorded flows and security findings. When the [grader interface](evaluation/grader-interface.md) is enabled, the state, check and portal routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`, and the `/grader/v1/` routes exist only on the grader listener.
+`/_globalstack/state` exports, imports and resets state and requires the local access token; see [State format](state.md). `/_globalstack/snapshots`, `/_globalstack/preflight` and `/_globalstack/policy/report` serve the commands `globalstack snapshot`, `preflight` and `policy report`, with the same token. The portal's `/api/state`, `/api/stream`, `/api/resource` and `/api/check` return resources, recorded flows and security findings. When the [grader interface](evaluation/grader-interface.md) is enabled, all these routes answer `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`, which does not open snapshots and preflight, and the `/grader/v1/` routes exist only on the grader listener.

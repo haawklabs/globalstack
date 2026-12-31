@@ -5,9 +5,11 @@ import { createStateDirectory } from '../../packages/core/src/state-directory.mj
 import { parseProviderRoute } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { unaddressableGroups } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
+import { closeLocalRoutes } from './local-routes.mjs';
 import { guardRequests } from './request-guard.mjs';
 import { explainErrors } from './explain-header.mjs';
 import { protectLocalKeys } from '../../packages/core/src/local-keys.mjs';
+import { createArmAuthorizer } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { createActivityLog } from '../../packages/azure-control-plane/src/activity-log.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
@@ -80,9 +82,9 @@ export class WorldStartError extends Error {}
  * and caches belong to the process, so two worlds in one process still share those. Use one process for each world that must be isolated.
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
-  const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
+  const { env = {}, grader = null, localRoute = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
     stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
-    tlsListener = () => null, tlsDescription = () => null, started = () => true } = context;
+    tlsListener = () => null, tlsDescription = () => null, started = () => true, replacing } = context;
   let checksRoles;
   try { checksRoles = roleChecks(env); } catch (error) { throw new WorldStartError(error.message, { cause: error }); }
   protectLocalKeys(checksRoles ? localIdentity.clientSecret : null);
@@ -190,11 +192,15 @@ export async function createWorld(context = {}, { initial = false } = {}) {
       throw new WorldStartError(`Could not load ${stateDirectory.file}: ${error.message}`, { cause: error });
     }
   }
-  stateDirectory?.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
+  const startSaving = () => stateDirectory?.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
+  // A world that is still being filled must not reach the file.
+  if (initial) startSaving();
 
   const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => servers[name]?.listening)
     .map(({ name, scheme = 'http' }) => [name, { port: servers[name].address().port, scheme }]));
   const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
+  const authorization = checksRoles ? { trusts: [entra.trust, imdsIdentity.trust], publicToken: null, signIn: entra.handler(),
+    administrator: { objectId: localIdentity.objectId, clientId: localIdentity.clientId } } : null;
   servers.arm = createArmServer({
     store,
     evaluationMode: Boolean(grader),
@@ -204,6 +210,8 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     onResourcePut: args => (disposed ? undefined : runtime.syncResource(args)),
     onResourceDelete: runtime.unsyncResource,
     stateContents,
+    localRoute,
+    flow,
     workflowRunner: runtime.workflowRunner,
     dataFactoryRunner: runtime.dataFactoryRunner,
     migrationRunner: runtime.migrationRunner,
@@ -224,8 +232,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
     recordDeploymentBodies: Boolean(grader),
-    authorization: checksRoles ? { trusts: [entra.trust, imdsIdentity.trust], publicToken: null, signIn: entra.handler(),
-      administrator: { objectId: localIdentity.objectId, clientId: localIdentity.clientId } } : null,
+    authorization,
     activityLog: runtime.managementEvents,
   });
   servers.blob = createBlobStorageServer(runtime.storageRouter);
@@ -282,10 +289,24 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   };
   // These answer without checking who asks.
   if (checksRoles) for (const name of ['portal', 'appConfiguration', 'iotHub']) if (servers[name]) administratorOnly(servers[name], isAdministrator);
+  const authorizer = checksRoles ? createArmAuthorizer({ store, ...authorization, localToken: localIdentity.accessToken, subscriptionId: () => localIdentity.subscriptionId }) : null;
+  async function localRouteRefusal(req) {
+    if (grader?.authorized(req)) {
+      // The handlers know the local token only.
+      req.headers.authorization = `Bearer ${localIdentity.accessToken}`;
+      return null;
+    }
+    // Without role checks the agent signs in as the local identity, so its token does not make it the administrator.
+    if (!authorizer) return [403, 'AdministrativeRouteDisabled', 'This administrative route is disabled on this instance.'];
+    const caller = await authorizer.caller(req);
+    if (!caller) return [401, 'InvalidAuthenticationToken', 'The access token is invalid.'];
+    return caller.owner ? null : [403, 'GlobalStackAdministratorOnly', 'With GLOBALSTACK_ROLE_CHECKS on, this route answers only the administrator.'];
+  }
   for (const [name, server] of Object.entries(servers)) {
     // A listener that brings no Host and Origin check of its own gets the default one.
     ensureHostAllowlist(server);
-    guardRequests(server, gate, { listener: name, rethrow: Boolean(grader) });
+    if (checksRoles || (grader && !grader.agentAdmin)) closeLocalRoutes(name, server, localRouteRefusal);
+    guardRequests(server, gate, { listener: name, rethrow: Boolean(grader), replacing });
     if (explained) explainErrors(server, () => servers.portal.listening && `http://${loopbackHost(configuredHost('portal', env))}:${servers.portal.address().port}/explain`);
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
     gate?.track(server);
@@ -301,5 +322,5 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     await runtime.dispose?.();
     if (entra) entra.dispose();
   }
-  return { store, runtime, directory: checksRoles ? entra.directory : null, stateContents, stateDirectory, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
+  return { store, runtime, directory: checksRoles || !grader ? entra.directory : null, stateContents, stateDirectory, startSaving, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
 }
