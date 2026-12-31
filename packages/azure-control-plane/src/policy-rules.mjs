@@ -615,6 +615,34 @@ export function explainCondition(condition, context, decided) {
   return trace;
 }
 
+/**
+ * The single conditions that decided the result of a rule, from the trace of its evaluation: every one of an allOf that held,
+ * the one that made an anyOf hold, and below a not the ones that did not hold. Each is { condition, entry }.
+ */
+export function decidingConditions(rule, trace) {
+  let next = 0;
+  const visit = condition => {
+    const { logicalKey: key, logical } = shapeOf(condition);
+    if (!key) {
+      const entry = trace[next++];
+      return { result: entry.result === 'True', decided: [{ condition, entry }] };
+    }
+    if (logical === 'not') {
+      const { result, decided } = visit(condition[key]);
+      return { result: !result, decided };
+    }
+    // As in the evaluation, the first item that settles the result ends the list.
+    const settles = logical === 'anyof', all = [];
+    for (const item of condition[key]) {
+      const { result, decided } = visit(item);
+      if (result === settles) return { result, decided };
+      all.push(...decided);
+    }
+    return { result: !settles, decided: all };
+  };
+  return visit(rule).decided;
+}
+
 function hasApplicabilityField(condition) {
   const key = Object.keys(condition).find(name => ['allof', 'anyof', 'not'].includes(lower(name)));
   if (key) return [].concat(condition[key]).some(hasApplicabilityField);

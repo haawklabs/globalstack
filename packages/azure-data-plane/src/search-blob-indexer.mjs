@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -9,7 +8,6 @@ const storageReadRoles = new Set([
 ]);
 const storageIdPattern = /^\/subscriptions\/([^/]+)\/resourceGroups\/[^/]+\/providers\/Microsoft\.Storage\/storageAccounts\/([a-z0-9]{3,24})$/i;
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
-const etag = value => `"${createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16)}"`;
 const unsupported = message => ({ status: 501, code: 'NotImplemented', message });
 const invalid = message => ({ status: 400, code: 'InvalidRequestParameter', message });
 

@@ -4,10 +4,26 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+
+- `globalstack snapshot save`, `restore`, `list` and `delete` keep the state of a running instance under a name and return to it. See [Named snapshots](https://github.com/haawklabs/globalstack/blob/main/docs/state.md#named-snapshots).
+- `globalstack preflight` checks a compiled ARM template against validation, API versions, regions, names and policies without deploying it, and says what it did not check. See [ARM templates](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#check-a-template-before-you-deploy-it).
+- `globalstack policy report` lists the resources that break an assigned policy, with the field that failed. See [Policy report](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#policy-report).
+- `GET /_globalstack/calls` returns the recorded calls between resources, filtered by source, target, operation and time, and says when a call can be missing. See [Recorded calls](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#recorded-calls).
+- Assertions that a call happened, happened in order or did not happen, for JavaScript tests (`globalstack-azure/testing/calls.cjs`) and Python tests (`globalstack_calls.py` in the same directory). See [Assertions in tests](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#assertions-in-tests).
+- `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
+- Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
+- `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
+
 ### Changed
 
+- A key vault that is created with API version `2026-02-01` or later and without `enableRbacAuthorization` uses Azure roles, as on Azure. Existing vaults keep their permission model.
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
+- A nested deployment goes to the target it names. One for another subscription, a management group or the tenant is refused with `501` before anything is written; it was written into the current subscription and reported as `Succeeded`. With only the ID of the own subscription it deploys to the subscription and no longer to the resource group. See [Nested deployments](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#nested-deployments).
+- In a `languageVersion` 2.0 template a nested deployment sees only its own parameters and variables, and `"scope": "outer"` is refused, as on Azure.
+- A deployment with `templateLink` or `parametersLink`, at the top or nested, is refused with `501` in place of using default values. `reference()` in the `condition` or name of a template resource, in a copy count or in `resourceGroup` is refused with a message that says so.
+- A resource that GlobalStack cannot write at the scope of a subscription, such as a role assignment, is refused with `501` in validation and deployment before anything is written. The deployment failed half way with "Resource group 'null' could not be found".
 
 ### Fixed
 
@@ -15,16 +31,34 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The error for a missing role definition names the requested ID.
 - PostgreSQL flexible servers accept versions 17 to 19 and MySQL flexible servers versions 5.7.44, 8.4 and 9.5. The version is stored, and the local engines stay PostgreSQL 16 and MySQL 8.4. Storage, Event Hubs and Azure AI services accounts accept `SecuredByPerimeter`, and TLS 1.3 where Azure lists it, in a `PATCH`.
 - Settings that Microsoft documents as a closed list or range are refused with `400` when they are outside it: public network access, minimum TLS version, the public access level of a container, Cosmos DB throughput steps, Log Analytics retention, WAF rule sets, Application Gateway affinity, capacity and rule priority, API Management units, CAA flags, a public DNS TTL of 0, and the administrator names and passwords of PostgreSQL and MySQL. They were stored before, and a stored value does not block an update that leaves it alone.
+- Template validation accepts what compiled Bicep modules and other ordinary templates contain: sites without `kind`, parameters, property names and settings that use `reference()` or `list*()`, the location of a resource group that the template or a module creates, loops over modules and resource groups, `existing` resources, user functions, type definitions, child resources inside their parent, nested templates in the outer scope and Key Vault parameters. See [Validate a template](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#validate-a-template).
+- Template validation refuses a nested deployment into a resource group that does not exist and that the template does not create, finds an undefined parameter or variable next to a `reference()`, and answers `501` for a child resource type that GlobalStack does not emulate.
+- A deployment refuses a template that defines a resource twice or has no `resources`, as validation did.
+- `reference()` finds one copy of a resource loop by its symbolic name, such as `reference('ids[0]')`, `resourceGroup().location` works for resource groups made in a loop, and `deployment().location` has a value in a nested deployment to the subscription.
+- A grader reset or restore that fails, for example because the state directory is full, no longer empties the instance and its `state.json`: the state from before stays in use. HTTP requests that can write are answered `503` while the new state is prepared. With Docker workloads, or for a restore while there is a PostgreSQL or MySQL database, the process ends instead and keeps the file.
+- `globalstack state` sends `GLOBALSTACK_AZURE_ACCESS_TOKEN` when it is set, so it works with role checks on.
+- The portal shows every attempt of an API gateway that retries or fails over, all WebSocket handshakes on it and failed calls made by its policies and MCP tools.
+- A call to an ingress or load balancer of a local Kubernetes cluster ends in the portal when its client leaves, and its connection to the node is closed. A WebSocket handshake at an API gateway closes its connection to the backend in the same case.
+- A shared access signature for Blob storage with `spr=https` that arrives over HTTP answers `403 AuthorizationProtocolMismatch`, as Microsoft documents, instead of `400 AccountRequiresHttps`. From an address outside its `sip` range it answers `403 AuthorizationSourceIPMismatch` instead of `403 AuthorizationFailure`.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.
 - Blob storage reports the public access level of a container in List Containers and Get Container Properties.
+- An open portal gets at most four snapshots per second, and none while it has not read the last one. Importing a large state with the portal open no longer runs the emulator out of memory.
 - An error inside a request handler answers `500` and no longer ends the emulator when the grader interface is off. Blob, Queue and Table Storage answer it in their own error format.
 - Azure OpenAI rate limits count the tokens a request used and no longer reserve `max_tokens`, so a small deployment admits a request with a large completion budget. `retry-after` gives the time until capacity is free, and answers have `retry-after-ms` and the `x-ratelimit-reset-*` headers. See [Rate limits](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#rate-limits).
 - Azure OpenAI embeddings honour `encoding_format: "base64"` and refuse unknown formats.
 - The Responses API returns the refusal of a local model as a `refusal` part, also when streaming, and names an unsupported `prompt` that is sent without `input`.
 - A Cognitive Services account whose `customSubDomainName` belongs to another account is refused with `409`.
 - Replay refuses recordings of an unknown format version.
+- When two nested deployments have the same ID, the one that ended last decides whether a step that reads them by ID runs.
+- `reference()` reads resource groups and earlier deployments, so a template can use the location of an `existing` group or the outputs of an `existing` deployment.
+- The output of a deployment that does not exist or did not run is refused. The text of the expression was stored before, for example as a resource name.
+- `reference()` in a template variable is refused, as Azure documents. Its text was stored before.
+- Settings written to `config/appsettings` or `config/web` of a Function App change the settings of the app and reach its running container, as for web apps. For web apps, slots and Function Apps a `PUT` of `config/web` now keeps the fields it leaves out, as a `PATCH` does, and `null` clears a field. A write to `config/appsettings` is refused with `404` when the app does not exist and with `400` when a value is not a string, also by the validation of a template. Policies now also decide on direct writes of `config/appsettings`, `config/connectionstrings` and `config/slotConfigNames`, which they ignored. Loading an older state drops the separate copies, which the app never used.
+- `GET /providers/Microsoft.Resources/operations` lists the operations. It answered `501`, and the list was behind a path that always answered `403`.
+- With role checks or the grader interface on, every path below `/_globalstack/` on every listener needs the token of the administrator or the grader, except the public ones. Published Event Grid events, API Management backends and the names and state of other services could be read without a token. See [Inspection routes](https://github.com/haawklabs/globalstack/blob/main/docs/endpoints.md#inspection-routes).
+- With role checks or the grader interface on, `/_globalstack/health` lists the messaging namespaces and their connection strings only for the administrator or the grader. Status, version and endpoints stay public.
 
 ## [0.1.10] - 2026-12-31
 

@@ -74,6 +74,8 @@ npm run ci:local
 git diff --check
 ```
 
+After a change of the capability registry run `npm run check:generated-docs`. It regenerates `docs/hybrid/`, and fails until the changed files are staged.
+
 Install the pre-commit hooks once per clone. They run Gitleaks with `.gitleaks.toml` and the fixture identity check before each commit:
 
 ```bash

@@ -135,3 +135,73 @@ test('a property path below a module output value is resolved after the module r
   const absent = await f.deploy('module-absent', { ...schema, resources: [], outputs: { value: { type: 'string', value: `[reference(${deploymentId('nowhere')}, '2022-09-01').provisioningState]` } } });
   assert.deepEqual([absent.status, absent.body.error.code], [404, 'ResourceNotFound']);
 });
+
+const word = { word: { type: 'string', value: 'given' } };
+const identityNamed = moduleOf('named', { name: { value: "[format('{0}-id', reference('read').outputs.word.value)]" } }, {
+  parameters: { name: { type: 'string' } },
+  resources: [{ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: "[parameters('name')]", location: '[resourceGroup().location]' }],
+});
+const readsDeployment = more => ({ ...schema, languageVersion: '2.0', resources: { named: identityNamed, read: { ...moduleOf('earlier', {}, { resources: [], outputs: word }), ...more } } });
+
+test('a template reads an earlier deployment that it names as existing', async t => {
+  const f = await fixture(t, 'reads-earlier');
+  assert.equal((await f.deploy('earlier', { ...schema, resources: [], outputs: word })).body.properties.provisioningState, 'Succeeded');
+  const template = { ...readsDeployment({ existing: true }), outputs: { properties: { type: 'object', value: "[reference('read')]" } } };
+  const { body } = await f.deploy('reader', template);
+  assert.equal(body.properties?.provisioningState, 'Succeeded', JSON.stringify(body));
+  assert.deepEqual(body.properties.outputResources.map(each => each.id.split('/').at(-1)), ['given-id']);
+  assert.equal(body.properties.outputs.properties.value.outputs.word.value, 'given');
+  assert.equal(Object.hasOwn(body.properties.outputs.properties.value, 'globalstackDeploymentSteps'), false);
+});
+
+for (const [title, more] of [['does not exist', { existing: true }], ['has a false condition', { condition: false }]]) {
+  test(`the output of a deployment that ${title} does not become a resource name`, async t => {
+    const f = await fixture(t, 'reads-nothing');
+    const { status, body } = await f.deploy('reader', readsDeployment(more));
+    assert.deepEqual([status, body.error?.code], [404, 'ResourceNotFound'], JSON.stringify(body));
+    assert.deepEqual((await f.call('GET', `${f.group}/resources?api-version=2021-04-01`)).body.value, []);
+  });
+}
+
+test('a nested template in the outer scope reads a deployment of its parent', async t => {
+  const f = await fixture(t, 'outer-reads');
+  assert.equal((await f.call('PUT', '/subscriptions/' + subscription + '/resourceGroups/outer-other?api-version=2021-04-01', { location: 'westus2' })).status, 201);
+  const inner = { ...schema, resources: [{ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'reader', location: 'westus2',
+    tags: { word: "[reference(resourceId('Microsoft.Resources/deployments', 'gives'), '2022-09-01').outputs.word.value]" } }] };
+  const { body } = await f.deploy('outer', { ...schema, resources: [{ ...moduleOf('gives', {}, { resources: [], outputs: word }), name: 'gives' },
+    { type: 'Microsoft.Resources/deployments', apiVersion: '2022-09-01', name: 'uses', resourceGroup: 'outer-other', dependsOn: ['gives'], properties: { mode: 'Incremental', template: inner } }] });
+  assert.equal(body.properties?.provisioningState, 'Succeeded', JSON.stringify(body));
+});
+
+test('a variable cannot use reference(), so its text does not become a resource name', async t => {
+  const f = await fixture(t, 'reads-variable');
+  const identity = name => ({ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name, location: 'westus2' });
+  const { status, body } = await f.deploy('reader', { ...schema, variables: { late: "[concat('id-', reference('first').principalId)]" }, resources: [identity('first'), identity("[variables('late')]")] });
+  assert.equal(status, 400);
+  assert.match(body.error.message, /variable cannot use reference\(\)/);
+  assert.deepEqual((await f.call('GET', `${f.group}/resources?api-version=2021-04-01`)).body.value, []);
+});
+
+test('a variable can call a user function named reference', async t => {
+  const f = await fixture(t, 'own-reference');
+  const functions = [{ namespace: 'own', members: { reference: { parameters: [{ name: 'x', type: 'string' }], output: { type: 'string', value: "[concat('fn-', parameters('x'))]" } } } }];
+  const { body } = await f.deploy('reader', { ...schema, functions, variables: { called: "[own.reference('a')]" }, resources: [], outputs: { value: { type: 'string', value: "[variables('called')]" } } });
+  assert.equal(body.properties?.outputs.value.value, 'fn-a', JSON.stringify(body));
+});
+
+test('a template reads the location of a resource group', async t => {
+  const f = await fixture(t, 'Reads-Group');
+  const byId = "subscriptionResourceId('Microsoft.Resources/resourceGroups', 'reads-group')";
+  const group = { existing: true, type: 'Microsoft.Resources/resourceGroups', apiVersion: '2022-09-01', name: 'reads-group' };
+  const value = (type, text) => ({ type, value: `[${text}]` });
+  const template = { ...schema, languageVersion: '2.0', resources: { group }, outputs: {
+    symbolic: value('string', "reference('group', '2022-09-01', 'full').location"),
+    id: value('string', `reference(${byId}, '2022-09-01', 'full').location`),
+    properties: value('object', `reference(${byId}, '2022-09-01')`),
+  } };
+  const deploy = () => f.call('PUT', `/subscriptions/${subscription}/providers/Microsoft.Resources/deployments/reads-group?api-version=2022-09-01`, { location: 'eastus', properties: { mode: 'Incremental', template } });
+  const { body } = await deploy();
+  assert.deepEqual(Object.values(body.properties?.outputs ?? {}).map(output => output.value), ['westus2', 'westus2', { provisioningState: 'Succeeded' }], JSON.stringify(body));
+  group.name = 'no-group';
+  assert.equal((await deploy()).body.error.code, 'ResourceNotFound');
+});

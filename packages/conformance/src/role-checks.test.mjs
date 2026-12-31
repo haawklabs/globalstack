@@ -58,6 +58,7 @@ test('an identity of the local directory has only the roles it is given, also af
   let bearer = await env.token(agent);
   await env.ok('PUT', account, '2023-05-01', accountBody);
   assert.deepEqual((await env.as(bearer, 'GET', '/subscriptions')).json, { value: [], count: { type: 'Total', value: 0 } });
+  assert.equal((await env.as(bearer, 'GET', '/providers/Microsoft.Resources/operations')).status, 200);
   const denied = async (method, path, action, scope = path, version, body) => {
     const answer = await env.as(bearer, method, path, version, body);
     assert.deepEqual([answer.status, answer.json.error], [403, { code: 'AuthorizationFailed', message: `The client '${agent.id}' with object id '${agent.principal}' does not have authorization `
@@ -141,6 +142,26 @@ test('lists hold what the caller may read, and a caller without a role gets no l
     { properties: { roleDefinitionId: role(roles.owner), principalId: agent.principal } })).status, 403);
 });
 
+test('the local routes are for the administrator, except the public ones', async t => {
+  const env = await start(t, { GLOBALSTACK_GRADER_PORT: 'off' });
+  const agent = await env.identity();
+  await env.grant(agent.principal, roles.owner);
+  const bearer = await env.token(agent);
+  for (const path of ['policy/report', 'policy/events', 'snapshots', 'state']) {
+    assert.equal((await env.as(settings.GLOBALSTACK_AZURE_ACCESS_TOKEN, 'GET', `/_globalstack/${path}`)).status, 200, path);
+  }
+  // The last one stands for a route that is added later.
+  for (const path of ['policy/report', 'policy/events', 'snapshots', 'state', 'not-there-yet']) {
+    for (const method of ['GET', 'HEAD', 'POST']) assert.equal((await env.as(bearer, method, `/_globalstack/${path}`)).status, 403, `${method} ${path}`);
+  }
+  for (const path of ['health', 'capabilities', 'coverage']) assert.equal((await env.as(bearer, 'GET', `/_globalstack/${path}`)).status, 200, path);
+  assert.equal((await env.as(bearer, 'GET', '/subscriptions')).status, 200, 'a read of Azure outside a subscription');
+  const exported = token => spawnSync(process.execPath, [fileURLToPath(new URL('../../../bin/globalstack.mjs', import.meta.url)), 'state', 'export', '-', '--endpoint', `http://127.0.0.1:${env.ports.arm}`],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_AZURE_ACCESS_TOKEN: token } });
+  assert.equal(exported(settings.GLOBALSTACK_AZURE_ACCESS_TOKEN).status, 0);
+  assert.equal(exported(bearer).status, 1);
+});
+
 test('whoever starts an operation can poll it, and nobody else without a role', async t => {
   const env = await start(t);
   const [agent, other] = [await env.identity(), await env.identity()];
@@ -218,7 +239,7 @@ test('nothing public makes a caller the administrator', async t => {
   const env = await start(t, { GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' });
   const unsigned = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify({ oid: '22222222-2222-2222-2222-222222222222', tid: tenant, aud: arm })).toString('base64url')}.`;
   for (const bearer of ['globalstack-local-token', unsigned]) {
-    for (const path of [group, '/_globalstack/state']) assert.equal((await env.as(bearer, 'GET', path)).status, 401, path);
+    for (const path of [group, '/_globalstack/state', '/_globalstack/check', '/_globalstack/calls']) assert.equal((await env.as(bearer, 'GET', path)).status, 401, path);
     for (const [listener, path] of [['portal', '/api/state'], ['appConfiguration', '/kv?api-version=1.0'], ['iotHub', '/devices?api-version=2021-04-12']]) {
       assert.equal((await send(env.ports[listener], 'GET', path, { headers: { authorization: `Bearer ${bearer}` } })).status, 403, listener);
       assert.notEqual((await send(env.ports[listener], 'GET', path, { headers: { authorization: `bearer  ${settings.GLOBALSTACK_AZURE_ACCESS_TOKEN}` } })).status, 403, listener);
@@ -231,7 +252,7 @@ test('nothing public makes a caller the administrator', async t => {
   const limited = await env.identity();
   const signedIn = await env.form('arm', `/${tenant}/oauth2/v2.0/token`, { ...documented, client_id: limited.id, client_secret: limited.secret, scope: `${arm}/.default` });
   assert.equal(signedIn.status, 200, signedIn.text);
-  assert.equal((await env.as(signedIn.json.access_token, 'GET', group)).status, 403);
+  for (const path of [group, '/_globalstack/check', '/_globalstack/calls']) assert.equal((await env.as(signedIn.json.access_token, 'GET', path)).status, 403, path);
   for (const resource of [`${arm}/`, 'https://management.core.windows.net/']) {
     const first = await env.form('arm', '/common/oauth2/token', { ...documented, client_id: limited.id, client_secret: limited.secret, resource });
     assert.equal(first.status, 200, first.text);
@@ -252,7 +273,8 @@ test('nothing public makes a caller the administrator', async t => {
   assert.equal((await env.graph(forGraph.json.access_token, 'GET', 'applications')).status, 200);
   const own = await env.form('arm', `/${tenant}/oauth2/v2.0/token`, { ...documented, client_secret: administrator.secret });
   assert.equal((await env.as(own.json.access_token, 'GET', group)).status, 200);
-  assert.equal((await env.as(own.json.access_token, 'GET', '/_globalstack/state')).status, 200);
+  for (const path of ['/_globalstack/state', '/_globalstack/check']) assert.equal((await env.as(own.json.access_token, 'GET', path)).status, 200, path);
+  assert.equal((await send(env.ports.arm, 'GET', '/_globalstack/calls', { headers: { authorization: `Bearer ${own.json.access_token}` } })).status, 200);
 
   for (const path of [`/${tenant}/oauth2/v2.0/authorize`, '/globalstack/devicelogin']) assert.equal((await send(env.ports.entra, 'GET', path)).status, 501, path);
   assert.equal((await env.form('entra', `/${tenant}/oauth2/v2.0/devicecode`, { client_id: administrator.id, scope: `${arm}/.default` })).status, 501);
@@ -363,7 +385,7 @@ test('a template reads only what its caller may read', async t => {
   await env.ok('PUT', `${vault}/secrets/owner`, '2023-07-01', { properties: { value: secret } });
   await env.ok('PUT', account, '2023-05-01', accountBody);
   await env.grant(agent.principal, roles.contributor);
-  const deploy = (name, template, parameters) => env.as(bearer, 'PUT', provider(`Microsoft.Resources/deployments/${name}`), '2021-04-01', { properties: { mode: 'Incremental', parameters, template: {
+  const deploy = (name, template, parameters) => env.as(bearer, name.endsWith('/validate') ? 'POST' : 'PUT', provider(`Microsoft.Resources/deployments/${name}`), '2021-04-01', { properties: { mode: 'Incremental', parameters, template: {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [], ...template } } });
   const output = value => ({ outputs: { value: { type: 'object', value } } });
   const own = await deploy('own', output(`[listKeys('${account}', '2023-05-01')]`));
@@ -374,10 +396,12 @@ test('a template reads only what its caller may read', async t => {
     assert.equal(record.json.properties?.outputs, undefined, name);
     assert.doesNotMatch(answer.text, /primaryEndpoints|"keyName"/);
   }
-  const answer = await deploy('vault', { parameters: { hidden: { type: 'securestring' } }, outputs: { value: { type: 'string', value: "[parameters('hidden')]" } } },
-    { hidden: { reference: { keyVault: { id: vault }, secretName: 'owner' } } });
-  assert.deepEqual([answer.status, answer.json.error?.code], [403, 'AuthorizationFailed'], answer.text);
-  assert.doesNotMatch(answer.text, new RegExp(secret));
+  for (const name of ['vault', 'vault/validate']) {
+    const answer = await deploy(name, { parameters: { hidden: { type: 'securestring' } }, outputs: { value: { type: 'string', value: "[parameters('hidden')]" } } },
+      { hidden: { reference: { keyVault: { id: vault }, secretName: 'owner' } } });
+    assert.deepEqual([answer.status, answer.json.error?.code], [403, 'AuthorizationFailed'], answer.text);
+    assert.doesNotMatch(answer.text, new RegExp(secret));
+  }
 });
 
 test('a policy deploys with the roles of the identity of its assignment', async t => {

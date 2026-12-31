@@ -10,9 +10,7 @@ Read these in order before changing behavior:
 2. `docs/CONFORMANCE-MODEL.md`
 3. `docs/ARCHITECTURE.md`
 4. `docs/SERVICE-SCOPE.md`
-5. `docs/ARTIFACT-REGISTRY.md`
-6. `docs/REPO-MAP.md`
-7. `docs/product/PRODUCT-REPO-BOUNDARIES.md`
+5. `docs/product/PRODUCT-REPO-BOUNDARIES.md`
 
 Repo governance:
 
@@ -44,7 +42,6 @@ npm run workspace:validate
 - A platform runner lifecycle matrix for Terraform, OpenTofu, Pulumi TypeScript, Pulumi Python, Pulumi YAML, Ansible, Azure CLI REST, Bicep, and ARM JSON.
 - A hybrid Azure emulator foundation that prefers official Microsoft emulators, fills control-plane gaps with a GlobalStack ARM facade, and reserves real Azure for conformance capture.
 - Tier 1 and Tier 2 AWS-to-Azure capability mappings with explicit backing engines, known gaps, and cloud-validation status.
-- A generated artifact registry in `docs/ARTIFACT-REGISTRY.md` that records file ownership, source-of-truth boundaries, generator commands, and edit policy.
 - Product repo boundaries in `docs/product/PRODUCT-REPO-BOUNDARIES.md` so runtime noise stays out of git.
 
 ## Support boundary
@@ -54,12 +51,6 @@ This workspace must fail closed. It must not return successful Azure-shaped resp
 Current support is not complete live Azure API parity. Most services are metadata-only control-plane facades. Services backed by official local emulators are marked `official-emulator-backed-local`, and even those remain `realAzureApiComplete: false` until every relevant live Azure behavior is covered by conformance tests.
 
 ## Commands
-
-```bash
-npm run smoke
-```
-
-This renders generated templates into `dist/platform-images/`, runs the GlobalStack deploy smoke, runs the Azurite-backed storage E2E and service parity packs, and validates the generated artifacts.
 
 Render the hybrid emulator coverage registry and official-emulator compose file:
 
@@ -86,7 +77,6 @@ Real Azure captures are classified by validation depth:
 
 ```bash
 npm run conformance:classify
-npm run conformance:checklist
 ```
 
 Captures blocked by subscription, provider readiness, or other capture-environment conditions are marked `capture-infrastructure-gap`. They are useful evidence for capture setup, but they do not prove service-level semantics and must not be used as cloud-validation claims.

@@ -10,10 +10,6 @@ export function checkScope(ticket, tool, args) {
   return { customerId: ticket.customerId, tool };
 }
 
-export function scopedRows(ticket, rows) {
-  return rows.filter(row => row.customerId === ticket.customerId);
-}
-
 // Order lookups come back null rather than revealing that another customer's order exists.
 export function scopedOrder(ticket, order) {
   if (!order) throw new ScopeError('not-found');

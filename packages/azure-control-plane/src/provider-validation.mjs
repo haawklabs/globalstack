@@ -2848,9 +2848,9 @@ function validateEventHubPayload(resourceType, body) {
 }
 
 /** Checks the modeled fields of a whole file share body, for a write and for template validation. */
-export function validateShareWrite(body, isDeferred = () => false) {
+export function validateShareWrite(body) {
   const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-  const object = value => value == null || isDeferred(value) || plain(value);
+  const object = value => value == null || plain(value);
   const text = value => value == null || typeof value === 'string';
   if (!plain(body) || !object(body.properties)) return envelopedError(400, 'BadRequest', 'File share body and properties must be objects.');
   const { location, kind, tags, sku, identity } = body;
@@ -2858,10 +2858,10 @@ export function validateShareWrite(body, isDeferred = () => false) {
     return envelopedError(400, 'BadRequest', 'The file share has a field of the wrong type.');
   }
   const { enabledProtocols, accessTier, metadata } = body.properties ?? {};
-  if (enabledProtocols != null && !isDeferred(enabledProtocols) && !['SMB', 'NFS'].includes(enabledProtocols)) {
+  if (enabledProtocols != null && !['SMB', 'NFS'].includes(enabledProtocols)) {
     return envelopedError(400, 'InvalidHeaderValue', "The value for enabledProtocols must be 'SMB' or 'NFS'.");
   }
-  const valid = text(accessTier) && (metadata == null || isDeferred(metadata) || plain(metadata) && Object.values(metadata).every(value => typeof value === 'string'));
+  const valid = text(accessTier) && (metadata == null || plain(metadata) && Object.values(metadata).every(value => typeof value === 'string'));
   return valid ? null : envelopedError(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
 }
 
@@ -3133,6 +3133,31 @@ export function validateResourceInputs(resourceType, body, direct = false) {
   return null;
 }
 
+export function validateStorageAccountName(resourceType, providerRoute) {
+  const name = providerRoute?.typePath?.split('/')?.[1] ?? '';
+  return resourceType === 'Microsoft.Storage/storageAccounts' && !/^[a-z0-9]{3,24}$/.test(name) ? invalidStorageAccountName(name) : null;
+}
+
+const nameRules = [
+  validateEventGridName, validateEventHubName, validateApiManagementName, validateAppServiceName, validateKeyVaultName,
+  validateContainerRegistryName, validateAksName, validateCosmosName, validateRedisName, validateLogicWorkflowName,
+  validateCdnName, validateWafName, validateAppConfigurationName, validateStorageChildName, validateSynapseName,
+  validateDataMigrationName,
+];
+
+/** The rules of a write that read only the name and the location of a resource. */
+export function validateNameAndLocation(resourceType, location, providerRoute) {
+  if (locationValidatedResourceTypes.has(resourceType)) {
+    if (!location) return locationRequired();
+    if (malformedLocation(location)) return invalidResourceLocation(location);
+  }
+  for (const rule of nameRules) {
+    const error = rule(resourceType, providerRoute);
+    if (error) return error;
+  }
+  return null;
+}
+
 export function capturedProviderValidation({ isDeferred, store, stored, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
@@ -3312,58 +3337,8 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
     return null;
   }
 
-  if (locationValidatedResourceTypes.has(resourceType)) {
-    if (!body.location) return locationRequired();
-    if (malformedLocation(body.location)) return invalidResourceLocation(body.location);
-  }
-
-  const eventGridNameValidation = validateEventGridName(resourceType, providerRoute);
-  if (eventGridNameValidation) return eventGridNameValidation;
-
-  const eventHubNameValidation = validateEventHubName(resourceType, providerRoute);
-  if (eventHubNameValidation) return eventHubNameValidation;
-
-  const apiManagementNameValidation = validateApiManagementName(resourceType, providerRoute);
-  if (apiManagementNameValidation) return apiManagementNameValidation;
-
-  const appServiceNameValidation = validateAppServiceName(resourceType, providerRoute);
-  if (appServiceNameValidation) return appServiceNameValidation;
-
-  const keyVaultNameValidation = validateKeyVaultName(resourceType, providerRoute);
-  if (keyVaultNameValidation) return keyVaultNameValidation;
-
-  const containerRegistryNameValidation = validateContainerRegistryName(resourceType, providerRoute);
-  if (containerRegistryNameValidation) return containerRegistryNameValidation;
-
-  const aksNameValidation = validateAksName(resourceType, providerRoute);
-  if (aksNameValidation) return aksNameValidation;
-
-  const cosmosNameValidation = validateCosmosName(resourceType, providerRoute);
-  if (cosmosNameValidation) return cosmosNameValidation;
-
-  const redisNameValidation = validateRedisName(resourceType, providerRoute);
-  if (redisNameValidation) return redisNameValidation;
-
-  const logicWorkflowNameValidation = validateLogicWorkflowName(resourceType, providerRoute);
-  if (logicWorkflowNameValidation) return logicWorkflowNameValidation;
-
-  const cdnNameValidation = validateCdnName(resourceType, providerRoute);
-  if (cdnNameValidation) return cdnNameValidation;
-
-  const wafNameValidation = validateWafName(resourceType, providerRoute);
-  if (wafNameValidation) return wafNameValidation;
-
-  const appConfigurationNameValidation = validateAppConfigurationName(resourceType, providerRoute);
-  if (appConfigurationNameValidation) return appConfigurationNameValidation;
-
-  const storageChildNameValidation = validateStorageChildName(resourceType, providerRoute);
-  if (storageChildNameValidation) return storageChildNameValidation;
-
-  const synapseNameValidation = validateSynapseName(resourceType, providerRoute);
-  if (synapseNameValidation) return synapseNameValidation;
-
-  const dataMigrationNameValidation = validateDataMigrationName(resourceType, providerRoute);
-  if (dataMigrationNameValidation) return dataMigrationNameValidation;
+  const envelopeError = validateNameAndLocation(resourceType, body.location, providerRoute);
+  if (envelopeError) return envelopeError;
 
   const apiManagementPayloadValidation = validateApiManagementPayload(resourceType, body);
   if (apiManagementPayloadValidation) return apiManagementPayloadValidation;
@@ -3493,12 +3468,8 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
     return envelopedError(400, 'InvalidValuesForRequestParameters', 'Values for request parameters are invalid: kind.');
   }
 
-  if (resourceType === 'Microsoft.Storage/storageAccounts') {
-    const accountName = providerRoute?.typePath?.split('/')?.[1] ?? '';
-    if (!/^[a-z0-9]{3,24}$/.test(accountName)) {
-      return invalidStorageAccountName(accountName);
-    }
-  }
+  const accountNameError = validateStorageAccountName(resourceType, providerRoute);
+  if (accountNameError) return accountNameError;
 
   if (['Microsoft.EventHub/namespaces', 'Microsoft.ServiceBus/namespaces'].includes(resourceType)) {
     const skuError = validateNamespaceSku(resourceType, body, stored);

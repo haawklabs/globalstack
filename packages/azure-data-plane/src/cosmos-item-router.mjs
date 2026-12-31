@@ -63,6 +63,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
   const verify = createWorkloadClaimsVerifier({ trusts, audiences: ['https://cosmos.azure.com', 'https://cosmos.azure.com/'] });
   return async (req, res) => {
     const send = (status, body) => {
+      if (status >= 400) res.explainError?.(body);
       const bytes = Buffer.from(JSON.stringify(body));
       res.writeHead(status, { 'content-type': 'application/json', 'content-length': bytes.length,
         'x-ms-activity-id': randomUUID() }); res.end(bytes);

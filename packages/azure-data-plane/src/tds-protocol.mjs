@@ -242,8 +242,6 @@ export function negotiatedPacketSize(tokens, fallback = 4096) {
   return fallback;
 }
 
-export const tdsVersion74 = Buffer.from([0x04, 0x00, 0x00, 0x74]);
-
 export function clientLogin({ userName, password, database = 'master', serverName = 'localhost', appName = 'globalstack', packetSize = 4096 }) {
   const fixed = Buffer.alloc(36);
   fixed.writeUInt32LE(0x74000004, 4);

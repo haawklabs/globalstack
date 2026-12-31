@@ -26,7 +26,31 @@ Both deployment scopes used in the tests work:
 | Resource group | `/subscriptions/{sub}/resourcegroups/{group}/providers/Microsoft.Resources/deployments/{name}` |
 | Subscription | `/subscriptions/{sub}/providers/Microsoft.Resources/deployments/{name}` |
 
-For a subscription-scope deployment, put a `location` next to `properties` in the request body, as Azure requires. Its template can create resource groups and nested deployments into them.
+For a subscription-scope deployment, put a `location` next to `properties` in the request body, as Azure requires. Its template can create resource groups, nested deployments into them, locks and policies. Any other resource at that scope, for example a role assignment, gets `501` with `GlobalStackUnsupportedResourceScope` before anything is written, also in a nested deployment.
+
+## Check a template before you deploy it
+
+```bash
+npx globalstack preflight main.json --parameters main.parameters.json --resource-group rg-example
+```
+
+`preflight` asks a running instance whether a compiled template would deploy, and leaves nothing behind. The answer has three parts:
+
+| Part | What it holds |
+|---|---|
+| Fails | Errors in the template, its parameters and the resource definitions, including names and the SKU rules of a type. API versions and regions that the type does not have. Names of storage accounts, key vaults and web apps that are in use in this instance. Policies with a `deny` effect, and locks. Nested deployments into a resource group that exists nowhere, and child resources without a parent. |
+| Passes | Each of these checks, with the number of resources it passed for. |
+| Not checked | What GlobalStack could not check for this template, with the reason, and what no local check can tell: quota and capacity, the SKUs open to your subscription, names that other Azure customers hold, policies and access that exist only in Azure, and errors that appear while resources are created. |
+
+**A template without failures can still be refused by Azure.** Validation of resource definitions stops at the first one that fails, so run the command again after a fix. A value that reads a resource which does not exist yet is not checked against policies.
+
+- `--resource-group` names an existing group. Add `--location <region>` to check as if a group that does not exist was there. Without a group, the template is checked in a stand-in group in `eastus` or `--location`. The stand-in is never a group of the instance.
+- A template with the subscription schema is checked at the subscription.
+- `--json` prints the report as JSON. The exit code is `0` when nothing fails, `1` when something does, and `2` when the template could not be checked.
+- Values of secure parameters are shown as `********`, also inside longer text. Short values and ordinary words are hidden only in names, IDs and quoted values, and short ones only where they stand alone. A value derived from a secret, for example with `base64()` or `substring()`, is not hidden.
+- Compile Bicep first: `az bicep build --file main.bicep --outfile main.json`.
+
+The command does not work while the grader interface is on.
 
 ## What to expect
 
@@ -36,6 +60,38 @@ For a subscription-scope deployment, put a `location` next to `properties` in th
 - Template parameters that fall back to a default are listed in the response with the evaluated default as `value`. Secure parameters are listed without a value.
 - A resource type that GlobalStack does not emulate fails the deployment with `GlobalStackResourceTypeNotEmulated`.
 - Template functions seen working in the checked examples: `parameters`, `resourceGroup`, `subscription`, `resourceId`, `subscriptionResourceId`, `extensionResourceId`, `reference`, `format` and `concat`. `deployer()` returns the caller's `objectId` and `tenantId`, including in nested templates. Parameter defaults also support `newGuid()` and `utcNow()` inside expressions.
+
+## Nested deployments
+
+A nested deployment, which is what a Bicep module compiles to, can target the resource group of its parent, another resource group of the same subscription, or that subscription:
+
+| Bicep | Compiled fields |
+|---|---|
+| `scope: resourceGroup('rg-other')` | `resourceGroup` |
+| `scope: subscription()` | `subscriptionId` |
+| `scope: resourceGroup(subscription().subscriptionId, 'rg-other')` | `subscriptionId` and `resourceGroup` |
+
+- Another subscription, `managementGroup()` and `tenant()` get `501` with `GlobalStackUnsupportedResourceScope`, in validation and in deployment, before anything is written.
+- `templateLink`, `parametersLink`, `onErrorDeployment` and Complete mode get `501` as well. Put the nested template and its parameters in the request.
+- When a target comes from a `reference()`, it is checked only when the nested deployment is reached, after earlier resources were written.
+- With `languageVersion` 2.0 a nested template sees only its own parameters and variables, and `"scope": "outer"` is refused. In other templates `outer` is the default.
+- Two resources with the same ID in one template are refused. When one of them has a false `condition`, GlobalStack accepts the template, but Azure can still refuse it ([Azure/bicep issue 7561](https://github.com/Azure/bicep/issues/7561)).
+- `resourceGroup().location` needs a group that exists or whose name and location are known at the start. It has no value for a group made by a nested deployment that waits for a `reference()`.
+
+## Validate a template
+
+`POST {deploymentId}/validate` takes the same body as the deployment and writes nothing:
+
+```bash
+curl -s -X POST "$GS/subscriptions/$SUB/resourcegroups/rg-example/providers/Microsoft.Resources/deployments/example/validate?api-version=2021-04-01" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  --data @deployment.json
+```
+
+- The answer is `200` with the resources it checked, or an error in Azure's form. What GlobalStack cannot check gets `501` with `GlobalStackValidationNotImplemented`, for example linked templates and resource types it does not emulate.
+- A value that `reference()` or a `list*()` function reads from a resource is not known yet. A resource with such a value outside its tags is checked only in part: the template rules and those for its name and location apply, and most other rules of its provider wait for the deployment. A nested deployment with such a parameter is skipped, and `properties.diagnostics` has a `NestedDeploymentShortCircuited` warning, as on Azure.
+- A template can validate and still fail when it is deployed: a parent resource or a resource it reads may not exist, a policy may deny a write, and most resource types check the region and API version only then.
 
 ## When a step fails
 
@@ -51,11 +107,13 @@ A deployment goes on after a failed step:
 - Steps run one at a time, in an order that follows the dependencies. When several fail, the deployment names the first one that failed here. The operations list has them all.
 - The outputs of a failed deployment are not evaluated.
 - A parent resource and a resource group count as a dependency of what is inside them. A group that depends on a nested deployment into that same group, directly or through others, does not wait for it: the group is written first. `reference()` counts when it gives the name of a resource in the template, also in the parameters of a nested deployment, and not when it gives an ID.
+- Azure orders a child after its parent, or a step after an `existing` resource that it names, only when the template declares the dependency. A template without it can succeed here and fail on Azure.
 - A step that names a resource which another nested deployment writes, with an `existing` declaration or in `dependsOn` by full ID, waits for that write and does not run when it failed. Where this contradicts the dependencies inside the templates, those hold.
 - An expression that cannot be evaluated after a failure, for example because it reads a resource that was never written, fails its step, and the operation has the error. Without an earlier failure such an error fails the request.
 - In a nested deployment the same rule holds for each step. Whatever depends on the nested deployment waits for all of it and for what it depends on, also when it has no resources or all their conditions are false. Such a deployment has no operation.
 - A nested deployment whose parameters read a resource by ID is expanded when it is reached, after the resource groups that do not depend on it. A failed resource or resource group outside it holds back what is inside that resource or group in the nested deployment. A resource or resource group that fails inside it holds back later steps outside it in the same way. When the nested deployment itself does not run, its contents are not known, so a resource outside it that belongs in something it would have written still runs.
-- A nested deployment that did not succeed has no outputs, so a step that reads them by ID fails.
+- A nested deployment that did not succeed has no outputs, so a step that reads them by ID fails. When two nested deployments have the same ID, the one that ended last counts.
+- `reference()` also reads a resource group or an earlier deployment that the caller may read. In a template variable it is refused. A nested deployment of the same name in the template is read instead of an earlier deployment in another group.
 - Resource loops accept and validate `mode` and, for `serial`, an optional positive integer `batchSize`. Neither changes deployment. The emulator writes one resource at a time in dependency order. A failed copy blocks only resources that depend on the loop or that copy (`loop[1]` with a symbolic name).
 - Storage accounts store the `managementPolicies/default` child. The emulator does not run its lifecycle rules.
 - A dependency whose condition is false counts as done.

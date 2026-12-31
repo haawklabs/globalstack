@@ -124,7 +124,6 @@ test('malformed input and unsupported validation surfaces do not report success'
   for (const mutate of [
     body => { body.properties.templateLink = { uri: 'https://example.invalid/template' }; },
     body => { body.properties.parameters.location = { reference: { keyVault: { id: 'unused' }, secretName: 'unused' } }; },
-    body => { body.properties.template.resources[0].copy = { count: 2 }; },
     body => { body.properties.template.resources[1].properties.template.resources[0].type = 'Microsoft.Example/widgets'; },
     body => { body.properties.template.resources[0].location = "[pickZones('Microsoft.Compute', 'virtualMachines', 'westus2')]"; },
   ]) {
@@ -201,6 +200,7 @@ test('resource-group validation resolves resourceGroup() properties before check
 });
 
 test('registered types without a captured shape get the PUT provider checks instead of a 501', async () => {
+  const validate = body => validateDeployment({ subscriptionId, resourceGroupName: 'rg1', deploymentName, body });
   const template = resources => ({ properties: { mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources } } });
   const vault = { type: 'Microsoft.KeyVault/vaults', apiVersion: '2023-07-01', name: 'kv-validate', location: 'westus2',
     properties: { tenantId: '00000000-0000-0000-0000-000000000000', sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true } };
@@ -393,7 +393,7 @@ test('nested deployment validation matches Microsoft.Resources/deployments case-
   assert.equal(result.body.error.code, 'GlobalStackValidationNotImplemented');
 });
 
-test('mixed-case inline deployments expand their resources and retain copy restrictions', () => {
+test('mixed-case inline deployments expand their resources and copy loops', () => {
   const nested = { type: 'Microsoft.Resources/deployments', name: 'inner', apiVersion: '2022-09-01',
     properties: { mode: 'Incremental', template: { $schema: schema, contentVersion: '1.0.0.0', resources: [] } } };
   const check = resource => validateDeployment({ subscriptionId, deploymentName, resourceGroupName: 'apps',
@@ -408,9 +408,10 @@ test('mixed-case inline deployments expand their resources and retain copy restr
   const result = validate(body);
   assert.equal(result.status, original.status);
   assert.deepEqual(result.body.properties.validatedResources, original.body.properties.validatedResources);
-  for (const type of [mixed.type, 'microsoft.resources/RESOURCEGROUPS']) {
-    assert.equal(check({ ...nested, type, copy: { name: 'batch', count: 1 } }).status, 501);
-  }
+  const loop = { name: "[format('inner{0}', copyIndex())]", copy: { name: 'batch', count: 2 } };
+  assert.equal(check({ ...mixed, ...loop }).status, 200);
+  assert.equal(check({ ...mixed, copy: loop.copy }).status, 400);
+  assert.equal(check({ type: 'microsoft.resources/RESOURCEGROUPS', apiVersion: '2022-09-01', location: 'eastus', ...loop }).status, 200);
 });
 
 test('checkRuntimeValues matches roleAssignments and Web/sites types case-insensitively', () => {
