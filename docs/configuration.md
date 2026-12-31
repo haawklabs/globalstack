@@ -251,9 +251,52 @@ Without it, Service Bus and Event Hubs namespaces in `globalstack start` are man
 | `GLOBALSTACK_OPENAI_PROXY_ACCOUNTS` | `{}` | JSON object that maps an account subdomain to its own proxy settings. |
 | `GLOBALSTACK_OPENAI_CASSETTE_DIR` | not set | Directory of recorded responses. Setting it turns recording or replay on. |
 | `GLOBALSTACK_OPENAI_CASSETTE_MODE` | `replay` | `record`, `replay` or `off`. |
+| `GLOBALSTACK_OPENAI_SCRIPT` | not set | JSON file of [scripted answers](#scripted-answers). They are part of replay, so the start is refused together with a proxy endpoint or `record` mode. |
 | `GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS` | empty | Comma-separated API versions to accept in addition to the built-in list. |
 
 Locally generated chat completions report zero cached tokens, and cassette replay preserves the recorded count.
+
+#### Recorded answers
+
+- Recording the same request again adds its answer to the list of that request. Replay gives the answers in the order they were recorded and starts over after the last one. The position is counted per running emulator, and parallel requests each take the next answer.
+- The first time a request is recorded after the emulator starts, its answer replaces those of an earlier session. Files of requests that are not sent again stay as they are, so use an empty directory for a clean recording. Let only one emulator record into a directory at a time.
+- Each answer is a file of its own: `<key>.json` for the first, then `<key>.<session>.2.json` and so on, with the ID of the recording session. The first file names the session, so replay never reads repeats of another one.
+- Errors of GlobalStack itself (codes that start with `GlobalStack`), `429` and `5xx` answers are not recorded.
+- The rate limits of the deployment do not apply in replay, and the `x-ratelimit-*` headers are left out.
+
+#### Scripted answers
+
+`GLOBALSTACK_OPENAI_SCRIPT` names a file of rules that answer requests without a model, for example to test how an evaluation handles a wrong answer, malformed JSON or a `429`:
+
+```json
+{
+  "rules": [
+    {
+      "when": { "deployment": "chat", "operation": "chat/completions", "contains": ["refund", "order 17"] },
+      "answers": [
+        { "text": "The refund is on its way." },
+        { "json": { "score": 5 }, "delayMs": 200 },
+        { "toolCalls": [{ "name": "find_order", "arguments": { "id": 17 } }] },
+        { "status": 429, "retryAfter": 2 }
+      ]
+    },
+    { "when": { "operation": "embeddings" }, "answers": [{ "text": "" }] }
+  ]
+}
+```
+
+- A scripted Responses answer can only continue a scripted response. With the `previous_response_id` of a recorded one it gets `400 previous_response_not_found`, so script or record a whole conversation.
+- A request is looked up in the script first, then in the recordings if `GLOBALSTACK_OPENAI_CASSETTE_DIR` is set. Otherwise it gets `404 GlobalStackCassetteMiss`.
+- The first rule that matches answers. Its answers go in order and start over after the last one. Requests sent at the same time each take one, in no fixed order. A request that fails validation takes no answer.
+- Every part of `when` is optional, and `{}` matches every request. `operation` is `chat/completions`, `embeddings` or `responses`. `contains` is a text of at most 1,000 characters, or a list of at most 16 of them that must all occur in `messages` or `input`, each within one message or one embeddings input. The arguments and outputs of earlier tool calls count too; an output that is not a text is searched as JSON. Case counts, and there are no patterns. The `instructions` of a Responses request are not searched.
+- An answer is at most 131,072 characters long as JSON, and the file is nested at most 128 levels deep and holds at most 250,000 objects, lists and texts together, and as many numbers and literals.
+- An answer has exactly one of `text`, `json`, `toolCalls` or `status` (`429`, `500` or `503`, with an optional `retryAfter` in seconds). Each can have a `delayMs` of up to 60000. `arguments` is an object, or a string that is sent as written.
+- Answers are sent as written: `max_tokens`, `stop`, `tools` and the response format do not change them. `n` must be 1.
+- An embeddings request gets a unit vector, with the requested or default number of dimensions, made from a hash of its text, whatever the `text`, `json` or `toolCalls` of the answer. Equal texts get equal vectors. The distance between two vectors says nothing about their texts.
+- Ids, token usage and streaming are built as for a local model. No content filter runs: its fields always say `safe` and not filtered. Every scripted answer has the header `x-globalstack-backend: script`. A request that is refused before it takes an answer does not. The `model` field names the model of the deployment, but no model was called.
+- A number in `json` or `arguments` that JavaScript cannot hold as written, such as `1e400` or `9007199254740993`, stops the start. Write such an answer as `text`, or `arguments` as a string.
+- As usual in JSON, the last of two properties with the same name counts.
+- The file is read once, at start. A mistake in it stops the start with a message that names the rule, such as `rules[1].answers[0]`, counted from 0.
 
 The exact shape of the two JSON proxy variables is not yet verified here; see `packages/azure-data-plane/src/openai-backends.mjs`.
 

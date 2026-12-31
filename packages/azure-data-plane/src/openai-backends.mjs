@@ -1,9 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { validateHeaderValue } from 'node:http';
+import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { JsonShapeError, checkJsonShape } from '../../core/src/json-limits.mjs';
+import { ResponsesEngine, openAiId } from './openai-responses.mjs';
 
 // Alternative Azure OpenAI backends: forwarding to a real deployment (proxy mode) and record/replay cassettes.
-// Neither path logs request bodies or credentials, and cassettes keep only a request hash and the response.
+// Neither path logs request bodies or credentials, and cassettes keep only a request hash and the responses.
+// Scripted answers are part of replay: rules from a file answer before the cassettes are looked up.
 
 const cognitiveScope = 'https://cognitiveservices.azure.com';
 const proxyResponseHeaders = ['content-type', 'apim-request-id', 'x-request-id', 'x-ms-region'];
@@ -44,6 +50,11 @@ export class CapturedResponse {
   write(chunk) { this.append(chunk); return true; }
   end(chunk) { this.append(chunk); this.ended = true; }
   get body() { return Buffer.concat(this.chunks).toString('utf8'); }
+  /** True for an error of GlobalStack itself, which says nothing about the recorded service. */
+  get ownRefusal() {
+    const code = this.statusCode >= 400 ? parseJson(this.body, null)?.error?.code : null;
+    return typeof code === 'string' && code.startsWith('GlobalStack');
+  }
   flush(res, extraHeaders = {}) {
     const body = this.body, headers = { ...this.headers, ...extraHeaders };
     if (headers['content-length'] !== undefined) headers['content-length'] = Buffer.byteLength(body);
@@ -129,25 +140,89 @@ export function cassetteKey({ method, operation, deployment, responseId, inputIt
   return createHash('sha256').update(JSON.stringify(material)).digest('hex');
 }
 
+// Only headers that a recording stores, so that they always fit the ones a replay adds.
+const isHeader = ([name, value]) => { try { validateHeaderValue(name, value); return cassetteHeaders.includes(name) && typeof value === 'string'; } catch { return false; } };
+// Recordings made before repeats were kept have no session.
+const isRecording = entry => isObject(entry) && isObject(entry.response) && Number.isInteger(entry.response.status) && entry.response.status >= 200 && entry.response.status <= 599
+  && typeof entry.response.body === 'string' && (entry.response.headers === undefined || isObject(entry.response.headers) && Object.entries(entry.response.headers).every(isHeader))
+  && (entry.session === undefined || typeof entry.session === 'string' && /^[0-9a-f]{16}$/.test(entry.session));
+
+/** One file per recorded answer: `<key>.json`, then `<key>.<session>.2.json` and so on for repeats of the same request. */
 export class OpenAiCassette {
-  constructor({ dir, mode }) { this.dir = dir; this.mode = mode; }
-
-  path(key) { return join(this.dir, `${key}.json`); }
-
-  async load(key) {
-    try { return JSON.parse(await readFile(this.path(key), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  constructor({ dir, mode }) {
+    this.dir = dir; this.mode = mode; this.session = randomBytes(8).toString('hex'); this.recorded = new Map(); this.replayed = new Map();
   }
 
-  /** Stores a captured response, scrubbing any secret that appears in it. */
-  async save(key, { operation, deployment }, captured, secrets = []) {
+  /** The first answer of a key has a fixed name. Repeats carry the ID of their recording session, so leftovers of another one are never read. */
+  path(key, turn = 1, session = this.session) { return join(this.dir, turn === 1 ? `${key}.json` : `${key}.${session}.${turn}.json`); }
+
+  /** The next recorded answer of a key, starting over after the last one, or null when there is none. */
+  next(key) {
+    if (!this.dir) return null;
+    const read = async ({ turn, session }) => {
+      const following = turn && session ? await this.load(key, turn + 1, session) : null;
+      return following ? { turn: turn + 1, entry: following } : { turn: 1, entry: await this.load(key, 1) };
+    };
+    // One at a time for each key, so that parallel requests each take the next answer.
+    const previous = this.replayed.get(key) ?? Promise.resolve({ turn: 0 }), result = previous.then(read);
+    const state = result.then(({ turn, entry }) => ({ turn: entry ? turn : 0, session: entry?.session }), () => previous);
+    this.replayed.set(key, state);
+    // Nothing is kept for a request without a recording.
+    state.then(({ turn }) => { if (!turn && this.replayed.get(key) === state) this.replayed.delete(key); });
+    return result.then(({ entry }) => entry);
+  }
+
+  async load(key, turn, session) {
+    let bytes, entry;
+    try { bytes = await readFile(this.path(key, turn, session)); } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw new Error(`Recorded answer ${turn} of cassette key ${key} cannot be read (${error.code})`);
+    }
+    // The parser's own message would quote the file.
+    try { entry = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { /* refused below */ }
+    if (!isRecording(entry) || entry.key !== key || turn > 1 && entry.session !== session) throw new Error(`Recorded answer ${turn} of cassette key ${key} is not a valid recording`);
+    return entry;
+  }
+
+  /** Removes the repeats of the session that recorded `first`. What cannot be removed stays and is never read. */
+  async removeRepeats(key, first) {
+    if (!first.session) return;
+    try { for (let turn = 2; ; turn += 1) await unlink(this.path(key, turn, first.session)); } catch { /* no further file */ }
+  }
+
+  /**
+   * Stores a captured response as the next answer of its key, scrubbing any secret that appears in it. The first answer of a
+   * key since the emulator started replaces the answers of an earlier session.
+   */
+  save(key, request, captured, secrets) {
+    const write = async turn => {
+      const earlier = turn === 0 ? await this.load(key, 1).catch(() => null) : null;
+      await this.write(this.path(key, turn + 1), key, request, captured, secrets);
+      if (earlier) await this.removeRepeats(key, earlier);
+      return turn + 1;
+    };
+    const last = this.recorded.get(key) ?? Promise.resolve(0), result = last.then(write);
+    const state = result.catch(() => last);
+    this.recorded.set(key, state);
+    // Nothing is kept for a key without an answer.
+    state.then(turn => { if (!turn && this.recorded.get(key) === state) this.recorded.delete(key); });
+    return result;
+  }
+
+  async write(path, key, { operation, deployment }, captured, secrets = []) {
     const scrub = text => secrets.filter(secret => secret.length >= 8).reduce((out, secret) => out.split(secret).join('[redacted]'), text);
     const headers = Object.fromEntries(cassetteHeaders.filter(name => captured.headers[name] !== undefined).map(name => [name, String(captured.headers[name])]));
-    const entry = { version: 1, key, operation, deployment: deployment ?? null, recordedAt: new Date().toISOString(),
+    const entry = { version: 1, session: this.session, key, operation, deployment: deployment ?? null, recordedAt: new Date().toISOString(),
       response: { status: captured.statusCode, headers, body: scrub(captured.body) } };
     await mkdir(this.dir, { recursive: true });
-    const temporary = `${this.path(key)}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(temporary, `${JSON.stringify(entry, null, 2)}\n`, { mode: 0o600 });
-    await rename(temporary, this.path(key));
+    const temporary = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await writeFile(temporary, `${JSON.stringify(entry, null, 2)}\n`, { mode: 0o600 });
+      await rename(temporary, path);
+    } catch (error) {
+      await rm(temporary, { force: true });
+      throw error;
+    }
   }
 
   /** Writes a stored response, or the replay-miss error when the request was never recorded. */
@@ -162,5 +237,160 @@ export class OpenAiCassette {
     const stream = String(entry.response.headers?.['content-type'] ?? '').startsWith('text/event-stream');
     res.writeHead(entry.response.status, { ...entry.response.headers, ...(stream ? {} : { 'content-length': Buffer.byteLength(body) }), ...headers, 'x-globalstack-cassette': 'replay' });
     res.end(body);
+  }
+}
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const scriptOperations = ['chat/completions', 'embeddings', 'responses'];
+const maxAnswerLength = 128 * 1024;
+const answerKinds = ['text', 'json', 'toolCalls', 'status'];
+
+function checkKeys(value, allowed, where) {
+  if (!isObject(value) || value instanceof LossyNumber) throw new Error(`${where} must be an object.`);
+  // Names and values of the script stay out of messages, because they may hold secrets.
+  if (Object.keys(value).some(key => !allowed.includes(key))) throw new Error(`${where} has an unknown property. Known: ${allowed.join(', ')}.`);
+}
+
+// A number in the script that JavaScript cannot hold as written, such as 1e400 or 9007199254740993.
+class LossyNumber {}
+
+// The digits and the power of ten of a number, so that 1.50 and 15e-1 compare equal.
+function decimal(text) {
+  const [, sign, whole, fraction = '', exponent = '0'] = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text);
+  const digits = `${whole}${fraction}`.replace(/^0+/, '');
+  let end = digits.length;
+  while (digits[end - 1] === '0') end -= 1;
+  return end ? `${sign}${digits.slice(0, end)}e${Number(exponent) - fraction.length + digits.length - end}` : '0';
+}
+const markLossy = (key, value, { source }) => typeof value === 'number' && !(Number.isFinite(value) && decimal(source) === decimal(String(value))) ? new LossyNumber() : value;
+
+const holdsLossy = value => value instanceof LossyNumber || value !== null && typeof value === 'object' && Object.values(value).some(holdsLossy);
+
+function checkAnswer(answer, where) {
+  checkKeys(answer, [...answerKinds, 'retryAfter', 'delayMs'], where);
+  if (answerKinds.filter(kind => kind in answer).length !== 1) throw new Error(`${where} needs exactly one of ${answerKinds.join(', ')}.`);
+  if ('text' in answer && typeof answer.text !== 'string') throw new Error(`${where}.text must be a string.`);
+  if ('status' in answer && ![429, 500, 503].includes(answer.status)) throw new Error(`${where}.status must be 429, 500 or 503.`);
+  // A streamed answer takes about 300 times its size.
+  if (JSON.stringify(answer).length > maxAnswerLength) throw new Error(`${where} is longer than ${maxAnswerLength} characters.`);
+  const lossy = Object.keys(answer).find(key => holdsLossy(answer[key]));
+  if (lossy) throw new Error(`${where}.${lossy} has a number that would lose digits. Write the JSON as text, or arguments as a string.`);
+  if ('retryAfter' in answer && (!('status' in answer) || !Number.isSafeInteger(answer.retryAfter) || answer.retryAfter < 0)) {
+    throw new Error(`${where}.retryAfter must be a whole number of seconds next to a status.`);
+  }
+  if ('delayMs' in answer && (!Number.isInteger(answer.delayMs) || answer.delayMs < 0 || answer.delayMs > 60000)) {
+    throw new Error(`${where}.delayMs must be a whole number from 0 to 60000.`);
+  }
+  if (!('toolCalls' in answer)) return;
+  if (!Array.isArray(answer.toolCalls) || !answer.toolCalls.length) throw new Error(`${where}.toolCalls must be a non-empty list.`);
+  for (const [index, call] of answer.toolCalls.entries()) {
+    const at = `${where}.toolCalls[${index}]`;
+    checkKeys(call, ['name', 'arguments'], at);
+    if (typeof call.name !== 'string' || !call.name) throw new Error(`${at}.name must be a non-empty string.`);
+    if (typeof call.arguments !== 'string' && !isObject(call.arguments)) throw new Error(`${at}.arguments must be an object, or a string that is sent as written.`);
+  }
+}
+
+/** Reads and checks the rules of GLOBALSTACK_OPENAI_SCRIPT, or returns null when it is not set. */
+export function scriptFromEnv(env = process.env) {
+  const file = env.GLOBALSTACK_OPENAI_SCRIPT;
+  if (!file) return null;
+  if (String(env.GLOBALSTACK_OPENAI_CASSETTE_MODE).toLowerCase() === 'record') throw new Error('GLOBALSTACK_OPENAI_SCRIPT is part of replay. It cannot be used with GLOBALSTACK_OPENAI_CASSETTE_MODE=record.');
+  try {
+    const bytes = readFileSync(file);
+    let script;
+    // The parser's own message quotes the file, which may hold secrets.
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      checkJsonShape(text);
+      script = JSON.parse(text, markLossy);
+    } catch (error) { throw error instanceof JsonShapeError ? error : new Error('The file is not valid JSON in UTF-8.'); }
+    checkKeys(script, ['rules'], 'The script');
+    if (!Array.isArray(script.rules) || !script.rules.length) throw new Error('rules must be a non-empty list.');
+    for (const [index, rule] of script.rules.entries()) {
+      const where = `rules[${index}]`;
+      checkKeys(rule, ['when', 'answers'], where);
+      checkKeys(rule.when, ['deployment', 'operation', 'contains'], `${where}.when`);
+      const { deployment, operation, contains } = rule.when;
+      if (deployment !== undefined && (typeof deployment !== 'string' || !deployment)) throw new Error(`${where}.when.deployment must be a non-empty string.`);
+      if (operation !== undefined && !scriptOperations.includes(operation)) throw new Error(`${where}.when.operation must be one of ${scriptOperations.join(', ')}.`);
+      const texts = [contains].flat();
+      if (contains !== undefined && (!texts.length || texts.length > 16 || texts.some(text => typeof text !== 'string' || !text || text.length > 1000))) {
+        throw new Error(`${where}.when.contains must be a text of 1 to 1,000 characters or a list of 1 to 16 of them.`);
+      }
+      if (!Array.isArray(rule.answers) || !rule.answers.length) throw new Error(`${where}.answers must be a non-empty list.`);
+      rule.answers.forEach((answer, position) => checkAnswer(answer, `${where}.answers[${position}]`));
+    }
+    return script;
+  } catch (error) {
+    throw new Error(`GLOBALSTACK_OPENAI_SCRIPT (${file}): ${error.message}`);
+  }
+}
+
+// The parts of one message belong together, as the model reads them. Messages and inputs stay apart. A model reads a tool
+// output that is not a text as JSON.
+const textOf = value => typeof value === 'string' ? value : Array.isArray(value) ? value.map(textOf).join('')
+  : isObject(value) ? textOf([value.content, typeof value.output === 'string' ? value.output : JSON.stringify(value.output), value.text, value.refusal, value.arguments, value.tool_calls, value.function, value.function_call, value.custom, value.input]) : '';
+const textsOf = value => [value].flat().map(textOf);
+
+// Hash bytes as numbers from -1 to 1. The caller scales the vector to length 1.
+function hashVector(text, dimensions) {
+  const vector = [], hash = createHash('sha256').update(text).digest();
+  for (let block = 0; vector.length < dimensions; block += 1) {
+    const digest = createHash('sha256').update(hash).update(String(block)).digest();
+    for (let at = 0; at < digest.length && vector.length < dimensions; at += 4) vector.push(digest.readUInt32BE(at) / 0x7fffffff - 1);
+  }
+  return vector;
+}
+
+/** A status the script asks for in place of an answer. */
+export class ScriptedStatus extends Error {
+  constructor({ status, retryAfter }) {
+    super(`GLOBALSTACK_OPENAI_SCRIPT answers this request with status ${status}.`);
+    this.status = status; this.headers = retryAfter === undefined ? {} : { 'retry-after': String(retryAfter) };
+  }
+}
+
+/** Answers from the rules of a script. Each rule gives its answers in order and then starts over. */
+export class OpenAiScript {
+  constructor({ rules }) { this.rules = rules; this.turns = new Map(); }
+
+  match({ operation, deployment, body }) {
+    let texts;
+    const found = part => (texts ??= textsOf(operation === 'chat/completions' ? body.messages : body.input)).some(text => text.includes(part));
+    return this.rules.find(({ when }) => (when.operation ?? operation) === operation
+      && (when.deployment ?? deployment).toLowerCase() === deployment.toLowerCase() && [when.contains ?? []].flat().every(found));
+  }
+
+  /** Takes the next answer for a request and marks it as answered by the script. */
+  async next(request) {
+    const { rule } = request;
+    request.taken = true;
+    const turn = this.turns.get(rule) ?? 0;
+    this.turns.set(rule, turn + 1);
+    const answer = rule.answers[turn % rule.answers.length];
+    if (answer.delayMs) await sleep(answer.delayMs, undefined, { ref: false });
+    if (answer.status) throw new ScriptedStatus(answer);
+    return { text: 'json' in answer ? JSON.stringify(answer.json) : answer.text ?? null,
+      calls: (answer.toolCalls ?? []).map(call => ({ name: call.name, arguments: typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments) })) };
+  }
+
+  /** Stands in for the local model server, in the shape the router reads from it. */
+  async local(request, path, body, dimensions) {
+    const { text, calls } = await this.next(request);
+    if (path === '/v1/embeddings') return { data: body.input.map(input => ({ embedding: hashVector(input, dimensions) })) };
+    return { choices: [{ index: 0, finish_reason: calls.length ? 'tool_calls' : 'stop', message: { role: 'assistant', content: text,
+      ...(calls.length ? { tool_calls: calls.map(call => ({ id: openAiId('call'), type: 'function', function: call })) } : {}) } }] };
+  }
+
+  /** A Responses engine whose output is the next answer, exactly as written in the script. */
+  responses(request) {
+    const engine = new ResponsesEngine({});
+    engine.generate = async () => {
+      const { text, calls } = await this.next(request);
+      return { output: calls.length ? calls.map(call => ({ id: openAiId('fc'), type: 'function_call', status: 'completed', arguments: call.arguments, call_id: openAiId('call'), name: call.name }))
+        : [{ id: openAiId('msg'), type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', annotations: [], logprobs: [], text }] }] };
+    };
+    return engine;
   }
 }
