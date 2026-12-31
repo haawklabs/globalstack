@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
 
@@ -33,4 +33,37 @@ test('public startup works without activation and retains request authentication
     await exit;
     clearTimeout(timeout);
   }
+});
+
+test('lightweight CLI commands skip state and default server startup skips backend clients', () => {
+  execFileSync(process.execPath, ['--input-type=module', '--eval', String.raw`
+    import assert from 'node:assert/strict';
+    import { registerHooks } from 'node:module';
+    import { Server } from 'node:net';
+
+    const loaded = [];
+    registerHooks({ load(url, context, next) {
+      loaded.push(url);
+      return next(url, context);
+    } });
+    const { main } = await import('./apps/emulator/cli.mjs');
+    for (const flag of ['--version', '--help']) assert.equal(await main([flag]), 0);
+    assert.deepEqual(loaded.filter(url => /\/(state-format|resource-store)\.mjs$/.test(url)), []);
+
+    // Exercise server initialization without reserving ports.
+    Server.prototype.listen = function (port, host, ready) {
+      this.address = () => ({ port });
+      Object.defineProperty(this, 'listening', { value: true });
+      queueMicrotask(ready);
+      return this;
+    };
+    const { endpoints } = await import('./apps/emulator/server.mjs');
+    assert.ok(endpoints.arm);
+    assert.deepEqual(loaded.filter(url => /\/node_modules\/(dockerode|mysql2|pg)\//.test(url)), []);
+  `], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+    cwd: new URL('../../../', import.meta.url),
+    env: { PATH: process.env.PATH, GLOBALSTACK_IOTHUB_MQTT_PORT: 'off' },
+    timeout: 15000,
+  });
 });

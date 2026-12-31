@@ -163,14 +163,6 @@ function frontDoorProfileName(typePath) {
   return cdnTypeParts(typePath)[1] ?? null;
 }
 
-function frontDoorEndpointName(typePath) {
-  return cdnTypeParts(typePath)[3] ?? null;
-}
-
-function frontDoorOriginGroupName(typePath) {
-  return cdnTypeParts(typePath)[3] ?? null;
-}
-
 function resourceIdMatches(a, b) {
   return String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
 }
