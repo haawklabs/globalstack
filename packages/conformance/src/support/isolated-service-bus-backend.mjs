@@ -1,5 +1,5 @@
-import { checkBridgePolicy } from './bridge-policy.mjs';
-import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
+import { checkBridgePolicy } from '../../../azure-data-plane/src/bridge-policy.mjs';
+import { internalBridgeArgs, workloadOwnerArgs } from '../../../azure-data-plane/src/workload-owner.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -7,9 +7,9 @@ import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ServiceBusClient } from '@azure/service-bus';
-import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
-import { microsoftEulas, requireMicrosoftEula } from './microsoft-eula.mjs';
-import { messagingEmulatorImages } from './messaging-emulators.mjs';
+import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from '../../../azure-data-plane/src/docker-workloads.mjs';
+import { microsoftEulas, requireMicrosoftEula } from '../../../azure-data-plane/src/microsoft-eula.mjs';
+import { messagingEmulatorImages } from '../../../azure-data-plane/src/messaging-emulators.mjs';
 
 const exec = promisify(execFile);
 export const serviceBusBackendImages = Object.freeze({ broker: messagingEmulatorImages.serviceBus, sql: messagingEmulatorImages.sql });

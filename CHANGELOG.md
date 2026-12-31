@@ -4,6 +4,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Changed
+
+- The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
+
 ### Fixed
 
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.

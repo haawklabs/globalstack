@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import {
   clientEnvironment, clientRunArgs, defaults, emulatorRunArgs, parseArgs, parseMemoryUsage, parseNetCounters, parseProcessStatus,
   renderMarkdown, reportPassed, thresholdFailures, tmpfsMounts, verifyActivity,
 } from '../evaluation/sandbox-profile.mjs';
-import { sharedKey } from '../evaluation/sandbox-workload.mjs';
+import { clientPackage, sharedKey } from '../evaluation/sandbox-workload.mjs';
 import { containerClientSetup } from '../../apps/emulator/cli.mjs';
 import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
 
@@ -68,6 +69,26 @@ test('the emulator runs with every flag of the profile and never with a socket, 
   assert.doesNotMatch(client, /GRADER_TOKEN|docker\.sock|--volume|ALL_PROXY/);
   assert.match(client, /--env HTTPS_PROXY=http:\/\/gs-sandbox-x-emulator:4770 /);
   assert.match(client, /_globalstack\/tls\/certificate.*&& exec node --input-type=module -$/);
+});
+
+test('--client-modules reaches the client container only, read-only and outside the packages of the image', () => {
+  const options = parseArgs(['example/image:1', '--client-modules', 'node_modules']);
+  const names = { network: 'gs-sandbox-x-net', emulator: 'gs-sandbox-x-emulator' };
+  const client = clientRunArgs({ options, name: 'gs-sandbox-x-client', ...names, runId: 'x' });
+  const mount = client[client.indexOf('--mount') + 1];
+  assert.equal(mount, `type=bind,src=${resolve('node_modules')},dst=/client/node_modules,readonly`);
+  assert.equal(client[client.indexOf('--workdir') + 1], '/client');
+  assert.ok(client.includes('SANDBOX_CLIENT_MODULES=1'));
+  assert.ok(client.indexOf('--workdir') < client.indexOf('example/image:1'));
+  assert.doesNotMatch(emulatorRunArgs({ options, name: names.emulator, network: names.network }).join(' '), /--mount|node_modules|CLIENT_MODULES/);
+  const plain = clientRunArgs({ options: parseArgs(['example/image:1']), name: 'gs-sandbox-x-client', ...names, runId: 'x' });
+  assert.doesNotMatch(plain.join(' '), /--mount|--workdir|CLIENT_MODULES/);
+});
+
+test('a missing client package is an error when the client must bring it', async () => {
+  assert.equal(typeof (await clientPackage('@azure/core-rest-pipeline', true)).createPipelineFromOptions, 'function');
+  await assert.rejects(clientPackage('@globalstack/not-installed', true), { code: 'ERR_MODULE_NOT_FOUND' });
+  assert.equal(await clientPackage('@globalstack/not-installed', false), null);
 });
 
 test('the client gets the variables that env --for-container prints, and the workload sets no proxy, certificate or verification option itself', () => {
@@ -218,6 +239,7 @@ test('the workflow follows the repository conventions and runs the script on the
     const commands = job.steps.map(step => step.run ?? '').join('\n');
     assert.match(commands, /docker build .*-f templates\/emulator\/Dockerfile/);
     assert.match(commands, /node scripts\/evaluation\/sandbox-profile\.mjs/);
+    assert.match(commands, /npm ci --ignore-scripts\n[\s\S]*sandbox-profile\.mjs \S+ --client-modules node_modules /);
     assert.match(commands, /report\.md >> "\$GITHUB_STEP_SUMMARY"/);
   }
 });
