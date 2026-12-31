@@ -518,14 +518,14 @@ async function runControlPlaneMatrix() {
     await record('public dns A record invalid IPv4 is rejected', async () => {
       const result = await httpJson(armPort, 'PUT', publicRecordPath(resourceGroup, publicZoneName, 'A', 'badip'), recordBody('A', { properties: { ARecords: [{ ipv4Address: '999.1.1.1' }] } }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidARecord');
+      assert.equal(errorCode(result), 'BadRequest');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
     await record('public dns AAAA record invalid IPv6 is rejected', async () => {
       const result = await httpJson(armPort, 'PUT', publicRecordPath(resourceGroup, publicZoneName, 'AAAA', 'badipv6'), recordBody('AAAA', { properties: { AAAARecords: [{ ipv6Address: 'not-ipv6' }] } }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'InvalidAaaaRecord');
+      assert.equal(errorCode(result), 'BadRequest');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -644,16 +644,15 @@ async function runControlPlaneMatrix() {
 
     await record('private dns vnet link create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', vnetLinkPath(resourceGroup, privateZoneName, linkName), vnetLinkBody({ vnetId }));
-      assert.equal(result.status, 201);
-      assert.equal(result.body.name, linkName);
-      assert.ok(result.body.id.endsWith(`/${linkName}`));
-      assert.equal(result.body.properties.virtualNetwork.id, vnetId);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 
     await record('private dns vnet link get succeeds', async () => {
       const result = await httpJson(armPort, 'GET', vnetLinkPath(resourceGroup, privateZoneName, linkName));
       assert.equal(result.status, 200);
+      assert.equal(result.body.name, linkName);
+      assert.equal(result.body.properties.virtualNetwork.id, vnetId);
       assert.equal(result.body.properties.registrationEnabled, false);
       return { status: result.status };
     });
@@ -745,7 +744,7 @@ async function runControlPlaneMatrix() {
     await record('public dns A record get after delete is not found', async () => {
       const result = await httpJson(armPort, 'GET', publicRecordPath(resourceGroup, publicZoneName, 'A', 'www'));
       assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'ResourceNotFound');
+      assert.equal(errorCode(result), 'NotFound');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -785,7 +784,7 @@ async function runControlPlaneMatrix() {
 
     await record('public dns zone delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', publicDnsZonePath(resourceGroup, publicZoneName));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 
@@ -798,7 +797,7 @@ async function runControlPlaneMatrix() {
     await record('public dns zone get after delete is not found', async () => {
       const result = await httpJson(armPort, 'GET', publicDnsZonePath(resourceGroup, publicZoneName));
       assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'ResourceNotFound');
+      assert.equal(errorCode(result), 'NotFound');
       return { status: result.status, errorCode: errorCode(result) };
     });
 

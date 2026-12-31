@@ -4,13 +4,21 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+
+- `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
+- Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
+- `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
+
 ### Changed
 
+- A key vault that is created with API version `2026-02-01` or later and without `enableRbacAuthorization` uses Azure roles, as on Azure. Existing vaults keep their permission model.
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
 
 ### Fixed
 
+- A shared access signature for Blob storage with `spr=https` that arrives over HTTP answers `403 AuthorizationProtocolMismatch`, as Microsoft documents, instead of `400 AccountRequiresHttps`. From an address outside its `sip` range it answers `403 AuthorizationSourceIPMismatch` instead of `403 AuthorizationFailure`.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.
@@ -22,6 +30,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - A Cognitive Services account whose `customSubDomainName` belongs to another account is refused with `409`.
 - Replay refuses recordings of an unknown format version.
 - Settings written to `config/appsettings` or `config/web` of a Function App change the settings of the app and reach its running container, as for web apps. For web apps, slots and Function Apps a `PUT` of `config/web` now keeps the fields it leaves out, as a `PATCH` does, and `null` clears a field. A write to `config/appsettings` is refused with `404` when the app does not exist and with `400` when a value is not a string, also by the validation of a template. Policies now also decide on direct writes of `config/appsettings`, `config/connectionstrings` and `config/slotConfigNames`, which they ignored. Loading an older state drops the separate copies, which the app never used.
+- `GET /providers/Microsoft.Resources/operations` lists the operations. It answered `501`, and the list was behind a path that always answered `403`.
 
 ## [0.1.10] - 2026-12-31
 

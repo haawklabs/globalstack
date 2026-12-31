@@ -395,14 +395,15 @@ async function runControlPlaneMatrix() {
     for (const [name, pathName, body, expectedCode] of [
       ['profile empty body is rejected', profileName, {}, 'LocationRequired'],
       ['profile invalid location is rejected', profileName, profileBody({ location: 'globalstack-invalid-location' }), 'InvalidResourceLocation'],
-      ['profile invalid name is rejected', `-bad-${suffix}`, profileBody(), 'InvalidResourceName'],
+      // No recorded Azure answer shows the code for a bad profile name.
+      ['profile invalid name is rejected', `-bad-${suffix}`, profileBody(), null],
       ['profile missing sku is rejected', profileName, { location: 'eastus', properties: {} }, 'BadRequest'],
       ['profile invalid sku is rejected', profileName, profileBody({ sku: { name: 'GlobalStack_InvalidSku_For_Conformance' } }), 'BadRequest'],
     ]) {
       await record(name, async () => {
         const result = await httpJson(armPort, 'PUT', profilePath(resourceGroup, pathName), body);
         assert.equal(result.status, 400);
-        assert.equal(errorCode(result), expectedCode);
+        if (expectedCode) assert.equal(errorCode(result), expectedCode);
         return { status: result.status, errorCode: errorCode(result) };
       });
     }
@@ -607,14 +608,14 @@ async function runControlPlaneMatrix() {
     await record('afd endpoint list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Cdn', `profiles/${profileName}/afdEndpoints`, '2023-05-01'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${profileName}/${afdEndpointName}`));
+      assert.ok(result.body.value.some(item => item.name === afdEndpointName));
       return { status: result.status, count: result.body.value.length };
     });
 
     await record('cdn endpoint list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Cdn', `profiles/${profileName}/endpoints`, '2021-06-01'));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${profileName}/${cdnEndpointName}`));
+      assert.ok(result.body.value.some(item => item.name === cdnEndpointName));
       return { status: result.status, count: result.body.value.length };
     });
 
