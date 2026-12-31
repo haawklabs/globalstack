@@ -12,7 +12,7 @@ from language_checks import affected, classify, inventory
 class LanguageChecks(unittest.TestCase):
     def test_all_client_manifests_select_a_build(self):
         for filename, group in (("pom.xml", "java"), ("Client.csproj", "dotnet"),
-                                ("go.mod", "go"), ("go.sum", "go"), ("Dockerfile.bad", "docker")):
+                                ("go.mod", "go"), ("go.sum", "go"), ("Dockerfile.bad", "docker"), ("rows.jsonl", "data")):
             self.assertEqual(classify(Path(filename)), group)
 
     def test_unknown_source_and_missing_check_are_errors(self):
@@ -45,10 +45,10 @@ class LanguageChecks(unittest.TestCase):
         workflow = Path(".github/workflows/ci.yml").read_text()
         gate = workflow.split("\n  gate:\n")[1]
         self.assertIn("if: always()", gate)
-        self.assertIn("needs: [conformance, census, local, scenarios, inspect, azure-cli, azure-powershell, azd, inventory, quality]", gate)
+        self.assertIn("needs: [conformance, census, local, scenarios, inspect, inference, azure-cli, azure-powershell, azd, inventory, quality]", gate)
         command = gate.split("        run: |\n")[-1]
         names = ["INVENTORY", "QUALITY", "CONFORMANCE", "CENSUS", "RESULT", "SCENARIOS", "INSPECT_RESULT",
-                 "AZURE_CLI_RESULT", "AZURE_POWERSHELL_RESULT", "AZD_RESULT"]
+                 "INFERENCE_RESULT", "AZURE_CLI_RESULT", "AZURE_POWERSHELL_RESULT", "AZD_RESULT"]
         smokes = names[-3:]
         # The queue, the daily run and a manual run require every job.
         for event in ("merge_group", "schedule", "workflow_dispatch"):
@@ -74,7 +74,7 @@ class LanguageChecks(unittest.TestCase):
         workflow = Path(".github/workflows/ci.yml").read_text()
         self.assertEqual(workflow.count("node: ${{ fromJSON(github.event_name == 'pull_request' && '[22]' || '[22, 24]') }}"), 3)
         self.assertEqual(workflow.count("    if: github.event_name != 'pull_request'\n"), 3)
-        for job in ("conformance", "census", "local", "scenarios", "inspect", "inventory"):
+        for job in ("conformance", "census", "local", "scenarios", "inspect", "inference", "inventory"):
             body = workflow.split(f"\n  {job}:\n")[1].split("\n    steps:\n")[0]
             self.assertNotIn("    if:", body)
 
