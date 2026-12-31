@@ -39,8 +39,9 @@ function addressInRange(address, value) {
   return Boolean(range) && range[0] <= source && source <= range[1];
 }
 
-/** Authorizes a Blob request by the shared access signature in its query. level is s, c or o: service, container or object. */
+/** Authorizes a Blob request by the shared access signature in its query, or gives null without one. level is s, c or o: service, container or object. */
 export function authorizeSas({ req, url, account, level, containerName, blobName, now }) {
+  if (!url.searchParams.get('sig')) return null;
   const params = url.searchParams, value = name => params.get(name) ?? '', names = [...params.keys()];
   const service = !accountParameters.some(name => params.has(name));
   // A parameter left unread could be a restriction, so anything unknown is refused.

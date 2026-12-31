@@ -316,6 +316,12 @@ function parseAuthorization(req) {
   };
 }
 
+// Null without an Authorization header, so that the next check can decide.
+function validateBlobKey(req, url, account) {
+  if (String(req.headers.authorization ?? '').trim() === '') return null;
+  return validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), ['SharedKey', 'SharedKeyLite']);
+}
+
 function validateSharedKey(req, url, account, bodyLength = 0, preferredScheme = 'SharedKey') {
   const auth = parseAuthorization(req);
   if (!auth) return { ok: false, status: 401, code: 'NoAuthenticationInformation', message: 'Server failed to authenticate the request. Please refer to the information in the Authorization header.' };
@@ -657,12 +663,11 @@ export class StorageDataPlaneRouter {
       const bearer = /^Bearer(?:\s|$)/i.test(String(req.headers.authorization ?? ''));
       if (!bearer && account.allowSharedKeyAccess === false && (parseAuthorization(req) || url.searchParams.has('sig'))) return sendXmlError(res, 403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', requestId);
       const level = containerRequest ? 'c' : segments.length > 1 ? 'o' : segments.length === 0 ? 's' : null;
-      const auth = bearer ? await this.authorizeToken({ req, url, account, containerName, containerRequest })
-        : String(req.headers.authorization ?? '').trim() !== ''
-        ? validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), ['SharedKey', 'SharedKeyLite'])
-        : url.searchParams.get('sig')
-          ? authorizeSas({ req, url, account, level, containerName, blobName: blobParts.join('/'), now: this.now() })
-          : authorizeAnonymous({ req, url, account, level, container: account.containers.get(lower(containerName)) });
+      // The first credential that the request carries decides, and a wrong one is refused. Without any, only public access is left.
+      const byToken = bearer ? await this.authorizeToken({ req, url, account, containerName, containerRequest }) : null;
+      const auth = byToken ?? validateBlobKey(req, url, account)
+        ?? authorizeSas({ req, url, account, level, containerName, blobName: blobParts.join('/'), now: this.now() })
+        ?? authorizeAnonymous({ req, url, account, level, container: account.containers.get(lower(containerName)) });
       if (auth.challenge) res.setHeader('www-authenticate', `Bearer authorization_uri=https://login.microsoftonline.com/${process.env.GLOBALSTACK_AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000'}/oauth2/authorize resource_id=https://storage.azure.com`);
       if (!auth.ok) return sendXmlError(res, auth.status ?? 401, auth.code ?? 'NoAuthenticationInformation', auth.message ?? 'Server failed to authenticate the request.', requestId, auth.detail);
       if (Object.keys(req.headers).some(name => name.startsWith('x-ms-meta-') && !/^[a-z_][a-z0-9_]*$/.test(name.slice(10)))) {
