@@ -5,6 +5,7 @@ const sections = [
   ['application-insights', 'appInsightsStore', 'Application Insights telemetry and linked workspace logs'],
   ['metric-history', 'metricStore', 'Metric samples, alert states and recorded invocations'],
   ['event-grid-history', 'eventGridRouter', 'Published Event Grid topic history'],
+  ['activity-log', 'managementEvents', 'Azure activity log events'],
   ['deployment-recovery', 'deploymentRecovery', 'Private deployment recovery inputs'],
 ];
 

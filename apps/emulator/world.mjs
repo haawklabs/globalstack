@@ -6,6 +6,7 @@ import { parseProviderRoute } from '../../packages/azure-control-plane/src/serve
 import { unaddressableGroups } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { guardRequests } from './request-guard.mjs';
+import { createActivityLog } from '../../packages/azure-control-plane/src/activity-log.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
@@ -116,6 +117,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const reported = new Set();
   let collected = null;
   runtime.deploymentRecovery = deploymentRecoverySnapshots(store);
+  runtime.managementEvents = createActivityLog();
   const stateContents = createDataPlaneContents(runtime, { onWarning: message => {
     collected?.push(message);
     if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); }
@@ -196,6 +198,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
     recordDeploymentBodies: Boolean(grader),
+    activityLog: runtime.managementEvents,
   });
   servers.blob = createBlobStorageServer(runtime.storageRouter);
   servers.queue = createQueueStorageServer(runtime.storageRouter);

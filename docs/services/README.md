@@ -112,7 +112,19 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 |---|---|---|
 | Log Analytics and Application Insights | `Microsoft.OperationalInsights`, `Microsoft.Insights` | Yes, port 10011 (ingestion and queries). Component `currentbillingfeatures` supports GET and PUT. The emulator stores the data volume cap without enforcing it. |
 | Metric alerts, action groups, activity log alerts | `Microsoft.Insights` | No listener |
-| Activity log and diagnostic settings | `Microsoft.Insights` | No listener |
+| Activity log and diagnostic settings | `Microsoft.Insights` | No listener. See [Activity log](#activity-log). |
+
+### Activity log
+
+`az monitor activity-log list` and `GET /subscriptions/{id}/providers/Microsoft.Insights/eventtypes/management/values?api-version=2015-04-01` list the writes, deletions and actions sent to the management API, with those that were refused or failed. Reads are not logged. Each request has a `BeginRequest` and an `EndRequest` event with one correlation ID, newest first, as recorded on Azure for a sample of operations.
+
+- Both events can be read as soon as the request has been answered, and not before. Azure takes some minutes.
+- `$filter` needs a start time of at most 90 days ago. It also takes an end time and `resourceGroupName`, `resourceUri`, `resourceProvider` or `correlationId`, and the `resourceId`, `caller` and `status` that the Azure CLI sends. `resourceUri` matches the resource itself, not its children. Other known filters give 501.
+- `$select` takes the fields recorded on Azure, and gives `501` for `caller`, `category`, `channels`, `resourceType` and `tenantId`. `category` and `id` are always there, and a time that was not selected is `0001-01-01T00:00:00`. A page holds 200 events and `nextLink` leads to the next.
+- The caller is the principal of the token when role checks are on, and the local identity otherwise. Role checks ask for `Microsoft.Insights/eventtypes/values/read` on the subscription.
+- Request and response bodies, error messages and most token claims are left out, because they can hold secrets. A failed event has the error code. Localized names repeat the plain name.
+- A template deployment is one operation. The resources it writes have no events of their own, and an operation answered with 202 has no later event for its completion. Requests without a valid token, those answered with `501` and paths that match no known operation are not logged, nor are answers that a [fault plan](../evaluation/fault-injection.md) gives in place of the management API.
+- The newest 5,000 requests are kept, or fewer when they take more than 8 MiB of text. They are lost at a restart, also with a state directory. A grader reset clears them, and a grader snapshot holds them.
 
 ## AI and data
 

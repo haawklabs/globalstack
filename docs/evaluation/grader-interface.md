@@ -446,7 +446,7 @@ A restore receipt lists supported runtime sections in `captured`. Require
 every section a task depends on, an empty warnings list and a complete
 restore. Unavailable sections appear in `notCaptured`. Supported sections
 may include `log-analytics-tables`, `application-insights`, `metric-history`,
-`event-grid-history` and `deployment-recovery`. These records stay in the
+`event-grid-history`, `activity-log` and `deployment-recovery`. These records stay in the
 grader process and can contain sensitive application data. They do not
 survive a restart. Restore preserves timestamps without rewinding the clock.
 Reading event history does not redeliver events or resume pending actions.

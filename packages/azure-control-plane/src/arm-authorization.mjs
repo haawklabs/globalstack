@@ -1,5 +1,5 @@
 import { customRoleAtScope } from './builtin-role-definitions.mjs';
-import { normalizeProviderRoute, parseProviderRoute, segments, settledPath } from './server-support.mjs';
+import { normalizeProviderRoute, parseProviderRoute, segments, settledPath, startsExtension } from './server-support.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { isVaultNameCheck } from './key-vault-management.mjs';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
@@ -64,8 +64,8 @@ export function armRequestAction(method, pathname) {
   const parts = route?.typePath ? [...segments(settled).slice(0, 5), route.providerNamespace, ...route.typePath.split('/')] : segments(settled);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
   const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
-  // Only type positions can start a provider section.
-  const providers = parts.findLastIndex((part, i) => i % 2 === 0 && i + 2 < parts.length && lower(part) === 'providers');
+  // Apart from a known extension, only a type position can start a provider section.
+  const providers = parts.findLastIndex((part, i) => startsExtension(parts, i) || (i % 2 === 0 && i + 2 < parts.length && lower(part) === 'providers'));
   if (providers < 0) {
     if (parts.length <= 2) return verb ? { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${verb}` } : null;
     if (lower(parts[2]) === 'resourcegroups' && parts.length <= 4) {
@@ -101,6 +101,8 @@ export function armRequestAction(method, pathname) {
     return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`, action: `${namespace}/${types.join('/')}/${action}/action` };
   }
   if (!verb) return null;
+  // The activity log is that of the scope it is asked at; management names no resource.
+  if (verb === 'read' && lower(rest.join('/')) === 'eventtypes/management/values' && lower(namespace) === 'microsoft.insights') return { scope: `/${base}`, action: `${namespace}/${types.join('/')}/${verb}` };
   const scope = rest.length % 2 === 0 ? `/${base}/providers/${namespace}/${rest.join('/')}` : (names.length ? `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}` : `/${base}`);
   return { scope, action: `${namespace}/${types.join('/')}/${verb}` };
 }
