@@ -27,11 +27,13 @@ The default local limits are 8 MiB per request, 32 MiB per response and a
 tier limits. Connection failures and timeouts cannot become successful metadata
 responses.
 
-This is not full APIM policy support. JWT validation, subscription lifecycle,
-policy inheritance/transforms, rate limiting, custom certificates, WebSockets
-and Azure error-body fidelity still require implementation or live comparison.
-The existing subscription-key presence check is a local facade, not a validated
-authorization boundary. Operator-supplied backend URLs can access the host's
+This is not full APIM policy support. Inbound policies cover JWT validation, rate
+limits, CORS, headers, query parameters, URL rewriting, request bodies, `choose`,
+managed identity authentication and the AI gateway policies. A policy with an
+unsupported element is refused when it is saved. The list is in
+`src/apim-policy.mjs`.
+
+Operator-supplied backend URLs can access the host's
 network; restrict egress and use trusted configuration. No redirect is followed
 automatically and URL-embedded backend credentials are rejected.
 
