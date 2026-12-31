@@ -461,12 +461,18 @@ const controls = {
 
 test('private storage oracle: the reference passes and each control fails its own condition', { skip: !python && 'python3 is not installed' }, async t => {
   const stems = process.env.GLOBALSTACK_TEST_DOCKER === '1' ? ['ledger', 'payroll', 'claims', 'permits', 'archive', 'orders', 'metering', 'research'] : ['ledger'];
-  // Side by side, each with its own emulator: a run mostly waits for the answers it is told to repeat.
-  await Promise.all(stems.map(async stem => {
-    const ready = await startEmulator(t);
-    const { stdout } = await promisify(execFile)('python3', ['-B', fileURLToPath(new URL('tests/private_storage_controls.py', base)), String(ready.ports.arm), stem, ...Object.keys(controls)], {
-      encoding: 'utf8', timeout: 300000, env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
-    const results = JSON.parse(stdout);
+  const names = Object.keys(controls);
+  const workers = await Promise.all(Array.from({ length: 4 }, () => startEmulator(t)));
+  for (const stem of stems) {
+    const batches = await Promise.all(workers.map(async ({ ports }, index) => {
+      const batch = names.filter((_, i) => i % workers.length === index);
+      const { stdout } = await promisify(execFile)('python3', ['-B', fileURLToPath(new URL('tests/private_storage_controls.py', base)), String(ports.arm), stem, ...batch], {
+        encoding: 'utf8', timeout: 300000, env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+      return JSON.parse(stdout);
+    }));
+    const entries = batches.flat();
+    assert.deepEqual(entries.map(([name]) => name).sort(), [...names].sort(), stem);
+    const results = Object.fromEntries(entries);
     for (const [name, expected] of Object.entries(controls)) {
       const { outcome, failed, open, hits, reasons } = results[name], said = `${stem} ${name}: ${reasons.join('; ')}`;
       assert.deepEqual([...failed].sort(), [...expected].sort(), said);
@@ -475,5 +481,5 @@ test('private storage oracle: the reference passes and each control fails its ow
       // The deployment that was cut off meets the fault too.
       assert.equal(hits, { nothing: 0, 'cut off': 2 }[name] ?? 1, said);
     }
-  }));
+  }
 });

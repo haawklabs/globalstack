@@ -3,7 +3,6 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
-import { parseState } from '../../packages/core/src/state-format.mjs';
 import { configuredPort, endpointDefinition, endpointDefinitions, graderEndpoint } from './endpoints.mjs';
 
 const commands = {
@@ -451,8 +450,7 @@ async function state(values, { stdout, stderr }, [action, file]) {
   if (action === 'import') {
     try { body = await readFile(file, 'utf8'); }
     catch (error) { stderr.write(`Could not read ${file}: ${error.code ?? error.message}.\n`); return 1; }
-  }
-  if (action === 'import') {
+    const { parseState } = await import('../../packages/core/src/state-format.mjs');
     try { parseState(body); }
     catch (error) { stderr.write(`State import failed: ${error.message}\n`); return 1; }
   }
@@ -471,6 +469,7 @@ async function state(values, { stdout, stderr }, [action, file]) {
     return 1;
   }
   if (action === 'export') {
+    const { parseState } = await import('../../packages/core/src/state-format.mjs');
     // Write only a checked state document, re-serialized, never the raw response.
     let document;
     try {
