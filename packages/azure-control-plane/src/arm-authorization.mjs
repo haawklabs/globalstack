@@ -170,7 +170,7 @@ export function createArmAuthorizer({ store, trusts = [], localToken, publicToke
   async function caller(req) {
     const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
     if (token && (token === localToken || token === publicToken)) return { principal: 'globalstack-local-administrator', owner: true };
-    const claims = token && verify ? await verify({ authorization: `Bearer ${token}`, subscription: subscriptionId() }) : null;
+    const claims = verify ? await verify({ authorization: `Bearer ${token ?? ''}`, subscription: subscriptionId() }) : null;
     // A signed token of the administrator's own application, from a sign-in that did not get the local token.
     if (claims && administrator && claims.principal === lower(administrator.objectId) && lower(claims.client) === lower(administrator.clientId) && !claims.signedInUser) {
       return { principal: 'globalstack-local-administrator', owner: true };
