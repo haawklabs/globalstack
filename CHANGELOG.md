@@ -60,6 +60,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `GET /providers/Microsoft.Resources/operations` lists the operations. It answered `501`, and the list was behind a path that always answered `403`.
 - With role checks or the grader interface on, every path below `/_globalstack/` on every listener needs the token of the administrator or the grader, except the public ones. Published Event Grid events, API Management backends and the names and state of other services could be read without a token. See [Inspection routes](https://github.com/haawklabs/globalstack/blob/main/docs/endpoints.md#inspection-routes).
 - With role checks or the grader interface on, `/_globalstack/health` lists the messaging namespaces and their connection strings only for the administrator or the grader. Status, version and endpoints stay public.
+- A Synapse workspace name with upper-case letters or `-ondemand` is refused, and the error names the rule, as Azure answers.
 
 ## [0.1.10] - 2026-12-31
 

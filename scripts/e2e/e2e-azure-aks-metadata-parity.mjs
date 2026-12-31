@@ -1,51 +1,28 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../packages/azure-data-plane/src/emulator-runtime.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
 import { createKubernetesRouterServer } from '../../packages/azure-data-plane/src/kubernetes-router.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
+import {
+  httpJson,
+  operationStatusPath,
+  providerPathWithoutApiVersion,
+  readJson,
+  resourceGroupPath,
+  root,
+  run,
+  skipPlatforms,
+  subscriptionId,
+} from './parity-support.mjs';
 
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
 process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
 
-const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-aks-metadata-parity');
-const skipPlatforms = process.argv.includes('--skip-platforms');
-const subscriptionId = process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? '00000000-0000-0000-0000-000000000000';
-const token = process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN ?? 'globalstack-local-token';
-const authHeader = `Bearer ${token}`;
-
-function run(command, args, options = {}) {
-  return new Promise((resolve) => {
-    const child = spawn(command, args, {
-      cwd: options.cwd ?? root,
-      env: options.env ?? process.env,
-      stdio: options.stdio ?? 'inherit',
-    });
-    const timeoutMs = options.timeoutMs ?? 900000;
-    const timeout = setTimeout(() => {
-      child.kill('SIGTERM');
-      resolve({ code: 124 });
-    }, timeoutMs);
-    child.on('error', error => {
-      clearTimeout(timeout);
-      resolve({ code: 127, error: error.message });
-    });
-    child.on('close', code => {
-      clearTimeout(timeout);
-      resolve({ code: code ?? 1 });
-    });
-  });
-}
-
-async function readJson(path) {
-  return JSON.parse(await readFile(path, 'utf8'));
-}
 
 async function withArmServer(fn) {
   const store = new ResourceStore();
@@ -79,32 +56,6 @@ async function withArmServer(fn) {
   }
 }
 
-async function httpJson(port, method, path, body, options = {}) {
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
-    method,
-    headers: {
-      ...(options.auth === false ? {} : { authorization: authHeader }),
-      'content-type': 'application/json',
-      ...(options.headers ?? {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  let parsed = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
-    }
-  }
-  return {
-    status: response.status,
-    headers: Object.fromEntries(response.headers.entries()),
-    body: parsed,
-  };
-}
-
 function errorCode(result) {
   return result.body?.error?.code
     ?? result.body?.errors?.[0]?.code
@@ -115,19 +66,6 @@ function errorCode(result) {
 
 function providerPath(resourceGroup, providerNamespace, typePath, apiVersion = '2024-02-01') {
   return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/${providerNamespace}/${typePath}?api-version=${apiVersion}`;
-}
-
-function providerPathWithoutApiVersion(resourceGroup, providerNamespace, typePath) {
-  return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/${providerNamespace}/${typePath}`;
-}
-
-function resourceGroupPath(resourceGroup, apiVersion = '2021-04-01') {
-  return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}?api-version=${apiVersion}`;
-}
-
-function operationStatusPath(asyncOperationUrl) {
-  const parsed = new URL(asyncOperationUrl);
-  return `${parsed.pathname}${parsed.search}`;
 }
 
 function aksBody(overrides = {}) {
