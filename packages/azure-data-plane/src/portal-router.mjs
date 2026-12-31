@@ -67,6 +67,9 @@ export function portalResource({ store, activityLogStore, flow, id }) {
   return { resource: store.linked()({ ...resource }), hosts, history, hops };
 }
 
+// Milliseconds between two snapshots on one stream. The first change after a pause is sent at once.
+const snapshotInterval = 250;
+
 export function createPortalServer({ store, activityLogStore, flow, explained = false }) {
   const page = explained ? portalPage.replace('<span class="live">', '<a class="sub" href="/explain">Error codes</a>$&') : portalPage;
   return createServer(withHostAllowlist((req, res) => {
@@ -87,12 +90,21 @@ export function createPortalServer({ store, activityLogStore, flow, explained = 
       res.socket?.setNoDelay(true);
       const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       send('snapshot', portalState({ store, activityLogStore, flow }));
-      let pending = false;
-      const changed = () => { if (pending) return; pending = true; queueMicrotask(() => { pending = false; send('snapshot', { ...portalState({ store, activityLogStore, flow: null }), hops: [] }); }); };
+      let dirty = false, timer = null;
+      const push = () => {
+        timer = null;
+        if (!dirty || res.writableNeedDrain) return;
+        dirty = false;
+        timer = setTimeout(push, snapshotInterval);
+        send('snapshot', { ...portalState({ store, activityLogStore, flow: null }), hops: [] });
+      };
+      const changed = () => { dirty = true; timer ??= setTimeout(push, 0); };
+      // A reader that was behind gets the last state once it has caught up.
+      res.on('drain', () => { if (dirty) changed(); });
       const offHop = flow?.subscribe(hop => send('hop', hop)) ?? (() => {});
       const offChange = activityLogStore?.subscribe?.(changed) ?? (() => {});
       const keepAlive = setInterval(() => res.write(': keep-alive\n\n'), 15000);
-      req.on('close', () => { offHop(); offChange(); clearInterval(keepAlive); });
+      req.on('close', () => { offHop(); offChange(); clearInterval(keepAlive); clearTimeout(timer); });
       return;
     }
     if (url.pathname === '/api/resource') {

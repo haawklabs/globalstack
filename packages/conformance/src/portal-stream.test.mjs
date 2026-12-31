@@ -81,6 +81,68 @@ test('portal streams real ARM changes and gateway hops as they happen', async t 
   assert.deepEqual(resource.properties.subnets.map(item => item.name), ['app']);
 });
 
+async function portalFixture(t) {
+  const store = new ResourceStore(), runtime = createEmulatorRuntime({ store });
+  const arm = createArmServer({ store, onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource });
+  const portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore });
+  const port = await listen(arm), portalPort = await listen(portal);
+  t.after(async () => { for (const server of [arm, portal]) { server.closeAllConnections(); await new Promise(done => server.close(done)); } await runtime.dispose(); });
+  const group = `/subscriptions/${store.subscriptionId}/resourceGroups/many`;
+  const call = async (method, path, body) => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.ok(response.status < 300, await response.text());
+  };
+  const load = (names, tags = {}) => call('PUT', '/_globalstack/state', { format: 'globalstack-state', version: 1, subscriptionId: store.subscriptionId,
+    resourceGroups: [{ key: group.toLowerCase(), value: { id: group, name: 'many', location: 'eastus' } }],
+    resources: names.map(name => { const id = `${group}/providers/Microsoft.Network/publicIPAddresses/${name}`; return { key: id.toLowerCase(), value: { id, name, type: 'Microsoft.Network/publicIPAddresses', location: 'eastus', tags, properties: {} } }; }) });
+  const put = name => call('PUT', `${group}/providers/Microsoft.Network/publicIPAddresses/${name}?api-version=2023-09-01`, { location: 'eastus', properties: { publicIPAllocationMethod: 'Static' } });
+  return { portalPort, load, put };
+}
+const namesIn = item => item.data.groups.flatMap(group => group.resources.map(resource => resource.name));
+
+test('a state import sends few portal snapshots, and the last one holds the imported state', async t => {
+  const { portalPort, load } = await portalFixture(t);
+  const names = prefix => Array.from({ length: 200 }, (_, index) => `${prefix}-${index}`);
+  await load(names('old'));
+  const live = stream(portalPort);
+  t.after(live.close);
+  await live.next(item => item.event === 'snapshot');
+  await load(names('new'));
+  await new Promise(done => setTimeout(done, 600));
+  const snapshots = live.events.filter(item => item.event === 'snapshot');
+  assert.ok(snapshots.length <= 4, `${snapshots.length} snapshots were sent`);
+  assert.deepEqual(namesIn(snapshots.at(-1)).sort(), names('new').sort());
+});
+
+test('steady changes are sent at most four times a second', async t => {
+  const { portalPort, load, put } = await portalFixture(t);
+  await load([]);
+  const live = stream(portalPort);
+  t.after(live.close);
+  await live.next(item => item.event === 'snapshot');
+  const started = Date.now();
+  for (let index = 0; index < 20; index++) { await put(`steady-${index}`); await new Promise(done => setTimeout(done, 20)); }
+  await live.next(item => item.event === 'snapshot' && namesIn(item).includes('steady-19'));
+  const sent = live.events.filter(item => item.event === 'snapshot').length, most = 3 + Math.ceil((Date.now() - started) / 250);
+  assert.ok(sent <= most && sent < 20, `${sent} snapshots were sent, at most ${most} expected`);
+});
+
+test('a portal reader that is behind gets one snapshot of the last state once it reads again', async t => {
+  const { portalPort, load, put } = await portalFixture(t);
+  // More than the socket buffers hold.
+  await load(Array.from({ length: 200 }, (_, index) => `large-${index}`), { note: 'x'.repeat(200_000) });
+  const response = await new Promise((done, failed) => request({ host: '127.0.0.1', port: portalPort, path: '/api/stream' }, done).on('error', failed).end());
+  t.after(() => response.destroy());
+  for (const name of ['one', 'two', 'three']) { await put(name); await new Promise(done => setTimeout(done, 300)); }
+  let text = '';
+  response.setEncoding('utf8').on('data', chunk => { text += chunk; });
+  for (let wait = 0; wait < 100 && !(text.includes('"name":"three"') && text.endsWith('\n\n')); wait++) await new Promise(done => setTimeout(done, 50));
+  await new Promise(done => setTimeout(done, 400));
+  const snapshots = text.split('\n\n').filter(block => block.startsWith('event: snapshot')).map(block => ({ data: JSON.parse(block.split('\ndata: ')[1]) }));
+  assert.equal(snapshots.length, 2);
+  assert.deepEqual(namesIn(snapshots[1]).filter(name => !name.startsWith('large')).sort(), ['one', 'three', 'two']);
+});
+
 test('imported state that a security rule cannot read is reported, and the open stream goes on', async t => {
   const store = new ResourceStore(), runtime = createEmulatorRuntime({ store });
   const arm = createArmServer({ store, onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource });

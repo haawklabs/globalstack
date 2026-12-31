@@ -13,8 +13,11 @@ export function neutralizeCaptureText(text) {
   return neutralResourceGroup(text).replace(/\u2014/g, ' - ');
 }
 
+// Async operation URLs are signed with c, s and h.
+export const maskSignedUrls = text => text.replace(/([?&][csh]=)[A-Za-z0-9%_+\/-]{40,}/g, '$1<redacted>');
+
 export function sanitizeText(value) {
-  return neutralizeCaptureText(value)
+  return maskSignedUrls(neutralizeCaptureText(value))
     .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer <redacted>')
     .replace(/(\/subscriptions\/)[^/\s?"']+/gi, '$1<subscription-id>')
     .replace(/(\/tenants\/)[^/\s?"']+/gi, '$1<tenant-id>')

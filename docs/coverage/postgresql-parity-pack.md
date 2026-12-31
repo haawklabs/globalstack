@@ -8,7 +8,6 @@ This pack is the local acceptance suite for Azure Database for PostgreSQL Flexib
 - Command: `npm run e2e:postgresql-parity`
 - Output: `dist/e2e/azure-postgresql-parity/results.json`
 - Report: `dist/e2e/azure-postgresql-parity/report.md`
-- Validation gate: `npm run validate`
 
 ## Covered Behaviors
 
