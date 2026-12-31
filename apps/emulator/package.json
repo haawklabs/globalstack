@@ -5,6 +5,7 @@
   "type": "module",
   "files": [
     "azure-proxy.mjs",
+    "check.mjs",
     "cli.mjs",
     "compile-cache.mjs",
     "crash.mjs",
