@@ -1384,6 +1384,7 @@ export const extendedCapabilities = [
     knownGaps: [
       'Deleted accounts are not retained and cannot be listed or restored. Purge does nothing and returns 409 if the account still exists in the group.',
       'Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model unless proxy mode forwards it to a real Azure OpenAI deployment.',
+      'The management API reports only the Azure endpoint of an account. The .localhost names and the bare loopback address of the local listener are GlobalStack additions.',
       'Local embeddings support at most 768 dimensions; Azure text-embedding-3-small supports up to 1536.',
       'Generated text equals Azure output only in proxy mode (GLOBALSTACK_OPENAI_PROXY_ENDPOINT) or when replaying a cassette recorded through it (GLOBALSTACK_OPENAI_CASSETTE_DIR). On the local backend, text and safety verdicts come from local models and do not match Azure wording or scores.',
       'Token usage uses the cl100k_base and o200k_base pre-tokenizer patterns with a per-piece estimate instead of the BPE merge tables: exact for ordinary English words, punctuation and numbers, approximate for long words, non-Latin text and tool definitions. Proxy and replay return Azure-counted usage.',
