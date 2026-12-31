@@ -7,7 +7,7 @@ import { ensureLocalCertificate } from '../../packages/core/src/local-certificat
 import { Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { attachAzureProxy, proxyTrustBundle } from './azure-proxy.mjs';
-import pg from 'pg';
+import { loadPostgres } from '../../packages/azure-data-plane/src/postgres-client.mjs';
 import { createCosmosItemStore } from '../../packages/azure-data-plane/src/cosmos-item-store.mjs';
 import { generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -253,7 +253,8 @@ async function replaceWorld({ restartLog, saved = null, pairs }) {
 }
 
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
-  cosmosPool = new pg.Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
+  const { Pool } = await loadPostgres();
+  cosmosPool = new Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
   cosmosItems = createCosmosItemStore({ pool: cosmosPool });
   await cosmosItems.initialize();
 }

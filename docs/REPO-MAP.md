@@ -260,6 +260,7 @@ flowchart TD
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
+- `packages/azure-data-plane/src/postgres-client.mjs`
 - `packages/azure-data-plane/src/postgres-extension-allowlist.mjs`
 - `packages/azure-data-plane/src/postgres-wire-gateway.mjs`
 - `packages/azure-data-plane/src/private-link-access.mjs`

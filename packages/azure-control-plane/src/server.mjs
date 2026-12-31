@@ -3415,6 +3415,12 @@ export function createArmRequestHandler({
             return sendError(res, 404, 'ResourceNotFound', `The Resource '${storageListServiceSas.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
           }
           const body = await readBody(req);
+          if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return sendError(res, 400, 'InvalidRequestBody', 'ListServiceSas requires a JSON object.');
+          }
+          for (const field of ['sharedAccessStartTime', 'sharedAccessExpiryTime']) {
+            if (body[field] != null && typeof body[field] !== 'string') return sendError(res, 400, 'InvalidRequestBody', `${field} must be a string.`);
+          }
           const sas = store.listStorageAccountServiceSas(storageListServiceSas, body);
           return sendJson(res, 200, sas);
         }
