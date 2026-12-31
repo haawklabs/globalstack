@@ -1,34 +1,5 @@
 import assert from 'node:assert/strict';
 import { combinedDocumentScope } from './document-combined-cleanup.mjs';
-import { httpExchange } from './http-exchange.mjs';
-
-export function createAzureDocumentDeploymentRequest({ manifest, token,
-  exchange = httpExchange, refreshToken }) {
-  const scope = combinedDocumentScope(manifest);
-  assert.ok(typeof token === 'string' && token.length > 0);
-  return async (method, path, body) => {
-    const url = new URL(path, 'https://management.azure.com');
-    assert.ok(url.origin === 'https://management.azure.com' && !url.username && !url.password && !url.hash);
-    assert.ok(scope.deployments.includes(url.pathname) && ['PUT', 'GET'].includes(method),
-      'Deployment request escaped its owned scope');
-    assert.equal(url.search, '?api-version=2025-04-01');
-    if (method === 'PUT') {
-      assert.equal(body?.properties?.parameters?.runId?.value, manifest.runId);
-      assert.equal(body?.properties?.mode, 'Incremental');
-    } else assert.equal(body, undefined);
-    const send = () => exchange(url.href, { method, body, timeoutMs: 60000,
-      headers: { authorization: `Bearer ${token}` } });
-    let response = await send();
-    // An explicit expired-token rejection is safe to resubmit. Do not retry
-    // uncertain transport failures or other deployment rejection responses.
-    if (response.status === 401 && response.body?.error?.code === 'ExpiredAuthenticationToken' && refreshToken) {
-      token = await refreshToken();
-      assert.ok(typeof token === 'string' && token.length > 0);
-      response = await send();
-    }
-    return response;
-  };
-}
 
 // A successful submission is not a successful deployment. Capture every poll
 // and require a terminal ARM state before exposing outputs to the next stage.

@@ -826,17 +826,6 @@ function reshapeProviderRoute(providerRoute) {
   return providerRoute;
 }
 
-export function parentResourceTypes(resourceType) {
-  const parts = resourceType.split('/');
-  const provider = parts[0];
-  const types = parts.slice(1);
-  const parents = [];
-  for (let length = types.length - 1; length >= 1; length -= 1) {
-    parents.push(`${provider}/${types.slice(0, length).join('/')}`);
-  }
-  return parents;
-}
-
 export function parentRoute(providerRoute) {
   const parts = providerRoute.typePath.split('/');
   if (parts.length <= 2) return null;
@@ -1190,21 +1179,6 @@ export function webHostListKeysRoute(providerRoute) {
   return {
     ...providerRoute,
     typePath: `sites/${parts[1]}`,
-  };
-}
-
-export function webFunctionRoute(providerRoute) {
-  if (providerRoute.providerNamespace !== 'Microsoft.Web') return null;
-  const parts = providerRoute.typePath.split('/');
-  if (parts.length !== 4 || parts[0] !== 'sites' || parts[2] !== 'functions') return null;
-  return {
-    appRoute: {
-      ...providerRoute,
-      typePath: `sites/${parts[1]}`,
-    },
-    functionRoute: providerRoute,
-    appName: parts[1],
-    functionName: parts[3],
   };
 }
 

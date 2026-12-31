@@ -1295,7 +1295,7 @@ test('ARM facade evaluates compiled Bicep variables and nested deployment output
   });
 });
 
-test('freshly generated coverage and call catalog pass the checks of npm run validate', async t => {
+test('freshly generated coverage and call catalog pass the catalog checks', async t => {
   const root = workspaceRoot(import.meta.url), directory = await mkdtemp(join(tmpdir(), 'catalogs-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await mkdir(join(directory, 'scripts/render'), { recursive: true });

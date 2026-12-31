@@ -1,8 +1,7 @@
 import { workspaceRoot } from '../../workspace-utils/src/index.mjs';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 
 const root = workspaceRoot(import.meta.url);

@@ -110,7 +110,6 @@ import {
   validateTokenRequest,
   webFunctionListKeysRoute,
   webFunctionListSecretsRoute,
-  webFunctionRoute,
   webHostListKeysRoute,
   webListSyncFunctionTriggerStatusRoute,
   webSyncFunctionTriggersRoute,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the emulator image under a hardened sandbox profile, measures startup time and memory, runs a client
 // workload on a network without egress and writes a report. See docs/evaluation/sandbox-profile.md.
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
