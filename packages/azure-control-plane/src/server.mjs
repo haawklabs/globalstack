@@ -38,7 +38,7 @@ import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } f
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired } from './provider-validation-support.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
-import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, validateShareWrite } from './provider-validation.mjs';
+import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, checksResourceEnvelope, validateKeyVaultName, validateResourceInputs, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { validateDeployment } from './deployment-validation.mjs';
@@ -691,12 +691,15 @@ export function createArmRequestHandler({
     const vault = resourceType === 'Microsoft.KeyVault/vaults';
     const invalid = (message, vaultCode) => envelopedError(400, vault && vaultCode ? vaultCode : 'InvalidRequestBody', message);
     if (!plain(body)) return invalid('PATCH requires a JSON object.', body === null ? 'InvalidResource' : 'InvalidRequestContent');
+    const inputError = checksResourceEnvelope(resourceType) && validateResourceInputs(resourceType, body);
+    if (inputError) return inputError;
     const storageError = validateAzureFilesPayload(resourceType, body);
     if (storageError) return storageError;
     const keys = entry.keys ?? (fields ? ['tags', 'properties']
       : ['location', 'tags', 'sku', 'kind', 'properties', ...(identityAllowed ? ['identity'] : [])]);
     // Members that are ignored when they are null. Any other null member is refused below.
-    const ignored = [...(resourceType === 'Microsoft.Storage/storageAccounts' ? ['sku'] : []), ...(fields ? [] : ['properties'])];
+    const ignored = [...(resourceType === 'Microsoft.Storage/storageAccounts' ? ['sku'] : []), ...(fields ? [] : ['properties']),
+      ...(checksResourceEnvelope(resourceType) ? ['identity', 'tags'] : [])];
     body = Object.fromEntries(Object.entries(body).filter(([key, value]) => value !== null || !ignored.includes(key)));
     if (body.tags !== undefined && !(plain(body.tags) && Object.values(body.tags).every(value => typeof value === 'string'))) {
       return invalid('PATCH tags must be an object of string values.');
@@ -722,11 +725,12 @@ export function createArmRequestHandler({
         : `Only tags and the modeled account properties can be changed by local ${label} PATCH.`);
     }
     body.properties ??= {};
-    if (vault) {
+    if (checksResourceEnvelope(resourceType)) {
       const withoutNulls = value => Array.isArray(value) ? value.map(withoutNulls)
         : plain(value) ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null).map(([key, item]) => [key, withoutNulls(item)])) : value;
       const sent = body.properties;
-      body.properties = withoutNulls(sent);
+      const { networkAcls, ...others } = sent;
+      body.properties = vault ? withoutNulls(sent) : { ...others, ...(networkAcls != null && { networkAcls: withoutNulls(networkAcls) }) };
       // One that held only nulls changes nothing.
       for (const key of ['networkAcls', 'sku']) {
         if (plain(sent[key]) && Object.keys(sent[key]).length && !Object.keys(body.properties[key]).length) delete body.properties[key];
@@ -877,6 +881,7 @@ export function createArmRequestHandler({
     if (invalidResourceBody(resourceType, body) && !(['Microsoft.Cache/redis', 'Microsoft.ApiManagement/service'].includes(resourceType) && body?.properties === null)) {
       return envelopedError(400, 'BadRequest', 'The request body and properties must be objects.');
     }
+    if (checksResourceEnvelope(resourceType) && !plain(body)) return envelopedError(400, 'InvalidRequestContent', 'The request body must be an object.');
     const outside = profile?.refusedWrite(resourceType, body);
     if (outside) return outside;
     const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
@@ -1111,9 +1116,13 @@ export function createArmRequestHandler({
       body = holdsSettings ? withoutKeptSiteSettings(answered, body, write.body) : answered;
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
       // A policy can set a field too. What policy left alone was checked before or is stored.
-      // Two levels reach the entries of tags and metadata; nothing deeper is checked.
+      // Two levels reach individual tags, metadata entries and network rule lists.
       const differing = (now, before, depth = 0) => Object.fromEntries(Object.entries(now).filter(([key, value]) => !isDeepStrictEqual(value, before[key]))
         .map(([key, value]) => [key, depth < 2 && plain(value) && plain(before[key]) ? differing(value, before[key], depth + 1) : value]));
+      if (policyBase && checksResourceEnvelope(resourceType)) {
+        const error = validateResourceInputs(resourceType, differing(body, write.body));
+        if (error) return error;
+      }
       const difference = resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares' && differing(body, write.body);
       const changed = difference && (difference.properties ?? {});
       const invalid = difference && validateShareWrite(difference);
@@ -1123,6 +1132,11 @@ export function createArmRequestHandler({
         return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
       }
     }
+    const inputError = !policyBase && checksResourceEnvelope(resourceType) && validateResourceInputs(resourceType, body, direct);
+    if (inputError) return inputError;
+    // Recovery consumes the deleted vault, so it follows the input checks. Only the request can ask for it.
+    const nameTaken = direct && deletedVaultConflict(store, resourceType, write.name, write.body);
+    if (nameTaken) return nameTaken;
     if (virtualNetwork && !policyBase) {
       // Resolve PUT omissions before range and in-use checks so both see the same replacement as the store.
       const { subnets = body.subnets } = body.properties ?? {};
@@ -1617,6 +1631,7 @@ export function createArmRequestHandler({
         if (record.serialNumber === undefined) record.serialNumber = prior.serialNumber;
       }
     }
+    if (direct && resourceType === 'Microsoft.KeyVault/vaults/secrets' && validateKeyVaultName(resourceType, providerRoute)) return { status: 404 };
     const validation = capturedProviderValidation({ store, method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
@@ -1900,6 +1915,7 @@ export function createArmRequestHandler({
       'microsoft.app/managedenvironments/daprcomponents',
       'microsoft.containerservice/managedclusters/maintenanceconfigurations',
       'microsoft.operationalinsights/workspaces/savedsearches',
+      'microsoft.keyvault/vaults/secrets',
       'microsoft.storage/storageaccounts/blobservices/containers/immutabilitypolicies',
       'microsoft.storage/storageaccounts/managementpolicies',
       'microsoft.storage/storageaccounts/queueservices/queues',
@@ -4631,8 +4647,6 @@ export function createArmRequestHandler({
               .filter(([key, value]) => value !== null || !['appSettings', 'connectionStrings'].includes(key)));
             body.properties = { ...stored, ...sent };
           }
-          const nameTaken = deletedVaultConflict(store, resourceType, providerRoute.typePath.split('/').at(-1), body);
-          if (nameTaken) return sendJson(res, nameTaken.status, nameTaken.body);
           if (resourceType === 'Microsoft.KeyVault/vaults/accessPolicies') {
             const [vaultName, , operation] = providerRoute.typePath.split('/').slice(1);
             const vaultRoute = { ...providerRoute, typePath: `vaults/${vaultName}` };
