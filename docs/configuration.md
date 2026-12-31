@@ -86,6 +86,24 @@ Control-plane state is saved: resource groups, resources, deployments, soft-dele
 
 The start stops with an error when the directory cannot be created or written. A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
 
+## Compile cache
+
+`globalstack start` keeps the code that Node.js compiled in `~/.globalstack/compile-cache`, so that later starts are faster. The folder holds no state and no request data, and you can delete it at any time. The other commands, the container image, `npm start` and `npm run hybrid:emulator` do not write it.
+
+Node.js runs what it finds there, so GlobalStack creates the folder for your user only. It starts without the cache, and says nothing, when:
+
+- `HOME` is not set, or the folder cannot be created or written,
+- your home directory, `~/.globalstack` or the folder belongs to another user or can be written by the group or by others,
+- `~/.globalstack` or the folder is a symbolic link,
+- it runs on Windows.
+
+Tools such as the Azure CLI can create `~/.globalstack` first, with group write access on some systems. `chmod go-w ~/.globalstack` turns the cache on again.
+
+| Variable | Effect |
+|---|---|
+| `NODE_DISABLE_COMPILE_CACHE=1` | No cache and no folder. |
+| `NODE_COMPILE_CACHE=<directory>` | Node.js uses this directory instead, without the checks above. |
+
 ## Grader interface
 
 For evaluations in which an agent uses the emulator and a grader checks the result. Off unless the port is set. See [Grader interface](evaluation/grader-interface.md).

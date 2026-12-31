@@ -6,6 +6,7 @@
   "files": [
     "azure-proxy.mjs",
     "cli.mjs",
+    "compile-cache.mjs",
     "crash.mjs",
     "doctor.mjs",
     "endpoints.mjs",

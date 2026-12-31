@@ -5,12 +5,12 @@ import { request as httpsRequest } from 'node:https';
 import { hostname as localHostname } from 'node:os';
 import { checkServerIdentity } from 'node:tls';
 import { once } from 'node:events';
-import YAML from 'yaml';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { relayHead } from '../../core/src/relay-head.mjs';
 import { keyHash } from '../../core/src/local-keys.mjs';
+import { loadYaml } from './optional-modules.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
 const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -266,7 +266,7 @@ function aksRuntimeUlimits() {
 }
 
 function parseKubeconfig(kubeconfigText) {
-  const kubeconfig = YAML.parse(String(kubeconfigText ?? '')) ?? {};
+  const kubeconfig = loadYaml().parse(String(kubeconfigText ?? '')) ?? {};
   const cluster = kubeconfig.clusters?.[0]?.cluster ?? {};
   const user = kubeconfig.users?.[0]?.user ?? {};
   return {

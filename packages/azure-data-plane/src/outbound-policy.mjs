@@ -5,8 +5,8 @@ import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { BlockList, isIP, Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { urlToHttpOptions } from 'node:url';
-import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { loadUndici } from './optional-modules.mjs';
 
 /** Raised in place of a connection when the outbound policy refuses a destination. */
 export class OutboundRefusedError extends Error {
@@ -238,9 +238,9 @@ export function createOutboundPolicy({ mode = 'open', entries = [], defaulted = 
     return send({ agent: agents[secure ? 'https:' : 'http:'], ...merged, lookup: pinned }, callback);
   }
 
-  const connector = buildConnector({ timeout: 10000 });
+  let connector = null, dispatcher = null, closed = false;
   // Every connection of a fetch, the first and each redirect hop to another origin, is opened here.
-  const dispatcher = new Agent({ connect(options, callback) {
+  const connect = (options, callback) => {
     const port = Number(options.port || (options.protocol === 'https:' ? 443 : 80));
     check(options.hostname, port).then(addresses => {
       const servername = options.servername || (isIP(canonicalHost(options.hostname) ?? '') ? undefined : options.hostname);
@@ -248,11 +248,16 @@ export function createOutboundPolicy({ mode = 'open', entries = [], defaulted = 
         (error, socket) => (error && index + 1 < addresses.length ? attempt(index + 1) : callback(error, socket)));
       attempt(0);
     }, error => callback(error, null));
-  } });
+  };
 
   /** `fetch` for a destination named by a resource. `init.outbound` is { feature, resourceId }. A refused destination rejects like a failed connection. */
-  function fetch(input, init = {}) {
+  async function fetch(input, init = {}) {
     const { outbound: context, ...rest } = init;
+    if (closed) throw new Error('The outbound policy is closed.');
+    // A client that cannot be loaded rejects the call here. There is no other way out.
+    const { Agent, buildConnector, fetch: undiciFetch } = loadUndici();
+    connector ??= buildConnector({ timeout: 10000 });
+    dispatcher ??= new Agent({ connect });
     return undiciFetch(input, { ...rest, dispatcher }).catch(error => {
       const refusal = refusalIn(error);
       if (refusal) record(context, refusal);
@@ -271,7 +276,8 @@ export function createOutboundPolicy({ mode = 'open', entries = [], defaulted = 
     resetCounts() { refused.clear(); },
     async close() {
       agents['http:'].destroy(); agents['https:'].destroy();
-      await dispatcher.close().catch(() => {});
+      closed = true;
+      await dispatcher?.close().catch(() => {});
     },
   };
 }

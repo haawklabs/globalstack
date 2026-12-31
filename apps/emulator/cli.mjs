@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
+import { useCompileCache } from './compile-cache.mjs';
 import { configuredPort, endpointDefinition, endpointDefinitions, graderEndpoint } from './endpoints.mjs';
 
 const commands = {
@@ -176,6 +177,7 @@ export function outboundLine({ mode, defaulted, allow = [] }) {
 
 async function start(values, { stdout, stderr }) {
   Object.assign(process.env, startEnvironment(values));
+  useCompileCache();
   let endpoints, tls, outbound;
   try {
     ({ endpoints, tls, outbound } = await import('./server.mjs'));
