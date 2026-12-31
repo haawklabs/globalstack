@@ -269,7 +269,7 @@ export class CognitiveServicesRouter {
     return { resource, model: cognitiveModel(resource.properties?.model) };
   }
 
-  // Validates a request for its operation; returns { error } or { tokens } (the rate-limit estimate).
+  // Validates a request for its operation; returns { error } or { tokens } (of the prompt).
   validateOperation(route, deployment, body) {
     const { model } = deployment;
     const unsupported = name => ({ error: { status: 400, body: { error: { code: 'OperationNotSupported', message: `The ${name} operation does not work with the specified model.` } } } });
@@ -282,11 +282,11 @@ export class CognitiveServicesRouter {
     if (route.operation === 'chat/completions') {
       const checked = validateChat(body, model);
       if (!checked.error) validateChatFormat(body.response_format);
-      return checked.error ? checked : { tokens: checked.promptTokens + (checked.maxTokens ?? 0) * (body.n ?? 1), promptTokens: checked.promptTokens };
+      return checked;
     }
-    const { maxOutput } = validateResponsesRequest(body);
+    validateResponsesRequest(body);
     const input = typeof body.input === 'string' ? body.input : JSON.stringify(body.input ?? '');
-    return { tokens: countTokens(`${body.instructions ?? ''}${input}`, model.encoding) + (maxOutput ?? 0) };
+    return { tokens: countTokens(`${body.instructions ?? ''}${input}`, model.encoding) };
   }
 
   async embeddings(res, account, deployment, body, checked) {
@@ -329,12 +329,15 @@ export class CognitiveServicesRouter {
       const local = await this.local('/v1/chat/completions', { ...request, ...(request.seed !== undefined ? { seed: request.seed + step * index } : {}), model: model.localModel, stream: false });
       const choice = localChoice(local), { message } = choice;
       if (message.tool_calls?.some(call => !hasTextPayload(call))) throw Object.assign(new Error('The local model server returned a tool call without arguments'), { status: 502 });
-      const logprobs = body.logprobs === true && choice.finish_reason !== 'content_filter' ? chatLogprobs(choice, body.top_logprobs) : null;
       // The model server may ignore parallel_tool_calls, so the limit of one call is kept here.
       const toolCalls = body.parallel_tool_calls === false && !this.scripting ? message.tool_calls?.slice(0, 1) : message.tool_calls;
-      const texts = [message.content, message.refusal].filter(Boolean), results = await this.contentFilter(texts.join('\n'), false, policy);
-      completionTokens += texts.reduce((sum, text) => sum + countTokens(text, model.encoding), 0)
+      const texts = [message.content, message.refusal].filter(Boolean);
+      const generated = texts.reduce((sum, text) => sum + countTokens(text, model.encoding), 0)
         + (toolCalls ?? []).reduce((sum, call) => sum + countTokens(call.type === 'custom' ? `${call.custom.name}${call.custom.input ?? ''}` : `${call.function.name}${call.function.arguments ?? ''}`, model.encoding), 0);
+      completionTokens += generated;
+      checked.count?.(generated);
+      const logprobs = body.logprobs === true && choice.finish_reason !== 'content_filter' ? chatLogprobs(choice, body.top_logprobs) : null;
+      const results = await this.contentFilter(texts.join('\n'), false, policy);
       // Every chunk of a stream repeats it.
       if (index === 0 && typeof local.system_fingerprint === 'string' && local.system_fingerprint.length <= 128) fingerprint = local.system_fingerprint;
       const filtered = isFiltered(results) || choice.finish_reason === 'content_filter';
@@ -344,7 +347,7 @@ export class CognitiveServicesRouter {
       if (size > maxAnswerBytes) throw answerTooLarge();
       return built;
     });
-    const promptTokens = checked.promptTokens;
+    const promptTokens = checked.tokens;
     const completion = { choices, created: Math.floor(Date.now() / 1000), id: chatId(), model: `${azureName}-${version}`, object: 'chat.completion',
       prompt_filter_results: [{ prompt_index: 0, content_filter_results: promptFilter }], system_fingerprint: fingerprint,
       usage: { completion_tokens: completionTokens, completion_tokens_details: { accepted_prediction_tokens: 0, audio_tokens: 0, reasoning_tokens: 0, rejected_prediction_tokens: 0 },
@@ -485,15 +488,24 @@ export class CognitiveServicesRouter {
       // Refused here, a request uses no quota, takes no scripted answer and replaces no recording.
       const problem = rule || !proxy && this.cassette?.mode !== 'replay' ? localProblems[route.operation]?.(body, Boolean(rule)) : null;
       if (problem) return send(res, problem.status, problem.body);
-      const admitted = this.cassette?.mode === 'replay' ? { ok: true, headers: {} }
+      const admitted = this.cassette?.mode === 'replay' ? { ok: true }
         : this.limiter.take(deployment.resource.id.toLowerCase(), Number(deployment.resource.sku?.capacity ?? 0), checked.tokens);
       if (!admitted.ok) {
         const resource = this.store.resources.get(lower(account.resourceId));
         return send(res, 429, rateLimitedBody({ operation: operationNames[route.operation], apiVersion: apiVersion ?? 'v1', reason: admitted.reason,
           retryAfter: admitted.retryAfter, tier: `${resource?.kind ?? 'OpenAI'} ${resource?.sku?.name ?? 'S0'}` }), admitted.headers);
       }
-      for (const [header, value] of Object.entries(admitted.headers)) res.setHeader(header, value);
-      const backend = proxy ? target => this.proxy.forward(target, proxy, { method: 'POST', url, body, deployment: name })
+      if (admitted.count) {
+        checked.count = admitted.count;
+        // The limits are those of the moment the answer starts, whatever it is and however long it took.
+        const writeHead = res.writeHead;
+        res.writeHead = function withLimits(...args) {
+          for (const [header, value] of Object.entries(admitted.count(0))) this.setHeader(header, value);
+          return writeHead.apply(this, args);
+        };
+      }
+      const backend = proxy ? target => this.proxy.forward(target, proxy, { method: 'POST', url, body, deployment: name,
+        ...(route.operation === 'embeddings' ? {} : { encoding: deployment.model.encoding, count: checked.count }) })
         : target => this.localOperation(target, route, account, deployment, body, checked);
       if (rule) return await this.scripted(res, rule, route, account, deployment, body, checked);
       return await this.dispatch(res, request, backend, secrets);
@@ -537,7 +549,8 @@ export class CognitiveServicesRouter {
   async localOperation(res, route, account, deployment, body, checked) {
     if (route.operation === 'embeddings') return this.embeddings(res, account, deployment, body, checked);
     if (route.operation === 'chat/completions') return this.chat(res, account, deployment, body, checked);
-    const response = await this.responses.create(account, deployment, body);
+    const response = await this.responses.create(account, deployment, body, inputTokens => checked.count?.(0, inputTokens));
+    checked.count?.(response.usage.output_tokens);
     const headers = { 'x-globalstack-local-model': deployment.model.localModel };
     return body.stream === true ? writeResponseStream(res, response, headers) : send(res, 200, response, headers);
   }
