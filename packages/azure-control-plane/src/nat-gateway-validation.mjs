@@ -1,3 +1,4 @@
+import { addressConflict, validateGateway } from './vpn-preflight.mjs';
 import { usesApplicationGroup, sameLocation, missingNetworkReference, missingPrivateLinkReference } from './network-security-arm.mjs';
 import { envelopedError } from './provider-validation-support.mjs';
 
@@ -81,8 +82,14 @@ export function withNatGatewaySubnets(store, resource) {
 }
 
 export function validateEgressMutation(store, type, route, body) {
-  if (type === 'Microsoft.Network/natGateways') return validateNatReference(store, route, body);
   const referrer = `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`;
+  if (type === 'Microsoft.Network/virtualNetworkGateways') return validateGateway(store, route, body, referrer);
+  if (['Microsoft.Network/natGateways', 'Microsoft.Network/loadBalancers', 'Microsoft.Network/applicationGateways'].includes(type)) {
+    const conflict = addressConflict(store, type === 'Microsoft.Network/natGateways' ? body.properties?.publicIpAddresses
+      : body.properties?.frontendIPConfigurations ?? body.frontendIPConfigurations, referrer);
+    if (conflict) return conflict;
+  }
+  if (type === 'Microsoft.Network/natGateways') return validateNatReference(store, route, body);
   // Check removals before getResource advances the network lifecycle.
   const inline = body.properties?.subnets ?? body.subnets;
   const retained = type === 'Microsoft.Network/virtualNetworks' && Array.isArray(inline) && new Set(inline.map(subnet => lower(subnet?.name ?? subnet?.subnetName).trim()));
@@ -199,13 +206,23 @@ export function validateEgressMutation(store, type, route, body) {
 
 function interfaceIn(store, inUse) {
   for (const { type, properties } of store.resources.values()) {
-    const config = lower(type) === 'microsoft.network/networkinterfaces' && properties?.ipConfigurations?.find(item => inUse(item.properties?.subnet?.id));
+    const config = ['microsoft.network/networkinterfaces', 'microsoft.network/virtualnetworkgateways'].includes(lower(type)) && properties?.ipConfigurations?.find(item => inUse(item.properties?.subnet?.id));
     if (config) return config;
   }
   return null;
 }
 const subnetInUse = (subnetId, configId) => envelopedError(400, 'InUseSubnetCannotBeDeleted',
   `Subnet ${subnetId.split('/').at(-1)} is in use by ${configId} and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.`);
+
+function gatewayInUse({ type, properties }, ids) {
+  if (type !== 'Microsoft.Network/virtualNetworkGateways') return null;
+  for (const { id, properties: { publicIPAddress, subnet } } of properties.ipConfigurations) {
+    if (ids.has(lower(publicIPAddress.id))) return envelopedError(400, 'PublicIPAddressCannotBeDeleted',
+      `Public IP address ${publicIPAddress.id} can not be deleted since it is still allocated to resource ${id}. In order to delete the public IP, disassociate/detach the Public IP address from the resource.  To learn how to do this, see aka.ms/deletepublicip.`);
+    if (ids.has(lower(subnet.id).replace(/\/subnets\/[^/]+$/, ''))) return subnetInUse(subnet.id, id);
+  }
+  return null;
+}
 
 // Azure conflict codes need live capture. Until then, never report a successful
 // deletion that would leave this supported network graph dangling.
@@ -219,7 +236,10 @@ export function rejectAttachedEgressDeletion(store, resource) {
   }
   const config = type === 'microsoft.network/virtualnetworks/subnets' && interfaceIn(store, subnetId => lower(subnetId) === id);
   if (config) return subnetInUse(resource.id, config.id);
+  const ids = new Set([id]);
   for (const item of store.resources.values()) {
+    const used = gatewayInUse(item, ids);
+    if (used) return used;
     if (type === 'microsoft.network/publicipaddresses'
       && lower(item.type) === 'microsoft.network/natgateways'
       && item.properties?.publicIpAddresses?.some(ref => lower(ref.id) === id)) {
@@ -247,6 +267,8 @@ export function rejectExternalEgressReferences(store, removed) {
   const ids = new Set(removed.map(item => lower(item.id)));
   for (const item of store.resources.values()) {
     if (ids.has(lower(item.id))) continue;
+    const used = gatewayInUse(item, ids);
+    if (used) return used;
     const type = lower(item.type);
     if (type === 'microsoft.network/virtualnetworks/subnets' && item.properties.serviceEndpointPolicies?.some(ref => ids.has(lower(ref?.id)))) {
       return gap('Detach external subnets before deleting the service endpoint policy resource group.');
@@ -260,7 +282,7 @@ export function rejectExternalEgressReferences(store, removed) {
   }
   // The interface check applies only to direct subnet deletion.
   const outside = { resources: new Map([...store.resources].filter(([, item]) =>
-    !ids.has(lower(item.id)) && lower(item.type) !== 'microsoft.network/networkinterfaces')) };
+    !ids.has(lower(item.id)) && !['microsoft.network/networkinterfaces', 'microsoft.network/virtualnetworkgateways'].includes(lower(item.type)))) };
   for (const resource of removed) {
     const error = rejectAttachedEgressDeletion(outside, resource);
     if (error?.status === 501) return error;

@@ -77,6 +77,7 @@ export const defaultApiVersions = {
   'Microsoft.Network/privateDnsZones/virtualNetworkLinks': '2020-06-01',
   'Microsoft.Network/privateEndpoints': '2023-09-01',
   'Microsoft.Network/virtualNetworks': '2023-09-01',
+  'Microsoft.Network/virtualNetworkGateways': '2023-09-01',
   'Microsoft.OperationalInsights/workspaces': '2022-10-01',
   'Microsoft.ServiceBus/namespaces': '2021-11-01',
   'Microsoft.ServiceBus/namespaces/queues': '2021-11-01',

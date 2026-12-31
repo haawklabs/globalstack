@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
-import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
+import { listActionResultForResourceId, listKeysResultForResourceId, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { assembling, checkTemplateCounts, checkValue, cloned, copied, examined, exceed, expandedPart, expressionLimit, hasTemplateMeter, kept, keysOf, makingText, nesting, produced, producingItems,
@@ -3356,7 +3356,7 @@ function expandMeteredTemplate({
       },
       apiVersion: resource.apiVersion,
       ...(inheritedParameters.__strictValidation && resource.zones !== undefined ? { zones: resource.zones } : {}),
-      body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags']
+      body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags', ...(zonalNetworkTypes.has(resource.type) ? ['zones'] : [])]
         .filter(key => resource[key] !== undefined)
         .map(key => [key, resource[key]])),
     });

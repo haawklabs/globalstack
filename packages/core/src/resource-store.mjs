@@ -628,6 +628,21 @@ const storageReuse = new Map([
   ['microsoft.storage/storageaccounts/fileservices/shares', { delay: 30000, code: 'ShareBeingDeleted' }],
 ]);
 
+const nonNullFields = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
+
+// The generic network types whose documented model has top-level zones.
+export const zonalNetworkTypes = new Set(['Microsoft.Network/publicIPAddresses', 'Microsoft.Network/natGateways', 'Microsoft.Network/applicationGateways']);
+
+// What a gateway answers for the settings that are not modelled.
+export const gatewayDefaults = {
+  vpnClientConfiguration: { vpnClientProtocols: ['OpenVPN', 'IkeV2'], vpnAuthenticationTypes: [], vpnClientRootCertificates: [],
+    vpnClientRevokedCertificates: [], vngClientConnectionConfigurations: [], radiusServers: [], vpnClientIpsecPolicies: [] },
+  virtualNetworkGatewayMigrationStatus: { state: 'None', phase: 'None', errorMessage: '' },
+  natRules: [], virtualNetworkGatewayPolicyGroups: [],
+};
+export const gatewayFlags = ['activeActive', 'enableBgp', 'enablePrivateIpAddress', 'isMigrateToCSES', 'disableIPSecReplayProtection',
+  'enableBgpRouteTranslationForNat', 'allowRemoteVnetTraffic', 'allowVirtualWanTraffic'];
+
 export const balancerCollections = ['frontendIPConfigurations', 'backendAddressPools', 'loadBalancingRules',
   'probes', 'inboundNatRules', 'inboundNatPools', 'outboundRules'];
 
@@ -881,6 +896,9 @@ export class ResourceStore {
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (body.tags) checkTags(type, body.tags);
+    if (type === 'Microsoft.Network/virtualNetworkGateways') {
+      body = { ...nonNullFields(body), properties: nonNullFields(body.properties) };
+    }
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) {
       const preservePlatform = body.sku.name === 'Y1' && (body.sku.tier === 'Dynamic' || Object.values(body.sku).filter(value => value != null).length > 1);
       // A null field counts as left out.
@@ -936,10 +954,12 @@ export class ResourceStore {
       // A subnet has no location of its own (captured).
       location: type === 'Microsoft.Network/virtualNetworks/subnets' ? undefined : body.location ?? existing?.location ?? 'global',
       tags: body.tags ?? existing?.tags ?? {},
+      ...(type === 'Microsoft.Network/virtualNetworkGateways' ? { etag: `W/"${this.random.uuid()}"` } : {}),
+      ...(zonalNetworkTypes.has(type) ? { zones: body.zones ?? existing?.zones } : {}),
       // A restored store can draw the same random values again, so each tag builds on the last one and on the content.
       ...(type === 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies' ? { etag: `"${deterministicGuid(`${existing?.etag}|${this.random.uuid()}|${JSON.stringify(body.properties)}`)}"` } : {}),
       sku:
-        type === 'Microsoft.Cache/redis'
+        type === 'Microsoft.Cache/redis' || type === 'Microsoft.Network/virtualNetworkGateways'
           ? undefined
           : type === 'Microsoft.Network/loadBalancers'
             ? {
@@ -958,7 +978,7 @@ export class ResourceStore {
       identity: materializeIdentity(identity, id),
       properties: {
         ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config',
-          'Microsoft.Network/virtualNetworks/subnets'].includes(type) ? {} : existing?.properties ?? {}),
+          'Microsoft.Network/virtualNetworks/subnets', 'Microsoft.Network/virtualNetworkGateways'].includes(type) ? {} : existing?.properties ?? {}),
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties, existing?.properties)
           : type === 'Microsoft.Web/sites/slots/config' ? withoutProvisioningState(body.properties) : body.properties),
         // Azure reports client affinity details only for a client-affine subscription.
@@ -1503,6 +1523,30 @@ export class ResourceStore {
                 ...materializeAksAgentPoolProfile(body.properties ?? {}, existing?.properties ?? {}, { clusterVersion }),
                 count: body.properties?.count ?? existing?.properties?.count ?? 1,
                 vmSize: body.properties?.vmSize ?? existing?.properties?.vmSize ?? 'Standard_DS2_v2',
+              };
+            })()
+          : {}),
+        ...(type === 'Microsoft.Network/virtualNetworkGateways'
+          ? (() => {
+              const p = body.properties, vpn = p.gatewayType.toLowerCase() === 'vpn';
+              const ipConfigurations = p.ipConfigurations.map(({ name, properties }) => ({
+                name, id: `${id}/ipConfigurations/${name}`, type: type + '/ipConfigurations', etag: `W/"${this.random.uuid()}"`,
+                properties: { ...nonNullFields(properties), subnet: { id: properties.subnet.id },
+                  publicIPAddress: { id: properties.publicIPAddress.id },
+                  privateIPAllocationMethod: properties.privateIPAllocationMethod ?? 'Dynamic',
+                  provisioningState: 'Succeeded' },
+              }));
+              return {
+                ...deepClone(gatewayDefaults),
+                ...(vpn ? {} : { vpnClientConfiguration: undefined }),
+                ...Object.fromEntries(gatewayFlags.map(name => [name, p[name] ?? false])),
+                resourceGuid: existing?.properties?.resourceGuid ?? deterministicGuid(id),
+                sku: { name: p.sku.name, tier: p.sku.tier ?? p.sku.name, capacity: 2 },
+                packetCaptureDiagnosticState: 'None',
+                vpnType: p.vpnType ?? (vpn ? 'RouteBased' : undefined),
+                vpnGatewayGeneration: p.vpnGatewayGeneration ?? (vpn ? (/^VpnGw[45]/i.test(p.sku.name) ? 'Generation2' : 'Generation1') : 'None'),
+                ipConfigurations,
+                bgpSettings: { asn: p.bgpSettings?.asn ?? 65515, peerWeight: p.bgpSettings?.peerWeight ?? 0 },
               };
             })()
           : {}),
