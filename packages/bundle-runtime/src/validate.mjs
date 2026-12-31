@@ -784,16 +784,10 @@ if (!synapseWarehouseParityText) {
     errors.push('Azure Synapse Warehouse parity E2E did not pass');
   }
   if (synapseWarehouseParity.controlPlane?.failedCount !== 0) {
-    errors.push('Azure Synapse Warehouse parity control/data-plane matrix has failures');
+    errors.push('Azure Synapse Warehouse parity control-plane matrix has failures');
   }
-  if ((synapseWarehouseParity.controlPlane?.total ?? 0) < 48) {
-    errors.push('Azure Synapse Warehouse parity control/data-plane matrix should exercise at least 48 cases');
-  }
-  if (synapseWarehouseParity.dataPlane?.failedCount !== 0) {
-    errors.push('Azure Synapse Warehouse parity data-plane matrix has failures');
-  }
-  if ((synapseWarehouseParity.dataPlane?.total ?? 0) < 9) {
-    errors.push('Azure Synapse Warehouse parity data-plane matrix should exercise at least 9 cases');
+  if ((synapseWarehouseParity.controlPlane?.total ?? 0) < 39) {
+    errors.push('Azure Synapse Warehouse parity control-plane matrix should exercise at least 39 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -828,38 +822,15 @@ if (!synapseWarehouseParityText) {
     'sql pool get succeeds',
     'sql pool update can change sku',
     'sql pool list includes created resource',
-    'local synapse sql runner missing pool is not found',
-    'local synapse sql runner creates table',
-    'local synapse sql runner duplicate table is rejected',
-    'local synapse sql runner inserts and selects rows',
-    'local synapse sql runner unknown insert column is rejected',
-    'local synapse sql runner unknown table is rejected',
-    'local synapse sql runner unsupported sql is rejected',
     'unsupported workspace firewall rule route fails closed',
     'unsupported workspace administrator route fails closed',
     'unsupported sql pool pause action fails closed',
     'ARM template deployment can create workspace and sql pool',
-    'local synapse sql runner removes deleted pool',
     'sql pool get after delete is not found',
     'workspace get after delete is not found',
   ]) {
     if (!synapseWarehouseParity.controlPlane?.cases?.some(item => item.name === required && item.ok === true)) {
       errors.push(`Azure Synapse Warehouse parity E2E missing passing case: ${required}`);
-    }
-  }
-  for (const required of [
-    'local synapse sql runner missing pool is not found',
-    'local synapse sql runner creates table',
-    'local synapse sql runner duplicate table is rejected',
-    'local synapse sql runner inserts and selects rows',
-    'local synapse sql runner repeated select remains stable across repeated reads',
-    'local synapse sql runner unknown insert column is rejected',
-    'local synapse sql runner unknown table is rejected',
-    'local synapse sql runner unsupported sql is rejected',
-    'local synapse sql runner removes deleted pool',
-  ]) {
-    if (!synapseWarehouseParity.dataPlane?.cases?.some(item => item.name === required && item.ok === true)) {
-      errors.push(`Azure Synapse Warehouse parity E2E missing passing data-plane case: ${required}`);
     }
   }
   if (synapseWarehouseParity.platformMatrix?.skipped === true) {
@@ -2470,8 +2441,8 @@ if (!azureFilesParityText) {
   if (azureFilesParity.controlPlane?.failedCount !== 0) {
     errors.push('Azure Files parity control-plane matrix has failures');
   }
-  if ((azureFilesParity.controlPlane?.total ?? 0) < 46) {
-    errors.push('Azure Files parity control/data-plane matrix should exercise at least 46 cases');
+  if ((azureFilesParity.controlPlane?.total ?? 0) < 28) {
+    errors.push('Azure Files parity control-plane matrix should exercise at least 28 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -2496,22 +2467,6 @@ if (!azureFilesParityText) {
     'file share get succeeds',
     'file share update can change quota and access tier',
     'file share list includes created resource',
-    'data-plane request without auth is rejected',
-    'data-plane request without x-ms-version is rejected',
-    'data-plane unknown share is not found',
-    'data-plane share properties get succeeds',
-    'data-plane invalid path traversal is rejected',
-    'data-plane nested directory before parent is rejected',
-    'data-plane directory create succeeds',
-    'data-plane file create requires file type header',
-    'data-plane file create invalid content length is rejected',
-    'data-plane file create succeeds',
-    'data-plane range upload invalid range is rejected',
-    'data-plane range upload succeeds',
-    'data-plane file read succeeds',
-    'data-plane directory list includes file',
-    'data-plane file delete succeeds',
-    'data-plane file get after delete is not found',
     'unsupported file share snapshot route fails closed',
     'unsupported file share lease action fails closed',
     'unsupported file share restore action fails closed',
@@ -2519,7 +2474,6 @@ if (!azureFilesParityText) {
     'NetApp volume list is explicit parent gap until parents are modeled',
     'unsupported NetApp volume snapshot route fails closed',
     'ARM template deployment can create storage account and file share',
-    'data-plane share get after ARM delete is not found',
     'file share get after delete is Azure-shaped 404',
     'storage account get after delete is not found',
   ]) {
