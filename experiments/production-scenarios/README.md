@@ -1,9 +1,8 @@
 # Production scenarios
 
-Five production-shaped applications that exercise GlobalStack end to end. Each scenario deploys
-unchanged Bicep templates and unchanged application images through the ARM API, then drives the
-running workloads through their public interfaces. The applications never check whether they run
-on Azure or GlobalStack; endpoints, credentials and names come from configuration.
+Five applications exercise deployment, requests, faults and recovery. Each scenario deploys
+a compiled ARM template that references application images, then calls the running workloads.
+Endpoints, credentials and names come from configuration.
 
 All data is synthetic. Assertions for every scenario are registered in
 [`requirements.json`](requirements.json).
@@ -46,7 +45,7 @@ Components: `support-agent-app/`, `support-agent-infra/`. Local runner: `support
 
 ### Scenario 4: enterprise AI gateway
 
-Three teams call one API Management gateway that exposes OpenAI-compatible routes. The gateway
+Three teams call one API Management gateway that exposes model inference routes. The gateway
 authenticates to the model account with managed identity, applies per-team token limits, quotas,
 model allowlists and token metrics, serves repeats from a semantic cache, routes through a
 primary-plus-spillover backend pool with a circuit breaker, screens content, and exposes an
@@ -68,11 +67,16 @@ Components: `insights-app/`, `insights-infra/`. Local runner: `insights-local.mj
 
 Requirements:
 
-- Node.js and Docker on a disposable host. The scenarios run real Functions and Container Apps
-  workloads as containers, which GlobalStack only starts with
-  `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`. The regression gate sets it for its own child processes.
-- At least 40 GiB of free disk. The gate checks before every scenario and stops instead of
-  letting the host drop below that floor.
+- Install the [checkout dependencies](../../docs/getting-started.md#install) and use a disposable Linux host with a local Docker engine.
+- Follow the [workload networking instructions](../../docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads).
+  Install the current nftables policy and make it readable by the verifier. Run the suite in the
+  reserved `globalstack` cgroup so Functions and Container Apps can receive platform callbacks.
+  When upgrading, replace the old rules and recreate old workload networks.
+  The gate sets `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` for its child processes.
+- The support scenario requires the SQL Server container image. Only after accepting its
+  licence terms, set `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y` in the runner environment.
+  The gate checks acceptance before starting a selection that includes support.
+- Keep at least 40 GiB free after building images and before each scenario.
 - Application dependencies, installed once:
 
   ```sh
@@ -81,8 +85,8 @@ Requirements:
   done
   ```
 
-Each runner can also be started on its own. Without the gate, point
-`GLOBALSTACK_LOCAL_MODELS_URL` at an OpenAI-compatible model server.
+To run a scenario without the gate, set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` and point
+`GLOBALSTACK_LOCAL_MODELS_URL` at a compatible model server.
 
 ## Local Portal regression
 
@@ -112,15 +116,19 @@ Portal and does not measure agreement with a live Azure deployment.
 
 ## Regression gate
 
-`npm run e2e:scenarios` runs all five scenarios against GlobalStack and compares every check with
-[`regression/baseline.json`](regression/baseline.json). Scenario 1 runs as three profiles (`core`,
-`faults`, `recovery`) because its fault probes depend on each other.
+From the repository root, `npm run e2e:scenarios` runs seven profiles across five applications.
+Document processing has separate `core`, `faults` and `recovery` profiles because its fault probes
+depend on each other. The gate requires previously passing checks in the
+[committed baseline](regression/baseline.json). It reports results outside the baseline separately.
 
 The gate fails when:
 
 - a check listed in the baseline fails, is blocked or does not run,
-- a runner crashes or times out, or
-- a run leaves workload containers behind.
+- a runner crashes or times out,
+- a runner explicitly reports cleanup failure, or
+- the gate detects leftover workload containers, even if the runner reports success.
+
+If the gate finds leftover containers, it stops before the next scenario.
 
 Model calls go to a deterministic stub ([`regression/model-stub.mjs`](regression/model-stub.mjs))
 instead of a real model, so results are repeatable and a run finishes without a GPU. The stub

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 
 const root = workspaceRoot(import.meta.url);
-const docsRoot = join(root, 'docs');
+const docsRoot = process.argv[2] ?? process.env.GLOBALSTACK_DOCS_OUTPUT ?? join(root, 'docs');
 const outJsonPath = join(docsRoot, 'ARTIFACT-REGISTRY.json');
 const outMdPath = join(docsRoot, 'ARTIFACT-REGISTRY.md');
 
