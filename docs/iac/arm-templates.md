@@ -32,7 +32,7 @@ For a subscription-scope deployment, put a `location` next to `properties` in th
 
 - At either scope, `POST {deploymentId}/exportTemplate` returns the saved template without supplied parameter values. It returns 404 if no template was saved, which includes a template that does not fit in the record limit.
 - The deployment completes inside the `PUT` request. The response already has `"provisioningState": "Succeeded"` and the outputs.
-- The response has an extra `globalstackDeploymentSteps` array. Azure does not return it.
+- With the header `x-globalstack-diagnostics: include` the response has an extra `globalstackDeploymentSteps` array. Azure does not return it.
 - Template parameters that fall back to a default are listed in the response with the evaluated default as `value`. Secure parameters are listed without a value.
 - A resource type that GlobalStack does not emulate fails the deployment with `GlobalStackResourceTypeNotEmulated`.
 - Template functions seen working in the checked examples: `parameters`, `resourceGroup`, `subscription`, `resourceId`, `subscriptionResourceId`, `extensionResourceId`, `reference`, `format` and `concat`. `deployer()` returns the caller's `objectId` and `tenantId`, including in nested templates. Parameter defaults also support `newGuid()` and `utcNow()` inside expressions.

@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-12-31T11:31:21.830Z",
+    "generatedAt": "2026-12-31T11:55:03.786Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -398,7 +398,7 @@
       "knownGaps": [
         "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
         "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-        "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+        "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -3430,7 +3430,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "Token.IssueLocal": {
@@ -3445,7 +3445,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "Token.RejectInvalidClientLocal": {
@@ -3460,7 +3460,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.CreateOrUpdate": {
@@ -3475,7 +3475,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.Get": {
@@ -3490,7 +3490,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.List": {
@@ -3505,7 +3505,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.Delete": {
@@ -3520,7 +3520,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "ManagedIdentities.RejectUnsupportedActions": {
@@ -3535,7 +3535,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleAssignments.GetCapturedNotFound": {
@@ -3550,7 +3550,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleAssignments.ValidateCreateRequest": {
@@ -3565,7 +3565,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleAssignments.DeleteMissing": {
@@ -3580,7 +3580,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleDefinitions.GetCapturedNotFound": {
@@ -3595,7 +3595,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleDefinitions.ValidateCreateRequest": {
@@ -3610,7 +3610,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       },
       "RoleDefinitions.DeleteMissing": {
@@ -3625,7 +3625,7 @@
         "knownGaps": [
           "MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.",
           "No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.",
-          "ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
+          "ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions."
         ]
       }
     },
