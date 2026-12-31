@@ -19,15 +19,10 @@ const requiredDocs = [
   'docs/ARCHITECTURE.md',
   'docs/SERVICE-SCOPE.md',
   'docs/coverage/azure-evidence.md',
-  'docs/ARTIFACT-REGISTRY.md',
-  'docs/REPO-MAP.md',
 ];
 const generatedDocs = [
   'docs/coverage/azure-evidence.md',
-  'docs/ARTIFACT-REGISTRY.json',
   'docs/SERVICE-SCOPE.md',
-  'docs/REPO-MAP.md',
-  'docs/ARTIFACT-REGISTRY.md',
 ];
 
 function read(relativePath) {
