@@ -15,6 +15,7 @@ import { checks, runDoctor, systemContext } from '../../../apps/emulator/doctor.
 import { helpText, startEnvironment } from '../../../apps/emulator/cli.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled } from '../../../apps/emulator/endpoints.mjs';
 import { activityRequests, createActivityLog, graderSettings, principalOf, recordedTarget, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-test-'.padEnd(40, 'x');
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
@@ -27,7 +28,7 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 const jwt = claims => `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`;
 
 async function start(t, extra = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...extra } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...extra }) });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });

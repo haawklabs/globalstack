@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { request } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { allCapabilities, supportedCapabilities, capabilityForResourceType, tier1Capabilities, tier2Capabilities, officialEmulatorOptions } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildAzureLiveApiCatalog } from '../../core/src/azure-live-api-catalog.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { hybridCoverageErrors, liveApiCatalogErrors } from '../../bundle-runtime/src/generated-catalog-checks.mjs';
+import { workspaceRoot } from '../../workspace-utils/src/index.mjs';
 
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
 process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
@@ -1287,4 +1293,28 @@ test('ARM facade evaluates compiled Bicep variables and nested deployment output
       step.id.endsWith('/Microsoft.Storage/storageAccounts/gsbicepfixture/queueServices/default/queues/model-jobs')));
     assert.ok(put.body.properties.globalstackDeploymentSteps.every(step => !step.id.includes("variables(") && !step.id.includes("'default'")));
   });
+});
+
+test('freshly generated coverage and call catalog pass the checks of npm run validate', async t => {
+  const root = workspaceRoot(import.meta.url), directory = await mkdtemp(join(tmpdir(), 'catalogs-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(join(directory, 'scripts/render'), { recursive: true });
+  await symlink(join(root, 'packages'), join(directory, 'packages'), 'junction');
+  await copyFile(join(root, 'package.json'), join(directory, 'package.json'));
+  for (const name of ['render-hybrid-artifacts.mjs', 'render-azure-live-api-catalog.mjs']) {
+    const script = join(directory, 'scripts/render', name);
+    await copyFile(join(root, 'scripts/render', name), script);
+    execFileSync(process.execPath, [script], { cwd: directory });
+  }
+  const read = path => readFile(join(directory, path), 'utf8');
+  const coverage = JSON.parse(await read('docs/hybrid/azure-hybrid-coverage.json'));
+  const compose = await read('dist/hybrid/docker-compose.official-emulators.yml');
+  const catalog = JSON.parse(await read('docs/conformance/azure-live-api-catalog.json'));
+  assert.deepEqual(hybridCoverageErrors(coverage, compose), []);
+  assert.deepEqual(liveApiCatalogErrors(catalog), []);
+
+  coverage.capabilities[0].knownGaps = [];
+  assert.deepEqual(hybridCoverageErrors(coverage, compose), [`${coverage.capabilities[0].id} must declare explicit known gaps until exact parity is proven`]);
+  catalog.calls[0].validationState = 'proven';
+  assert.deepEqual(liveApiCatalogErrors(catalog), [`${catalog.calls[0].id} must remain candidate until live Azure capture is normalized`]);
 });

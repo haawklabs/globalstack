@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { createFaultPlan, parseFaultPlan } from '../../../apps/emulator/faults.mjs';
 import { verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-faults-'.padEnd(40, 'x');
 const tenant = '00000000-0000-0000-0000-000000000000';
@@ -27,8 +28,8 @@ const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Stan
 const vaultBody = { location: 'westus2', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
 
 async function start(t, { grader: withGrader = true, env = {} } = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...env,
-    ...(withGrader ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...env,
+    ...(withGrader ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) }) });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });

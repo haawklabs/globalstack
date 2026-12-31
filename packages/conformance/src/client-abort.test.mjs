@@ -7,6 +7,7 @@ import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const run = promisify(execFile);
 const fixture = fileURLToPath(new URL('./support/request-guard-fixture.mjs', import.meta.url));
@@ -35,7 +36,7 @@ test('every other failure of a handler is reported and does not end the process'
 
 test('the emulator survives bodies cut short and a reset during an upload, and records them without a status', { timeout: 120000 }, async t => {
   const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }) });
   let stderr = '';
   child.stdout.resume();
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000); });

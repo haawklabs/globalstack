@@ -12,6 +12,7 @@ import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-reset-'.padEnd(40, 'x');
 const tenant = '00000000-0000-0000-0000-000000000000';
@@ -22,8 +23,8 @@ const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function start(t, extra = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
-    GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...extra } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
+    GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...extra }) });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });

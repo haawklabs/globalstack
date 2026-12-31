@@ -2,13 +2,13 @@ import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { allCapabilities } from '../../packages/core/src/azure-tier1-capabilities.mjs';
+import { buildAzureLiveApiCatalog } from '../../packages/core/src/azure-live-api-catalog.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'docs', 'conformance');
 const outJsonPath = join(outRoot, 'azure-parity-checklist.json');
 const outMdPath = join(outRoot, 'azure-parity-checklist.md');
-const liveCatalogPath = join(outRoot, 'azure-live-api-catalog.json');
 const providerSurfacePath = join(outRoot, 'azure-provider-surface-inventory.json');
 const packageJsonPath = join(root, 'package.json');
 const capturesRoot = join(root, 'fixtures', 'azure-captures');
@@ -543,7 +543,7 @@ const [
   storageHardeningResult,
   storageNormalizerResult,
 ] = await Promise.all([
-  loadJson(liveCatalogPath, { calls: [] }),
+  buildAzureLiveApiCatalog(),
   loadJson(providerSurfacePath, null),
   loadJson(packageJsonPath, { scripts: {} }),
   loadJson(storageDataPlaneExpectationsPath, { expectations: [] }),

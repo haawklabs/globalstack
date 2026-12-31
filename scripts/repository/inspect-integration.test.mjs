@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from '../../packages/conformance/src/support/fixed-ports.mjs';
 
 const base = new URL('../../integrations/inspect/', import.meta.url);
 const read = path => readFileSync(new URL(path, base), 'utf8');
@@ -227,7 +228,7 @@ const token = 'inspect-test-'.padEnd(40, 'x');
 async function startEmulator(t) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const server = fileURLToPath(new URL('../../apps/emulator/server.mjs', import.meta.url));
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }) });
   child.stdout.resume();
   child.stderr.resume();
   const exited = once(child, 'exit');

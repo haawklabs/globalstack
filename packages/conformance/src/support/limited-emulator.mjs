@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from './fixed-ports.mjs';
 
 const token = 'shape-test-'.padEnd(40, 'x');
 export const subscriptionId = '00000000-0000-0000-0000-000000000000';
@@ -35,7 +36,7 @@ export function send(port, method, path, { host, headers = {}, body } = {}) {
 export async function emulator(t, settings = {}) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const child = fork(fileURLToPath(new URL('../../../../apps/emulator/server.mjs', import.meta.url)), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=256'],
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_OUTBOUND: 'deny', ...settings } });
+    env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_OUTBOUND: 'deny', ...settings }) });
   let errors = '';
   child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-4000); });
   t.after(async () => { if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await once(child, 'exit'); } });

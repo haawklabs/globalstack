@@ -15,6 +15,7 @@ import { createGrader, graderSettings } from '../../../apps/emulator/grader.mjs'
 import { generateLocalCertificate } from '../../azure-data-plane/src/iot-hub-mqtt.mjs';
 import { createSasToken } from '../../azure-data-plane/src/iot-hub-router.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-replay-'.padEnd(40, 'x');
 const header = 'x-globalstack-replay-key';
@@ -44,8 +45,8 @@ function child(t, file, options) {
 test('during a replay every listener refuses requests without its key, and a reset opens the instance again', { timeout: 120000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gs-replay-tls-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const emulator = child(t, '../../../apps/emulator/server.mjs', { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_IOTHUB_MQTT_PORT: '0', GLOBALSTACK_GRADER_PORT: '0',
-    GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory, GLOBALSTACK_AZURE_PROXY: 'strict' } });
+  const emulator = child(t, '../../../apps/emulator/server.mjs', { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_IOTHUB_MQTT_PORT: '0', GLOBALSTACK_GRADER_PORT: '0',
+    GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_TLS_PORT: '0', GLOBALSTACK_TLS_DIR: directory, GLOBALSTACK_AZURE_PROXY: 'strict' }) });
   emulator.stdout.resume();
   emulator.stderr.resume();
   const [{ ports, tls: hostedTls }] = await once(emulator, 'message');
@@ -160,8 +161,8 @@ test('a restore for a replay ends sessions and work from before it', { timeout: 
   const directory = await mkdtemp(join(tmpdir(), 'gs-replay-sessions-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { certFile, keyFile, cert } = await generateLocalCertificate({ directory });
-  const emulator = child(t, '../../../apps/emulator/server.mjs', { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token,
-    GLOBALSTACK_IOTHUB_MQTT_PORT: '0', GLOBALSTACK_IOTHUB_TLS_CERT_FILE: certFile, GLOBALSTACK_IOTHUB_TLS_KEY_FILE: keyFile } });
+  const emulator = child(t, '../../../apps/emulator/server.mjs', { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token,
+    GLOBALSTACK_IOTHUB_MQTT_PORT: '0', GLOBALSTACK_IOTHUB_TLS_CERT_FILE: certFile, GLOBALSTACK_IOTHUB_TLS_KEY_FILE: keyFile }) });
   emulator.stdout.resume();
   emulator.stderr.resume();
   const [{ ports }] = await once(emulator, 'message');
