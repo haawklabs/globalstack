@@ -106,7 +106,7 @@ Each row is off until you deploy the resource or set the variable in its first c
 
 Every row of this table goes through the outbound policy, so `GLOBALSTACK_OUTBOUND=deny` turns all of them off and `local` keeps them on the machine.
 
-Linked ARM templates and linked parameter files are never fetched. A deployment that uses `templateLink` or `parametersLink` is rejected with `GlobalStackValidationNotImplemented`.
+Linked ARM templates and linked parameter files are never fetched. A template that uses `templateLink` or `parametersLink` is refused with `501`, also when a nested deployment has the link.
 
 Front Door and CDN endpoints do not forward to their origins in the default process. They answer with a description of the route. Forwarding happens only for endpoints that a local AKS cluster registers, and those go to that cluster's containers. Code that embeds the edge router with an origin resolver of its own gets the outbound policy for every origin the resolver does not map.
 

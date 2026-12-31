@@ -348,7 +348,7 @@ test('database settings deploy as dependent resources', async () => {
     assert.deepEqual((await call('GET', path + '?api-version=' + apiVersion)).body.properties, properties);
   }
   template.resources = [{ ...database, dependsOn: [], resources: [{ ...retention, type: 'backupShortTermRetentionPolicies', name: 'default' }] }];
-  assert.equal(await validate(), 501);
+  assert.equal(await validate(), 400);
   assert.equal((await call('PUT', path + version, body)).status, 400);
   template.resources = [retention];
   delete retention.dependsOn;

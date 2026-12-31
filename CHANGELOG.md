@@ -8,9 +8,17 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
+- A nested deployment goes to the target it names. One for another subscription, a management group or the tenant is refused with `501` before anything is written; it was written into the current subscription and reported as `Succeeded`. With only the ID of the own subscription it deploys to the subscription and no longer to the resource group. See [Nested deployments](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#nested-deployments).
+- In a `languageVersion` 2.0 template a nested deployment sees only its own parameters and variables, and `"scope": "outer"` is refused, as on Azure.
+- A deployment with `templateLink` or `parametersLink`, at the top or nested, is refused with `501` in place of using default values. `reference()` in the `condition` or name of a template resource, in a copy count or in `resourceGroup` is refused with a message that says so.
+- A resource that GlobalStack cannot write at the scope of a subscription, such as a role assignment, is refused with `501` in validation and deployment before anything is written. The deployment failed half way with "Resource group 'null' could not be found".
 
 ### Fixed
 
+- Template validation accepts what compiled Bicep modules and other ordinary templates contain: sites without `kind`, parameters, property names and settings that use `reference()` or `list*()`, the location of a resource group that the template or a module creates, loops over modules and resource groups, `existing` resources, user functions, type definitions, child resources inside their parent, nested templates in the outer scope and Key Vault parameters. See [Validate a template](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#validate-a-template).
+- Template validation refuses a nested deployment into a resource group that does not exist and that the template does not create, finds an undefined parameter or variable next to a `reference()`, and answers `501` for a child resource type that GlobalStack does not emulate.
+- A deployment refuses a template that defines a resource twice or has no `resources`, as validation did.
+- `reference()` finds one copy of a resource loop by its symbolic name, such as `reference('ids[0]')`, `resourceGroup().location` works for resource groups made in a loop, and `deployment().location` has a value in a nested deployment to the subscription.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.

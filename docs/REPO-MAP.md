@@ -622,6 +622,7 @@ flowchart TD
 - `packages/conformance/src/support/state-difference.mjs`
 - `packages/conformance/src/support/storage-http.mjs`
 - `packages/conformance/src/support/storage-range-cases.mjs`
+- `packages/conformance/src/template-validation-agreement.test.mjs`
 - `packages/conformance/src/topic-snapshot.test.mjs`
 - `packages/conformance/src/trim-run.test.mjs`
 - `packages/conformance/src/unreadable-request-target.test.mjs`

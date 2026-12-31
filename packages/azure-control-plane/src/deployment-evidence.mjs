@@ -1,4 +1,4 @@
-import { templateDefinition } from './server-support.mjs';
+import { parameterDeclaration, suppliedParameters, templateDefinition } from './server-support.mjs';
 
 const deploymentBytes = 2 * 1024 * 1024, storeBytes = 32 * 1024 * 1024;
 
@@ -128,4 +128,18 @@ export function propertiesWithStepBodies(store, record) {
     const absent = !kept ? 'notKept' : kept.secure ? 'secure' : text === undefined ? 'notEvaluated' : text === null ? 'tooLarge' : null;
     return absent ? { ...own, bodyAbsent: absent } : { ...own, body: JSON.parse(text) };
   }) };
+}
+
+/** The parameters in the answer to a deployment or its validation. A value from Key Vault is given as its reference, never as the secret. */
+export function deploymentParameterValues(template, supplied, values) {
+  const given = suppliedParameters(template, supplied);
+  const declaresSecret = secretDeclarations(template);
+  return Object.fromEntries(Object.entries(template.parameters ?? {}).map(([name, own]) => {
+    const { type } = parameterDeclaration(template, own);
+    return [name, {
+      type: type[0].toUpperCase() + type.slice(1),
+      ...(given[name]?.reference && !Object.hasOwn(given[name], 'value') ? { reference: given[name].reference }
+        : declaresSecret(own) ? {} : { value: values[name] }),
+    }];
+  }));
 }
