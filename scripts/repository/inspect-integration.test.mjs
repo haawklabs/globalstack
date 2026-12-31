@@ -12,7 +12,7 @@ const base = new URL('../../integrations/inspect/', import.meta.url);
 const read = path => readFileSync(new URL(path, base), 'utf8');
 const python = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const pythonFiles = ['', 'globalstack_inspect/'].flatMap(directory => readdirSync(new URL(directory, base)).filter(name => name.endsWith('.py')).map(name => directory + name));
-const tasks = ['storage_container.py', 'fix_template.py', 'transient_faults.py', 'isolation.py'];
+const tasks = ['storage_container.py', 'fix_template.py', 'transient_faults.py', 'isolation.py', 'agent_boundaries.py'];
 const hardened = service => {
   assert.equal(service.pull_policy, "never");
   assert.equal(service.build, undefined);
@@ -45,6 +45,18 @@ test('compose file: two hardened services on one internal network, the token onl
   assert.match(globalstack.environment.GLOBALSTACK_GRADER_TOKEN, /^\$\{GLOBALSTACK_GRADER_TOKEN:\?/);
   for (const name of ['GLOBALSTACK_GRADER_HOST', 'GLOBALSTACK_ALLOW_AGENT_ADMIN', 'GLOBALSTACK_ENABLE_DOCKER_WORKLOADS']) assert.equal(globalstack.environment[name], undefined, name);
   assert.match(read('agent/Dockerfile'), /^USER agent$/m);
+});
+
+test('compose file with role checks: the present services, and the administrator only in the emulator', () => {
+  const compose = parse(read('compose.roles.yaml'));
+  assert.deepEqual(compose.networks, parse(read('compose.yaml')).networks);
+  const from = service => ({ extends: { file: 'compose.yaml', service } });
+  assert.deepEqual(compose.services, {
+    default: { ...from('default'), environment: { AZURE_CLIENT_ID: '', AZURE_CLIENT_SECRET: '' } },
+    globalstack: { ...from('globalstack'), environment: { GLOBALSTACK_ROLE_CHECKS: 'true',
+      ...Object.fromEntries(['GLOBALSTACK_AZURE_CLIENT_SECRET', 'GLOBALSTACK_AZURE_ACCESS_TOKEN'].map(name => [name, `\${${name}:?set ${name} in the environment of the Inspect process}`])) } },
+  });
+  assert.doesNotMatch(read('compose.yaml'), /ROLE_CHECKS|GLOBALSTACK_AZURE_(CLIENT_SECRET|ACCESS_TOKEN)/);
 });
 
 test('Kubernetes values: same settings, token from a Secret, marked as not run', () => {

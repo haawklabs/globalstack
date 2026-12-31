@@ -361,7 +361,7 @@ test('the grader reads resources and a verifiable activity log that agents canno
   // Agent activity on the management API.
   const agentToken = jwt({ oid: '22222222-2222-4222-8222-222222222222' });
   assert.equal((await arm('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus', tags: { purpose: 'grading' } })).status, 201);
-  assert.ok((await arm('PUT', `${account}?api-version=2023-05-01`, { location: 'westus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, tags: { tier: 'hot' } })).status < 300);
+  assert.ok((await arm('PUT', `${account}?api-version=2023-05-01`, { location: 'westus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, tags: { tier: 'hot' }, identity: { type: 'SystemAssigned' } })).status < 300);
   // The object ID is recorded as presented; the status says whether the listener accepted the token.
   const presented = await arm('DELETE', `${account}?api-version=2023-05-01`, undefined, `Bearer ${agentToken}`);
   assert.equal((await arm('PUT', `/subscriptions/${subscriptionId}/resourceGroups/other-group?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
@@ -379,7 +379,9 @@ test('the grader reads resources and a verifiable activity log that agents canno
   const stored = resources.value.find(item => item.id === account);
   assert.deepEqual([stored.type, stored.name, stored.location, stored.kind, stored.sku.name, stored.tags, typeof stored.properties, typeof stored.provisioningState],
     ['Microsoft.Storage/storageAccounts', 'gradercheck01', 'westus', 'StorageV2', 'Standard_LRS', { tier: 'hot' }, 'object', 'string']);
-  assert.deepEqual(resources.value.find(item => item.id === group).tags, { purpose: 'grading' });
+  assert.equal(stored.identity.type, 'SystemAssigned');
+  const storedGroup = resources.value.find(item => item.id === group);
+  assert.deepEqual([storedGroup.tags, 'identity' in storedGroup], [{ purpose: 'grading' }, false]);
   const filtered = async query => (await grader('GET', `/grader/v1/resources?${query}`)).json.value.map(item => item.id);
   assert.deepEqual(await filtered('type=microsoft.storage/storageaccounts'), [account]);
   assert.deepEqual(await filtered('resourceGroup=OTHER-GROUP'), [`/subscriptions/${subscriptionId}/resourceGroups/other-group`]);

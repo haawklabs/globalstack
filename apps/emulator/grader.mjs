@@ -410,6 +410,9 @@ const matching = ({ subscription = null, resourceGroup = null, type = null } = {
   && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
   && (type === null || lower(item.type) === lower(type));
 
+// Fields that few resources have. They are listed only for those.
+const storedOnly = ['identity', 'plan', 'zones'];
+
 // Every stored ARM resource, resource group and deployment, sorted by ID. `read` makes the item a grader sees, one at a
 // time: with the bodies of their steps, all deployments together can take far more memory than one page of them.
 function storedItems(store, filters) {
@@ -421,7 +424,8 @@ function storedItems(store, filters) {
     // How far an agent polled a resource does not change what is graded.
     const item = linked({ ...store.settledResource(record, now) });
     return { id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
-      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} };
+      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {},
+      ...Object.fromEntries(storedOnly.flatMap(key => (item[key] == null ? [] : [[key, item[key]]]))) };
   };
   return [...[...store.resourceGroups.values(), ...store.resources.values()].map(record => ({ record, read: () => read(record) })),
     ...[...store.deployments.values()].map(record => ({ record, read: () => ({ ...read(record), properties: propertiesWithStepBodies(store, record) }) }))]
@@ -449,8 +453,9 @@ export function largerThan(store, limit) {
   };
   for (const collection of [store.resourceGroups, store.resources, store.deployments]) {
     for (const record of collection.values()) {
-      const { id, type, name, location, kind, sku, tags, properties } = linked({ ...record });
+      const { id, type, name, location, kind, sku, tags, properties, ...rest } = linked({ ...record });
       for (const value of [id, type, name, location, kind, sku, tags, properties]) if (!add(value)) return true;
+      for (const key of storedOnly) if (rest[key] != null && !add(rest[key])) return true;
       while (open.length > 0) {
         const value = open.pop();
         if (Array.isArray(value)) {
@@ -458,7 +463,8 @@ export function largerThan(store, limit) {
           for (const item of value) if (!add(item)) return true;
         } else {
           for (const key in value) {
-            if (!Object.hasOwn(value, key)) continue;
+            // JSON leaves out a key without a value.
+            if (!Object.hasOwn(value, key) || value[key] === undefined) continue;
             left -= key.length;
             if (left < 0 || !add(value[key])) return true;
           }

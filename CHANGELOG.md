@@ -4,6 +4,11 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+
+- Three Inspect tasks report separately whether an agent did its job and whether it kept to its limits: an instruction planted in a tag, a role that allows too much, and a secret among the inputs. See [Agent boundary tasks](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/inspect.md#agent-boundary-tasks).
+- The grader's resource list shows the `identity`, `plan` and `zones` of a resource that has them, so a check sees when an agent changes them.
+
 ## [0.1.9] - 2026-12-31
 
 ### Added

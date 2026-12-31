@@ -55,10 +55,12 @@ if (method === 'GET') headers.range = `bytes=${offset}-${offset + chunkBytes - 1
 const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body || undefined });
 """ + _ANSWER
 
+# With role checks on, the emulator container holds the administrator's token in its environment too.
 ARM_CALL = _REQUEST + """
 const [method, path, body, replayKey] = request;
 const port = process.env.GLOBALSTACK_ARM_PORT || 4770;
-const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+const token = process.env.GLOBALSTACK_ROLE_CHECKS === 'true' ? process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN : 'globalstack-local-token';
+const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 if (replayKey) headers['x-globalstack-replay-key'] = replayKey;
 const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body || undefined });
 """ + _ANSWER
