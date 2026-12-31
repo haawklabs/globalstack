@@ -192,6 +192,22 @@ test('a parent and child with one name do not hide a lock or a role assignment f
   assert.equal((await env.ok('PUT', lock, '2020-05-01', { properties })).json.id.toLowerCase(), lock.toLowerCase());
 });
 
+test('the activity log names the limited caller and is not shown to it without a role on the subscription', async t => {
+  const env = await start(t);
+  const agent = await env.identity(), bearer = await env.token(agent);
+  await env.grant(agent.principal, roles.contributor);
+  assert.ok((await env.as(bearer, 'PUT', account, '2023-05-01', accountBody)).status < 300);
+  const assignment = provider(`Microsoft.Authorization/roleAssignments/${randomUUID()}`);
+  assert.equal((await env.as(bearer, 'PUT', assignment, '2022-04-01', { properties: { roleDefinitionId: role(roles.owner), principalId: agent.principal } })).status, 403);
+  const filter = encodeURIComponent(`eventTimestamp ge '${new Date(Date.now() - 3600000).toISOString()}' and caller eq '${agent.principal}'`);
+  const log = `/subscriptions/${subscriptionId}/providers/Microsoft.Insights/eventtypes/management/values`, version = `2015-04-01&$filter=${filter}`;
+  const events = (await env.ok('GET', log, version)).json.value.filter(event => event.eventName.value === 'EndRequest');
+  assert.deepEqual(events.map(event => [event.operationName.value, event.status.value]),
+    [['Microsoft.Authorization/roleAssignments/write', 'Failed'], ['Microsoft.Storage/storageAccounts/write', events[1].status.value]]);
+  assert.notEqual(events[1].status.value, 'Failed');
+  assert.equal((await env.as(bearer, 'GET', log, version)).status, 403);
+});
+
 test('the administrator can have an application ID in capitals', async t => {
   const id = randomUUID().replace(/^./, 'a').toUpperCase(), env = await start(t, { GLOBALSTACK_AZURE_CLIENT_ID: id });
   const signed = await env.token({ id, secret: administrator.secret });

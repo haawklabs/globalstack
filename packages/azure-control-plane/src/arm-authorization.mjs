@@ -109,7 +109,9 @@ export function armRequestAction(method, pathname) {
     return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`, action: `${namespace}/${types.join('/')}/${action}/action` };
   }
   if (!verb) return null;
-  const scope = rest.length % 2 === 0 ? `/${base}/providers/${namespace}/${rest.join('/')}` : names.length && lower(types.join('/')) !== 'eventtypes/values' ? `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`
+  // The activity log is that of the scope it is asked at; management names no resource.
+  if (verb === 'read' && lower(rest.join('/')) === 'eventtypes/management/values' && lower(namespace) === 'microsoft.insights') return { scope: `/${base}`, action: `${namespace}/${types.join('/')}/${verb}` };
+  const scope = rest.length % 2 === 0 ? `/${base}/providers/${namespace}/${rest.join('/')}` : names.length ? `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`
     // Azure names the provider in the scope of a list, except in one of the whole subscription.
     : `/${base}${providers > 2 ? `/providers/${namespace}` : ''}`;
   return { scope, action: `${namespace}/${types.join('/')}/${verb}` };

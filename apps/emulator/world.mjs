@@ -7,6 +7,7 @@ import { unaddressableGroups } from '../../packages/azure-control-plane/src/stat
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { guardRequests } from './request-guard.mjs';
 import { protectLocalKeys } from '../../packages/core/src/local-keys.mjs';
+import { createActivityLog } from '../../packages/azure-control-plane/src/activity-log.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
@@ -139,6 +140,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const reported = new Set();
   let collected = null;
   runtime.deploymentRecovery = deploymentRecoverySnapshots(store);
+  runtime.managementEvents = createActivityLog();
   const stateContents = createDataPlaneContents(runtime, { onWarning: message => {
     collected?.push(message);
     if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); }
@@ -221,6 +223,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     recordDeploymentBodies: Boolean(grader),
     authorization: checksRoles ? { trusts: [entra.trust, imdsIdentity.trust], publicToken: null, signIn: entra.handler(),
       administrator: { objectId: localIdentity.objectId, clientId: localIdentity.clientId } } : null,
+    activityLog: runtime.managementEvents,
   });
   servers.blob = createBlobStorageServer(runtime.storageRouter);
   servers.queue = createQueueStorageServer(runtime.storageRouter);

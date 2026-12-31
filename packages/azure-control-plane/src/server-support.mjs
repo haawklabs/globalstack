@@ -83,6 +83,7 @@ function unquotedTemplateBody(text) {
 }
 
 export function sendJson(res, status, body, headers = {}) {
+  if (status >= 400 && res.req) res.req.armErrorCode = body?.error?.code ?? body?.code ?? body?.Code;
   if (status >= 400 && body?.error && res.req) {
     if (body.error.code === storageLimitCode) res.req.refusedLimit = 'storedRecords';
     const message = azureErrorText({ method: res.req.method, url: res.req.url, rawBody: rawBodies.get(res.req), error: body.error, resourceExists: res.req.armResourceExists });
@@ -187,7 +188,7 @@ export function roleChecks(env = process.env) {
   return true;
 }
 
-function activeSubscriptionId() {
+export function activeSubscriptionId() {
   return process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID
     ?? process.env.ARM_SUBSCRIPTION_ID
     ?? process.env.AZURE_SUBSCRIPTION_ID
