@@ -42,7 +42,7 @@ import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimit
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired, validateMonitorEnvelope } from './provider-validation-support.mjs';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
-import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, storagePostDeleteNotFound, validateAzureFilesPayload, checksResourceEnvelope, validateKeyVaultName, validateResourceInputs, validateShareWrite } from './provider-validation.mjs';
+import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, patchableStorageBooleans, storagePostDeleteNotFound, validateAzureFilesPayload, checksResourceEnvelope, validateKeyVaultName, validateResourceInputs, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { regionName, registryError, replicationType, validateDeployment, validateRegistryChild, webhookType } from './deployment-validation.mjs';
@@ -654,16 +654,12 @@ export function createArmRequestHandler({
     'Microsoft.ManagedIdentity/userAssignedIdentities': { label: 'user-assigned identity', properties: {} },
     'Microsoft.Storage/storageAccounts': { label: 'storage account', properties: {
       largeFileSharesState: value => ['Enabled', 'Disabled'].includes(value),
-      allowSharedKeyAccess: value => typeof value === 'boolean',
-      allowBlobPublicAccess: value => typeof value === 'boolean',
-      supportsHttpsTrafficOnly: value => typeof value === 'boolean',
+      ...Object.fromEntries(patchableStorageBooleans.map(name => [name, value => typeof value === 'boolean'])),
       minimumTlsVersion: value => ['TLS1_0', 'TLS1_1', 'TLS1_2'].includes(value),
       publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
       networkAcls: validStorageNetworkAcls,
       accessTier: value => ['Hot', 'Cool', 'Cold'].includes(value),
       encryption: value => value !== null && typeof value === 'object' && !Array.isArray(value),
-      defaultToOAuthAuthentication: value => typeof value === 'boolean',
-      allowCrossTenantReplication: value => typeof value === 'boolean',
     }, identity: true },
     'Microsoft.CognitiveServices/accounts': { label: 'Cognitive Services account', properties: {
       publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),

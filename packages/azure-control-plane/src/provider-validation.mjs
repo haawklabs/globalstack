@@ -3072,6 +3072,15 @@ export const checksResourceEnvelope = type => ['Microsoft.Storage/storageAccount
 const guid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const tenantGuid = new RegExp(`^(?:[a-f0-9]{32}|${guid}|\\{${guid}\\})$`, 'i');
 
+/** Boolean storage account properties that PATCH can change. */
+export const patchableStorageBooleans = ['allowSharedKeyAccess', 'allowBlobPublicAccess', 'supportsHttpsTrafficOnly',
+  'defaultToOAuthAuthentication', 'allowCrossTenantReplication'];
+// The other first-level booleans of the schemas that storage-property-schema.mjs names.
+const storageBooleans = [...patchableStorageBooleans, 'isHnsEnabled', 'isNfsV3Enabled', 'isSftpEnabled', 'isLocalUserEnabled',
+  'enableExtendedGroups', 'allowCrossTenantDelegationSas'];
+// The store also reads these outside `properties`.
+const topLevelStorageBooleans = ['allowBlobPublicAccess', 'enableHttpsTrafficOnly', 'supportsHttpsTrafficOnly'];
+
 export function validateResourceInputs(resourceType, body, direct = false) {
   const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const { identity, tags, properties } = body;
@@ -3101,16 +3110,19 @@ export function validateResourceInputs(resourceType, body, direct = false) {
       if (!plain(policy) || invalidTenant(policy.tenantId)) return badJson;
     }
   }
-  if (resourceType === 'Microsoft.Storage/storageAccounts' && properties != null) {
-    const acls = properties.networkAcls;
+  if (resourceType === 'Microsoft.Storage/storageAccounts') {
+    const notBoolean = source => field => source?.[field] != null && typeof source[field] !== 'boolean';
+    const wrong = storageBooleans.find(notBoolean(properties)) ?? topLevelStorageBooleans.find(notBoolean(body));
+    if (wrong) return envelopedError(400, 'InvalidRequestBody', `Invalid storage account property '${wrong}'. It must be true or false.`);
+    const acls = properties?.networkAcls;
     if (acls == null) return null;
     const badJson = envelopedError(400, 'RequestIsNotValidJson', 'The request cannot be interpreted as valid Json.');
     if (!plain(acls)) return badJson;
-    for (const field of ['ipRules', 'ipv6Rules', 'resourceAccessRules']) {
+    for (const field of ['ipRules', 'virtualNetworkRules', 'ipv6Rules', 'resourceAccessRules']) {
       const rules = acls[field];
       if (rules == null) continue;
       if (!Array.isArray(rules)) return badJson;
-      if (field !== 'ipRules' && rules.includes(null)) {
+      if (['ipv6Rules', 'resourceAccessRules'].includes(field) && rules.includes(null)) {
         return envelopedError(400, 'InvalidValuesForRequestParameters',
           `Values for request parameters are invalid: networkAcls.${field}[*]. For more information, see - https://aka.ms/storagenetworkruleset`);
       }

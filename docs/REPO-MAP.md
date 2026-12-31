@@ -80,6 +80,7 @@ flowchart TD
 - `packages/core/src/cognitive-models.mjs`
 - `packages/core/src/event-grid-storage-contract.mjs`
 - `packages/core/src/group-inventory.mjs`
+- `packages/core/src/handler-failure.mjs`
 - `packages/core/src/host-allowlist.mjs`
 - `packages/core/src/hybrid-coverage.mjs`
 - `packages/core/src/json-limits.mjs`
