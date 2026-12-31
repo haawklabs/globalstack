@@ -114,6 +114,9 @@ function withListedType(record) {
   return record;
 }
 
+// Earlier versions stored a written config/appsettings or config/web of a Function App here, where the app and the reads did not use it.
+const unusedSiteSettings = resource => /^Microsoft\.Web\/sites\/config$/i.test(resource.type) && /\/config\/(appsettings|web)$/i.test(resource.id);
+
 /** Replaces the contents of a resource store with a parsed state document. Records are not validated again. */
 export function restoreState(store, input) {
   const document = parseState(input);
@@ -124,6 +127,7 @@ export function restoreState(store, input) {
         const copy = structuredClone(value);
         if (section === 'resources') {
           const resource = withoutLinkedProperties(withListedType(copy));
+          if (unusedSiteSettings(resource)) continue;
           if (resource.type === 'Microsoft.App/containerApps') {
             const environmentId = resource.properties?.managedEnvironmentId ?? resource.properties?.environmentId;
             if (environmentId) Object.assign(resource.properties, { environmentId, managedEnvironmentId: environmentId });
