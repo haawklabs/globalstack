@@ -222,6 +222,9 @@ test('ARM facade exposes health, capabilities, and generated support state', asy
       assert.equal(names.length, capability.implementedOperationCount);
       assert.deepEqual(names.filter(name => /^(Files|Queries)\./.test(name)), []);
     }
+    assert.deepEqual(capabilities.body.all.find(item => item.id === 'container-registry').backingEngines, ['globalstack-registry-router']);
+    assert.deepEqual(Object.keys(coverage.body.operations['container-registry']).filter(name => /^(Oci|Acr)\./.test(name)),
+      ['Oci.BlobUploadDownloadLocal', 'Oci.ManifestPutGetLocal', 'Oci.TagsListLocal']);
   });
 });
 

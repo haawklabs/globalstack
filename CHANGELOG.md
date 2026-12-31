@@ -11,6 +11,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 ### Removed
 
 - The capability list and coverage report no longer declare reading and writing files in Azure Files or running Synapse queries. The emulator never served either one. File shares, Synapse workspaces and SQL pools remain available as management resources.
+- The capability list and coverage report no longer declare deleting image manifests or listing the repositories of a container registry. The emulator never served either one. They now name what it does serve: pushing and pulling images and listing the tags of a repository.
 
 ## [0.1.8] - 2026-12-31
 

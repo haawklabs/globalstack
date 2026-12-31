@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-12-10T12:26:11.165Z",
+    "generatedAt": "2026-12-31T11:01:48.104Z",
     "generatedBy": "npm run conformance:parity",
     "policy": "Checklist completion is not a measured compatibility percentage. Partial evidence and support boundaries must remain visible.",
     "serviceCount": 31,
@@ -187,7 +187,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "13 registry operations declared",
+            "17 registry operations declared",
             "backing engines: globalstack-storage-router"
           ],
           "gaps": [
@@ -261,7 +261,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=8, arm-surface=2, provider-accepted=6, subscription-or-provider-readiness=1, provider-routing-or-parent-validation=2",
-            "e2e:azure-functions-parity asserts 128 status checks, 38 error-code checks, 4 header checks"
+            "e2e:azure-functions-parity asserts 129 status checks, 37 error-code checks, 4 header checks"
           ],
           "gaps": []
         },
@@ -331,6 +331,7 @@
       "azureEquivalent": "Azure API Management",
       "resourceTypes": [
         "Microsoft.ApiManagement/service",
+        "Microsoft.ApiManagement/service/apiVersionSets",
         "Microsoft.ApiManagement/service/apis",
         "Microsoft.ApiManagement/service/apis/operations",
         "Microsoft.ApiManagement/service/apis/policies",
@@ -338,7 +339,7 @@
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 12,
+        "candidateCallCount": 24,
         "providerOperationCount": 511,
         "liveCaptureCount": 28,
         "validationDepthCounts": {
@@ -357,7 +358,7 @@
         "liveApiSurfaceInventory": {
           "status": "partial",
           "evidence": [
-            "12 candidate catalog calls",
+            "24 candidate catalog calls",
             "511 provider operations matched"
           ],
           "gaps": [
@@ -390,7 +391,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: capture-infrastructure-gap=20, arm-surface=2, provider-routing-or-parent-validation=4, provider-accepted=2",
-            "e2e:api-management-parity asserts 50 status checks, 27 error-code checks, 3 header checks"
+            "e2e:api-management-parity asserts 51 status checks, 24 error-code checks, 4 header checks"
           ],
           "gaps": []
         },
@@ -454,7 +455,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "15 registry operations declared",
+            "18 registry operations declared",
             "backing engines: globalstack-http-router"
           ],
           "gaps": [
@@ -470,12 +471,13 @@
       "azureEquivalent": "Microsoft Entra ID, Azure RBAC, Managed Identity",
       "resourceTypes": [
         "Microsoft.ManagedIdentity/userAssignedIdentities",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
         "Microsoft.Authorization/roleAssignments",
         "Microsoft.Authorization/roleDefinitions"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 12,
+        "candidateCallCount": 16,
         "providerOperationCount": 15,
         "liveCaptureCount": 39,
         "validationDepthCounts": {
@@ -496,7 +498,7 @@
         "liveApiSurfaceInventory": {
           "status": "complete",
           "evidence": [
-            "12 candidate catalog calls",
+            "16 candidate catalog calls",
             "15 provider operations matched",
             "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
@@ -527,7 +529,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: capture-infrastructure-gap=20, arm-surface=3, provider-accepted=8, provider-validation=6, subscription-or-provider-readiness=1, provider-routing-or-parent-validation=1",
-            "e2e:identity-rbac-parity asserts 52 status checks, 33 error-code checks, 0 header checks"
+            "e2e:identity-rbac-parity asserts 52 status checks, 29 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -573,7 +575,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -660,7 +662,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-routing-or-parent-validation=5, provider-validation=9, arm-surface=2, subscription-or-provider-readiness=1, provider-accepted=3",
-            "e2e:key-vault-parity asserts 102 status checks, 52 error-code checks, 0 header checks"
+            "e2e:key-vault-parity asserts 102 status checks, 51 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -786,7 +788,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-routing-or-parent-validation=5, arm-surface=2, provider-validation=8, subscription-or-provider-readiness=1, provider-accepted=3",
-            "e2e:key-vault-parity asserts 102 status checks, 52 error-code checks, 0 header checks"
+            "e2e:key-vault-parity asserts 102 status checks, 51 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -861,7 +863,7 @@
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 12,
+        "candidateCallCount": 16,
         "providerOperationCount": 89,
         "liveCaptureCount": 31,
         "validationDepthCounts": {
@@ -882,7 +884,7 @@
         "liveApiSurfaceInventory": {
           "status": "complete",
           "evidence": [
-            "12 candidate catalog calls",
+            "16 candidate catalog calls",
             "89 provider operations matched",
             "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
@@ -913,7 +915,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: capture-infrastructure-gap=11, provider-validation=9, provider-routing-or-parent-validation=5, arm-surface=2, subscription-or-provider-readiness=1, provider-accepted=3",
-            "e2e:postgresql-parity asserts 38 status checks, 23 error-code checks, 0 header checks"
+            "e2e:postgresql-parity asserts 40 status checks, 21 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -958,7 +960,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -972,7 +974,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "13 registry operations declared",
+            "14 registry operations declared",
             "backing engines: local-postgres"
           ],
           "gaps": [
@@ -988,13 +990,17 @@
       "azureEquivalent": "Cosmos DB for NoSQL / Table Storage",
       "resourceTypes": [
         "Microsoft.DocumentDB/databaseAccounts",
+        "Microsoft.DocumentDB/databaseAccounts/tables",
         "Microsoft.DocumentDB/databaseAccounts/sqlDatabases",
         "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+        "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures",
+        "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions",
+        "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers",
         "Microsoft.Storage/storageAccounts/tableServices/tables"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 16,
+        "candidateCallCount": 32,
         "providerOperationCount": 366,
         "liveCaptureCount": 41,
         "validationDepthCounts": {
@@ -1015,7 +1021,7 @@
         "liveApiSurfaceInventory": {
           "status": "partial",
           "evidence": [
-            "16 candidate catalog calls",
+            "32 candidate catalog calls",
             "366 provider operations matched"
           ],
           "gaps": [
@@ -1049,7 +1055,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: capture-infrastructure-gap=27, arm-surface=4, provider-validation=5, subscription-or-provider-readiness=1, provider-accepted=3, provider-routing-or-parent-validation=1",
-            "e2e:cosmos-parity asserts 78 status checks, 45 error-code checks, 1 header checks"
+            "e2e:cosmos-parity asserts 51 status checks, 27 error-code checks, 1 header checks"
           ],
           "gaps": []
         },
@@ -1096,7 +1102,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -1110,7 +1116,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "16 registry operations declared",
+            "35 registry operations declared",
             "backing engines: globalstack-cosmos-router, local-postgres, globalstack-storage-router"
           ],
           "gaps": [
@@ -1127,11 +1133,13 @@
       "resourceTypes": [
         "Microsoft.ServiceBus/namespaces",
         "Microsoft.ServiceBus/namespaces/topics",
-        "Microsoft.ServiceBus/namespaces/topics/subscriptions"
+        "Microsoft.ServiceBus/namespaces/topics/subscriptions",
+        "Microsoft.ServiceBus/namespaces/topics/subscriptions/rules",
+        "Microsoft.ServiceBus/namespaces/topics/authorizationRules"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 12,
+        "candidateCallCount": 20,
         "providerOperationCount": 116,
         "liveCaptureCount": 33,
         "validationDepthCounts": {
@@ -1152,7 +1160,7 @@
         "liveApiSurfaceInventory": {
           "status": "partial",
           "evidence": [
-            "12 candidate catalog calls",
+            "20 candidate catalog calls",
             "116 provider operations matched"
           ],
           "gaps": [
@@ -1185,7 +1193,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: capture-infrastructure-gap=15, arm-surface=3, provider-routing-or-parent-validation=5, provider-validation=5, provider-accepted=4, subscription-or-provider-readiness=1",
-            "e2e:service-bus-parity asserts 50 status checks, 25 error-code checks, 3 header checks"
+            "e2e:service-bus-parity asserts 51 status checks, 25 error-code checks, 3 header checks"
           ],
           "gaps": []
         },
@@ -1249,7 +1257,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "13 registry operations declared",
+            "17 registry operations declared",
             "backing engines: globalstack-amqp-gateway, globalstack-event-router"
           ],
           "gaps": [
@@ -1392,7 +1400,9 @@
       "azureEquivalent": "Azure Container Registry",
       "resourceTypes": [
         "Microsoft.ContainerRegistry/registries",
-        "Microsoft.ContainerRegistry/registries/scopeMaps"
+        "Microsoft.ContainerRegistry/registries/scopeMaps",
+        "Microsoft.ContainerRegistry/registries/replications",
+        "Microsoft.ContainerRegistry/registries/webhooks"
       ],
       "currentStatus": "in-progress",
       "evidence": {
@@ -1409,8 +1419,8 @@
       },
       "dimensionCounts": {
         "complete": 2,
-        "partial": 7,
-        "notStarted": 1
+        "partial": 6,
+        "notStarted": 2
       },
       "dimensions": {
         "liveApiSurfaceInventory": {
@@ -1449,7 +1459,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=7, arm-surface=1, subscription-or-provider-readiness=1, provider-accepted=2, provider-routing-or-parent-validation=1",
-            "e2e:container-registry-parity asserts 43 status checks, 22 error-code checks, 1 header checks"
+            "e2e:container-registry-parity asserts 23 status checks, 15 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -1491,14 +1501,11 @@
           ]
         },
         "dataPlaneBehavior": {
-          "status": "partial",
-          "evidence": [
-            "e2e:container-registry-parity is wired into npm run smoke",
-            "local ACR/Docker Registry bearer challenge, token, catalog, tag, manifest, and post-delete rejection smoke"
-          ],
+          "status": "not-started",
+          "evidence": [],
           "gaps": [
-            "Expand from local data-plane smoke to live Azure-captured success, rejection, auth, retry, and side-effect matrices.",
-            "Keep unmodeled data-plane routes fail-closed until captured or explicitly scoped out."
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
+            "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
         "ambiguousRepeatCaptures": {
@@ -1511,8 +1518,8 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "6 registry operations declared",
-            "backing engines: local-oci-registry"
+            "25 registry operations declared",
+            "backing engines: globalstack-registry-router"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -1527,11 +1534,12 @@
       "azureEquivalent": "Azure Kubernetes Service",
       "resourceTypes": [
         "Microsoft.ContainerService/managedClusters",
+        "Microsoft.ContainerService/managedClusters/maintenanceConfigurations",
         "Microsoft.ContainerService/managedClusters/agentPools"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 8,
+        "candidateCallCount": 12,
         "providerOperationCount": 453,
         "liveCaptureCount": 13,
         "validationDepthCounts": {
@@ -1551,7 +1559,7 @@
         "liveApiSurfaceInventory": {
           "status": "partial",
           "evidence": [
-            "8 candidate catalog calls",
+            "12 candidate catalog calls",
             "453 provider operations matched"
           ],
           "gaps": [
@@ -1630,7 +1638,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -1660,12 +1668,13 @@
       "azureEquivalent": "Log Analytics / Application Insights / Azure Monitor Logs",
       "resourceTypes": [
         "Microsoft.OperationalInsights/workspaces",
+        "Microsoft.OperationalInsights/workspaces/savedSearches",
         "Microsoft.Insights/components",
         "Microsoft.Insights/diagnosticSettings"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 12,
+        "candidateCallCount": 16,
         "providerOperationCount": 1013,
         "liveCaptureCount": 27,
         "validationDepthCounts": {
@@ -1685,7 +1694,7 @@
         "liveApiSurfaceInventory": {
           "status": "complete",
           "evidence": [
-            "12 candidate catalog calls",
+            "16 candidate catalog calls",
             "1013 provider operations matched",
             "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
@@ -1716,7 +1725,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=14, arm-surface=3, subscription-or-provider-readiness=4, provider-accepted=5, provider-routing-or-parent-validation=1",
-            "e2e:monitor-logs-parity asserts 39 status checks, 13 error-code checks, 0 header checks"
+            "e2e:monitor-logs-parity asserts 40 status checks, 14 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -1761,7 +1770,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -1792,7 +1801,9 @@
       "resourceTypes": [
         "Microsoft.Insights/metricAlerts",
         "Microsoft.Insights/actionGroups",
-        "Microsoft.Insights/activityLogAlerts"
+        "Microsoft.Insights/activityLogAlerts",
+        "Microsoft.Insights/privateLinkScopes",
+        "Microsoft.Insights/privateLinkScopes/scopedResources"
       ],
       "currentStatus": "in-progress",
       "evidence": {
@@ -1892,7 +1903,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -1906,7 +1917,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "15 registry operations declared",
+            "23 registry operations declared",
             "backing engines: globalstack-metric-store"
           ],
           "gaps": [
@@ -1922,6 +1933,7 @@
       "azureEquivalent": "Virtual Network / Private Endpoint / Private DNS",
       "resourceTypes": [
         "Microsoft.Network/virtualNetworks",
+        "Microsoft.Network/virtualNetworkGateways",
         "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
         "Microsoft.Network/privateEndpoints",
         "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
@@ -1981,7 +1993,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=13, arm-surface=3, provider-accepted=8, subscription-or-provider-readiness=2, provider-routing-or-parent-validation=3, capture-infrastructure-gap=12",
-            "e2e:virtual-network-parity asserts 74 status checks, 29 error-code checks, 2 header checks"
+            "e2e:virtual-network-parity asserts 77 status checks, 29 error-code checks, 3 header checks"
           ],
           "gaps": []
         },
@@ -2027,7 +2039,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -2041,7 +2053,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "25 registry operations declared",
+            "30 registry operations declared",
             "backing engines: globalstack-network-model"
           ],
           "gaps": [
@@ -2139,7 +2151,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -2169,11 +2181,12 @@
       "azureEquivalent": "Azure Database for MySQL Flexible Server",
       "resourceTypes": [
         "Microsoft.DBforMySQL/flexibleServers",
+        "Microsoft.DBforMySQL/flexibleServers/firewallRules",
         "Microsoft.DBforMySQL/flexibleServers/databases"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 8,
+        "candidateCallCount": 12,
         "providerOperationCount": 67,
         "liveCaptureCount": 17,
         "validationDepthCounts": {
@@ -2192,7 +2205,7 @@
         "liveApiSurfaceInventory": {
           "status": "complete",
           "evidence": [
-            "8 candidate catalog calls",
+            "12 candidate catalog calls",
             "67 provider operations matched",
             "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
@@ -2223,7 +2236,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-routing-or-parent-validation=8, arm-surface=2, provider-validation=5, provider-accepted=2",
-            "e2e:mysql-parity asserts 28 status checks, 13 error-code checks, 0 header checks"
+            "e2e:mysql-parity asserts 30 status checks, 13 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -2268,7 +2281,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -2282,7 +2295,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "9 registry operations declared",
+            "10 registry operations declared",
             "backing engines: local-mysql"
           ],
           "gaps": [
@@ -2298,11 +2311,12 @@
       "azureEquivalent": "Azure Queue Storage / Service Bus queues",
       "resourceTypes": [
         "Microsoft.Storage/storageAccounts/queueServices/queues",
-        "Microsoft.ServiceBus/namespaces/queues"
+        "Microsoft.ServiceBus/namespaces/queues",
+        "Microsoft.ServiceBus/namespaces/queues/authorizationRules"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 8,
+        "candidateCallCount": 12,
         "providerOperationCount": 22,
         "liveCaptureCount": 16,
         "validationDepthCounts": {
@@ -2322,7 +2336,7 @@
         "liveApiSurfaceInventory": {
           "status": "partial",
           "evidence": [
-            "8 candidate catalog calls",
+            "12 candidate catalog calls",
             "22 provider operations matched"
           ],
           "gaps": [
@@ -2435,11 +2449,12 @@
       "azureEquivalent": "Azure Cache for Redis",
       "resourceTypes": [
         "Microsoft.Cache/redis",
+        "Microsoft.Cache/redis/firewallRules",
         "Microsoft.Cache/redisEnterprise"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 8,
+        "candidateCallCount": 12,
         "providerOperationCount": 73,
         "liveCaptureCount": 25,
         "validationDepthCounts": {
@@ -2460,7 +2475,7 @@
         "liveApiSurfaceInventory": {
           "status": "complete",
           "evidence": [
-            "8 candidate catalog calls",
+            "12 candidate catalog calls",
             "73 provider operations matched",
             "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
@@ -2491,7 +2506,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=12, arm-surface=2, subscription-or-provider-readiness=5, provider-accepted=3, provider-routing-or-parent-validation=2, capture-infrastructure-gap=1",
-            "e2e:redis-parity asserts 20 status checks, 10 error-code checks, 1 header checks"
+            "e2e:redis-parity asserts 20 status checks, 9 error-code checks, 1 header checks"
           ],
           "gaps": []
         },
@@ -2537,7 +2552,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -2551,7 +2566,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "7 registry operations declared",
+            "9 registry operations declared",
             "backing engines: local-redis"
           ],
           "gaps": [
@@ -2811,7 +2826,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -2899,7 +2914,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=21, arm-surface=3, subscription-or-provider-readiness=3, provider-accepted=5, provider-routing-or-parent-validation=2",
-            "e2e:load-balancing-parity asserts 60 status checks, 29 error-code checks, 0 header checks"
+            "e2e:load-balancing-parity asserts 61 status checks, 28 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -2944,7 +2959,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3080,7 +3095,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3213,7 +3228,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3298,7 +3313,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=16, arm-surface=2, subscription-or-provider-readiness=2, provider-accepted=2, provider-routing-or-parent-validation=1",
-            "e2e:activity-log-audit-parity asserts 21 status checks, 10 error-code checks, 0 header checks"
+            "e2e:activity-log-audit-parity asserts 22 status checks, 11 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -3343,7 +3358,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3357,7 +3372,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "10 registry operations declared",
+            "11 registry operations declared",
             "backing engines: globalstack-audit-log, globalstack-log-store"
           ],
           "gaps": [
@@ -3428,7 +3443,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=4, arm-surface=2, provider-routing-or-parent-validation=10, provider-accepted=1",
-            "e2e:azure-files-parity asserts 48 status checks, 25 error-code checks, 2 header checks"
+            "e2e:azure-files-parity asserts 29 status checks, 15 error-code checks, 2 header checks"
           ],
           "gaps": []
         },
@@ -3475,7 +3490,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3489,8 +3504,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "9 registry operations declared",
-            "backing engines: local-file-share"
+            "7 registry operations declared"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -3505,22 +3519,24 @@
       "azureEquivalent": "Azure Event Hubs",
       "resourceTypes": [
         "Microsoft.EventHub/namespaces",
+        "Microsoft.EventHub/namespaces/authorizationRules",
         "Microsoft.EventHub/namespaces/eventhubs",
         "Microsoft.EventHub/namespaces/eventhubs/consumergroups",
+        "Microsoft.EventHub/namespaces/eventhubs/authorizationRules",
         "Microsoft.EventHub/namespaces/networkRuleSets"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 8,
+        "candidateCallCount": 24,
         "providerOperationCount": 93,
         "liveCaptureCount": 31,
         "validationDepthCounts": {
           "capture-infrastructure-gap": 11,
           "provider-routing-or-parent-validation": 5,
           "arm-surface": 2,
-          "provider-validation": 5,
-          "subscription-or-provider-readiness": 6,
-          "provider-accepted": 2
+          "provider-validation": 8,
+          "provider-accepted": 4,
+          "subscription-or-provider-readiness": 1
         }
       },
       "dimensionCounts": {
@@ -3532,7 +3548,7 @@
         "liveApiSurfaceInventory": {
           "status": "partial",
           "evidence": [
-            "8 candidate catalog calls",
+            "24 candidate catalog calls",
             "93 provider operations matched"
           ],
           "gaps": [
@@ -3564,8 +3580,8 @@
         "errorShapeFidelity": {
           "status": "complete",
           "evidence": [
-            "validation depths: capture-infrastructure-gap=11, provider-routing-or-parent-validation=5, arm-surface=2, provider-validation=5, subscription-or-provider-readiness=6, provider-accepted=2",
-            "e2e:event-hubs-parity asserts 55 status checks, 24 error-code checks, 0 header checks"
+            "validation depths: capture-infrastructure-gap=11, provider-routing-or-parent-validation=5, arm-surface=2, provider-validation=8, provider-accepted=4, subscription-or-provider-readiness=1",
+            "e2e:event-hubs-parity asserts 61 status checks, 26 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -3610,7 +3626,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3624,7 +3640,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "11 registry operations declared",
+            "16 registry operations declared",
             "backing engines: globalstack-event-hubs-router"
           ],
           "gaps": [
@@ -3695,7 +3711,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=11, arm-surface=2, provider-routing-or-parent-validation=5, subscription-or-provider-readiness=2, provider-accepted=3",
-            "e2e:synapse-warehouse-parity asserts 43 status checks, 13 error-code checks, 0 header checks"
+            "e2e:synapse-warehouse-parity asserts 30 status checks, 13 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -3740,7 +3756,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3754,8 +3770,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "10 registry operations declared",
-            "backing engines: local-analytics-store"
+            "9 registry operations declared"
           ],
           "gaps": [
             "Implement strict service-specific handlers and replay tests for all captured operations; unknown surfaces must fail closed."
@@ -3827,7 +3842,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: provider-validation=6, arm-surface=2, subscription-or-provider-readiness=1, provider-accepted=3, provider-routing-or-parent-validation=6",
-            "e2e:app-configuration-parity asserts 44 status checks, 9 error-code checks, 0 header checks"
+            "e2e:app-configuration-parity asserts 45 status checks, 9 error-code checks, 0 header checks"
           ],
           "gaps": []
         },
@@ -3872,7 +3887,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -3886,7 +3901,7 @@
         "serviceSpecificFacade": {
           "status": "partial",
           "evidence": [
-            "7 registry operations declared",
+            "11 registry operations declared",
             "backing engines: globalstack-app-configuration-router, globalstack-secret-store"
           ],
           "gaps": [
@@ -4003,7 +4018,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },
@@ -4034,13 +4049,15 @@
       "resourceTypes": [
         "Microsoft.Network/privateDnsZones",
         "Microsoft.App/managedEnvironments",
+        "Microsoft.App/managedEnvironments/daprComponents",
+        "Microsoft.App/managedEnvironments/storages",
         "Microsoft.App/containerApps",
         "Microsoft.App/containerApps/authConfigs",
         "Microsoft.App/jobs"
       ],
       "currentStatus": "in-progress",
       "evidence": {
-        "candidateCallCount": 16,
+        "candidateCallCount": 28,
         "providerOperationCount": 131,
         "liveCaptureCount": 37,
         "validationDepthCounts": {
@@ -4059,7 +4076,7 @@
         "liveApiSurfaceInventory": {
           "status": "complete",
           "evidence": [
-            "16 candidate catalog calls",
+            "28 candidate catalog calls",
             "131 provider operations matched",
             "ARM/provider inventory is reconciled and any scoped data-plane inventory is present"
           ],
@@ -4090,7 +4107,7 @@
           "status": "complete",
           "evidence": [
             "validation depths: capture-infrastructure-gap=26, arm-surface=3, provider-accepted=5, provider-routing-or-parent-validation=3",
-            "e2e:service-discovery-parity asserts 38 status checks, 11 error-code checks, 2 header checks"
+            "e2e:service-discovery-parity asserts 40 status checks, 11 error-code checks, 2 header checks"
           ],
           "gaps": []
         },
@@ -4136,7 +4153,7 @@
           "status": "not-started",
           "evidence": [],
           "gaps": [
-            "No durable local data-plane evidence is recorded yet.",
+            "No data-plane evidence from a parity pack is recorded in this checklist.",
             "Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability."
           ]
         },

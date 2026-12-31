@@ -210,7 +210,7 @@ const artifacts = [
     kind: 'handwritten-doc',
     owner: 'container-registry',
     editPolicy: 'edit directly',
-    purpose: 'Container Registry ARM, local ACR/Docker Registry data-plane router, platform parity pack scope, outputs, and claim boundary.',
+    purpose: 'Container Registry ARM, local image transfers, platform parity pack scope, outputs, and claim boundary.',
   }),
   artifact({
     path: 'docs/coverage/aks-metadata-parity-pack.md',
@@ -473,7 +473,7 @@ const artifacts = [
     owner: 'container-registry',
     command: 'npm run e2e:container-registry-parity',
     editPolicy: 'edit directly with validation',
-    purpose: 'Container Registry ARM parity matrix, local ACR/Docker Registry router E2E, and all-platform lifecycle coverage.',
+    purpose: 'Container Registry ARM parity matrix and all-platform lifecycle coverage.',
   }),
   artifact({
     path: 'scripts/e2e/e2e-azure-aks-metadata-parity.mjs',

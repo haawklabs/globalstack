@@ -8,7 +8,7 @@ import { createSeedBlobFactsFixture } from './blob-facts-fixture.mjs';
 import { calculateAndAudit } from './calculate-and-audit.mjs';
 import { createAuditRouterFixture } from './cosmos-audit-fixture.mjs';
 import { createCosmosAuditClient } from './cosmos-audit-client.mjs';
-import { createCosmosItemLifecycle } from '../../../packages/azure-data-plane/src/cosmos-item-lifecycle.mjs';
+import { createCosmosItemLifecycle } from './cosmos-item-lifecycle.mjs';
 import { createCosmosItemStore } from '../../../packages/azure-data-plane/src/cosmos-item-store.mjs';
 
 const exec = promisify(execFile);
