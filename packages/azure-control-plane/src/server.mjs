@@ -35,6 +35,7 @@ import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data
 import { compilePolicy, PolicyError, policyValidationError } from '../../azure-data-plane/src/apim-policy.mjs';
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
+import { createActivityLog } from './activity-log.mjs';
 import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired, validateMonitorEnvelope } from './provider-validation-support.mjs';
@@ -420,6 +421,7 @@ export function createArmRequestHandler({
   profile = null,
   // Keeps the resolved body of each deployment step for the grader.
   recordDeploymentBodies = false,
+  activityLog = createActivityLog(),
 } = {}) {
   void persist;
   const checkComputeAvailability = computeAvailabilityCheck(computeAvailability);
@@ -2223,6 +2225,7 @@ export function createArmRequestHandler({
     const version = encodeURIComponent(url.searchParams.get('api-version') ?? '');
     const path = body.id.split('/').map(encodeURIComponent).join('/');
     const poll = `${facadeOrigin(req)}${path}/operationStatuses/${randomUUID()}?api-version=${version}`;
+    req.armErrorCode = body.properties.error?.code ?? 'DeploymentFailed';
     // The store returns a copy. Keep the failure in history for the poll.
     body.properties.provisioningState = 'Accepted';
     delete body.properties.error;
@@ -2783,6 +2786,10 @@ export function createArmRequestHandler({
         if (blocked) return sendJson(res, blocked.status, blocked.body);
       }
 
+      if (method === 'GET' && lowered.length === 7 && lowered[0] === 'subscriptions' && lowered.slice(2).join('/') === 'providers/microsoft.insights/eventtypes/management/values') {
+        return activityLog.list(req, res, { url, pathname, subscriptionId: rawSegments[1] });
+      }
+
       if (await policy.handle(req, res, { method, pathname, url, origin: facadeOrigin(req) })) return;
 
       if (method === 'GET' && ['/_globalstack/health', '/_globalstack/tls/certificate'].includes(pathname) && !started()) {
@@ -3067,7 +3074,7 @@ export function createArmRequestHandler({
         return sendJson(res, 200, providerNamespace(rawSegments[3], rawSegments[1]));
       }
 
-      if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && rawSegments[3] && lowered[4] === 'register' && method === 'POST') {
+      if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'providers' && rawSegments[3] && lowered[4] === 'register' && rawSegments.length === 5 && method === 'POST') {
         return sendJson(res, 200, providerNamespace(rawSegments[3], rawSegments[1]));
       }
 
@@ -3212,8 +3219,10 @@ export function createArmRequestHandler({
           const result = await queue.wait(resourceGroupDeploymentRoute, res, async () => {
             if (!armAuthorizer) return true;
             const target = armRequestAction(method, pathname);
-            req.armCaller = await armAuthorizer.caller(req);
-            return req.armCaller && target && armAuthorizer.allowed(req.armCaller, target.scope, target.action);
+            const caller = await armAuthorizer.caller(req);
+            // A token that expired in the queue still names who asked, for the activity log.
+            if (caller) req.armCaller = caller;
+            return caller && target && armAuthorizer.allowed(caller, target.scope, target.action);
           });
           if (res.destroyed) return;
           if (result === 'denied') return sendError(res, 403, 'AuthorizationFailed', 'The caller can no longer start this deployment.');
@@ -5358,6 +5367,7 @@ export function createArmRequestHandler({
       console.error('[globalstack:azure-control-plane] internal request failure');
       return sendError(res, 500, 'GlobalStackInternalError', 'An internal error occurred while processing the request.');
     } finally {
+      activityLog.record(req, res, { method, pathname, startedAt });
       store.recordCall({
         method,
         path: pathname,

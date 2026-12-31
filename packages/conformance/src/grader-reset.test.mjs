@@ -608,6 +608,27 @@ test('APIM reaches local Search under denied egress and stops routing after dele
   assert.ok(!refused.text.includes(admin.json.primaryKey));
 });
 
+test('a grader reset clears the activity log and a restore brings back the saved events', async t => {
+  const { arm, grader } = await start(t);
+  const since = new Date(Date.now() - 60000).toISOString();
+  const events = async () => {
+    const { status, json, text } = await arm('GET', `${sub}/providers/Microsoft.Insights/eventtypes/management/values?api-version=2015-04-01&$filter=${encodeURIComponent(`eventTimestamp ge '${since}'`)}`);
+    assert.equal(status, 200, text);
+    return json.value;
+  };
+  assert.equal((await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'eastus' })).status, 201);
+  const before = await events();
+  assert.equal(before.length, 2);
+  assert.equal((await grader('PUT', '/grader/v1/snapshots/log')).status, 201);
+  assert.equal((await grader('POST', '/grader/v1/reset')).status, 200);
+  assert.deepEqual(await events(), []);
+  const restored = await grader('POST', '/grader/v1/snapshots/log/restore');
+  assert.ok(restored.json.captured.includes('activity-log'));
+  assert.deepEqual(await events(), before);
+  assert.equal((await arm('DELETE', `${group}?api-version=2021-04-01`)).status, 202);
+  assert.equal((await events()).length, 4);
+});
+
 test('a grader snapshot restores management locks while a reset removes them', async t => {
   const { arm, grader } = await start(t);
   const path = group + '/providers/Microsoft.Authorization/locks/keep?api-version=2020-05-01';

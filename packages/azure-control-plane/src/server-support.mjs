@@ -82,6 +82,7 @@ function unquotedTemplateBody(text) {
 }
 
 export function sendJson(res, status, body, headers = {}) {
+  if (status >= 400 && res.req) res.req.armErrorCode = body?.error?.code ?? body?.code ?? body?.Code;
   if (status >= 400 && body?.error && res.req) {
     if (body.error.code === storageLimitCode) res.req.refusedLimit = 'storedRecords';
     const message = azureErrorText({ method: res.req.method, url: res.req.url, rawBody: rawBodies.get(res.req), error: body.error, resourceExists: res.req.armResourceExists });
@@ -159,7 +160,7 @@ function deterministicJwtAccessToken() {
 
 localIdentity.accessToken = deterministicJwtAccessToken();
 
-function activeSubscriptionId() {
+export function activeSubscriptionId() {
   return process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID
     ?? process.env.ARM_SUBSCRIPTION_ID
     ?? process.env.AZURE_SUBSCRIPTION_ID
@@ -521,11 +522,25 @@ function stripParentQualifiedName(name, parentName) {
  * whatever case they were sent in, and the type-words-first and parent-qualified shapes rewritten to alternate type
  * and name. Resource names are never changed. Null when the route names no provider.
  */
+// The resources that attach to others. They are listed, because the name of a resource can also read `providers` or `Microsoft.x`.
+const extensionTypes = new Set(['locks', 'roleassignments', 'roledefinitions', 'policyassignments', 'policydefinitions', 'policysetdefinitions', 'policyexemptions']
+  .map(type => `microsoft.authorization/${type}`).concat('microsoft.eventgrid/eventsubscriptions', 'microsoft.insights/diagnosticsettings', 'microsoft.insights/metrics',
+    'microsoft.policyinsights/policystates', 'microsoft.resources/tags'));
+
+/** True where a section such as `providers/Microsoft.Authorization/locks/l` starts. A parent-qualified name before it can shift its place. */
+export function startsExtension(parts, index) {
+  return index + 2 < parts.length && parts[index].toLowerCase() === 'providers' && extensionTypes.has(`${parts[index + 1]}/${parts[index + 2]}`.toLowerCase());
+}
+
 export function normalizeProviderRoute(providerRoute) {
   // A namespace with a slash in it, which only a decoded %2F produces, names no provider.
   if (!providerRoute || String(providerRoute.providerNamespace).includes('/')) return null;
   const named = { ...providerRoute, providerNamespace: canonicalResourceType(providerRoute.providerNamespace).type };
-  const shaped = reshapeProviderRoute(named);
+  // Only the parent of an extension resource, which names a namespace such as Microsoft.Authorization, is reshaped: a parent and child with one name would swallow what follows them.
+  const parts = String(named.typePath ?? '').split('/');
+  const extension = parts.findIndex((_, i) => i > 1 && startsExtension(parts, i));
+  const shaped = extension < 0 ? reshapeProviderRoute(named) : reshapeProviderRoute({ ...named, typePath: parts.slice(0, extension).join('/') });
+  if (extension > 0) shaped.typePath = [shaped.typePath, ...parts.slice(extension)].join('/');
   if (!shaped.typePath) return canonicalProviderRoute(shaped).route;
   // An extension resource adds a `providers` section of its own to the path; each section is resolved by itself.
   const [, providerNamespace, ...path] = canonicalResourceId(`providers/${shaped.providerNamespace}/${shaped.typePath}`).split('/');

@@ -5,6 +5,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
+import { createActivityLog } from '../../azure-control-plane/src/activity-log.mjs';
 import { createArmAuthorizer, armRequestAction, evaluateDelegationCondition } from '../../azure-control-plane/src/arm-authorization.mjs';
 
 const sub = localIdentity.subscriptionId, tenant = localIdentity.tenantId, issuer = 'https://login.example.test/tenant/v2.0';
@@ -15,15 +16,15 @@ const group = `/subscriptions/${sub}/resourceGroups/authz`;
 // Azure's documented constrained-delegation condition: may assign or remove only the listed roles.
 const onlyReader = `((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${roles.reader}})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${roles.reader}}))`;
 
-async function fixture(t, tenantId = tenant) {
+async function fixture(t, tenantId = tenant, options = {}) {
   const { publicKey, privateKey } = await generateKeyPair('RS256', { modulusLength: 2048 });
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
   const store = new ResourceStore();
-  const arm = createArmServer({ store, authorization: { trusts: [{ issuer, tenantId, subscriptionIds: [sub], jwks: { keys: [jwk] } }] } });
+  const arm = createArmServer({ store, ...options, authorization: { trusts: [{ issuer, tenantId, subscriptionIds: [sub], jwks: { keys: [jwk] } }] } });
   await new Promise(done => arm.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => arm.close(done)));
   const token = (oid, claims = {}) => new SignJWT({ oid, tid: tenantId, ...claims }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('https://management.azure.com/')
-    .setIssuedAt(Math.floor(Date.now() / 1000) - 5).setNotBefore(Math.floor(Date.now() / 1000) - 5).setExpirationTime('10m').sign(privateKey);
+    .setIssuedAt(Math.floor(Date.now() / 1000) - 5).setNotBefore(Math.floor(Date.now() / 1000) - 5).setExpirationTime(claims.exp ?? '10m').sign(privateKey);
   const call = async (bearer, method, path, body, version = '2023-05-01') => { const r = await fetch(path.startsWith('http') ? path : `http://127.0.0.1:${arm.address().port}${path}${path.includes('?') ? '&' : '?'}api-version=${version}`,
     { method, body: body && JSON.stringify(body), headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' } });
     if (method === 'HEAD') return { status: r.status, length: r.headers.get('content-length') };
@@ -502,4 +503,230 @@ test('deployer and Graph me use the caller verified for role checks', async t =>
   }
   const local = await f.admin('PUT', path, body, '2022-09-01');
   assert.deepEqual(local.body.properties.outputs.nested.value, { objectId: localIdentity.objectId, tenantId: localIdentity.tenantId });
+});
+
+const activityPath = `/subscriptions/${sub}/providers/Microsoft.Insights/eventtypes/management/values`;
+const since = (extra = '') => `eventTimestamp ge '${new Date(Date.now() - 3600000).toISOString()}'${extra}`;
+const activity = (call, filter, more = '') => call('GET', `${activityPath}?$filter=${encodeURIComponent(filter)}${more}`, undefined, '2015-04-01');
+
+test('the activity log names the caller of a deployment whose token expired in the queue', async t => {
+  const { call, admin, grant, token } = await fixture(t, tenant, { deploymentQueueMs: 2500 });
+  const user = randomUUID();
+  assert.equal((await grant(user, roles.contributor)).status, 201);
+  const short = await token(user, { exp: Math.floor(Date.now() / 1000) + 2 });
+  const denied = await call(short, 'PUT', `${group}/providers/Microsoft.Resources/deployments/late`, { properties: { mode: 'Incremental', template: { resources: [] } } }, '2022-09-01');
+  assert.equal(denied.status, 403);
+  const { value } = (await activity(admin, since(" and resourceProvider eq 'Microsoft.Resources'"))).body;
+  assert.deepEqual(value.filter(event => event.resourceId.endsWith('/late')).map(event => event.caller), [user, user]);
+});
+
+test('the activity log lists writes, actions and refusals with their caller, newest first', async t => {
+  const { call, admin, grant, token, store } = await fixture(t);
+  const reader = randomUUID(), readerToken = await token(reader);
+  assert.equal((await grant(reader, roles.reader)).status, 201);
+  assert.ok((await admin('PUT', account, accountBody)).status < 300);
+  const keys = (await admin('POST', `${account}/listKeys`)).body.keys;
+  assert.equal((await admin('GET', account)).status, 200);
+  assert.equal((await call(readerToken, 'DELETE', account)).status, 403);
+  assert.equal((await call('not-a-token', 'DELETE', account)).status, 401);
+  await call('not-a-token', 'POST', `${account}/x/oauth2/token`);
+  assert.ok(!JSON.stringify((await activity(admin, since())).body).includes('/oauth2'));
+  const { status, body } = await activity(admin, since(` and resourceUri eq '${account.toUpperCase()}'`));
+  assert.equal(status, 200);
+  // These two answers have their code outside an error envelope.
+  assert.equal((await admin('PUT', `${group}/providers/Microsoft.Insights/metricAlerts/loud`, { location: 'global', properties: { severity: 9 } }, '2018-03-01')).body.code, 'BadRequest');
+  const alerts = (await activity(admin, since(" and resourceProvider eq 'Microsoft.Insights'"))).body.value;
+  assert.equal(alerts[0].properties.statusMessage, '{"error":{"code":"BadRequest"}}');
+  const plan = await admin('PUT', `${group}/providers/Microsoft.Web/serverfarms/plan`, { location: 'westus2', sku: { name: 'none' } }, '2023-12-01');
+  assert.equal(plan.body.Code, 'BadRequest');
+  const plans = (await activity(admin, since(" and resourceProvider eq 'Microsoft.Web'"))).body.value;
+  assert.equal(plans[0].properties.statusMessage, '{"error":{"code":"BadRequest"}}');
+  const type = 'Microsoft.Storage/storageAccounts';
+  assert.deepEqual(body.value.map(item => [item.operationName.value, item.eventName.value]), [`${type}/delete`, `${type}/listKeys/action`, `${type}/write`]
+    .flatMap(name => [[name, 'EndRequest'], [name, 'BeginRequest']]));
+  const [refused, begun, listed] = body.value;
+  assert.equal(refused.caller, reader);
+  assert.equal(listed.caller, localIdentity.objectId);
+  assert.deepEqual([refused.level, refused.status.value, refused.subStatus], ['Error', 'Failed', { value: 'Forbidden', localizedValue: 'Forbidden (HTTP Status Code: 403)' }]);
+  assert.equal(refused.properties.statusMessage, '{"error":{"code":"AuthorizationFailed"}}');
+  assert.equal(refused.correlationId, begun.correlationId);
+  assert.deepEqual([begun.status.value, begun.subStatus.value, begun.level], ['Started', '', 'Informational']);
+  assert.deepEqual(listed.authorization, { action: `${type}/listKeys/action`, scope: account });
+  assert.equal(listed.resourceGroupName, 'authz');
+  assert.equal(listed.resourceType.value, type);
+  assert.equal(listed.httpRequest.uri, `https://management.azure.com${account}/listKeys?api-version=2023-05-01`);
+  assert.equal(listed.id, `${account}/events/${listed.eventDataId}/ticks/${BigInt(Date.parse(listed.eventTimestamp)) * 10000n + 621355968000000000n}`);
+  assert.ok(!JSON.stringify(body).includes(keys[0].value));
+  const unnamed = randomUUID();
+  assert.equal((await call(await token(unnamed, { upn: ' ' }), 'DELETE', account)).status, 403);
+  assert.equal((await activity(admin, since(` and caller eq '${unnamed}'`))).body.value.length, 2);
+  // Reading needs a role on the subscription. The assignment above is on the group.
+  assert.equal((await activity((...args) => call(readerToken, ...args), since())).status, 403);
+  // Nor does a role on the path of the log itself give the log of the subscription.
+  const narrow = randomUUID(), nested = `/subscriptions/${sub}/providers/Microsoft.Insights/eventtypes/management`;
+  const nestedId = `${nested}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
+  store.resources.set(nestedId, { id: nestedId, type: 'Microsoft.Authorization/roleAssignments', properties: { scope: nested, principalId: narrow, roleDefinitionId: role(roles.reader) } });
+  const narrowToken = await token(narrow);
+  assert.equal((await activity((...args) => call(narrowToken, ...args), since())).status, 403);
+  // What the emulator does not have is not logged, and an action on a provider has no resource type.
+  assert.equal((await admin('POST', `${group}/providers/Example.Unknown/widgets/w/invented`)).status, 501);
+  assert.equal((await activity(admin, since(" and resourceProvider eq 'Example.Unknown'"))).body.value.length, 0);
+  assert.equal((await admin('POST', `/subscriptions/${sub}/providers/Microsoft.Storage/register`, undefined, '2021-04-01')).status, 200);
+  const registered = (await activity(admin, since(" and resourceProvider eq 'Microsoft.Storage'"))).body.value[0];
+  assert.deepEqual([registered.operationName.value, registered.resourceType.value], ['Microsoft.Storage/register/action', '']);
+  // A registration with more path behind it did nothing of what the path says, so it must not look like a success.
+  const longer = `/subscriptions/${sub}/providers/Microsoft.Storage/register/demo/providers/Microsoft.Storage/storageAccounts/example/listKeys`;
+  assert.ok((await admin('POST', longer)).status >= 400);
+  assert.equal((await activity(admin, since(" and status eq 'Succeeded'"))).body.value.filter(event => event.resourceId.includes('/register/')).length, 0);
+  // An account and a database with one name do not hide a lock behind them. A database can also be called providers.
+  const cosmos = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/one/sqlDatabases`;
+  assert.deepEqual(armRequestAction('PUT', `${cosmos}/one/providers/containers/foo`), armRequestAction('PUT', `${cosmos}/providers/containers/foo`));
+  const lock = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/one/sqlDatabases/one/providers/Microsoft.Authorization/locks/keep`;
+  assert.equal((await admin('PUT', lock, { properties: { level: 'CanNotDelete' } }, '2020-05-01')).status, 404);
+  const locks = (await activity(admin, since(" and resourceProvider eq 'Microsoft.Authorization'"))).body.value;
+  assert.deepEqual([locks[0].operationName.value, locks[0].resourceId], ['Microsoft.Authorization/locks/write', lock]);
+  // So is a lock behind a name that repeats its parent's, even when it is refused.
+  const queue = `${group}/providers/Microsoft.ServiceBus/namespaces/abcdef/queues/abcdef/queue/providers/Microsoft.Authorization/locks/keep`;
+  assert.ok((await admin('PUT', queue, { properties: { level: 'CanNotDelete' } }, '2020-05-01')).status >= 400);
+  assert.equal((await activity(admin, since(" and resourceProvider eq 'Microsoft.Authorization'"))).body.value[0].operationName.value, 'Microsoft.Authorization/locks/write');
+  // A namespace called providers can have a topic called Microsoft.demo.
+  const topics = `${group}/providers/Microsoft.ServiceBus/namespaces/providers/topics`;
+  assert.deepEqual(armRequestAction('PUT', `${topics}/providers/Microsoft.demo/subscriptions/s`), armRequestAction('PUT', `${topics}/Microsoft.demo/subscriptions/s`));
+  // The key in the path of a search service is masked, and a lock behind it is still logged as a lock.
+  const behind = key => `${group}/providers/Microsoft.Search/searchServices/foo/deleteQueryKey/${key}/providers/Microsoft.Authorization/locks/keep`;
+  const hidden = randomUUID();
+  await admin('PUT', behind(hidden), { properties: { level: 'CanNotDelete' } }, '2020-05-01');
+  await admin('DELETE', behind(hidden), undefined, '2020-05-01');
+  const masked = (await activity(admin, since(" and resourceProvider eq 'Microsoft.Authorization'"))).body.value;
+  assert.deepEqual([masked[0], masked[2]].map(event => [event.operationName.value, event.resourceId]),
+    ['delete', 'write'].map(verb => [`Microsoft.Authorization/locks/${verb}`, behind('******')]));
+  assert.ok(!JSON.stringify(masked).includes(hidden));
+  // A refusal without a code of its own is logged with the name of its status.
+  const hook = `${group}/providers/Microsoft.ContainerRegistry/registries/activitylog`;
+  assert.ok((await admin('PUT', hook, { location: 'eastus', sku: { name: 'Standard' } }, '2023-07-01')).status < 300);
+  assert.equal((await admin('PUT', `${hook}/webhooks/first`, { location: 'eastus', properties: { actions: ['push'] } }, '2023-07-01')).status, 400);
+  assert.equal((await activity(admin, since(` and resourceUri eq '${hook}/webhooks/first'`))).body.value[0].properties.statusMessage, '{"error":{"code":"BadRequest"}}');
+  const auditor = randomUUID(), id = `/subscriptions/${sub}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
+  store.resources.set(id, { id, type: 'Microsoft.Authorization/roleAssignments', properties: { scope: `/subscriptions/${sub}`, principalId: auditor, roleDefinitionId: role(roles.reader) } });
+  const auditorToken = await token(auditor);
+  assert.equal((await activity((...args) => call(auditorToken, ...args), since())).status, 200);
+});
+
+test('the activity log filters as recorded and as the Azure CLI asks, and refuses the rest', async t => {
+  const { admin } = await fixture(t);
+  await admin('PUT', account, accountBody);
+  await admin('PUT', account, { ...accountBody, sku: { name: 'None' } });
+  const get = (filter, more) => activity(admin, filter, more);
+  const count = async filter => { const { status, body } = await get(filter); assert.equal(status, 200, JSON.stringify(body)); return body.value.length; };
+  const all = (await get(since())).body.value;
+  assert.equal(all.length, 6);
+  assert.equal(await count(since(" and resourceGroupName eq 'AUTHZ'")), 6);
+  assert.equal(await count(since(" and resourceProvider eq 'microsoft.storage'")), 4);
+  assert.equal(await count(since(` and correlationId eq '${all[0].correlationId}'`)), 2);
+  // The Azure CLI leaves times unquoted and without a zone, and sends resourceId, caller and status.
+  const bare = ms => new Date(Date.now() + ms).toISOString().replace('Z', '000');
+  const cli = `eventTimestamp ge ${bare(-3600000)} and eventTimestamp le ${bare(1000)}`;
+  assert.equal(await count(cli), 6);
+  assert.equal(await count(`${cli} and resourceId eq '${account}' and caller eq '${localIdentity.objectId}' and status eq 'Failed'`), 1);
+  assert.equal(await count(`eventTimestamp ge ${bare(-3600000)} and eventTimestamp le ${bare(-1800000)}`), 0);
+  const picked = (await get(since(), '&$select=operationName%20,%20status')).body.value[0];
+  assert.deepEqual(Object.keys(picked).sort(), ['category', 'eventTimestamp', 'id', 'operationName', 'status', 'submissionTimestamp']);
+  assert.equal(picked.eventTimestamp, '0001-01-01T00:00:00');
+
+  const { eventTimestamp } = all[0];
+  assert.ok(await count(`eventTimestamp ge ${eventTimestamp}`) > 0);
+  const finer = eventTimestamp.replace('Z', '001');
+  assert.equal(await count(`eventTimestamp ge ${finer} and eventTimestamp le ${finer}`), 0);
+  assert.equal(await count(`eventTimestamp ge ${finer} and eventTimestamp le ${bare(1000)}`), 0);
+
+  const old = 'The start time cannot be more than 90 days in the past.';
+  for (const [filter, more, message] of [
+    ['', '', 'The filter criteria is not specified.'],
+    ["resourceGroupName eq 'authz'", '', old],
+    ["eventTimestamp ge '2020-01-01T00:00:00Z'", '', old],
+    ['foo eq 1', '', 'The filter property: foo is not supported.'],
+    [since(" and color eq 'x'"), '', 'The filter property: color is not supported.'],
+    [since(" and resourceGroupName eq 'a' and resourceProvider eq 'b'"), '', 'Only one of these parameters can be specified: EventSource, ResourceProvider, ResourceGroup, ResourceUri.'],
+    [since(), '&$select=color', "'color' is not a valid item for $select"],
+  ]) {
+    const { status, body } = await get(filter, more);
+    assert.deepEqual({ status, body }, { status: 400, body: { code: 'BadRequest', message } });
+  }
+  for (const [filter, more] of [[since(" or status eq 'Failed'")], [since(" and eventChannels eq 'Admin'")], [since(" and status ne 'Failed'")], [since(' and')], ["eventTimestamp ge 'today'"], [since(" and eventTimestamp le '2999-02-30T00:00:00Z'")],
+    [since(), '&$top=1'], [since(), '&$select=caller'], [since(), '&$skiptoken=x'], [since(" and status eq 'a' and status eq 'b'")], [since(' and status eq status')]]) {
+    assert.equal((await get(filter, more)).status, 501, filter + (more ?? ''));
+  }
+});
+
+test('the activity log shows a deployment whose resource failed as failed', async t => {
+  const { admin } = await fixture(t);
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Network/networkInterfaces', apiVersion: '2023-09-01', name: 'nic', location: 'westus2',
+      properties: { ipConfigurations: [{ name: 'one', properties: { subnet: { id: `${group}/providers/Microsoft.Network/virtualNetworks/none/subnets/none` } } }] } }] };
+  const deployed = await admin('PUT', `${group}/providers/Microsoft.Resources/deployments/broken`, { properties: { mode: 'Incremental', template } }, '2022-09-01');
+  assert.equal(deployed.status, 201, JSON.stringify(deployed.body));
+  const [ended] = (await activity(admin, since(" and status eq 'Failed'"))).body.value;
+  assert.equal(ended.operationName.value, 'Microsoft.Resources/deployments/write');
+  assert.equal(ended.properties.statusMessage, '{"error":{"code":"DeploymentFailed"}}');
+});
+
+test('deleting a Search query key is logged on the service', async t => {
+  const { admin } = await fixture(t);
+  const service = `${group}/providers/Microsoft.Search/searchServices/find`;
+  await admin('DELETE', `${service}/deleteQueryKey/example`, undefined, '2023-11-01');
+  const [ended] = (await activity(admin, since(` and resourceUri eq '${service}'`))).body.value;
+  assert.deepEqual([ended.resourceId, ended.resourceType.value], [service, 'Microsoft.Search/searchServices']);
+  assert.ok(ended.httpRequest.uri.includes('/deleteQueryKey/******?'));
+});
+
+test('the activity log pages without gaps while new events arrive', async t => {
+  const { admin } = await fixture(t);
+  for (let index = 0; index < 120; index += 1) await admin('DELETE', `${account}${index}`);
+  const first = (await activity(admin, since())).body;
+  assert.equal(first.value.length, 200);
+  await admin('DELETE', `${account}late`);
+  const next = new URL(first.nextLink);
+  const response = await fetch(next, { headers: { authorization: `Bearer ${localIdentity.accessToken}` } });
+  const second = await response.json();
+  assert.equal(second.nextLink, undefined);
+  const continued = async minutes => {
+    next.searchParams.set('$filter', `eventTimestamp ge '${new Date(Date.now() - 90 * 24 * 3600000 - minutes * 60000).toISOString()}'`);
+    return (await fetch(next, { headers: { authorization: `Bearer ${localIdentity.accessToken}` } })).status;
+  };
+  assert.deepEqual([await continued(1), await continued(90)], [200, 400]);
+  const ids = [...first.value, ...second.value].map(item => item.eventDataId);
+  assert.deepEqual([ids.length, new Set(ids).size], [242, 242]);
+});
+
+test('the activity log follows a subscription set after the start', t => {
+  const before = process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID, other = randomUUID();
+  t.after(() => { if (before === undefined) delete process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID; else process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID = before; });
+  process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID = other;
+  const log = createActivityLog();
+  log.record({ url: '/', headers: {}, socket: {} }, { headersSent: true, statusCode: 200, getHeader: () => 'id' }, { method: 'PUT', pathname: `/subscriptions/${other}/resourceGroups/a`, startedAt: Date.now() });
+  assert.equal(log.captureSnapshot().entries.length, 1);
+});
+
+test('the activity log drops its oldest requests and masks a query key in a path', () => {
+  const request = (log, pathname, method = 'DELETE') => log.record({ url: `${pathname}?api-version=1&sig=hidden`, headers: {}, socket: {} }, { headersSent: true, statusCode: 200, getHeader: () => 'id' },
+    { method, pathname, startedAt: Date.now() });
+  const saved = log => log.captureSnapshot().entries.map(text => JSON.parse(text));
+  const few = createActivityLog({ maxRequests: 2 });
+  for (const name of ['a', 'b', 'c']) request(few, `${account}${name}`);
+  assert.deepEqual(saved(few).map(entry => entry.scope.at(-1)), ['b', 'c']);
+  request(few, `${group}/providers/A.B${'/a/b'.repeat(4000)}`);
+  assert.deepEqual(saved(few).map(entry => entry.scope.at(-1)), ['b', 'c']);
+  const small = createActivityLog({ maxCharacters: 2000 });
+  for (let index = 0; index < 20; index += 1) request(small, `${account}${index}`);
+  assert.ok(saved(small).length > 0 && small.captureSnapshot().entries.join('').length <= 2000);
+  const secret = randomUUID(), search = createActivityLog();
+  const service = `${group}/providers/Microsoft.Search/searchServices/find`;
+  request(search, `${service}/deleteQueryKey/${secret}`);
+  request(search, `${service}/delete%51ueryKey/${secret}`);
+  request(search, `${service}/deleteQueryKey/${secret}`, 'PUT');
+  request(search, `${service}/deleteQueryKey//${secret}`);
+  request(search, `/subscriptions/${sub}/resourceGroups/deleteQueryKey/providers/Microsoft.Storage/storageAccounts/data`);
+  assert.equal(saved(search).length, 5);
+  assert.equal(saved(search)[4].action, 'Microsoft.Storage/storageAccounts/delete');
+  assert.ok(!/hidden/.test(JSON.stringify(saved(search))) && !JSON.stringify(saved(search)).includes(secret));
 });

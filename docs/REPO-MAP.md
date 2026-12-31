@@ -102,6 +102,7 @@ flowchart TD
 - `packages/core/src/version.mjs`
 - `packages/core/src/wildcard-match.mjs`
 - `packages/core/src/world-sources.mjs`
+- `packages/azure-control-plane/src/activity-log.mjs`
 - `packages/azure-control-plane/src/aks-preflight.mjs`
 - `packages/azure-control-plane/src/app-service-site-settings.mjs`
 - `packages/azure-control-plane/src/app-service-web-apps.mjs`
