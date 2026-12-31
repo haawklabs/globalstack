@@ -16,6 +16,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - Blob storage reports the public access level of a container in List Containers and Get Container Properties.
 - An error inside a request handler answers `500` and no longer ends the emulator when the grader interface is off. Blob, Queue and Table Storage answer it in their own error format.
 - Azure OpenAI rate limits count the tokens a request used and no longer reserve `max_tokens`, so a small deployment admits a request with a large completion budget. `retry-after` gives the time until capacity is free, and answers have `retry-after-ms` and the `x-ratelimit-reset-*` headers. See [Rate limits](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#rate-limits).
+- Azure OpenAI embeddings honour `encoding_format: "base64"` and refuse unknown formats.
+- The Responses API returns the refusal of a local model as a `refusal` part, also when streaming, and names an unsupported `prompt` that is sent without `input`.
+- A Cognitive Services account whose `customSubDomainName` belongs to another account is refused with `409`.
+- Replay refuses recordings of an unknown format version.
 
 ## [0.1.10] - 2026-12-31
 

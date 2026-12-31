@@ -73,6 +73,26 @@ export function normalizeEmbedding(vector, dimensions) {
   return norm ? kept.map(value => value / norm) : kept;
 }
 
+/** The numbers of an embedding, which a model server may send as base64 of little-endian float32 values. */
+export function embeddingNumbers(embedding) {
+  let numbers = embedding;
+  if (typeof embedding === 'string') {
+    const bytes = Buffer.from(embedding, 'base64');
+    // Buffer skips what is not base64, so the text must be exactly what these bytes encode to, padding included.
+    numbers = bytes.length % 4 || bytes.toString('base64') !== embedding ? null : Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readFloatLE(index * 4));
+  }
+  if (!Array.isArray(numbers) || !numbers.length || !numbers.every(Number.isFinite)) {
+    throw Object.assign(new Error('The local model server returned an embedding that is neither finite numbers nor base64 of finite float32 values'), { status: 502 });
+  }
+  return numbers;
+}
+
+function base64Embedding(vector) {
+  const bytes = Buffer.alloc(vector.length * 4);
+  vector.forEach((value, index) => bytes.writeFloatLE(value, index * 4));
+  return bytes.toString('base64');
+}
+
 export function guardVerdict(text) {
   const [verdict, codes = ''] = String(text ?? '').trim().split(/\s*\n\s*/);
   if (lower(verdict) === 'safe') return { unsafe: false, categories: [] };
@@ -298,7 +318,10 @@ export class CognitiveServicesRouter {
       return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: `The local embedding model returns at most ${model.localMaxDimensions} dimensions. Request 'dimensions' <= ${model.localMaxDimensions}.` } });
     }
     const local = await this.local('/v1/embeddings', { model: model.localModel, input: inputs });
-    const data = local.data.map((item, index) => ({ object: 'embedding', index, embedding: normalizeEmbedding(item.embedding, dimensions) }));
+    const data = local.data.map((item, index) => {
+      const vector = normalizeEmbedding(embeddingNumbers(item.embedding), dimensions);
+      return { object: 'embedding', index, embedding: body.encoding_format === 'base64' ? base64Embedding(vector) : vector };
+    });
     send(res, 200, { object: 'list', data, model: deployment.resource.properties.model.name, usage: { prompt_tokens: checked.tokens, total_tokens: checked.tokens } },
       { 'x-globalstack-local-model': model.localModel });
   }
@@ -618,7 +641,7 @@ export function createLocalEmbedder(modelsUrl, { fetchImpl = fetch, timeoutMs = 
     const response = await fetchImpl(`${modelsUrl.replace(/\/$/, '')}/v1/embeddings`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'nomic-embed-text', input: texts }), signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error(`Local embedding model returned ${response.status}`);
-    return (await response.json()).data.map(item => item.embedding);
+    return (await response.json()).data.map(item => embeddingNumbers(item.embedding));
   };
 }
 export function createCognitiveServicesRouterServer(router) { return createServer(withHostAllowlist(router.handler())); }

@@ -179,6 +179,10 @@ export function validateEmbeddings(body, model) {
     return { error: invalidRequest("'input' must be a non-empty string or array of non-empty strings.", 'input') };
   }
   if (inputs.length > 2048) return { error: invalidRequest(`Invalid 'input': array too long. Expected an array with maximum length 2048, but got an array with length ${inputs.length} instead.`, 'input', 'array_above_max_length') };
+  const format = body.encoding_format;
+  if (format !== undefined && format !== 'float' && format !== 'base64') {
+    return { error: invalidRequest(`Invalid value: '${shown(format)}'. Supported values are: 'float' and 'base64'.`, 'encoding_format', 'invalid_value') };
+  }
   const dimensions = body.dimensions;
   if (dimensions !== undefined && (!Number.isSafeInteger(dimensions) || dimensions < 1 || dimensions > model.azureMaxDimensions)) {
     return { error: invalidRequest(`Invalid value for 'dimensions' = ${dimensions}. Must be less than or equal to ${model.azureMaxDimensions}.`) };

@@ -107,7 +107,7 @@ Limits:
 
 Tools that take only a URL and an API key can use the Cognitive Services port directly, over plain HTTP:
 
-- `http://<account>.openai.localhost:10008` reaches an Azure OpenAI account. `http://<account>.cognitiveservices.localhost:10008` reaches an account of any other kind, such as Content Safety or Language. `<account>` is the custom subdomain of the account, or its name when it has none. If two accounts of the same form share a subdomain, the first registered one answers until it is deleted.
+- `http://<account>.openai.localhost:10008` reaches an Azure OpenAI account. `http://<account>.cognitiveservices.localhost:10008` reaches an account of any other kind, such as Content Safety or Language. `<account>` is the custom subdomain of the account, or its name when it has none. A `PUT` that names a `customSubDomainName` of another account, of any kind and in any letter case, gets `409 Conflict`; deleting that account frees the name. An account created without one is never refused, so accounts of the same name in different resource groups can share an address. Then the first registered one answers until it is deleted.
 - `http://127.0.0.1:10008`, `http://[::1]:10008` and `http://localhost:10008` reach the account when exactly one is registered, of any kind. With none or several the answer is `404 ResourceNotFound`, and the message names the forms above.
 
 Keys, tokens and `publicNetworkAccess` are checked as under the Azure hostname. The management API still reports the Azure hostname as the endpoint of the account. The client must resolve names under `.localhost` to loopback, and `[::1]` needs a listener bound to that address.

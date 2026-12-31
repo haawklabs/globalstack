@@ -211,6 +211,9 @@ test('responses settings a local model cannot apply are refused, and unknown par
     const { status, body } = await responses({ input: 'x', [name]: value });
     assert.deepEqual([status, body.error?.code, body.error?.param], [400, 'GlobalStackLocalModelLimit', name]);
   }
+  const promptOnly = await responses({ prompt: { id: 'pmpt_1' } });
+  assert.deepEqual([promptOnly.status, promptOnly.body.error.code, promptOnly.body.error.param], [400, 'GlobalStackLocalModelLimit', 'prompt']);
+  for (const body of [{}, { prompt: null }]) assert.equal((await responses(body)).body.error.param, 'input');
   assert.equal((await responses({ input: 'x', text: { verbosity: 'high' } })).body.error.code, 'GlobalStackLocalModelLimit');
   assert.equal((await responses({ input: 'x', parallel_tool_calls: 'no' })).body.error.code, 'invalid_type');
   const unknown = await responses({ input: 'x', bogus: 1 });
@@ -291,5 +294,109 @@ test('a model server that returns no answer is an error for Responses', async t 
       choices: JSON.parse(options.body).model === 'llama-guard3:1b' ? [{ message: { content: 'safe' } }] : choices }) });
     const failed = await responses({ input: 'x' });
     assert.deepEqual([failed.status, failed.body.error?.code], [502, 'GlobalStackLocalModelError'], JSON.stringify(choices));
+  }
+});
+
+test('a refusal of the local model is a refusal part, whatever format or tool the request asks for', async t => {
+  const { responses, call, models } = await environment(t);
+  const refusal = 'I cannot help with that.', refuse = () => ({ role: 'assistant', content: null, refusal });
+  const plainTokens = (models.script.push(() => ({ role: 'assistant', content: refusal })), await responses({ input: 'x' })).body.usage.output_tokens;
+  assert.ok(plainTokens > 0);
+  const force = { tools: [lookupCustomer], tool_choice: { type: 'function', name: 'lookup_customer' } };
+  const second = { ...lookupCustomer, name: 'second' };
+  for (const [name, body] of Object.entries({ text: {}, object: { input: 'json', text: { format: { type: 'json_object' } } }, schema: { text: { format: classification } },
+    auto: { tools: [lookupCustomer] }, autoSchema: { tools: [lookupCustomer], text: { format: classification } }, forced: force, required: { tools: [lookupCustomer, second], tool_choice: 'required' } })) {
+    const before = models.calls.length;
+    models.script.push(refuse);
+    const answer = await responses({ input: 'x', ...body });
+    assert.equal(answer.status, 200, name); assert.equal(answer.body.status, 'completed', name);
+    assert.equal(models.calls.length, before + 1, `${name} is not asked again`);
+    assert.equal(answer.body.output.length, 1, name);
+    assert.deepEqual(answer.body.output[0].content, [{ type: 'refusal', refusal }], name);
+    assert.equal(answer.body.usage.output_tokens, plainTokens, name);
+  }
+  // The model first answers with text and then refuses to choose a function.
+  models.script.push(() => ({ role: 'assistant', content: 'Hm.' }), refuse);
+  const choosing = await responses({ input: 'x', tools: [lookupCustomer, second], tool_choice: 'required' });
+  assert.deepEqual(choosing.body.output[0].content, [{ type: 'refusal', refusal }]);
+  models.script.push(() => ({ role: 'assistant', content: 'Partly.', refusal }));
+  const both = await responses({ input: 'x' });
+  assert.deepEqual(both.body.output[0].content.map(part => part.text ?? part.refusal), ['Partly.', refusal]);
+  models.script.push(() => ({ role: 'assistant', content: 'Fine.', refusal: '' }));
+  assert.deepEqual((await responses({ input: 'x' })).body.output[0].content.map(part => part.type), ['output_text']);
+
+  assert.deepEqual((await call('GET', `/openai/v1/responses/${choosing.body.id}`)).body, choosing.body);
+  await responses({ previous_response_id: choosing.body.id, input: 'Why?' });
+  const turns = [{ role: 'user', content: 'x' }, { role: 'assistant', content: refusal }, { role: 'user', content: 'Why?' }];
+  assert.deepEqual(models.calls.at(-1).body.messages, turns);
+  await responses({ input: [{ role: 'user', content: 'x' }, choosing.body.output[0], { role: 'user', content: 'Why?' }] });
+  assert.deepEqual(models.calls.at(-1).body.messages, turns);
+});
+
+test('after a refusal valid tool calls are kept, malformed ones are left out and the model is not asked again', async t => {
+  const { responses, models } = await environment(t);
+  const tools = [lookupCustomer, { ...lookupCustomer, name: 'second' }], good = '{"customer_id":"C-7","region":"eu"}';
+  const reply = (refusal, ...args) => () => ({ role: 'assistant', content: null, refusal, tool_calls: args.map(text => ({ id: 'x', type: 'function', function: { name: 'lookup_customer', arguments: text } })) });
+  const shape = item => item.type === 'message' ? item.content.map(part => part.refusal).join() : item.arguments;
+  for (const tool_choice of ['auto', 'required']) {
+    for (const [args, parallel_tool_calls, expected] of [[[good], true, ['No', good]], [['{bad'], true, ['No']], [['{bad', good, '{"region":1}', good], true, ['No', good, good]], [['{bad', good, good], false, ['No', good]]]) {
+      const before = models.calls.length;
+      models.script.push(reply('No', ...args));
+      const { status, body } = await responses({ input: 'x', tools, tool_choice, parallel_tool_calls });
+      assert.equal(status, 200); assert.equal(body.status, 'completed');
+      assert.deepEqual(body.output.map(shape), expected, `${tool_choice} ${args}`);
+      assert.equal(models.calls.length, before + 1);
+    }
+  }
+  // The repair of the first malformed call is refused, so the second one is not repaired.
+  for (const parallel_tool_calls of [true, false]) {
+    const before = models.calls.length;
+    models.script.push(reply(null, '{bad', '{bad', good), () => ({ role: 'assistant', content: null, refusal: 'No' }));
+    assert.deepEqual((await responses({ input: 'x', tools, parallel_tool_calls })).body.output.map(shape), ['No', good]);
+    assert.equal(models.calls.length, before + 2);
+  }
+
+  models.script.push(reply('No', good));
+  const refused = (await responses({ input: 'x', tools })).body, call_id = refused.output[1].call_id;
+  assert.equal((await responses({ previous_response_id: refused.id, input: [{ type: 'function_call_output', call_id, output: 'ok' }] })).status, 200);
+  const sent = models.calls.at(-1).body.messages.slice(1);
+  assert.deepEqual(sent.map(message => [message.role, message.content, message.tool_calls?.length]), [['assistant', 'No', undefined], ['assistant', '', 1], ['tool', 'ok', undefined]]);
+});
+
+test('a streamed refusal has the refusal events in place of the text events', async t => {
+  const { responses, models } = await environment(t);
+  models.script.push(() => ({ role: 'assistant', content: null, refusal: 'No.' }));
+  const { body } = await responses({ input: 'x', stream: true });
+  const events = body.trim().split('\n\n').map(frame => JSON.parse(frame.split('\ndata: ')[1]));
+  assert.deepEqual(events.map(event => event.type), ['response.created', 'response.in_progress', 'response.output_item.added', 'response.content_part.added',
+    'response.refusal.delta', 'response.refusal.done', 'response.content_part.done', 'response.output_item.done', 'response.completed']);
+  const [added, delta, done, partDone] = events.slice(3, 7), item_id = events[2].item.id;
+  assert.deepEqual(added.part, { type: 'refusal', refusal: '' });
+  assert.deepEqual(delta, { type: 'response.refusal.delta', sequence_number: 4, item_id, output_index: 0, content_index: 0, delta: 'No.' });
+  assert.deepEqual(done, { type: 'response.refusal.done', sequence_number: 5, item_id, output_index: 0, content_index: 0, refusal: 'No.' });
+  assert.deepEqual(partDone.part, { type: 'refusal', refusal: 'No.' });
+  assert.deepEqual(events.at(-1).response.output[0].content, [partDone.part]);
+});
+
+test('embeddings come back as numbers or base64, whichever the model server sends', async t => {
+  const numbers = [3, -4, 0, 12], bytes = Buffer.alloc(16);
+  numbers.forEach((value, index) => bytes.writeFloatLE(value, index * 4));
+  let sent;
+  const { call } = await environment(t, { fetchImpl: async () => new Response(JSON.stringify({ data: [{ embedding: sent }] })) });
+  const embed = body => call('POST', '/openai/v1/embeddings', { model: 'embed', input: 'x', dimensions: 4, ...body });
+  const expected = numbers.map(value => value / 13), packed = Buffer.alloc(16);
+  expected.forEach((value, index) => packed.writeFloatLE(value, index * 4));
+  for (sent of [numbers, bytes.toString('base64')]) {
+    for (const body of [{}, { encoding_format: 'float' }]) assert.deepEqual((await embed(body)).body.data[0].embedding, expected);
+    assert.equal((await embed({ encoding_format: 'base64' })).body.data[0].embedding, packed.toString('base64'));
+  }
+  for (const encoding_format of ['hex', 'BASE64', '', 1, null, {}]) {
+    const { status, body } = await embed({ encoding_format });
+    assert.deepEqual([status, body.error.param, body.error.code], [400, 'encoding_format', 'invalid_value'], String(encoding_format));
+  }
+  // Not base64, not float32, missing or wrong padding, a URL-safe letter, infinity and NaN, then the same for numbers.
+  for (sent of ['', 'AAAAAAA=', 'AACAPw==garbage', 'AACAPw', 'AACAPw=', 'AACA_w==', ' AACAPw==', 'AACAfw==', 'AADAfw==', [], [1, null], [1, 'x'], null, { 0: 1 }]) {
+    const { status, body } = await embed({});
+    assert.deepEqual([status, body.error?.code], [502, 'GlobalStackLocalModelError'], JSON.stringify(sent));
   }
 });

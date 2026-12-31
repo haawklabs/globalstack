@@ -1383,6 +1383,7 @@ export const extendedCapabilities = [
     realAzureCaptureRequired: ['quota and capacity errors', 'content filter results', 'rate limit headers', 'api-version rejection bodies', 'validation error wording'],
     knownGaps: [
       'Deleted accounts are not retained and cannot be listed or restored. Purge does nothing and returns 409 if the account still exists in the group.',
+      'A customSubDomainName that belongs to another account is refused with 409 Conflict. The code and message are local, not captured from Azure. An account created without one reports its name as the subdomain and is not refused.',
       'Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model unless proxy mode forwards it to a real Azure OpenAI deployment.',
       'The management API reports only the Azure endpoint of an account. The .localhost names and the bare loopback address of the local listener are GlobalStack additions.',
       'Local embeddings support at most 768 dimensions; Azure text-embedding-3-small supports up to 1536.',

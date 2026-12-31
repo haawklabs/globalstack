@@ -240,10 +240,11 @@ function speller(secret) {
   };
 }
 
+const recordingVersion = 1;
 // Only headers that a recording stores, so that they always fit the ones a replay adds.
 const isHeader = ([name, value]) => { try { validateHeaderValue(name, value); return cassetteHeaders.includes(name) && typeof value === 'string'; } catch { return false; } };
 // Recordings made before repeats were kept have no session.
-const isRecording = entry => isObject(entry) && isObject(entry.response) && Number.isInteger(entry.response.status) && entry.response.status >= 200 && entry.response.status <= 599
+const isRecording = entry => isObject(entry) && entry.version === recordingVersion && isObject(entry.response) && Number.isInteger(entry.response.status) && entry.response.status >= 200 && entry.response.status <= 599
   && typeof entry.response.body === 'string' && (entry.response.headers === undefined || isObject(entry.response.headers) && Object.entries(entry.response.headers).every(isHeader))
   && (entry.session === undefined || typeof entry.session === 'string' && /^[0-9a-f]{16}$/.test(entry.session));
 
@@ -314,7 +315,7 @@ export class OpenAiCassette {
     const known = secrets.filter(secret => secret.length >= 8);
     const scrub = text => known.reduce((out, secret) => out.split(secret).join('[redacted]'), text);
     const raw = captured.body, headers = Object.fromEntries(cassetteHeaders.filter(name => captured.headers[name] !== undefined).map(name => [name, String(captured.headers[name])]));
-    const entry = { version: 1, session: this.session, key, operation, deployment: deployment ?? null, recordedAt: new Date().toISOString(),
+    const entry = { version: recordingVersion, session: this.session, key, operation, deployment: deployment ?? null, recordedAt: new Date().toISOString(),
       response: { status: captured.statusCode, headers, body: scrub(raw) } };
     // Whole texts are redacted above. Tokens are checked as they came, because their bytes would still spell the secret.
     const leaks = () => {

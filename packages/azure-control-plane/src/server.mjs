@@ -1927,6 +1927,13 @@ export function createArmRequestHandler({
           : { code: 'StorageAccountAlreadyTaken', message: `The storage account named ${name} is already taken.` } } };
       }
     }
+    if (resourceType === 'Microsoft.CognitiveServices/accounts' && body.properties?.customSubDomainName) {
+      const nameOf = account => String(account?.properties?.customSubDomainName ?? '').toLowerCase();
+      const wanted = nameOf(body);
+      if (wanted !== nameOf(store.getResource(providerRoute)) && store.resources.ofType(resourceType).some(account => nameOf(account) === wanted)) {
+        return envelopedError(409, 'Conflict', `The custom subdomain name '${body.properties.customSubDomainName}' is already used by another account.`);
+      }
+    }
     const conflict = storageParent && store.storageDeletionConflict(resourceId, resourceType);
     if (conflict) return { status: 409, body: { error: { code: conflict, message: 'Deletion is still in progress. Retry after deletion completes.' } } };
     if (resourceType === 'Microsoft.Authorization/roleDefinitions') {

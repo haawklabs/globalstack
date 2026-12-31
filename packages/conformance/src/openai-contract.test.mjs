@@ -1004,10 +1004,10 @@ test('leftover answers of an earlier session are never read', async t => {
   assert.deepEqual(played, ['new1', 'new2', 'new1']);
   await writeFile(current.path(key, 2), 'SECRET1234');
   await assert.rejects(player.next(key), error => /answer 2 of cassette key k is not a valid recording/.test(error.message) && !inspect(error).includes('SECRET'));
-  const recording = (more, response) => JSON.stringify({ key, session: current.session, response: { status: 200, headers: {}, body: 'x', ...response }, ...more });
+  const recording = (more, response) => JSON.stringify({ version: 1, key, session: current.session, response: { status: 200, headers: {}, body: 'x', ...response }, ...more });
   for (const broken of ['null', '{}', '', recording({}, { status: '200' }), recording({}, { status: 99 }), recording({}, { status: 600 }), recording({}, { body: undefined }), recording({}, { headers: { a: 1 } }), recording({}, { headers: { 'SECRET name': 'v' } }), recording({}, { headers: { 'content-type': 'SECRET\n' } }), recording({}, { headers: { 'content-type': 1 } }), recording({}, { headers: { trailer: 'digest' } }), recording({}, { headers: { 'content-length': '1' } }),
     recording({ session: undefined }), recording({ session: old.session }), recording({ session: 'x'.repeat(5000) }), recording({ session: { toString: null } }),
-    recording({ key: 'k2' }), recording({ key: undefined }), Buffer.concat([Buffer.from(recording({}).slice(0, -3)), Buffer.from([0xff]), Buffer.from('"}}')])]) {
+    recording({ key: 'k2' }), recording({ key: undefined }), recording({ version: 2 }), recording({ version: '1' }), recording({ version: undefined }), Buffer.concat([Buffer.from(recording({}).slice(0, -3)), Buffer.from([0xff]), Buffer.from('"}}')])]) {
     await writeFile(current.path(key, 2), broken);
     await assert.rejects(player.next(key), error => /answer 2 of cassette key k is not a valid recording/.test(error.message) && !inspect(error).includes('SECRET'), String(broken));
   }
@@ -1299,6 +1299,16 @@ test('scripted Responses answers are stored, streamed and continued', async t =>
   assert.equal(failed.status, 503); assert.equal(failed.body.error.code, '503');
 });
 
+const floats = text => { const bytes = Buffer.from(text, 'base64'); return Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readFloatLE(index * 4)); };
+
+test('a script names the unsupported prompt of a Responses request without an input and ignores one next to an input', async t => {
+  const { call } = await scriptEnvironment(t, [{ when: {}, answers: [{ text: 'first' }, { text: 'second' }] }]);
+  const create = body => call('POST', '/openai/v1/responses', { model: 'chat', prompt: { id: 'pmpt_1' }, ...body });
+  const refused = await create({});
+  assert.deepEqual([refused.status, refused.body.error.param], [400, 'prompt']);
+  assert.equal((await create({ input: 'x' })).body.output[0].content[0].text, 'first');
+});
+
 test('scripted embeddings are unit vectors that depend only on the text', async t => {
   const { call } = await scriptEnvironment(t, [{ when: { operation: 'embeddings' }, answers: [{ text: '' }] }]);
   const embed = async body => (await call('POST', `/openai/deployments/embed/embeddings?${version}`, body)).body.data.map(item => item.embedding);
@@ -1307,6 +1317,8 @@ test('scripted embeddings are unit vectors that depend only on the text', async 
   assert.deepEqual((await embed({ input: 'red' }))[0], red);
   const [short] = await embed({ input: 'red', dimensions: 5 });
   assert.equal(short.length, 5);
+  const [packed] = await embed({ input: 'red', dimensions: 5, encoding_format: 'base64' });
+  assert.deepEqual(floats(packed), short.map(Math.fround));
   for (const vector of [red, blue, short]) assert.ok(Math.abs(Math.hypot(...vector) - 1) < 1e-9);
 });
 
