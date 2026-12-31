@@ -500,6 +500,7 @@ flowchart TD
 - `packages/conformance/src/load-balancer-frontend-shapes.test.mjs`
 - `packages/conformance/src/load-balancer-preflight.test.mjs`
 - `packages/conformance/src/local-postgres-principals.test.mjs`
+- `packages/conformance/src/local-routes.test.mjs`
 - `packages/conformance/src/local-startup.test.mjs`
 - `packages/conformance/src/log-snapshot.test.mjs`
 - `packages/conformance/src/managed-identity-obo.test.mjs`

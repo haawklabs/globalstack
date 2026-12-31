@@ -738,8 +738,8 @@ test('no spelling of an administrative path gets past the guards', { timeout: 12
       assert.deepEqual(await groups(), ['grader-check'], `${method} ${path}`);
     }
   }
-  for (const path of ['/_globalstack/policy/events', '/_globalstack/health', '/_globalstack/capabilities', '/_globalstack/coverage']) {
-    for (const spelling of [`/%2F${path.slice(1).replaceAll('/', '%2F')}`, `/%2f${path.slice(1)}`, path.replace('_globalstack/', '_globalstack%2F')]) assert.equal((await send(ports.arm, 'GET', spelling)).status, 400, spelling);
+  for (const [path, expected] of [['/_globalstack/policy/events', 403], ['/_globalstack/health', 400], ['/_globalstack/capabilities', 400], ['/_globalstack/coverage', 400]]) {
+    for (const spelling of [`/%2F${path.slice(1).replaceAll('/', '%2F')}`, `/%2f${path.slice(1)}`, path.replace('_globalstack/', '_globalstack%2F')]) assert.equal((await send(ports.arm, 'GET', spelling)).status, expected, spelling);
   }
   for (const path of ['/api/state', '/api/stream', '/api/resource']) {
     for (const spelling of disguises(path)) {

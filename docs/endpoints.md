@@ -186,6 +186,14 @@ Authentication for the other data planes is described in [Services](services/REA
 
 ## Inspection routes
 
+Paths below `/_globalstack/` are local routes that Azure does not have. Some data-plane listeners have one that shows what they hold, such as the events published to an Event Grid topic. With [role checks](evaluation/role-checks.md) or the [grader interface](evaluation/grader-interface.md#what-changes-on-the-agent-facing-listeners) on, all of them need the token of the administrator or the grader, except the four in the table below, the [trust document](services/README.md#virtual-machines-and-instance-metadata) of the metadata endpoint and the [deployment of a static web app](services/README.md#static-web-apps), which needs the token of the site:
+
+```bash
+curl -H "Authorization: Bearer $GLOBALSTACK_AZURE_ACCESS_TOKEN" http://127.0.0.1:6010/_globalstack/event-grid/topics/orders/events
+```
+
+With only the grader interface on, use `$GLOBALSTACK_GRADER_TOKEN` here. With role checks on, the Key Vault routes answer nobody. The REST surface for the built-in events of an IoT hub is such a path too, so an agent that is evaluated cannot read them there.
+
 The management API has four routes of its own. None of them needs a token.
 
 | Route | Returns |

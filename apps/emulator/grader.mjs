@@ -945,5 +945,5 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     }
   }, { allowedHosts: [configuredHost('grader')] }));
 
-  return { instrument, watch, server, log };
+  return { instrument, watch, server, log, authorized, agentAdmin: settings.allowAgentAdmin };
 }
