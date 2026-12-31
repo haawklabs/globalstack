@@ -23,6 +23,21 @@ The command checks the local setup and prints a fix for anything that needs atte
 
 `ok` and `skip` need nothing. `WARN` is something to look at; `FAIL` stops GlobalStack from working and sets the exit code to 1. `--json` prints every check with `id`, `status`, `detail`, `fix` and `docs`, and `--endpoint <url>` checks an instance on another port.
 
+## Look up an error code
+
+`globalstack explain` prints the cause and the fix of an Azure error. It takes a code or a pasted error, also from standard input, and works for errors from real Azure too. It needs no running emulator.
+
+```bash
+npx globalstack explain ResourceNotFound
+az deployment group create -g my-rg -f main.bicep 2>&1 | npx globalstack explain
+```
+
+When errors are nested, as in `DeploymentFailed`, it explains the innermost code it knows. When a text holds several errors, it prints each known one once. It names a code that is not in the catalog, and exits with 1 when it knows none. "Not confirmed" marks a code that neither a Microsoft page nor a recorded Azure answer shows.
+
+The emulator points to the same text. An error answer of the management API and of the storage, Key Vault, App Configuration, Event Grid, AI Search, Azure AI services and Cosmos DB listeners has the header `x-globalstack-explain` with the address of a page in the [portal](endpoints.md) when the code is in the catalog. The body and the other headers do not change. The portal lists every code at `http://127.0.0.1:10010/explain`. A deployment that fails while it is polled answers `200` with the error in the body, so it has no such header; paste the body into the command.
+
+The header and the portal page are off when the [grader interface](evaluation/grader-interface.md) or an [evaluation profile](evaluation/evaluation-profiles.md) is on.
+
 ## `401 InvalidAuthenticationToken` from the management API
 
 ```json
@@ -111,7 +126,8 @@ Loopback names, IP addresses and Azure service hostnames need no entry. A browse
 | `401 InvalidAuthenticationInfo` with a bearer token | The storage listeners do not accept `globalstack-local-token`. Sign the request with Shared Key and an account key from `listKeys`. |
 | `403 AuthenticationFailed` | The Shared Key signature does not match, or the SAS is expired or malformed; `AuthenticationErrorDetail` says which. For Shared Key, check that the signed resource path starts with `/<account>` and that you used a key of this account. Start the emulator with `DEBUG=1` to log details of the mismatch. |
 | `401 NoAuthenticationInformation` | The request had no `Authorization` header and no `sig`, and the container is not public, or the account has `allowBlobPublicAccess: false`. |
-| `400 AccountRequiresHttps` | The SAS has `spr=https` and the request came over HTTP. Use the HTTPS listener, or sign with `spr=https,http`. |
+| `403 AuthorizationSourceIPMismatch` | The SAS has a `sip` range and the request came from another address. The message names the address the emulator saw. |
+| `403 AuthorizationProtocolMismatch` | The SAS has `spr=https` and the request came over HTTP. Use the HTTPS listener, or sign with `spr=https,http`. |
 | `501 NotImplemented` with a SAS | The SAS uses something that is not supported. The message names it. See [Endpoints](endpoints.md#public-containers-and-shared-access-signatures). |
 
 ## `501 GlobalStackResourceTypeNotEmulated`

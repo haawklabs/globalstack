@@ -53,6 +53,7 @@ const publicAccessDisabled = { error: { code: '403', message: 'Public access is 
 const requestSuffix = () => ` | Request Id: ${randomUUID()}, Timestamp: ${new Date().toISOString().slice(0, 19)}Z.`;
 
 function send(res, status, body, headers = {}) {
+  if (status >= 400) res.explainError?.(body?.error ?? body);
   const payload = body === undefined ? '' : JSON.stringify(body), length = Buffer.byteLength(payload);
   if (length > maxAnswerBytes) throw answerTooLarge();
   const common = { 'content-length': length, 'apim-request-id': randomUUID(), 'x-request-id': randomBytes(8).toString('hex'), ...headers };
