@@ -225,6 +225,33 @@ jobs:
           # Without Inspect these tests are skipped, which would read as a pass.
           "$python" -B -c "import inspect_ai"
           "$python" -B tests/run_inspect.py
+  inference:
+    name: Inference evaluation tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --global npm@11.14.1
+      - run: npm ci
+      # No lock file is tracked: it would name packages and licenses that the repository checks refuse.
+      # The date pins the versions of all dependencies instead. Move it when the version changes.
+      - name: Run promptfoo against scripted answers
+        run: |
+          npm install --prefix "$RUNNER_TEMP/promptfoo" --ignore-scripts --no-audit --no-fund --before=2026-12-31T12:00:00Z promptfoo@0.128.0
+          node integrations/inference/promptfoo/check.mjs "$RUNNER_TEMP/promptfoo/node_modules/.bin/promptfoo"
+      - name: Run the Azure AI evaluation SDK against scripted answers
+        run: |
+          python3 -m venv "$RUNNER_TEMP/azure-ai-evaluation"
+          python="$RUNNER_TEMP/azure-ai-evaluation/bin/python"
+          "$python" -m pip install --only-binary=:all: pip==26.3.1
+          "$python" -m pip install azure-ai-evaluation==1.18.12 openai==3.77.0
+          node integrations/inference/azure-ai-evaluation/check.mjs "$python"
   inventory:
     name: Detect tracked languages
     runs-on: ubuntu-24.04
@@ -292,7 +319,7 @@ jobs:
 
   gate:
     name: CI gate
-    needs: [conformance, census, local, scenarios, inspect, azure-cli, azure-powershell, azd, inventory, quality]
+    needs: [conformance, census, local, scenarios, inspect, inference, azure-cli, azure-powershell, azd, inventory, quality]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -308,6 +335,7 @@ jobs:
           RESULT: ${{ needs.local.result }}
           SCENARIOS: ${{ needs.scenarios.result }}
           INSPECT_RESULT: ${{ needs.inspect.result }}
+          INFERENCE_RESULT: ${{ needs.inference.result }}
           AZURE_CLI_RESULT: ${{ needs.azure-cli.result }}
           AZURE_POWERSHELL_RESULT: ${{ needs.azure-powershell.result }}
           AZD_RESULT: ${{ needs.azd.result }}
@@ -323,6 +351,7 @@ jobs:
           test "$RESULT" = success
           test "$SCENARIOS" = success
           test "$INSPECT_RESULT" = success
+          test "$INFERENCE_RESULT" = success
           test "$AZURE_CLI_RESULT" = "$smoke"
           test "$AZURE_POWERSHELL_RESULT" = "$smoke"
           test "$AZD_RESULT" = "$smoke"

@@ -783,6 +783,8 @@ flowchart TD
 - `scripts/repository/dependabot.test.mjs`
 - `scripts/repository/fetch-codeql.sh`
 - `scripts/repository/fetch-codeql.test.mjs`
+- `scripts/repository/inference-guard.test.mjs`
+- `scripts/repository/inference-harness.test.mjs`
 - `scripts/repository/inspect-integration.test.mjs`
 - `scripts/repository/inspect-python.test.mjs`
 - `scripts/repository/language_checks.py`

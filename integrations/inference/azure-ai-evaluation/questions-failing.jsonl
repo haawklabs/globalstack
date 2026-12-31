@@ -1,0 +1,3 @@
+{"question": "How long can I ask for a refund?", "context": "Refunds are possible within 30 days.", "truth": "You can ask for a refund within 30 days."}
+{"question": "When is shipping free?", "context": "Shipping is free for orders over 50 euros.", "truth": "Shipping is free for orders over 50 euros."}
+{"question": "Do you ship to Norway?", "context": "We ship to Norway and Sweden.", "truth": "Yes, we ship to Norway."}

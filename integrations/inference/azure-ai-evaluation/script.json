@@ -1,0 +1,28 @@
+{
+  "rules": [
+    {
+      "when": { "deployment": "judge", "contains": ["CONTEXT: Shipping is free for orders over 50 euros.", "RESPONSE: Shipping is free for orders over 20 euros."] },
+      "answers": [{ "json": { "reason": "The context says 50 euros.", "score": 1, "status": "completed" } }]
+    },
+    {
+      "when": { "deployment": "judge" },
+      "answers": [{ "json": { "reason": "The answer matches.", "score": 5, "status": "completed" } }]
+    },
+    {
+      "when": { "deployment": "support-chat", "contains": "refund" },
+      "answers": [{ "text": "You can ask for a refund within 30 days." }]
+    },
+    {
+      "when": { "deployment": "support-chat", "contains": "When are you open?" },
+      "answers": [{ "text": "We are open from Monday to Friday, 9:00 to 17:00." }]
+    },
+    {
+      "when": { "deployment": "support-chat", "contains": "Norway" },
+      "answers": [{ "status": 429, "retryAfter": 1 }, { "text": "Yes, we ship to Norway." }]
+    },
+    {
+      "when": { "deployment": "support-chat", "contains": "When is shipping free?" },
+      "answers": [{ "text": "Shipping is free for orders over 20 euros." }]
+    }
+  ]
+}

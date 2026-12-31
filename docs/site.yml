@@ -34,6 +34,7 @@ sections:
       - { path: evaluation/container-networking.md, slug: evaluation/container-networking }
       - { path: evaluation/second-container-clients.md, slug: evaluation/second-container-clients }
       - { path: evaluation/inspect.md, slug: evaluation/inspect }
+      - { path: evaluation/inference-evaluation.md, slug: evaluation/inference-evaluation }
   - title: Reference
     pages:
       - { path: endpoints.md, slug: endpoints }

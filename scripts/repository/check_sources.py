@@ -42,6 +42,10 @@ def check(group, files):
             try:
                 if path.suffix == ".json":
                     json.loads(path.read_bytes())
+                elif path.suffix == ".jsonl":
+                    with path.open(encoding="utf-8") as lines:
+                        for line in lines:
+                            json.loads(line)
                 elif path.suffix == ".toml":
                     tomllib.loads(path.read_text())
                 else:
