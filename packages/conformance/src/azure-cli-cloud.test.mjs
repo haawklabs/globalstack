@@ -19,12 +19,10 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
-const ports = ['ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH',
-  'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'ENTRA', 'GRAPH', 'STATIC_WEB_APPS', 'IOTHUB', 'IMDS', 'DATABRICKS'];
 
 async function start(t, extra = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_IOTHUB_MQTT_PORT: 'off',
-    ...Object.fromEntries(ports.map(name => [`GLOBALSTACK_${name}_PORT`, '0'])), ...extra } });
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME,
+    ...startEnvironment({ 'random-ports': true }, {}), GLOBALSTACK_IOTHUB_MQTT_PORT: 'off', ...extra } });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });

@@ -22,12 +22,24 @@ WORKDIR /opt/globalstack
 
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY package.json package-lock.json ./
-COPY apps ./apps
-COPY packages ./packages
+COPY apps/emulator/package.json ./apps/emulator/
+COPY packages/azure-control-plane/package.json ./packages/azure-control-plane/
+COPY packages/azure-data-plane/package.json ./packages/azure-data-plane/
+COPY packages/bundle-runtime/package.json ./packages/bundle-runtime/
+COPY packages/conformance/package.json ./packages/conformance/
+COPY packages/core/package.json ./packages/core/
+COPY packages/differential/package.json ./packages/differential/
+COPY packages/platform-registry/package.json ./packages/platform-registry/
+COPY packages/workspace-utils/package.json ./packages/workspace-utils/
 
 RUN npm ci --omit=dev \
     && npm cache clean --force \
     && install -d -o node -g node /var/lib/globalstack
+
+COPY apps/emulator ./apps/emulator
+COPY packages/core/src ./packages/core/src
+COPY packages/azure-control-plane/src ./packages/azure-control-plane/src
+COPY packages/azure-data-plane/src ./packages/azure-data-plane/src
 
 USER node
 

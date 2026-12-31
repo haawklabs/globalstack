@@ -122,7 +122,7 @@ test('native Azure SDK sends only after CBS authentication and backend acknowled
   });
   async function probe(token, sas = false, queueName = 'document-failures') {
     const source = `import { ServiceBusClient } from '@azure/service-bus';
-const credential = { getToken: async () => ({ token: process.env.PROBE_TOKEN, expiresOnTimestamp: Date.now()+60000 }) };
+const credential = { getToken: async () => ({ token: process.env.PROBE_TOKEN, expiresOnTimestamp: Date.now()+300000 }) };
 const client = process.env.PROBE_SAS === 'true'
  ? new ServiceBusClient('Endpoint=sb://${hostname}/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=c3ludGhldGlj;', {customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:3000}})
  : new ServiceBusClient('${hostname}', credential, {customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:3000}});
@@ -223,21 +223,24 @@ test('SDK live-link settlement distinguishes broker confirmation, failure and cu
     } });
   t.after(() => gateway.dispose());
   const source = `import { ServiceBusClient } from '@azure/service-bus';
-const credential={getToken:async()=>({token:process.env.PROBE_TOKEN,expiresOnTimestamp:Date.now()+60000})};
+const credential={getToken:async()=>({token:process.env.PROBE_TOKEN,expiresOnTimestamp:Date.now()+300000})};
 const client=new ServiceBusClient('${hostname}',credential,{customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:2000}});
 const receiver=client.createReceiver('document-failures',{receiveMode:'peekLock'});
 let result;
+console.error('receiving');
 try{const messages=await receiver.receiveMessages(1,{maxWaitTimeInMs:3000});
 if(messages.length!==1)throw Error('Missing controlled transport message');
 const m=messages[0];result={received:true,body:m.body.toString(),deliveryCount:m.deliveryCount,lockToken:typeof m.lockToken==='string',lockedUntil:m.lockedUntilUtc instanceof Date};
+console.error('settling');
 try{await receiver.deadLetterMessage(m,{deadLetterReason:'DocumentProcessingFailed',deadLetterErrorDescription:'Controlled protocol test'});result.settled=true;}catch{result.settled=false;}
-}catch{result={received:false,settled:false};}finally{await receiver.close();await client.close();}
+}catch{result={received:false,settled:false};}finally{console.error('closing receiver');await receiver.close();console.error('receiver closed');await client.close();console.error('client closed');}
 console.log(JSON.stringify(result));`;
   for (const mode of ['confirmed', 'unconfirmed', 'revoked']) {
     backendMode = mode; supplied = false; settled = 0; closed = 0; f.store.resources.set(f.roleId, originalRole);
     const result = await exec(process.execPath, ['--input-type=module', '-e', source], {
       env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: await f.token(), PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
       timeout: 12000, maxBuffer: 65536 });
+    assert.match(result.stderr, /^receiving$.*^settling$.*^closing receiver$.*^receiver closed$.*^client closed$/ms);
     const actual = JSON.parse(result.stdout.trim());
     assert.equal(actual.received, true, `${mode}: SDK must receive the controlled message`);
     assert.equal(actual.body, 'contract-document'); assert.equal(actual.deliveryCount, 1);
