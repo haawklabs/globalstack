@@ -203,6 +203,35 @@ test('responses error contracts', async t => {
   assert.equal((await call('POST', '/openai/v1/responses', { model: 'chat', input: 'x' }, { 'api-key': 'wrong' })).status, 401);
 });
 
+test('responses settings a local model cannot apply are refused, and unknown parameters too', async t => {
+  const { call, responses, models } = await environment(t);
+  const refused = { top_logprobs: 3, include: ['message.output_text.logprobs'], background: true, reasoning: { effort: 'high' }, truncation: 'auto', max_tool_calls: 2,
+    prompt: { id: 'pmpt_1' }, conversation: 'conv_1', context_management: [{ type: 'compaction' }] };
+  for (const [name, value] of Object.entries(refused)) {
+    const { status, body } = await responses({ input: 'x', [name]: value });
+    assert.deepEqual([status, body.error?.code, body.error?.param], [400, 'GlobalStackLocalModelLimit', name]);
+  }
+  assert.equal((await responses({ input: 'x', text: { verbosity: 'high' } })).body.error.code, 'GlobalStackLocalModelLimit');
+  assert.equal((await responses({ input: 'x', parallel_tool_calls: 'no' })).body.error.code, 'invalid_type');
+  const unknown = await responses({ input: 'x', bogus: 1 });
+  assert.equal((await responses({ input: 'x', '': 1 })).status, 400);
+  for (const body of ['{"model":"chat","input":"x","max_tool_calls":1e400}', '{"model":"chat","input":"x","max_tool_calls":{"toString":null,"valueOf":null}}']) {
+    const refused = await call('POST', '/openai/v1/responses', body);
+    assert.deepEqual([refused.status, refused.body.error?.code], [400, 'GlobalStackLocalModelLimit'], body);
+  }
+  const odd = { toString: null };
+  for (const body of [{ input: 'x', max_output_tokens: odd }, { input: 'x', text: { format: { type: odd } } }, { input: 'x', tools: [{ type: odd }] }, { input: [{ role: odd, content: 'x' }] }, { input: [{ type: odd }] }, { input: 'x', previous_response_id: odd },
+    { input: 'x', text: { format: { type: 'json_schema', name: 'a', schema: { type: odd } } } }]) assert.equal((await responses(body)).status, 400, JSON.stringify(body));
+  assert.deepEqual([unknown.status, unknown.body.error.message], [400, 'Unrecognized request argument supplied: bogus']);
+  assert.equal(models.calls.length, 0);
+  for (const body of [Object.fromEntries(Object.keys(refused).map(name => [name, null])),
+    { top_logprobs: 0, include: [], background: false, reasoning: { effort: null, summary: null }, truncation: 'disabled', text: { verbosity: 'medium' } },
+    { user: 'u', metadata: { a: 'b' }, service_tier: 'auto', safety_identifier: 's', prompt_cache_key: 'p', store: false, user_security_context: { application_name: 'a' }, prompt_cache_retention: '24h' },
+    { stream: true, stream_options: { include_obfuscation: true } }]) {
+    assert.equal((await responses({ input: 'x', ...body })).status, 200, JSON.stringify(body));
+  }
+});
+
 test('the v1 surface serves chat and embeddings by deployment name and accepts the key as a bearer token', async t => {
   const { call, key } = await environment(t);
   const chat = await call('POST', '/openai/v1/chat/completions', { model: 'chat', messages: [{ role: 'user', content: 'hi' }] }, { authorization: `Bearer ${key}` });
@@ -234,6 +263,9 @@ test('schema helpers validate values and report strict-mode problems', () => {
   assert.deepEqual(schemaErrors({ $defs: { id: { type: 'integer' } }, type: 'object', properties: { id: { $ref: '#/$defs/id' } } }, { id: 1.5 }), ['$.id must be integer']);
   assert.equal(strictSchemaProblem({ type: 'object', properties: { a: { type: 'object', properties: { b: { type: 'string' } }, required: ['b'] } }, required: ['a'], additionalProperties: false }),
     "In context=('properties', 'a'), 'additionalProperties' is required to be supplied and to be false.");
+  let deep = { type: 'object', properties: {} };
+  for (let depth = 0; depth < 20000; depth += 1) deep = { type: 'array', items: deep };
+  assert.match(strictSchemaProblem(deep), /^In context=\('items', 'items', .*'additionalProperties' is required/);
   assert.match(strictSchemaProblem({ type: 'object', properties: { a: {}, b: {} }, required: ['a'], additionalProperties: false }), /Missing 'b'\.$/);
 });
 
@@ -251,4 +283,13 @@ test('the real local models honour forced tool calls, strict schemas and pinned 
   assert.deepEqual(schemaErrors(classification.schema, JSON.parse(structured.body.output[0].content[0].text)), []);
   const embeddings = await call('POST', '/openai/v1/embeddings', { model: 'embed', input: ['refund request'], dimensions: 768 });
   assert.equal(embeddings.status, 200); assert.equal(embeddings.body.data[0].embedding.length, 768);
+});
+
+test('a model server that returns no answer is an error for Responses', async t => {
+  for (const choices of [[], { 0: { message: { content: 'hi' } } }, [{ message: [] }], [{ message: 'oops' }], [{ message: { content: 5 } }], [{ message: { content: 'x', tool_calls: {} } }]]) {
+    const { responses } = await environment(t, { fetchImpl: async (url, options) => Response.json({
+      choices: JSON.parse(options.body).model === 'llama-guard3:1b' ? [{ message: { content: 'safe' } }] : choices }) });
+    const failed = await responses({ input: 'x' });
+    assert.deepEqual([failed.status, failed.body.error?.code], [502, 'GlobalStackLocalModelError'], JSON.stringify(choices));
+  }
 });

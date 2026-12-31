@@ -4,10 +4,10 @@ import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { cognitiveModel } from '../../core/src/cognitive-models.mjs';
 import { cognitiveServicesAccountKey } from '../../core/src/resource-store.mjs';
-import { OpenAiError, ResponsesEngine, malformedBody, missingParameter, validateResponsesRequest, writeResponseStream } from './openai-responses.mjs';
-import { DeploymentRateLimiter, apiVersionProblem, filterPolicy, filterResults, isFiltered, promptFilteredError, rateLimitedBody,
-  severitiesFor, validateChat, validateEmbeddings } from './openai-contract.mjs';
-import { CapturedResponse, OpenAiCassette, OpenAiProxy, OpenAiScript, ScriptedStatus, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv, scriptFromEnv } from './openai-backends.mjs';
+import { OpenAiError, ResponsesEngine, localResponsesProblem, malformedBody, missingParameter, validateChatFormat, validateResponsesRequest, writeResponseStream } from './openai-responses.mjs';
+import { DeploymentRateLimiter, apiVersionProblem, filterPolicy, filterResults, hasTextPayload, isFiltered, localChatProblem, localModelLimit, promptFilteredError, rateLimitedBody,
+  severitiesFor, validateChat, validateEmbeddings, localChoice } from './openai-contract.mjs';
+import { CapturedResponse, OpenAiCassette, OpenAiProxy, OpenAiScript, ScriptedStatus, answerTooLarge, cassetteConfigFromEnv, cassetteKey, maxAnswerBytes, proxyConfigFromEnv, scriptFromEnv } from './openai-backends.mjs';
 import { countTokens } from './openai-tokens.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 import { createLanguagePiiRouter, languageAccountKinds } from './language-pii.mjs';
@@ -53,8 +53,9 @@ const publicAccessDisabled = { error: { code: '403', message: 'Public access is 
 const requestSuffix = () => ` | Request Id: ${randomUUID()}, Timestamp: ${new Date().toISOString().slice(0, 19)}Z.`;
 
 function send(res, status, body, headers = {}) {
-  const payload = body === undefined ? '' : JSON.stringify(body);
-  const common = { 'content-length': Buffer.byteLength(payload), 'apim-request-id': randomUUID(), 'x-request-id': randomBytes(8).toString('hex'), ...headers };
+  const payload = body === undefined ? '' : JSON.stringify(body), length = Buffer.byteLength(payload);
+  if (length > maxAnswerBytes) throw answerTooLarge();
+  const common = { 'content-length': length, 'apim-request-id': randomUUID(), 'x-request-id': randomBytes(8).toString('hex'), ...headers };
   if (!payload) { res.writeHead(status, common); res.end(); return; }
   res.writeHead(status, { ...common, 'content-type': 'application/json' });
   res.end(payload);
@@ -82,27 +83,91 @@ export function guardVerdict(text) {
 // Chat completion event stream in Azure's framing: a prompt-filter frame, a role frame, content frames carrying
 // content-filter results, a finish frame, an optional usage frame (stream_options.include_usage) and [DONE].
 // The completion is generated and filtered first, then streamed.
-function writeChatStream(res, completion, { includeUsage }, headers) {
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...headers });
-  const frame = value => res.write(`data: ${JSON.stringify(value)}\n\n`);
+function* chatFrames(completion, includeUsage) {
+  const frame = value => `data: ${JSON.stringify(value)}\n\n`;
   const base = { created: completion.created, id: completion.id, model: completion.model, object: 'chat.completion.chunk', system_fingerprint: completion.system_fingerprint,
     ...(includeUsage ? { usage: null } : {}) };
   const chunk = (choice, delta, extra = {}) => frame({ choices: [{ content_filter_results: {}, delta, finish_reason: null, index: choice.index ?? 0, logprobs: null, ...extra }], ...base });
-  frame({ choices: [], created: 0, id: '', model: '', object: '', prompt_filter_results: completion.prompt_filter_results });
+  yield frame({ choices: [], created: 0, id: '', model: '', object: '', prompt_filter_results: completion.prompt_filter_results });
   for (const choice of completion.choices) {
-    chunk(choice, { content: '', refusal: null, role: 'assistant' });
+    yield chunk(choice, { content: '', refusal: null, role: 'assistant' });
     const filtered = choice.finish_reason === 'content_filter';
     if (!filtered) {
-      for (const part of choice.message?.content?.match(/\S+\s*|\s+/g) ?? []) chunk(choice, { content: part }, { content_filter_results: choice.content_filter_results });
-      (choice.message?.tool_calls ?? []).forEach((call, index) => chunk(choice, { tool_calls: [{ index, id: call.id, type: 'function', function: call.function }] }));
+      for (const kind of ['content', 'refusal']) {
+        const text = choice.message?.[kind] ?? '', entries = choice.logprobs?.[kind];
+        const perToken = entries?.map(entry => entry.token).join('') === text;
+        const parts = perToken ? entries.map(entry => [entry.token, [entry]]) : entries?.length ? [[text, entries]] : (text.match(/\S+\s*|\s+/g) ?? []).map(part => [part]);
+        for (const [part, logprobs] of parts) {
+          yield chunk(choice, { [kind]: part }, { content_filter_results: choice.content_filter_results, ...(logprobs ? { logprobs: { content: null, refusal: null, [kind]: logprobs } } : {}) });
+        }
+      }
+      for (const [index, call] of (choice.message?.tool_calls ?? []).entries()) {
+        yield chunk(choice, { tool_calls: [{ index, id: call.id, ...(call.type === 'custom' ? { type: 'custom', custom: call.custom } : { type: 'function', function: call.function }) }] });
+      }
     }
-    chunk(choice, {}, { finish_reason: choice.finish_reason ?? 'stop', ...(filtered ? { content_filter_results: choice.content_filter_results } : {}) });
+    yield chunk(choice, {}, { finish_reason: choice.finish_reason ?? 'stop', ...(filtered ? { content_filter_results: choice.content_filter_results } : {}) });
   }
-  if (includeUsage) frame({ choices: [], ...base, usage: completion.usage });
-  res.end('data: [DONE]\n\n');
+  if (includeUsage) yield frame({ choices: [], ...base, usage: completion.usage });
+}
+
+export async function writeChatStream(res, completion, { includeUsage }, headers) {
+  // The frames are built twice and never kept: once to find what cannot be sent while an error is still possible, once to send.
+  const end = 'data: [DONE]\n\n';
+  let size = Buffer.byteLength(end);
+  for (const frame of chatFrames(completion, includeUsage)) {
+    size += Buffer.byteLength(frame);
+    if (size > maxAnswerBytes) throw answerTooLarge();
+  }
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...headers });
+  for (const frame of chatFrames(completion, includeUsage)) {
+    if (res.destroyed) return;
+    if (res.write(frame) === false) {
+      await new Promise(done => {
+        const go = () => { res.off('drain', go); res.off('close', go); done(); };
+        res.on('drain', go); res.on('close', go);
+      });
+    }
+  }
+  res.end(end);
+}
+
+// Runs `run(index)` for each index with at most `limit` at a time; the first failure starts no further calls.
+async function mapLimited(count, limit, run) {
+  const results = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, count) }, async () => {
+    while (next < count) {
+      const index = next++;
+      try { results[index] = await run(index); } catch (error) { next = count; throw error; }
+    }
+  }));
+  return results;
+}
+
+// The log probabilities of a local choice in the chat completions shape; throws when the model server left them out.
+function chatLogprobs(choice, topLogprobs) {
+  const complete = entry => typeof entry?.token === 'string' && Number.isFinite(entry.logprob)
+    && (entry.bytes == null || Array.isArray(entry.bytes) && entry.bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255));
+  const fields = ({ token, logprob, bytes }) => ({ token, logprob, bytes: bytes ?? null });
+  const alternatives = entry => entry.top_logprobs == null ? !topLogprobs
+    : Array.isArray(entry.top_logprobs) && entry.top_logprobs.every(complete) && (!topLogprobs || entry.top_logprobs.length > 0);
+  const listed = kind => {
+    const entries = choice.logprobs?.[kind];
+    // Tokens without a text have not passed the content filter.
+    if (!choice.message[kind]) return null;
+    if (!Array.isArray(entries) || !entries.length || !entries.every(entry => complete(entry) && alternatives(entry))) return undefined;
+    return entries.map(entry => ({ ...fields(entry), top_logprobs: (entry.top_logprobs ?? []).map(fields) }));
+  };
+  const content = listed('content'), refusal = listed('refusal');
+  if (content === undefined || refusal === undefined || !content && !refusal) {
+    const { status, body } = localModelLimit("The local model server returned no log probabilities. Leave out 'logprobs' and 'top_logprobs', or use proxy mode.", 'logprobs');
+    throw new OpenAiError(status, body.error.message, body.error);
+  }
+  return { content, refusal };
 }
 
 const chatId = () => `chatcmpl-${randomBytes(22).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 29).padEnd(29, '0')}`;
+const localProblems = { 'chat/completions': localChatProblem, responses: localResponsesProblem };
 const operationNames = { embeddings: 'Embeddings_Create', 'chat/completions': 'ChatCompletions_Create', responses: 'Responses_Create' };
 
 export class CognitiveServicesRouter {
@@ -216,7 +281,8 @@ export class CognitiveServicesRouter {
     if (model?.capability !== 'chat') return unsupported(route.operation === 'responses' ? 'responses' : 'chatCompletion');
     if (route.operation === 'chat/completions') {
       const checked = validateChat(body, model);
-      return checked.error ? checked : { tokens: checked.promptTokens + (checked.maxTokens ?? 0), promptTokens: checked.promptTokens };
+      if (!checked.error) validateChatFormat(body.response_format);
+      return checked.error ? checked : { tokens: checked.promptTokens + (checked.maxTokens ?? 0) * (body.n ?? 1), promptTokens: checked.promptTokens };
     }
     const { maxOutput } = validateResponsesRequest(body);
     const input = typeof body.input === 'string' ? body.input : JSON.stringify(body.input ?? '');
@@ -244,10 +310,10 @@ export class CognitiveServicesRouter {
 
   async chat(res, account, deployment, body, checked) {
     const { model } = deployment;
-    if ((body.n ?? 1) !== 1) return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: 'Local and scripted answers have one choice, so n must be 1. Use proxy mode for more, or replay an answer recorded from it.' } });
-    const allowed = ['messages', 'tools', 'tool_choice', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'seed', 'response_format'];
-    const request = Object.fromEntries(Object.entries(body).filter(([key]) => allowed.includes(key)));
-    if (request.max_completion_tokens !== undefined && request.max_tokens === undefined) request.max_tokens = request.max_completion_tokens;
+    const allowed = ['messages', 'tools', 'tool_choice', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'seed', 'response_format',
+      'logprobs', 'top_logprobs', 'frequency_penalty', 'presence_penalty', 'parallel_tool_calls'];
+    const request = Object.fromEntries(Object.entries(body).filter(([key, value]) => allowed.includes(key) && value !== null));
+    if (request.max_completion_tokens !== undefined) request.max_tokens = request.max_completion_tokens;
     delete request.max_completion_tokens;
     const policy = filterPolicy(this.raiPolicy(account, deployment));
     const headers = { 'x-globalstack-local-model': model.localModel, 'x-globalstack-content-filter-model': 'llama-guard3:1b' };
@@ -255,22 +321,32 @@ export class CognitiveServicesRouter {
     const lastUser = [...request.messages].reverse().find(message => message.role === 'user');
     const promptFilter = await this.contentFilter(typeof lastUser?.content === 'string' ? lastUser.content : '', true, policy);
     if (isFiltered(promptFilter)) { const blocked = promptFilteredError(promptFilter); return send(res, blocked.status, blocked.body, headers); }
-    const local = await this.local('/v1/chat/completions', { ...request, model: model.localModel, stream: false });
     const { name: azureName, version } = deployment.resource.properties.model;
-    const choices = [];
-    let completionTokens = 0;
-    for (const [index, choice] of (local.choices ?? []).entries()) {
-      const message = choice.message ?? {};
-      const results = await this.contentFilter(message.content ?? '', false, policy);
-      completionTokens += countTokens(message.content ?? '', model.encoding)
-        + (message.tool_calls ?? []).reduce((sum, call) => sum + countTokens(`${call.function?.name ?? ''}${call.function?.arguments ?? ''}`, model.encoding), 0);
-      const filtered = isFiltered(results);
-      choices.push({ content_filter_results: results, finish_reason: filtered ? 'content_filter' : choice.finish_reason ?? 'stop', index: choice.index ?? index, logprobs: null,
-        message: filtered ? { refusal: null, role: 'assistant' } : { content: message.content ?? null, refusal: null, role: 'assistant', ...(message.tool_calls ? { tool_calls: message.tool_calls } : {}) } });
-    }
+    let completionTokens = 0, fingerprint = null, size = 0;
+    // Seeds count up, or down when counting up would pass the largest exact integer.
+    const step = request.seed > Number.MAX_SAFE_INTEGER - ((body.n ?? 1) - 1) ? -1 : 1;
+    const choices = await mapLimited(body.n ?? 1, 4, async index => {
+      const local = await this.local('/v1/chat/completions', { ...request, ...(request.seed !== undefined ? { seed: request.seed + step * index } : {}), model: model.localModel, stream: false });
+      const choice = localChoice(local), { message } = choice;
+      if (message.tool_calls?.some(call => !hasTextPayload(call))) throw Object.assign(new Error('The local model server returned a tool call without arguments'), { status: 502 });
+      const logprobs = body.logprobs === true && choice.finish_reason !== 'content_filter' ? chatLogprobs(choice, body.top_logprobs) : null;
+      // The model server may ignore parallel_tool_calls, so the limit of one call is kept here.
+      const toolCalls = body.parallel_tool_calls === false && !this.scripting ? message.tool_calls?.slice(0, 1) : message.tool_calls;
+      const texts = [message.content, message.refusal].filter(Boolean), results = await this.contentFilter(texts.join('\n'), false, policy);
+      completionTokens += texts.reduce((sum, text) => sum + countTokens(text, model.encoding), 0)
+        + (toolCalls ?? []).reduce((sum, call) => sum + countTokens(call.type === 'custom' ? `${call.custom.name}${call.custom.input ?? ''}` : `${call.function.name}${call.function.arguments ?? ''}`, model.encoding), 0);
+      // Every chunk of a stream repeats it.
+      if (index === 0 && typeof local.system_fingerprint === 'string' && local.system_fingerprint.length <= 128) fingerprint = local.system_fingerprint;
+      const filtered = isFiltered(results) || choice.finish_reason === 'content_filter';
+      const built = { content_filter_results: results, finish_reason: filtered ? 'content_filter' : choice.finish_reason ?? 'stop', index, logprobs: filtered ? null : logprobs,
+        message: filtered ? { refusal: null, role: 'assistant' } : { content: message.content ?? null, refusal: message.refusal ?? null, role: 'assistant', ...(toolCalls ? { tool_calls: toolCalls } : {}) } };
+      size += Buffer.byteLength(JSON.stringify(built));
+      if (size > maxAnswerBytes) throw answerTooLarge();
+      return built;
+    });
     const promptTokens = checked.promptTokens;
     const completion = { choices, created: Math.floor(Date.now() / 1000), id: chatId(), model: `${azureName}-${version}`, object: 'chat.completion',
-      prompt_filter_results: [{ prompt_index: 0, content_filter_results: promptFilter }], system_fingerprint: local.system_fingerprint ?? null,
+      prompt_filter_results: [{ prompt_index: 0, content_filter_results: promptFilter }], system_fingerprint: fingerprint,
       usage: { completion_tokens: completionTokens, completion_tokens_details: { accepted_prediction_tokens: 0, audio_tokens: 0, reasoning_tokens: 0, rejected_prediction_tokens: 0 },
         prompt_tokens: promptTokens, prompt_tokens_details: { audio_tokens: 0, cached_tokens: 0 }, total_tokens: promptTokens + completionTokens } };
     if (body.stream === true) return writeChatStream(res, completion, { includeUsage: body.stream_options?.include_usage === true }, headers);
@@ -404,6 +480,11 @@ export class CognitiveServicesRouter {
       if (!deployment) return send(res, 404, deploymentNotFound);
       const checked = this.validateOperation(route, deployment, body);
       if (checked.error) return send(res, checked.error.status, checked.error.body);
+      const request = { method: 'POST', operation: route.operation, deployment: name, body };
+      const rule = this.script?.match(request);
+      // Refused here, a request uses no quota, takes no scripted answer and replaces no recording.
+      const problem = rule || !proxy && this.cassette?.mode !== 'replay' ? localProblems[route.operation]?.(body, Boolean(rule)) : null;
+      if (problem) return send(res, problem.status, problem.body);
       const admitted = this.cassette?.mode === 'replay' ? { ok: true, headers: {} }
         : this.limiter.take(deployment.resource.id.toLowerCase(), Number(deployment.resource.sku?.capacity ?? 0), checked.tokens);
       if (!admitted.ok) {
@@ -414,8 +495,6 @@ export class CognitiveServicesRouter {
       for (const [header, value] of Object.entries(admitted.headers)) res.setHeader(header, value);
       const backend = proxy ? target => this.proxy.forward(target, proxy, { method: 'POST', url, body, deployment: name })
         : target => this.localOperation(target, route, account, deployment, body, checked);
-      const request = { method: 'POST', operation: route.operation, deployment: name, body };
-      const rule = this.script?.match(request);
       if (rule) return await this.scripted(res, rule, route, account, deployment, body, checked);
       return await this.dispatch(res, request, backend, secrets);
     } catch (error) {
@@ -441,7 +520,7 @@ export class CognitiveServicesRouter {
   // Runs the local operation with the script in place of the models, so ids, usage and streaming are built the same way.
   async scripted(res, rule, route, account, deployment, body, checked) {
     const { model } = deployment, captured = new CapturedResponse(), request = { rule, taken: false };
-    const router = Object.assign(Object.create(this), { responses: this.script.responses(request),
+    const router = Object.assign(Object.create(this), { scripting: true, responses: this.script.responses(request),
       local: (path, localBody) => this.script.local(request, path, localBody, body.dimensions ?? model.azureMaxDimensions),
       contentFilter: (text, prompt, policy) => this.contentFilter('', prompt, policy) });
     try {

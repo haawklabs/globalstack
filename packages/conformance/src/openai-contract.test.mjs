@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,7 @@ import test from 'node:test';
 import { inspect } from 'node:util';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
-import { createCognitiveServicesRouter, createCognitiveServicesRouterServer } from '../../azure-data-plane/src/cognitive-services-router.mjs';
+import { createCognitiveServicesRouter, createCognitiveServicesRouterServer, writeChatStream } from '../../azure-data-plane/src/cognitive-services-router.mjs';
 import { apiVersionProblem, chatContextProblem, filterPolicy, filterResults, responsesContextProblem } from '../../azure-data-plane/src/openai-contract.mjs';
 import { CapturedResponse, OpenAiCassette, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv, scriptFromEnv } from '../../azure-data-plane/src/openai-backends.mjs';
 import { countChatPromptTokens, countTokens, pretokenize } from '../../azure-data-plane/src/openai-tokens.mjs';
@@ -232,6 +233,412 @@ async function fakeUpstream(t) {
   });
   return { requests, base: await listen(server, t) };
 }
+
+// A chat model that answers with two tokens and their log probabilities, or with what `reply` returns.
+function settingsModel(reply = () => ({})) {
+  const calls = [], load = { now: 0, peak: 0 };
+  const token = (text, logprob) => ({ token: text, logprob, bytes: [...Buffer.from(text)], top_logprobs: [{ token: text, logprob, bytes: [...Buffer.from(text)] }] });
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    load.now += 1; load.peak = Math.max(load.peak, load.now);
+    await new Promise(done => setTimeout(done, 5));
+    load.now -= 1;
+    if (body.model === 'llama-guard3:1b') return Response.json({ choices: [{ message: { content: /kill/.test(body.messages[0].content) ? 'unsafe\nS1' : 'safe' } }] });
+    calls.push(body);
+    return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: 'Hello there' }, finish_reason: 'stop',
+      logprobs: body.logprobs ? { content: [token('Hello', -0.1), token(' there', -0.2)] } : null, ...reply(body) }] });
+  };
+  return { calls, load, fetchImpl };
+}
+const hi = [{ role: 'user', content: 'hi' }];
+
+test('chat settings reach the local model and log probabilities come back, streaming included', async t => {
+  const model = settingsModel();
+  const { chat } = await environment(t, { fetchImpl: model.fetchImpl });
+  const settings = { logprobs: true, top_logprobs: 1, frequency_penalty: 0.5, presence_penalty: -0.5, parallel_tool_calls: true };
+  const ok = await chat({ messages: hi, ...settings, logit_bias: {} });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  for (const [name, value] of Object.entries(settings)) assert.equal(model.calls[0][name], value, name);
+  assert.equal('logit_bias' in model.calls[0], false);
+  const { logprobs } = ok.body.choices[0];
+  assert.deepEqual(logprobs.content.map(entry => [entry.token, entry.logprob, entry.top_logprobs.length]), [['Hello', -0.1, 1], [' there', -0.2, 1]]);
+  assert.equal(logprobs.refusal, null);
+
+  const streamed = await chat({ messages: hi, ...settings, stream: true });
+  const chunks = sseFrames(streamed.body).slice(0, -1).map(frame => JSON.parse(frame).choices[0]).filter(choice => choice?.delta.content);
+  assert.deepEqual(chunks.map(choice => [choice.delta.content, choice.logprobs.content.length, choice.logprobs.content[0].token]), [['Hello', 1, 'Hello'], [' there', 1, ' there']]);
+  assert.equal((await chat({ messages: hi })).body.choices[0].logprobs, null);
+});
+
+test('streamed text that differs from its tokens keeps the text and every log probability', async t => {
+  const model = settingsModel(() => ({ message: { role: 'assistant', content: 'Hello there!' } }));
+  const { chat } = await environment(t, { fetchImpl: model.fetchImpl });
+  const streamed = await chat({ messages: hi, logprobs: true, stream: true });
+  const [chunk, ...rest] = sseFrames(streamed.body).slice(0, -1).map(frame => JSON.parse(frame).choices[0]).filter(choice => choice?.delta.content);
+  assert.deepEqual([chunk.delta.content, chunk.logprobs.content.length, rest.length], ['Hello there!', 2, 0]);
+});
+
+test('missing log probabilities are an error and filtered text does not leak through them', async t => {
+  for (const logprobs of [undefined, null, { content: null }, { content: [] }, { content: [{ token: 'Hello there', logprob: -1 }] },
+    { content: [{ token: 'Hello there', top_logprobs: [{ token: 'Hello there', logprob: -1 }] }] }, { content: [{ token: 'Hello there', logprob: -1, top_logprobs: [{ token: 'Hello there' }] }] }]) {
+    const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ logprobs })).fetchImpl });
+    for (const stream of [false, true]) {
+      const refused = await chat({ messages: hi, logprobs: true, top_logprobs: 2, stream });
+      assert.deepEqual([refused.status, refused.body.error?.code], [400, 'GlobalStackLocalModelLimit'], JSON.stringify(logprobs));
+    }
+  }
+  const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content: 'I will kill' } })).fetchImpl });
+  const [choice] = (await chat({ messages: hi, logprobs: true })).body.choices;
+  assert.deepEqual([choice.finish_reason, choice.logprobs], ['content_filter', null]);
+});
+
+test('chat settings a local model cannot apply are refused and harmless ones are accepted', async t => {
+  const model = settingsModel();
+  const { chat } = await environment(t, { fetchImpl: model.fetchImpl });
+  const refused = { logit_bias: { 50256: -100 }, functions: [{ name: 'f' }], function_call: 'auto', reasoning_effort: 'high', modalities: ['text', 'audio'],
+    prediction: { type: 'content', content: 'x' }, audio: { voice: 'a', format: 'wav' }, data_sources: [{ type: 'azure_search' }], web_search_options: {}, verbosity: 'low',
+    tool_choice: { type: 'allowed_tools', allowed_tools: { mode: 'auto', tools: [] } } };
+  for (const [name, value] of Object.entries(refused)) {
+    const response = await chat({ messages: hi, [name]: value });
+    assert.deepEqual([response.status, response.body.error?.code, response.body.error?.param], [400, 'GlobalStackLocalModelLimit', name]);
+  }
+  assert.equal((await chat({ messages: hi, logit_bias: { 1: null } })).body.error?.param, 'logit_bias');
+  assert.equal((await chat({ messages: hi, '': 1 })).status, 400);
+  const unnamed = { type: 'function', function: { name: '' } };
+  assert.equal((await chat({ messages: hi, tools: [unnamed], tool_choice: unnamed })).body.error?.param, 'tool_choice');
+  assert.equal((await chat({ messages: [{ role: { toString: null }, content: 'x' }] })).body.error?.param, 'messages[0].role');
+  for (const name of ['', 'a b', 'a'.repeat(65)]) {
+    const named = await chat({ messages: hi, response_format: { type: 'json_schema', json_schema: { name, schema: { type: 'object' } } } });
+    assert.deepEqual([named.status, named.body.error?.param], [400, 'response_format.json_schema.name']);
+  }
+  const deep = await chat({ messages: hi, prediction: JSON.parse(`${'['.repeat(100)}${']'.repeat(100)}`) });
+  assert.deepEqual([deep.status, deep.body.error?.code], [400, 'GlobalStackLocalModelLimit']);
+  for (const type of [{ toString: 1 }, [], 5]) assert.equal((await chat({ messages: hi, response_format: { type } })).body.error?.param, 'response_format.type');
+  assert.equal(model.calls.length, 0);
+  const nulls = Object.fromEntries(Object.keys(refused).map(name => [name, null]));
+  const accepted = [nulls, { logit_bias: {}, function_call: 'none', modalities: ['text'], verbosity: 'medium' },
+    { user: 'u', store: true, metadata: { a: 'b' }, service_tier: 'auto', safety_identifier: 's', prompt_cache_key: 'p', user_security_context: { application_name: 'a' } }];
+  for (const body of accepted) assert.equal((await chat({ messages: hi, ...body })).status, 200, JSON.stringify(body));
+});
+
+test('n returns separate choices with their own seeds, at most four calls at a time', async t => {
+  const model = settingsModel(body => ({ message: { role: 'assistant', content: `Seed ${body.seed}` } }));
+  const { chat } = await environment(t, { fetchImpl: model.fetchImpl });
+  const request = { messages: hi, n: 6, seed: 7 };
+  const ok = await chat(request);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(ok.body.choices.map(choice => [choice.index, choice.message.content]), [7, 8, 9, 10, 11, 12].map((seed, index) => [index, `Seed ${seed}`]));
+  assert.equal(model.load.peak, 4);
+  assert.ok(model.calls.every(call => !('n' in call)));
+  const single = (await chat({ ...request, n: 1 })).body.usage;
+  assert.equal(ok.body.usage.prompt_tokens, single.prompt_tokens);
+  assert.equal(ok.body.usage.completion_tokens, 6 * single.completion_tokens);
+  assert.equal(ok.body.usage.total_tokens, ok.body.usage.prompt_tokens + ok.body.usage.completion_tokens);
+  assert.deepEqual((await chat(request)).body.choices, ok.body.choices);
+
+  const streamed = await chat({ ...request, n: 2, stream: true, stream_options: { include_usage: true } });
+  const frames = sseFrames(streamed.body).slice(0, -1).map(frame => JSON.parse(frame));
+  const text = index => frames.map(frame => frame.choices[0]).filter(choice => choice?.index === index).map(choice => choice.delta.content ?? '').join('');
+  assert.deepEqual([text(0), text(1)], ['Seed 7', 'Seed 8']);
+  assert.equal(frames.at(-1).usage.completion_tokens, 2 * single.completion_tokens);
+});
+
+test('a stream repeats only a short text fingerprint of the model server', async t => {
+  for (const [sent, expected] of [['fp_1', 'fp_1'], ['x'.repeat(129), null], [{ a: 1 }, null], [undefined, null]]) {
+    const { fetchImpl } = settingsModel();
+    const { chat } = await environment(t, { fetchImpl: async (...args) => Response.json({ ...await (await fetchImpl(...args)).json(), system_fingerprint: sent }) });
+    assert.equal((await chat({ messages: hi })).body.system_fingerprint, expected);
+    const chunks = sseFrames((await chat({ messages: hi, stream: true })).body).slice(1, -1).map(frame => JSON.parse(frame));
+    assert.ok(chunks.length && chunks.every(chunk => chunk.system_fingerprint === expected));
+  }
+});
+
+test('an answer of the wrong shape is an error', async t => {
+  for (const choices of [{ 0: { message: { content: 'hi' } } }, [], [null], [{ message: 'oops' }], [{ message: [] }], [{ message: null }], 'x', null]) {
+    const fetchImpl = async () => new Response(JSON.stringify({ choices }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const { chat } = await environment(t, { fetchImpl });
+    assert.equal((await chat({ messages: hi })).status, 502, JSON.stringify(choices));
+  }
+});
+
+test('malformed parts of an answer never leave a stream open', async t => {
+  const nested = `${'['.repeat(20_000)}${']'.repeat(20_000)}`, content = '"content":"Hi"';
+  const entry = more => `"logprobs":{"content":[{"token":"Hi","logprob":-1${more}}]}`;
+  const answers = [[`"message":{${content}},${entry(`,"bytes":${nested}`)}`, 400], [`"message":{${content}},${entry(',"bytes":[300]')}`, 400], [`"message":{${content}},${entry(`,"top_logprobs":[{"token":"a","logprob":-1,"bytes":${nested}}]`)}`, 400],
+    [`"message":{${content}},${entry(`,"more":${nested}`)}`, 200], [`"message":{${content},"tool_calls":[{"id":"a","function":${nested}}]},${entry('')}`, 502]];
+  for (const [choice, status] of answers) {
+    const fetchImpl = async (url, options) => new Response(JSON.parse(options.body).model === 'llama-guard3:1b' ? '{"choices":[{"message":{"content":"safe"}}]}' : `{"choices":[{${choice}}]}`, { status: 200, headers: { 'content-type': 'application/json' } });
+    const { chat } = await environment(t, { fetchImpl });
+    for (const stream of [false, true]) assert.equal((await chat({ messages: hi, logprobs: true, stream })).status, status, `${choice.slice(0, 90)} ${stream}`);
+  }
+});
+
+test('an answer that is not text is an error, plain and streamed', async t => {
+  const call = name => ({ id: 'c', type: 'function', function: { name, arguments: '{}' } });
+  for (const message of [{ content: null, refusal: { text: 'No' } }, { content: [{ type: 'text', text: 'Hi' }] }, { content: 5 }, ...[{}, call('')].flatMap(bad => [[bad, call('a')], [call('a'), bad]]).map(tool_calls => ({ content: '', tool_calls }))]) {
+    const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', ...message } })).fetchImpl });
+    for (const stream of [false, true]) {
+      const failed = await chat({ messages: hi, stream, parallel_tool_calls: false });
+      assert.deepEqual([failed.status, failed.body.error?.code], [502, 'GlobalStackLocalModelError'], JSON.stringify(message));
+    }
+  }
+});
+
+test('a refusal of the model is returned with its log probabilities', async t => {
+  const message = { role: 'assistant', content: null, refusal: 'No way' }, entries = ['No', ' way'].map(token => ({ token, logprob: -1 }));
+  const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message, logprobs: { content: null, refusal: entries } })).fetchImpl });
+  const plain = await chat({ messages: hi, logprobs: true });
+  assert.deepEqual([plain.status, plain.body.choices[0].message.refusal, plain.body.choices[0].message.content], [200, 'No way', null]);
+  assert.equal(plain.body.choices[0].logprobs.content, null);
+  assert.deepEqual(plain.body.choices[0].logprobs.refusal.map(entry => entry.token), ['No', ' way']);
+  const chunks = sseFrames((await chat({ messages: hi, logprobs: true, stream: true })).body).slice(0, -1).map(frame => JSON.parse(frame).choices[0]).filter(choice => choice?.logprobs);
+  assert.deepEqual(chunks.map(choice => [choice.delta.refusal, choice.logprobs.content, choice.logprobs.refusal[0].token]), [['No', null, 'No'], [' way', null, ' way']]);
+  for (const logprobs of [{ content: entries }, { refusal: [{ token: 'No' }] }, null]) {
+    const { chat: other } = await environment(t, { fetchImpl: settingsModel(() => ({ message, logprobs })).fetchImpl });
+    assert.equal((await other({ messages: hi, logprobs: true })).body.error?.code, 'GlobalStackLocalModelLimit', JSON.stringify(logprobs));
+  }
+});
+
+test('text that the model server filtered is not returned, nor are its log probabilities', async t => {
+  const logprobs = { content: [{ token: 'WITHHELD', logprob: -1 }] };
+  for (const content of ['', 'WITHHELD']) {
+    const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content }, finish_reason: 'content_filter', logprobs })).fetchImpl });
+    const plain = await chat({ messages: hi, logprobs: true });
+    assert.deepEqual([plain.status, plain.body.choices[0].finish_reason, plain.body.choices[0].logprobs], [200, 'content_filter', null]);
+    const streamed = await chat({ messages: hi, logprobs: true, stream: true });
+    for (const { body } of [plain, streamed]) assert.ok(!JSON.stringify(body).includes('WITHHELD'));
+    assert.match(streamed.body, /"finish_reason":"content_filter"/);
+  }
+});
+
+test('an empty answer without log probabilities and infinite ones are refused', async t => {
+  const answers = ['{"message":{"role":"assistant","content":""},"logprobs":{"content":[]}}',
+    '{"message":{"role":"assistant","content":"a"},"logprobs":{"content":[{"token":"a","logprob":-1e400}]}}',
+    '{"message":{"role":"assistant","content":"a"},"logprobs":{"content":[{"token":"a","logprob":-1,"top_logprobs":[{"token":"b","logprob":-1e400}]}]}}'];
+  for (const answer of answers) {
+    const { chat } = await environment(t, { fetchImpl: async (url, options) => JSON.parse(options.body).model === 'llama-guard3:1b'
+      ? Response.json({ choices: [{ message: { content: 'safe' } }] }) : new Response(`{"choices":[${answer}]}`) });
+    for (const stream of [false, true]) {
+      const refused = await chat({ messages: hi, logprobs: true, stream });
+      assert.deepEqual([refused.status, refused.body.error?.code], [400, 'GlobalStackLocalModelLimit'], answer);
+    }
+  }
+});
+
+test('malformed alternatives are refused with and without top_logprobs', async t => {
+  for (const alternatives of [[{}], 'Hello there', {}, [null]]) {
+    const logprobs = { content: [{ token: 'Hello there', logprob: -1, top_logprobs: alternatives }] };
+    const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ logprobs })).fetchImpl });
+    for (const more of [{}, { top_logprobs: 1 }]) {
+      const refused = await chat({ messages: hi, logprobs: true, ...more });
+      assert.deepEqual([refused.status, refused.body.error?.code], [400, 'GlobalStackLocalModelLimit'], JSON.stringify([alternatives, more]));
+    }
+  }
+  const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ logprobs: { content: [{ token: 'Hello there', logprob: -1, top_logprobs: null }] } })).fetchImpl });
+  assert.deepEqual((await chat({ messages: hi, logprobs: true })).body.choices[0].logprobs.content[0].top_logprobs, []);
+});
+
+test('max_completion_tokens wins over max_tokens', async t => {
+  const model = settingsModel(), { chat } = await environment(t, { fetchImpl: model.fetchImpl });
+  assert.equal((await chat({ messages: hi, max_tokens: 5, max_completion_tokens: 9 })).status, 200);
+  assert.equal(model.calls.at(-1).max_tokens, 9);
+});
+
+test('seeds stay distinct at both ends of the exact integers', async t => {
+  const { chat } = await environment(t, { fetchImpl: settingsModel(body => ({ message: { role: 'assistant', content: String(body.seed) } })).fetchImpl });
+  for (const seed of [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, Number.MIN_SAFE_INTEGER, 0]) {
+    const { choices } = (await chat({ messages: hi, n: 3, seed })).body;
+    assert.equal(choices[0].message.content, String(seed));
+    assert.equal(new Set(choices.map(choice => choice.message.content)).size, 3, String(seed));
+    assert.ok(choices.every(choice => Number.isSafeInteger(Number(choice.message.content))));
+  }
+  const { choices } = (await chat({ messages: hi, n: 2, seed: Number.MAX_SAFE_INTEGER - 1 })).body;
+  assert.equal(choices[1].message.content, String(Number.MAX_SAFE_INTEGER), 'counts up while that is exact');
+});
+
+test('a model server that returns no answer is an error, also for one choice of several', async t => {
+  let calls = 0;
+  const { chat } = await environment(t, { fetchImpl: async (url, options) => {
+    if (JSON.parse(options.body).model === 'llama-guard3:1b') return Response.json({ choices: [{ message: { content: 'safe' } }] });
+    calls += 1;
+    return Response.json({ choices: calls === 2 ? [] : [{ message: { role: 'assistant', content: 'Hi' }, finish_reason: 'stop' }] });
+  } });
+  const failed = await chat({ messages: hi, n: 3 });
+  assert.deepEqual([failed.status, failed.body.error.code], [502, 'GlobalStackLocalModelError']);
+  assert.equal((await chat({ messages: hi, n: 3 })).status, 200);
+});
+
+test('choices keep their order when a later one finishes first', async t => {
+  const finished = [];
+  const entry = text => ({ token: text, logprob: -1, top_logprobs: [] });
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (body.model === 'llama-guard3:1b') return Response.json({ choices: [{ message: { content: 'safe' } }] });
+    await new Promise(done => setTimeout(done, (3 - body.seed) * 40));
+    finished.push(body.seed);
+    const text = 'word '.repeat(body.seed + 1).trim();
+    return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop', logprobs: { content: [entry(text)] } }] });
+  };
+  const { chat } = await environment(t, { fetchImpl }), texts = ['word', 'word word', 'word word word'];
+  const { body } = await chat({ messages: hi, n: 3, seed: 0, logprobs: true });
+  assert.deepEqual(finished, [2, 1, 0]);
+  assert.deepEqual(body.choices.map(choice => [choice.index, choice.message.content, choice.logprobs.content[0].token]), texts.map((text, index) => [index, text, text]));
+  assert.equal(body.usage.completion_tokens, 6);
+  const chunks = sseFrames((await chat({ messages: hi, n: 3, seed: 0, logprobs: true, stream: true, stream_options: { include_usage: true } })).body).slice(0, -1).map(frame => JSON.parse(frame));
+  assert.deepEqual(finished.slice(3), [2, 1, 0]);
+  const said = chunks.flatMap(chunk => chunk.choices).filter(choice => choice.logprobs);
+  assert.deepEqual(said.map(choice => [choice.index, choice.delta.content, choice.logprobs.content[0].token]), texts.map((text, index) => [index, text, text]));
+  assert.equal(chunks.at(-1).usage.completion_tokens, 6);
+});
+
+test('custom tool calls come back, plain and streamed', async t => {
+  const custom = { name: 'edit', input: 'some text' }, tools = [{ type: 'custom', custom: { name: 'edit' } }];
+  const answer = tool_calls => settingsModel(() => ({ message: { role: 'assistant', content: null, tool_calls }, finish_reason: 'tool_calls' })).fetchImpl;
+  const { chat } = await environment(t, { fetchImpl: answer([{ id: 'c1', type: 'custom', custom }]) });
+  const { status, body } = await chat({ messages: hi, tools });
+  assert.deepEqual([status, body.choices[0].message.tool_calls], [200, [{ id: 'c1', type: 'custom', custom }]]);
+  assert.ok(body.usage.completion_tokens > 0);
+  const calls = sseFrames((await chat({ messages: hi, tools, stream: true })).body).slice(0, -1).flatMap(frame => JSON.parse(frame).choices).flatMap(choice => choice.delta.tool_calls ?? []);
+  assert.deepEqual(calls, [{ index: 0, id: 'c1', type: 'custom', custom }]);
+  assert.equal((await chat({ messages: hi, tools, tool_choice: { type: 'custom', custom: { name: 'edit' } } })).status, 200);
+  for (const name of ['other', '', undefined]) assert.equal((await chat({ messages: hi, tools, tool_choice: { type: 'custom', custom: { name } } })).body.error?.param, 'tool_choice');
+  const unnamed = await environment(t, { fetchImpl: answer([{ id: 'c1', type: 'custom', custom: { input: 'x' } }]) });
+  assert.equal((await unnamed.chat({ messages: hi, tools })).status, 502);
+});
+
+test('a chat tool call without text arguments is an error, wherever it stands', async t => {
+  const good = { id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } };
+  const tools = [{ type: 'function', function: { name: 'f' } }, { type: 'custom', custom: { name: 'c' } }];
+  for (const bad of [{ id: 'c2', type: 'function', function: { name: 'f' } }, { id: 'c2', type: 'function', function: { name: 'f', arguments: {} } }, { id: 'c2', type: 'custom', custom: { name: 'c' } }]) {
+    for (const tool_calls of [[bad, good], [good, bad]]) {
+      const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content: null, tool_calls }, finish_reason: 'tool_calls' })).fetchImpl });
+      for (const stream of [false, true]) assert.equal((await chat({ messages: hi, tools, parallel_tool_calls: false, stream })).status, 502);
+    }
+  }
+});
+
+test('a chat stream waits for a slow reader and stops when it leaves', async () => {
+  const entries = Array.from({ length: 2000 }, () => ({ token: 'a', logprob: -1, bytes: null, top_logprobs: [] }));
+  const completion = { choices: [{ index: 0, finish_reason: 'stop', message: { content: 'a'.repeat(2000), refusal: null }, logprobs: { content: entries, refusal: null } }] };
+  const reader = () => Object.assign(new EventEmitter(), { frames: 0, waiting: false, writeHead() {}, end() { this.ended = true; },
+    write() { assert.equal(this.waiting, false, 'nothing is written while the reader is behind'); this.frames += 1; this.waiting = this.frames % 100 === 0; return !this.waiting; } });
+  const slow = reader(), done = writeChatStream(slow, completion, {}, {});
+  while (slow.waiting) { await new Promise(next => setImmediate(next)); slow.waiting = false; slow.emit('drain'); await new Promise(next => setImmediate(next)); }
+  await done;
+  assert.deepEqual([slow.frames, slow.ended, slow.listenerCount('drain'), slow.listenerCount('close')], [2003, true, 0, 0]);
+  const gone = reader(), stopped = writeChatStream(gone, completion, {}, {});
+  gone.destroyed = true; gone.emit('close');
+  await stopped;
+  assert.deepEqual([gone.frames, gone.ended], [100, undefined]);
+});
+
+test('usage counts content and refusal apart', async t => {
+  const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content: 'hi', refusal: 'no' } })).fetchImpl });
+  assert.equal((await chat({ messages: hi })).body.usage.completion_tokens, 2);
+  const chunks = sseFrames((await chat({ messages: hi, stream: true, stream_options: { include_usage: true } })).body).slice(0, -1).map(frame => JSON.parse(frame));
+  assert.equal(chunks.at(-1).usage.completion_tokens, 2);
+});
+
+test('tokens of a text that is not in the answer are not returned', async t => {
+  const entries = text => [{ token: text, logprob: -1 }];
+  for (const empty of ['', null]) {
+    const alone = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content: empty }, logprobs: { content: entries('orphan') } })).fetchImpl });
+    for (const stream of [false, true]) assert.equal((await alone.chat({ messages: hi, logprobs: true, stream })).body.error?.code, 'GlobalStackLocalModelLimit');
+    for (const [kind, other] of [['content', 'refusal'], ['refusal', 'content']]) {
+      const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', [kind]: 'text', [other]: empty }, logprobs: { [kind]: entries('text'), [other]: entries('orphan') } })).fetchImpl });
+      for (const stream of [false, true]) {
+        const { status, body } = await chat({ messages: hi, logprobs: true, stream });
+        assert.equal(status, 200);
+        assert.ok(!JSON.stringify(body).includes('orphan'));
+      }
+    }
+  }
+});
+
+test('empty alternatives are refused when some were asked for', async t => {
+  const logprobs = { content: [{ token: 'Hello there', logprob: -1, top_logprobs: [] }] };
+  const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ logprobs })).fetchImpl });
+  for (const stream of [false, true]) {
+    const refused = await chat({ messages: hi, logprobs: true, top_logprobs: 2, stream });
+    assert.deepEqual([refused.status, refused.body.error?.code], [400, 'GlobalStackLocalModelLimit']);
+    assert.equal((await chat({ messages: hi, logprobs: true, stream })).status, 200);
+  }
+});
+
+test('a failed choice stops the remaining calls', async t => {
+  const model = settingsModel(() => ({ logprobs: null }));
+  const { chat } = await environment(t, { fetchImpl: model.fetchImpl });
+  const refused = await chat({ messages: hi, n: 128, logprobs: true });
+  assert.deepEqual([refused.status, refused.body.error.param], [400, 'logprobs']);
+  assert.ok(model.calls.length <= 4, `${model.calls.length} calls`);
+});
+
+test('the rate limit counts the completion budget once per choice', async t => {
+  const { chat } = await environment(t, { chatCapacity: 1 });
+  const ok = await chat({ messages: hi, max_tokens: 100, n: 3 });
+  assert.equal(ok.status, 200); assert.equal(ok.headers['x-ratelimit-remaining-tokens'], String(1000 - 8 - 300));
+  assert.equal((await chat({ messages: hi, max_tokens: 100, n: 7 })).status, 429);
+});
+
+test('parallel_tool_calls false returns one call even when the model server ignores it', async t => {
+  const call = name => ({ id: name, type: 'function', function: { name, arguments: '{}' } });
+  const model = settingsModel(() => ({ message: { role: 'assistant', content: '', tool_calls: [call('a'), call('b')] }, finish_reason: 'tool_calls' }));
+  const { chat, call: send } = await environment(t, { fetchImpl: model.fetchImpl });
+  const names = ['a', 'b'], tools = names.map(name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } }));
+  const used = [];
+  for (const [parallel, expected] of [[false, ['a']], [true, names], [undefined, names]]) {
+    const { body } = await chat({ messages: hi, tools, parallel_tool_calls: parallel });
+    assert.deepEqual(body.choices[0].message.tool_calls.map(item => item.function.name), expected);
+    used.push(body.usage.completion_tokens);
+    const response = await send('POST', '/openai/v1/responses', { model: 'chat', input: 'hi', parallel_tool_calls: parallel, tools: names.map(name => ({ type: 'function', name, parameters: { type: 'object', properties: {} } })) });
+    assert.deepEqual(response.body.output.map(item => item.name), expected);
+    assert.equal(model.calls.at(-1).parallel_tool_calls, parallel);
+  }
+  const declared = await send('POST', '/openai/v1/responses', { model: 'chat', input: 'hi', parallel_tool_calls: false, tools: [{ type: 'function', name: 'b', parameters: { type: 'object', properties: {} } }] });
+  assert.deepEqual(declared.body.output.map(item => item.name), ['b'], 'a call of a function that was not declared is skipped');
+  assert.equal(used[0] * 2, used[1], 'usage counts the calls in the answer');
+});
+
+test('chat validates log probability, response format, tool choice and seed settings', async t => {
+  const model = settingsModel();
+  const { chat } = await environment(t, { fetchImpl: model.fetchImpl });
+  const tools = [{ type: 'function', function: { name: 'known', parameters: { type: 'object', properties: {} } } }];
+  const schema = { type: 'object', properties: { a: { type: 'string' } }, required: ['a'], additionalProperties: false };
+  const format = json_schema => ({ response_format: { type: 'json_schema', json_schema } });
+  const cases = [
+    [{ logprobs: 'yes' }, 'logprobs', 'invalid_type'], [{ logprobs: 5 }, 'logprobs', 'invalid_type'],
+    [{ logprobs: true, top_logprobs: 21 }, 'top_logprobs', 'integer_above_max_value'], [{ logprobs: true, top_logprobs: -1 }, 'top_logprobs', 'integer_below_min_value'],
+    [{ logprobs: true, top_logprobs: 1.5 }, 'top_logprobs', 'invalid_type'], [{ top_logprobs: 2 }, 'top_logprobs', null], [{ logprobs: false, top_logprobs: 2 }, 'top_logprobs', null],
+    [{ parallel_tool_calls: 'false' }, 'parallel_tool_calls', 'invalid_type'], [{ seed: 'x' }, 'seed', 'invalid_type'], [{ seed: 2 ** 53 }, 'seed', 'integer_above_max_value'], [{ seed: -(2 ** 53) }, 'seed', 'integer_below_min_value'],
+    [{ response_format: 'json' }, 'response_format', 'invalid_type'], [{ response_format: {} }, 'response_format.type', 'missing_required_parameter'],
+    [{ response_format: { type: 'yaml' } }, 'response_format.type', 'invalid_value'],
+    [{ response_format: { type: 'json_schema' } }, 'response_format.json_schema', 'missing_required_parameter'],
+    [format({ schema }), 'response_format.json_schema.name', 'missing_required_parameter'], [format({ name: 'x' }), 'response_format.json_schema.schema', 'missing_required_parameter'],
+    [format({ name: 'x', strict: true, schema: { ...schema, required: [] } }), 'response_format', 'invalid_json_schema'],
+    [{ tools, tool_choice: { type: 'function', function: { name: 'other' } } }, 'tool_choice', null], [{ tool_choice: { type: 'function', function: { name: 'known' } } }, 'tool_choice', null],
+    [{ tools: [{ type: 'custom', function: { name: 'known' } }], tool_choice: { type: 'function', function: { name: 'known' } } }, 'tool_choice', null],
+  ];
+  for (const [body, param, code] of cases) {
+    const response = await chat({ messages: hi, ...body });
+    assert.deepEqual([response.status, response.body.error?.param, response.body.error?.code], [400, param, code], JSON.stringify(body));
+  }
+  assert.equal(model.calls.length, 0);
+  for (const body of [format({ name: 'x', strict: true, schema }), { response_format: { type: 'text' } }, { response_format: null }, { response_format: { type: 'json_object' } },
+    { tools, tool_choice: { type: 'function', function: { name: 'known' } } }]) assert.equal((await chat({ messages: hi, ...body })).status, 200, JSON.stringify(body));
+});
+
+test('proxy and replay modes have no local model limits', async t => {
+  const upstream = await fakeUpstream(t);
+  const { chat, call } = await environment(t, { routerOptions: { proxy: { endpoint: upstream.base, apiKey: 'k' } }, fetchImpl: noLocalModels });
+  const settings = { n: 2, logprobs: true, top_logprobs: 3, logit_bias: { 1: 5 }, reasoning_effort: 'high', data_sources: [{ type: 'azure_search' }] };
+  assert.equal((await chat({ messages: hi, ...settings })).status, 200);
+  assert.deepEqual(upstream.requests.at(-1).body, { messages: hi, ...settings });
+  const responses = { input: 'hi', include: ['message.output_text.logprobs'], top_logprobs: 2, truncation: 'auto', reasoning: { effort: 'high' } };
+  assert.equal((await call('POST', '/openai/v1/responses', { model: 'chat', ...responses })).status, 200);
+  assert.deepEqual(upstream.requests.at(-1).body, { model: 'chat', ...responses });
+  const replay = await environment(t, { routerOptions: { cassette: { dir: join(tmpdir(), 'gs-openai-cassette-absent'), mode: 'replay' } }, fetchImpl: noLocalModels });
+  assert.equal((await replay.chat({ messages: hi, ...settings })).body.error.code, 'GlobalStackCassetteMiss');
+});
 
 const noLocalModels = async () => { throw new Error('local models must not be called'); };
 
@@ -552,6 +959,61 @@ test('a rule for another deployment is skipped, and different requests share the
   assert.deepEqual(answers, ['one', 'two', 'one']);
 });
 
+test('a script gives all its tool calls, whatever the request says about parallel ones', async t => {
+  const { chat, call } = await scriptEnvironment(t, [{ when: {}, answers: [{ toolCalls: [{ name: 'a', arguments: {} }, { name: 'b', arguments: {} }] }] }]);
+  const tools = ['a', 'b'].map(name => ({ type: 'function', function: { name } }));
+  const plain = await chat({ ...ask('x'), tools, parallel_tool_calls: false });
+  assert.deepEqual(plain.body.choices[0].message.tool_calls.map(call => call.function.name), ['a', 'b']);
+  const streamed = await chat({ ...ask('x'), tools, parallel_tool_calls: false, stream: true });
+  assert.deepEqual([...streamed.body.matchAll(/"name":"(\w+)"/g)].map(([, name]) => name), ['a', 'b']);
+  const turn = { model: 'chat', input: 'x', tools: tools.map(tool => ({ type: 'function', name: tool.function.name, parameters: { type: 'object', properties: {} } })), parallel_tool_calls: false };
+  const names = response => response.output.map(item => item.name);
+  assert.deepEqual(names((await call('POST', '/openai/v1/responses', turn)).body), ['a', 'b']);
+  const last = sseFrames((await call('POST', '/openai/v1/responses', { ...turn, stream: true })).body).at(-1);
+  assert.deepEqual(names(JSON.parse(last.slice(last.indexOf('{'))).response), ['a', 'b']);
+});
+
+test('a refused setting uses no quota and replaces no recording', async t => {
+  const dir = await temporaryDir(t), responses = body => ['POST', '/openai/v1/responses', { model: 'chat', input: 'x', ...body }];
+  const upstream = await environment(t, { chatCapacity: 1, routerOptions: { cassette: { dir, mode: 'record' } }, fetchImpl: noLocalModels });
+  for (const call of [() => upstream.chat({ ...ask('x'), reasoning_effort: 'high', max_tokens: 990 }), () => upstream.call(...responses({ future_setting: true, max_output_tokens: 990 }))]) {
+    for (let turn = 0; turn < 2; turn += 1) {
+      const refused = await call();
+      assert.deepEqual([refused.status, refused.headers['x-ratelimit-remaining-tokens']], [400, undefined]);
+    }
+  }
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test('an answer without the requested log probabilities replaces no recording', async t => {
+  const dir = await temporaryDir(t), stored = async () => Promise.all((await readdir(dir)).sort().map(async name => [name, await readFile(join(dir, name), 'utf8')]));
+  const recorder = logprobs => environment(t, { routerOptions: { cassette: { dir, mode: 'record' } }, fetchImpl: settingsModel(() => logprobs).fetchImpl });
+  const requests = [false, true].map(stream => ({ messages: hi, logprobs: true, stream }));
+  const first = await recorder({});
+  for (const request of requests) assert.equal((await first.chat(request)).status, 200);
+  const before = await stored(), second = await recorder({ logprobs: null });
+  assert.equal(before.length, 2);
+  for (const request of requests) assert.equal((await second.chat(request)).status, 400);
+  assert.deepEqual(await stored(), before);
+});
+
+test('a script refuses what it cannot give and takes no answer for it', async t => {
+  const { chat, call } = await scriptEnvironment(t, [{ when: {}, answers: [{ text: 'one' }, { text: 'two' }] }]);
+  for (const [name, value] of [['n', 2], ['logprobs', true]]) {
+    for (const stream of [false, true]) {
+      const refused = await chat({ ...ask('x'), [name]: value, stream });
+      assert.deepEqual([refused.status, refused.body.error?.code, refused.body.error?.param, refused.headers['x-globalstack-backend']], [400, 'GlobalStackLocalModelLimit', name, undefined]);
+    }
+  }
+  const responses = body => call('POST', '/openai/v1/responses', { model: 'chat', input: 'x', ...body });
+  for (const [name, value] of [['top_logprobs', 2], ['include', ['message.output_text.logprobs']], ['background', true]]) {
+    const refused = await responses({ [name]: value });
+    assert.deepEqual([refused.status, refused.body.error?.code, refused.body.error?.param], [400, 'GlobalStackLocalModelLimit', name]);
+  }
+  assert.equal(said(await chat({ ...ask('x'), n: 1, logprobs: false, reasoning_effort: 'high', logit_bias: { 1: 5 }, verbosity: 'low' })), 'one');
+  assert.equal((await responses({ future_setting: true, reasoning: { effort: 'high' }, truncation: 'auto', text: { verbosity: 'low' } })).body.output?.[0]?.content[0].text, 'two');
+});
+
 test('a scripted embeddings error takes one answer', async t => {
   const { call } = await scriptEnvironment(t, [{ when: { operation: 'embeddings' }, answers: [{ status: 500, retryAfter: 3 }, { text: '' }] }]);
   const vectors = [];
@@ -763,4 +1225,154 @@ test('a mistake in the script stops the start and names the rule', async t => {
   for (const other of [{ GLOBALSTACK_OPENAI_CASSETTE_MODE: 'record' }, { GLOBALSTACK_OPENAI_PROXY_ENDPOINT: 'http://127.0.0.1:1' }, { GLOBALSTACK_OPENAI_CASSETTE_DIR: '/x', GLOBALSTACK_OPENAI_CASSETTE_MODE: 'record' }]) {
     assert.throws(() => createCognitiveServicesRouter({ env: { ...env, ...other } }), /GLOBALSTACK_OPENAI_SCRIPT is part of replay/);
   }
+});
+
+test('an answer that repeats a credential in tokens or stream chunks is not recorded', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'gs-openai-pieces-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const entry = (token, more = {}) => ({ token, logprob: -1, bytes: [...Buffer.from(token)], ...more });
+  let reply;
+  const fetchImpl = async (url, options) => Response.json({ choices: [JSON.parse(options.body).model === 'llama-guard3:1b' ? { message: { content: 'safe' } }
+    : { message: { role: 'assistant', content: reply.text }, finish_reason: 'stop', logprobs: { content: reply.tokens } }] });
+  const { chat, key } = await environment(t, { routerOptions: { cassette: { dir, mode: 'record' } }, fetchImpl });
+  const [start, end] = [key.slice(0, 9), key.slice(9)], other = tokens => ({ text: 'other', tokens });
+  const leaks = {
+    'one token': { text: key, tokens: [entry(key)] },
+    'two tokens': { text: key, tokens: [entry(start), entry(end)] },
+    'tokens with an index of their own': other([entry(start, { index: 0 }), entry(end, { index: 1 })]),
+    'inside longer tokens': { text: `<${key}>`, tokens: [entry(`<${start}`), entry(`${end}>`)] },
+    'many tokens': { text: key, tokens: [...key].map(letter => entry(letter)) },
+    'bytes only': other([entry('?', { bytes: [...Buffer.from(key)] })]),
+    'alternatives of one token': other([entry('other', { top_logprobs: [entry(start), entry(end)] })]),
+    'a token and a later alternative': other([entry(start), entry('other', { top_logprobs: [entry('x'), entry(end)] })]),
+  };
+  for (const [name, leak] of Object.entries(leaks)) {
+    reply = leak;
+    for (const stream of [false, true]) {
+      const refused = await chat({ messages: hi, logprobs: true, stream });
+      assert.equal(refused.status, 502, name); assert.match(refused.body.error.message, /repeats a credential/);
+      assert.ok(!JSON.stringify(refused.body).includes(end));
+    }
+  }
+  assert.deepEqual(await readdir(dir), []);
+  reply = { text: key, tokens: null };
+  assert.equal((await chat({ messages: hi })).status, 200);
+  reply = { text: `${start} ${end}`, tokens: [entry(start), entry(' ', { top_logprobs: [entry(' '), entry('x')] }), entry(end)] };
+  for (const stream of [false, true]) assert.equal((await chat({ messages: hi, logprobs: true, stream })).status, 200);
+  const files = await readdir(dir);
+  assert.equal(files.length, 3);
+  const alone = text => ({ top_logprobs: [entry(text)] });
+  reply = { text: 'aba', tokens: [entry('a', alone(start)), entry('b'), entry('a', alone(end))] };
+  assert.equal((await chat({ messages: hi, logprobs: true, seed: 1 })).status, 200, 'the token between them must be read');
+  for (const file of files) assert.ok(!(await readFile(join(dir, file), 'utf8')).includes(key));
+});
+
+test('looking for a credential in tokens takes time in proportion to their number', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'gs-openai-scan-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cassette = new OpenAiCassette({ dir, mode: 'record' }), secret = `${'a'.repeat(12_000)}b`;
+  const save = tokens => { const res = new CapturedResponse(); res.writeHead(200, {}).end(JSON.stringify({ choices: [{ logprobs: { content: tokens } }] })); return cassette.save('k', { operation: 'x' }, res, [secret]); };
+  const tokens = Array.from({ length: 40_000 }, () => ({ token: 'a', top_logprobs: [{ token: 'aa' }] })), started = performance.now();
+  await save(tokens);
+  assert.ok(performance.now() - started < 5000, `${performance.now() - started} ms`);
+  await assert.rejects(save([...tokens, { token: 'x', top_logprobs: [{ token: 'b' }] }]), /repeats a credential/);
+});
+
+test('an answer too large for a recording is a clear error', async () => {
+  const captured = new CapturedResponse(), part = Buffer.alloc(64 * 1024 ** 2);
+  captured.write(part); captured.write(part);
+  assert.throws(() => captured.write('x'), /larger than 128 MiB/);
+  assert.equal(captured.chunks.length, 0);
+});
+
+test('a stream whose frames are too large is refused before it starts', async t => {
+  const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content: 'a '.repeat(4096) } })).fetchImpl });
+  assert.equal((await chat({ messages: hi, n: 128 })).status, 200);
+  const refused = await chat({ messages: hi, n: 128, stream: true });
+  assert.equal(refused.status, 502);
+  assert.match(refused.body.error.message, /larger than 128 MiB/);
+});
+
+test('choices that are too large together are a clear error, plain, streamed and recorded', async t => {
+  const token = 'a'.repeat(45 * 1024 ** 2), { fetchImpl } = settingsModel(() => ({ logprobs: { content: [{ token, logprob: -1 }] } })), dir = await temporaryDir(t);
+  for (const [routerOptions, stream] of [[{}, false], [{}, true], [{ cassette: { dir, mode: 'record' } }, false]]) {
+    const { chat } = await environment(t, { fetchImpl, routerOptions });
+    const refused = await chat({ messages: hi, n: 3, logprobs: true, stream });
+    assert.equal(refused.status, 502);
+    assert.match(refused.body.error.message, /larger than 128 MiB/);
+  }
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test('the size limit counts the whole answer and not only its choices', async t => {
+  let token = 'a';
+  const { fetchImpl } = settingsModel(() => ({ logprobs: { content: [{ token, logprob: -1 }] } })), dir = await temporaryDir(t), request = { messages: hi, logprobs: true };
+  for (const routerOptions of [{}, { cassette: { dir, mode: 'record' } }]) {
+    const { chat } = await environment(t, { fetchImpl, routerOptions });
+    token = 'a';
+    const rest = Buffer.byteLength(JSON.stringify((await chat({ ...request, user: 'small' })).body.choices[0])) - 1;
+    token = 'a'.repeat(128 * 1024 ** 2 - rest);
+    const refused = await chat(request);
+    assert.equal(refused.status, 502);
+    assert.match(refused.body.error.message, /larger than 128 MiB/);
+  }
+  assert.equal((await readdir(dir)).length, 1);
+});
+
+test('recording reads every form of stream framing and leaves metadata to the redaction', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'gs-openai-framing-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const secret = ['abcdefgh', '12345678'].join(''), cassette = new OpenAiCassette({ dir, mode: 'record' }), request = { operation: 'responses' };
+  const save = (key, body) => { const res = new CapturedResponse(); res.writeHead(200, {}).end(body); return cassette.save(key, request, res, [secret]); };
+  const chunk = content => JSON.stringify({ choices: [{ index: 0, delta: { content } }] });
+  const parts = [chunk(secret.slice(0, 7)), chunk(secret.slice(7))];
+  const severalLines = parts.map(part => `data: ${part.replace(',', ',\ndata: ')}\n\n`).join('');
+  for (const body of [severalLines, `\uFEFF${severalLines}`, severalLines.replaceAll('\n', '\r\n'), severalLines.replaceAll('\n', '\r'), `data:${parts[0]}\n\ndata:${parts[1]}\n\n`, `: hello\n\ndata: ${parts[0]}\n\ndata: ${parts[1]}\n\ndata: [DONE]\n\n`,
+    `id: 1\r\ndata:   ${parts[0]}\r\n\r\nevent: x\r\ndata: ${parts[1]}\r\n\r\n`, `data: ${parts[0].replace(',', ',\ndata: ')}\n\ndata: ${parts[1]}\n\n`]) {
+    await assert.rejects(save('leak', body), /repeats a credential/, JSON.stringify(body));
+  }
+  assert.deepEqual(await readdir(dir), []);
+  await save('schema', JSON.stringify({ text: { format: { schema: { enum: [{ index: { toString: 'abc' } }] } } } }));
+  await save('enum', JSON.stringify({ tools: [{ parameters: { enum: [{ token: secret, logprob: 1, bytes: [{ toString: null }] }, { logprobs: [null, 5, { token: 'a', bytes: [{ toString: null }] }] }] } }] }));
+  for (const logprobs of [{ content: [{ token: secret.slice(0, 7) }, { token: secret.slice(7) }] }, { content: null, refusal: [{ token: secret }] }, [{ token: secret.slice(0, 7) }, { token: secret.slice(7) }]]) {
+    await assert.rejects(save('leak', JSON.stringify({ choices: [{ index: 0, logprobs }] })), /repeats a credential/);
+  }
+  const listed = { enum: [{ logprobs: [{ token: secret }] }] };
+  await save('echo', JSON.stringify({ tools: [{ parameters: listed }], text: { format: { schema: listed } }, output: [{ content: [{ type: 'output_text', text: 'x', logprobs: [] }] }] }));
+  await assert.rejects(save('leak', JSON.stringify({ output: [{ content: [{ type: 'output_text', text: 'x', logprobs: [{ token: secret }] }] }] })), /repeats a credential/);
+  const halves = [secret.slice(0, 7), secret.slice(7)], events = (...list) => list.map(each => `data: ${JSON.stringify(each)}\n\n`).join('');
+  await assert.rejects(save('leak', JSON.stringify({ choices: [{ index: 0, message: { content: halves[0], refusal: halves[1] } }] })), /repeats a credential/);
+  await assert.rejects(save('leak', JSON.stringify({ choices: [{ index: 0, message: { refusal: halves[1], content: halves[0] } }] })), /repeats a credential/);
+  await assert.rejects(save('leak', events({ choices: [{ index: 0, delta: { content: halves[0] } }] }, { choices: [{ index: 0, delta: { refusal: halves[1] } }] })), /repeats a credential/);
+  const said = (type, text) => ({ type: `response.output_text.${type}`, item_id: 'a', output_index: 0, [type === 'delta' ? 'delta' : 'text']: text, logprobs: [{ token: text }] });
+  await save('done', events(said('delta', halves[1] + halves[0]), said('done', halves[1] + halves[0]), said('done', halves[1] + halves[0])));
+  await assert.rejects(save('leak', events(said('delta', halves[0]), said('delta', halves[1]))), /repeats a credential/);
+  const message = (text, id) => ({ id, type: 'message', content: [{ type: 'output_text', text, logprobs: [{ token: text }] }] });
+  const messages = [message(secret.slice(0, 7), 'a'), message(secret.slice(7), 'b')];
+  await save('items', JSON.stringify({ object: 'list', data: messages }));
+  await save('items', JSON.stringify({ output: messages }));
+  await save('items', `data: ${JSON.stringify({ type: 'response.completed', response: { output: messages } })}\n\n`);
+  await assert.rejects(save('leak', JSON.stringify({ output: [{ ...messages[0], content: [...messages[0].content, ...messages[1].content] }] })), /repeats a credential/);
+  for (const make of [text => ({ type: 'function', function: { name: 'f', arguments: text } }), text => ({ type: 'custom', custom: { name: 'c', input: text } })]) {
+    const calls = [make(secret.slice(0, 7)), make(secret.slice(7))];
+    const stream = indices => calls.map((call, at) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: indices[at], ...call }] } }] })}\n\n`).join('');
+    for (const index of [undefined, 0, { toString: null }]) await save('calls', JSON.stringify({ choices: [{ index: 0, message: { tool_calls: calls.map(call => ({ index, ...call })) } }] }));
+    await save('calls', stream([0, 1]));
+    await assert.rejects(save('leak', stream([0, 0])), /repeats a credential/);
+  }
+  const splitMessage = [{ type: 'output_text', text: secret.slice(0, 7) }, { type: 'refusal', refusal: secret.slice(7) }];
+  const asEvent = data => `data: ${JSON.stringify(data)}\n\n`;
+  const asDeltas = second => asEvent({ type: 'response.output_text.delta', output_index: 0, delta: splitMessage[0].text }) + asEvent({ type: 'response.refusal.delta', output_index: second, delta: splitMessage[1].refusal });
+  for (const leak of [JSON.stringify({ output: [{ type: 'message', content: splitMessage }] }), JSON.stringify({ data: [{ type: 'message', content: splitMessage }] }), asDeltas(0)]) await assert.rejects(save('leak', leak), /repeats a credential/);
+  await save('parts', JSON.stringify({ output: splitMessage.map(part => ({ type: 'message', content: [part] })) }));
+  await save('parts', asDeltas(1));
+  // A refusal in the middle of a text hides neither.
+  const [start, end] = [secret.slice(0, 7), secret.slice(7)], logprobs = (field, token) => ({ logprobs: { [field]: [{ token, logprob: -1 }] } });
+  const chatEvents = list => list.map(choice => asEvent({ choices: [{ index: 0, delta: {}, ...choice }] })).join('');
+  for (const list of [[{ delta: { content: start } }, { delta: { refusal: 'no' } }, { delta: { content: end } }], [logprobs('content', start), logprobs('refusal', 'no'), logprobs('content', end)]]) {
+    await assert.rejects(save('leak', chatEvents(list)), /repeats a credential/);
+  }
+  await assert.rejects(save('leak', ['output_text', 'refusal', 'output_text'].map((type, at) => asEvent({ type: `response.${type}.delta`, output_index: 0, delta: [start, 'no', end][at] })).join('')), /repeats a credential/);
+  await save('metadata', JSON.stringify({ metadata: { token: secret, logprob: 'label' } }));
+  assert.deepEqual(JSON.parse((await cassette.load('metadata')).response.body), { metadata: { token: '[redacted]', logprob: 'label' } });
 });

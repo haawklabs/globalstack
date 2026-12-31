@@ -47,6 +47,53 @@ const chatParameters = new Set(['messages', 'model', 'frequency_penalty', 'logit
   'n', 'presence_penalty', 'response_format', 'seed', 'stop', 'stream', 'stream_options', 'temperature', 'top_p', 'tools', 'tool_choice',
   'parallel_tool_calls', 'user', 'function_call', 'functions', 'data_sources', 'store', 'metadata', 'reasoning_effort', 'modalities', 'prediction',
   'audio', 'service_tier', 'user_security_context', 'web_search_options', 'verbosity', 'prompt_cache_key', 'safety_identifier']);
+
+// Parameters a local model cannot apply, with the value that has no effect (null when there is none).
+// The other unused chat parameters (user, store, metadata, service_tier and so on) do not change the answer.
+const localChatDefaults = { logit_bias: {}, functions: null, function_call: 'none', reasoning_effort: null, modalities: ['text'], prediction: null,
+  audio: null, data_sources: null, web_search_options: null, verbosity: 'medium' };
+/** What an answer written in a script cannot give. Every other setting leaves the script's answer as it is. */
+const scriptChatDefaults = { n: 1, logprobs: false };
+export const scriptResponsesDefaults = { background: false, include: [], top_logprobs: 0 };
+// A null inside `reasoning` means the default. Elsewhere, such as in logit_bias, it is a value of its own. JSON.stringify would
+// write a number too large for JavaScript as null.
+const sameValue = (name, value, other) => JSON.stringify(value, (key, item) => item === null && name === 'reasoning' ? undefined
+  : item === Infinity || item === -Infinity ? String(item) : item) === JSON.stringify(other);
+
+/** The error for a request the local model server cannot serve as asked. */
+export const localModelLimit = (message, param) => invalidRequest(message, param, 'GlobalStackLocalModelLimit');
+
+/** Refuses the first parameter that has a value other than null or its default in `defaults`, else returns null. */
+export function localParameterProblem(body, defaults = localChatDefaults, source = 'The local model') {
+  const name = Object.keys(defaults).find(key => body[key] !== undefined && body[key] !== null && !sameValue(key, body[key], defaults[key]));
+  return name ? localModelLimit(`${source} cannot apply the given value of '${name}'. Leave it out, or use proxy mode.`, name) : null;
+}
+
+/** The error for a valid chat request that the local model, or a script in its place, cannot serve as asked, else null. */
+export function localChatProblem(body, scripted) {
+  if (scripted) return localParameterProblem(body, scriptChatDefaults, 'A scripted answer');
+  const choice = body.tool_choice;
+  return choice !== null && typeof choice === 'object' && !['function', 'custom'].includes(choice.type)
+    ? localModelLimit("The local model cannot apply the given value of 'tool_choice'. Leave it out, or use proxy mode.", 'tool_choice') : localParameterProblem(body);
+}
+
+// A JSON value such as {"toString": null} cannot be turned into a string.
+export const shown = value => { try { return `${value}`; } catch { return JSON.stringify(value); } };
+const isToolCall = call => { const { name } = (call?.type === 'custom' ? call.custom : call?.function) ?? {}; return typeof name === 'string' && name !== ''; };
+
+/** Chat sends the arguments of a call as text. The Responses API also takes the objects that some model servers return. */
+export const hasTextPayload = call => typeof (call.type === 'custom' ? call.custom.input : call.function.arguments) === 'string';
+
+/** The first choice of a model server's answer. Anything but a message of text and tool calls is an error. */
+export function localChoice(answer) {
+  const choice = Array.isArray(answer?.choices) ? answer.choices[0] : undefined, message = choice?.message;
+  if (message === null || typeof message !== 'object' || Array.isArray(message)) throw Object.assign(new Error('The local model server returned no answer'), { status: 502 });
+  if ([message.content, message.refusal].some(part => part != null && typeof part !== 'string') || message.tool_calls != null && !(Array.isArray(message.tool_calls) && message.tool_calls.every(isToolCall))) {
+    throw Object.assign(new Error('The local model server returned an answer that is neither text nor tool calls'), { status: 502 });
+  }
+  return choice;
+}
+
 const roles = ['system', 'assistant', 'user', 'function', 'tool', 'developer'];
 
 function rangeProblem(body, name, { min, max, integer = false }) {
@@ -61,11 +108,17 @@ function rangeProblem(body, name, { min, max, integer = false }) {
   return null;
 }
 
+export function booleanProblem(body, name) {
+  const value = body[name];
+  if (value === undefined || value === null || typeof value === 'boolean') return null;
+  return invalidRequest(`Invalid type for '${name}': expected a boolean, but got ${typeName(value)} instead.`, name, 'invalid_type');
+}
+
 /** Validates a chat completions body; returns { error } or { promptTokens, maxTokens }. */
 export function validateChat(body, model) {
   if (!isObject(body)) return { error: invalidRequest("Invalid type for 'messages': expected an array, but got null instead.", 'messages', 'invalid_type') };
   const unknown = Object.keys(body).find(key => !chatParameters.has(key));
-  if (unknown) return { error: invalidRequest(`Unrecognized request argument supplied: ${unknown}`) };
+  if (unknown !== undefined) return { error: invalidRequest(`Unrecognized request argument supplied: ${unknown}`) };
   if (body.messages === undefined) return { error: invalidRequest("Missing required parameter: 'messages'.", 'messages', 'missing_required_parameter') };
   if (!Array.isArray(body.messages)) return { error: invalidRequest(`Invalid type for 'messages': expected an array, but got ${typeName(body.messages)} instead.`, 'messages', 'invalid_type') };
   if (!body.messages.length) return { error: invalidRequest("Invalid 'messages': empty array. Expected an array with minimum length 1, but got an empty array instead.", 'messages', 'empty_array') };
@@ -74,17 +127,23 @@ export function validateChat(body, model) {
     if (!isObject(message)) return { error: invalidRequest(`Invalid type for '${at}': expected an object, but got ${typeName(message)} instead.`, at, 'invalid_type') };
     if (message.role === undefined) return { error: invalidRequest(`Missing required parameter: '${at}.role'.`, `${at}.role`, 'missing_required_parameter') };
     if (!roles.includes(message.role)) {
-      return { error: invalidRequest(`Invalid value: '${message.role}'. Supported values are: 'system', 'assistant', 'user', 'function', 'tool', and 'developer'.`, `${at}.role`, 'invalid_value') };
+      return { error: invalidRequest(`Invalid value: '${shown(message.role)}'. Supported values are: 'system', 'assistant', 'user', 'function', 'tool', and 'developer'.`, `${at}.role`, 'invalid_value') };
     }
   }
   for (const [name, limits] of [['temperature', { min: 0, max: 2 }], ['top_p', { min: 0, max: 1 }], ['presence_penalty', { min: -2, max: 2 }],
     ['frequency_penalty', { min: -2, max: 2 }], ['n', { min: 1, max: 128, integer: true }], ['max_tokens', { min: 1, integer: true }],
-    ['max_completion_tokens', { min: 1, integer: true }]]) {
+    ['max_completion_tokens', { min: 1, integer: true }], ['top_logprobs', { min: 0, max: 20, integer: true }], ['seed', { min: Number.MIN_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER, integer: true }]]) {
     const problem = rangeProblem(body, name, limits);
     if (problem) return { error: problem };
   }
-  if (body.stream !== undefined && body.stream !== null && typeof body.stream !== 'boolean') {
-    return { error: invalidRequest(`Invalid type for 'stream': expected a boolean, but got ${typeName(body.stream)} instead.`, 'stream', 'invalid_type') };
+  for (const name of ['stream', 'logprobs', 'parallel_tool_calls']) {
+    const problem = booleanProblem(body, name);
+    if (problem) return { error: problem };
+  }
+  if (body.top_logprobs != null && body.logprobs !== true) return { error: invalidRequest("The 'top_logprobs' parameter is only allowed when 'logprobs' is enabled.", 'top_logprobs') };
+  const kind = ['function', 'custom'].find(type => type === body.tool_choice?.type), chosen = kind && body.tool_choice[kind]?.name;
+  if (kind && !(typeof chosen === 'string' && chosen && Array.isArray(body.tools) && body.tools.some(tool => tool?.type === kind && tool[kind]?.name === chosen))) {
+    return { error: invalidRequest(`Tool choice '${kind}' not found in 'tools' parameter.`, 'tool_choice') };
   }
   if (body.stream_options != null && body.stream !== true) return { error: invalidRequest("The 'stream_options' parameter is only allowed when 'stream' is enabled.", 'stream_options') };
   const limitName = body.max_completion_tokens != null ? 'max_completion_tokens' : 'max_tokens';
