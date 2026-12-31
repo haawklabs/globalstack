@@ -585,13 +585,13 @@ test('an error quotes only the value of its own field', async t => {
   const { call } = await fixture(t);
   const secret = randomUUID(), site = `${group}/providers/Microsoft.Web/sites/quoted`;
   const properties = { siteConfig: { appSettings: [{ name: 'a', value: 'b', tags: secret }] }, tags: secret };
-  const refused = await call('PUT', site, { location: 'eastus', properties, tags: [] });
+  const refused = await call('PUT', site, { location: 'eastus', properties, tags: [] }, '2023-12-01');
   assert.deepEqual([refused.status, refused.body.error.code, refused.body.error.message], [400, 'InvalidRequestContent', 'The tags property must be an object.']);
-  const quoted = await call('PUT', site, { location: 'eastus', properties, tags: 'mine' });
+  const quoted = await call('PUT', site, { location: 'eastus', properties, tags: 'mine' }, '2023-12-01');
   assert.match(quoted.body.error.message, /Error converting value "mine" to type/);
   assert.equal(JSON.stringify([refused.body, quoted.body]).includes(secret), false);
   const vault = { properties: { tags: secret }, tags: 'mine', location: 'eastus' }, text = JSON.stringify(vault);
-  const placed = await call('PUT', `${group}/providers/Microsoft.KeyVault/vaults/quoted`, vault);
+  const placed = await call('PUT', `${group}/providers/Microsoft.KeyVault/vaults/quoted`, vault, '2023-07-01');
   assert.ok(placed.body.error.message.endsWith(`Path 'tags', line 1, position ${text.indexOf('"mine"') + 6}.'.`), placed.body.error.message);
   for (const [path, version, name, body] of [['Microsoft.Authorization/locks/quoted', '2020-05-01', 'level', {}],
     ['Microsoft.Logic/workflows/quoted', '2019-05-01', 'state', { definition: { triggers: {}, actions: {}, contentVersion: '1.0.0.0' } }], ['Microsoft.EventGrid/topics/quoted', '2022-06-15', 'inputSchema', {}]]) {

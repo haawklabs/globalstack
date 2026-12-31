@@ -29,8 +29,9 @@ function ownText(raw, ...path) {
   let body;
   try { body = JSON.parse(raw); } catch { return undefined; }
   const value = path.reduce((part, name) => part?.[name], body);
-  const found = typeof value === 'string' ? [...raw.matchAll(new RegExp(`"${path.at(-1)}"\\s*:\\s*("[^"\\\\]*(?:\\\\.[^"\\\\]*)*")`, 'g'))] : [];
-  return found.find(([, text]) => JSON.parse(text) === value);
+  if (typeof value !== 'string') return undefined;
+  for (const match of raw.matchAll(new RegExp(`"${path.at(-1)}"\\s*:\\s*("[^"\\\\]*(?:\\\\.[^"\\\\]*)*")`, 'g'))) if (JSON.parse(match[1]) === value) return match;
+  return undefined;
 }
 
 export function azureErrorText({ method, url, rawBody, error, resourceExists = null }) {
