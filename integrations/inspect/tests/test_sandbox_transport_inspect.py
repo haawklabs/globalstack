@@ -29,6 +29,7 @@ if HAVE_INSPECT:
     from inspect_ai.util import SandboxEnvironmentLimits, sandbox
 
     import fix_template
+    from private_storage_local import free_ports
     from globalstack_inspect import arm_seed, container_call, globalstack_setup, globalstack_state, grade_run, sandbox_transport
     from globalstack_inspect.inspect_support import STORE_CHAIN_ID, STORE_STARTED_AT, SeedRefused
 
@@ -76,35 +77,18 @@ while True:
 """
 
 
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 @unittest.skipUnless(HAVE_INSPECT and shutil.which("node"), "Inspect or node is not installed")
 class SandboxTransportTest(unittest.TestCase):
     """The setup solver and the scorer against a real emulator, with Inspect's local sandbox in place of the container."""
 
     @classmethod
     def setUpClass(cls):
-        cls.addClassCleanup(cls.kill)
-        # The listeners that ask for any port can take one of these first, and the emulator then ends.
-        for attempt in range(5):
-            cls.choose_ports()
-            try:
-                return cls.start()
-            except RuntimeError:
-                cls.kill()
-                if attempt == 4:
-                    raise
-
-    @classmethod
-    def choose_ports(cls):
-        cls.arm, cls.grader = free_port(), free_port()
+        cls.arm, cls.grader = free_ports(2)
         environment = {name: "0" for name in re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8"))}
         cls.environ = environment | {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(cls.arm),
                         "GLOBALSTACK_GRADER_PORT": str(cls.grader), "GLOBALSTACK_GRADER_TOKEN": TOKEN}
+        cls.addClassCleanup(cls.kill)
+        cls.start()
 
     @classmethod
     def kill(cls):
