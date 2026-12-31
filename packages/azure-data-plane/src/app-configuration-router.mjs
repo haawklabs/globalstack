@@ -27,6 +27,7 @@ function sendJson(res, status, body, headers = {}) {
 }
 
 function sendError(res, status, code, message) {
+  res.explainError?.({ code });
   sendJson(res, status, {
     type: 'https://azconfig.io/errors',
     title: code,

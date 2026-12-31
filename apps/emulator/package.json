@@ -5,6 +5,7 @@
   "type": "module",
   "files": [
     "azure-proxy.mjs",
+    "check.mjs",
     "cli.mjs",
     "compile-cache.mjs",
     "crash.mjs",
@@ -12,6 +13,8 @@
     "endpoints.mjs",
     "episode-identity.mjs",
     "evaluation-profile.mjs",
+    "explain-header.mjs",
+    "explain.mjs",
     "faults.mjs",
     "grader.mjs",
     "request-gate.mjs",

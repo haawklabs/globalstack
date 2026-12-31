@@ -425,14 +425,14 @@ test('the grader reads resources and a verifiable activity log that agents canno
   }
 
   // Isolation: state export, import and reset, and the portal's view of recorded flows, are closed to agents.
-  for (const [method, path] of [['GET', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['GET', '/_globalstack/state?x=1'],
+  for (const [method, path] of [['GET', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['GET', '/_globalstack/state?x=1'], ['GET', '/_globalstack/check'],
     ['GET', '/_globalstack/calls'], ['GET', '/_globalstack/calls?source=client'], ['GET', '/x/../_globalstack/%2e/calls'],
     ['GET', '/_globalstack/%2e/state'], ['DELETE', '/x/../_globalstack/state'], ['DELETE', '//localhost/_globalstack/state']]) {
     const response = await arm(method, path, method === 'PUT' ? {} : undefined);
     assert.equal(response.status, 403, `${method} ${path}`);
     assert.equal(response.json.error.code, 'AdministrativeRouteDisabled');
   }
-  for (const path of ['/api/state', '/api/stream', `/api/resource?id=${encodeURIComponent(account)}`, '/api/%2e/state']) {
+  for (const path of ['/api/state', '/api/stream', '/api/check', `/api/resource?id=${encodeURIComponent(account)}`, '/api/%2e/state']) {
     assert.equal((await emulator.request(ports.portal, 'GET', path)).status, 403, path);
   }
   assert.equal((await emulator.request(ports.portal, 'GET', '/')).status, 200);
@@ -741,10 +741,14 @@ test('no spelling of an administrative path gets past the guards', { timeout: 12
     }
   }
   for (const path of disguises('/_globalstack/calls')) assert.ok((await send(ports.arm, 'GET', path)).status >= 400, path);
+  for (const path of disguises('/_globalstack/check')) {
+    const { status, text } = await send(ports.arm, 'GET', path);
+    assert.ok(status >= 400 && !text.includes('findings'), `${path} ${status}`);
+  }
   for (const path of ['/_globalstack/policy/events', '/_globalstack/health', '/_globalstack/capabilities', '/_globalstack/coverage']) {
     for (const spelling of [`/%2F${path.slice(1).replaceAll('/', '%2F')}`, `/%2f${path.slice(1)}`, path.replace('_globalstack/', '_globalstack%2F')]) assert.equal((await send(ports.arm, 'GET', spelling)).status, 400, spelling);
   }
-  for (const path of ['/api/state', '/api/stream', '/api/resource']) {
+  for (const path of ['/api/state', '/api/stream', '/api/resource', '/api/check']) {
     for (const spelling of disguises(path)) {
       for (const method of ['GET', 'PUT', 'DELETE']) {
         const { status } = await send(ports.portal, method, spelling);

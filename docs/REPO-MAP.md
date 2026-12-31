@@ -78,6 +78,8 @@ flowchart TD
 - `packages/core/src/azure-tier1-capabilities.mjs`
 - `packages/core/src/bounded-regex.mjs`
 - `packages/core/src/cognitive-models.mjs`
+- `packages/core/src/error-catalog.json`
+- `packages/core/src/error-catalog.mjs`
 - `packages/core/src/event-grid-storage-contract.mjs`
 - `packages/core/src/group-inventory.mjs`
 - `packages/core/src/handler-failure.mjs`
@@ -93,6 +95,7 @@ flowchart TD
 - `packages/core/src/relay-head.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/resource-type-names.mjs`
+- `packages/core/src/security-rules.mjs`
 - `packages/core/src/state-codec.mjs`
 - `packages/core/src/state-directory.mjs`
 - `packages/core/src/state-format.mjs`
@@ -259,6 +262,7 @@ flowchart TD
 - `packages/azure-data-plane/src/openai-usage.mjs`
 - `packages/azure-data-plane/src/optional-modules.mjs`
 - `packages/azure-data-plane/src/outbound-policy.mjs`
+- `packages/azure-data-plane/src/portal-explain.mjs`
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
@@ -449,6 +453,7 @@ flowchart TD
 - `packages/conformance/src/entra-read-access.test.mjs`
 - `packages/conformance/src/entra-user-flows.test.mjs`
 - `packages/conformance/src/episode-identity.test.mjs`
+- `packages/conformance/src/error-catalog.test.mjs`
 - `packages/conformance/src/event-grid-event-hubs.test.mjs`
 - `packages/conformance/src/event-grid-malformed-uri.test.mjs`
 - `packages/conformance/src/event-hub-metadata.test.mjs`
@@ -581,6 +586,7 @@ flowchart TD
 - `packages/conformance/src/search-semantic.test.mjs`
 - `packages/conformance/src/search-token-auth.test.mjs`
 - `packages/conformance/src/security-boundaries.test.mjs`
+- `packages/conformance/src/security-check.test.mjs`
 - `packages/conformance/src/service-bus-basic.test.mjs`
 - `packages/conformance/src/service-bus-gateway.test.mjs`
 - `packages/conformance/src/service-bus-queue-arm.test.mjs`
@@ -844,6 +850,7 @@ flowchart TD
 - `npm run build:images`
 - `npm run capture:azure`
 - `npm run check:fixture-identities`
+- `npm run check:generated-docs`
 - `npm run check:local`
 - `npm run check:published-content`
 - `npm run ci:local`

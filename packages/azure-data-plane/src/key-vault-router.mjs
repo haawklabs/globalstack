@@ -71,6 +71,7 @@ export function readKeyVaultSecretBody(req, { maxBytes = 65536, timeoutMs = 1000
 
 // A request that arrived under the loopback suffix gets identifiers on the host it used; stored ones keep vault.azure.net.
 function sendJson(res, status, body, headers = {}) {
+  if (status >= 400) res.explainError?.(body?.error ?? body);
   // Only rewrite service-generated identifiers. Values and tags are opaque user data.
   const origins = res.vaultOrigins;
   function project(item) {

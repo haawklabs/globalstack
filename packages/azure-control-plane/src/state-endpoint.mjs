@@ -3,6 +3,7 @@ import { parseState, restoreState, serializeState, StateFormatError } from '../.
 import { parseProviderRoute } from './server-support.mjs';
 
 export const statePath = '/_globalstack/state';
+export const checkPath = '/_globalstack/check';
 const maxStateBytes = 256 * 1024 * 1024;
 const depth = resource => resource.id.split('/').length;
 
