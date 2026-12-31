@@ -778,6 +778,8 @@ flowchart TD
 - `scripts/repository/check-sarif.test.mjs`
 - `scripts/repository/check_compiled.py`
 - `scripts/repository/check_sources.py`
+- `scripts/repository/conformance-census.mjs`
+- `scripts/repository/conformance-census.test.mjs`
 - `scripts/repository/container-hardening.test.mjs`
 - `scripts/repository/dependabot.cjs`
 - `scripts/repository/dependabot.test.mjs`
