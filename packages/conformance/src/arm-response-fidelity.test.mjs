@@ -202,3 +202,12 @@ test('polling addresses and inventory pages work behind a chain of proxies', asy
   assert.equal(next.protocol, 'https:');
   assert.equal((await call('GET', next.pathname + next.search)).body.value.length, 1);
 });
+
+test('any signed-in caller reads the provider operations at the tenant path', async t => {
+  const call = await arm(t), path = '/providers/Microsoft.Resources/operations?api-version=2021-04-01';
+  const { status, body, text } = await call('GET', path);
+  assert.equal(status, 200, text);
+  assert.ok(body.value.length > 0);
+  for (const { name, display } of body.value) assert.ok(name && display.provider && display.resource && display.operation && display.description, name);
+  assert.equal((await call('GET', path, undefined, { authorization: 'Bearer wrong' })).status, 401);
+});

@@ -1,3 +1,4 @@
+import { checkPath } from './state-endpoint.mjs';
 import { customRoleAtScope } from './builtin-role-definitions.mjs';
 import { normalizeProviderRoute, parseProviderRoute, segments, settledPath, startsExtension } from './server-support.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
@@ -60,7 +61,7 @@ export function filteredListScope(method, pathname) {
 /** True for a read outside any subscription, such as the subscription list, which needs a valid token only. */
 export function isTenantRead(method, pathname) {
   const parts = segments(pathname);
-  return ['GET', 'HEAD'].includes(method) && !(lower(parts[0]) === 'subscriptions' && parts.length > 1);
+  return ['GET', 'HEAD'].includes(method) && pathname !== checkPath && !(lower(parts[0]) === 'subscriptions' && parts.length > 1);
 }
 
 /**

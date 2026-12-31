@@ -58,6 +58,16 @@ const commands = {
     notes: () => ['Checks Node.js, ports, a running emulator, Docker, identity variables and the configuration of Terraform, the Azure CLI and Pulumi.',
       'The exit code is 1 when a check fails. Warnings do not change it.'],
   },
+  check: {
+    summary: 'Report security misconfigurations in the deployed resources',
+    usage: 'globalstack check [--fail-on <severity>] [--endpoint <url>] [--json]',
+    options: {
+      'fail-on': { type: 'string', description: 'Lowest severity that fails the command: low, medium or high (default high)' },
+      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      json: { type: 'boolean', description: 'Print the findings as JSON' },
+    },
+    notes: () => ['The exit code is 1 when a finding reaches the chosen severity, and 2 when the check could not run.'],
+  },
   state: {
     summary: 'Export, import or reset the state of a running instance',
     usage: 'globalstack state <export <file> | import <file> | reset> [--endpoint <url>]',
@@ -117,6 +127,7 @@ export function parseCli(argv) {
     throw new UsageError(`Invalid --port "${values.port}". Use a number from 0 to 65535; 0 binds a free port.`);
   }
   if (values.shell !== undefined && !['posix', 'powershell'].includes(values.shell)) throw new UsageError(`Invalid --shell "${values.shell}". Use posix or powershell.`);
+  if (values['fail-on'] !== undefined && !['low', 'medium', 'high'].includes(values['fail-on'])) throw new UsageError(`Invalid --fail-on "${values['fail-on']}". Use low, medium or high.`);
   if (values['for-container'] !== undefined && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(values['for-container'])) {
     throw new UsageError(`Invalid --for-container "${values['for-container']}". Use the host name or IPv4 address under which the client reaches the emulator.`);
   }
@@ -340,6 +351,10 @@ async function doctor(values, { stdout }) {
   return report.summary.fail > 0 ? 1 : 0;
 }
 
+async function check(values, io) {
+  return (await import('./check.mjs')).check(defaultEndpoint(values), values, io);
+}
+
 /** Commands that register a running instance as an Azure CLI cloud and sign in, in a CLI configuration of its own. */
 export function azureCliSetup({ endpoint, certificateFile, trustFile = certificateFile, identity, shell = 'posix', home = homedir() }) {
   const powershell = shell === 'powershell';
@@ -522,7 +537,7 @@ export async function main(argv, io = { stdout: process.stdout, stderr: process.
       io.stdout.write(`${globalstackVersion}\n`);
       return 0;
     }
-    return await { start, status, env: environment, state, doctor, explain }[parsed.command](parsed.values, io, parsed.positionals);
+    return await { start, status, env: environment, state, doctor, check, explain }[parsed.command](parsed.values, io, parsed.positionals);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr.write(`${error.message}\nRun "globalstack --help" for usage.\n`);

@@ -1,4 +1,5 @@
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { securityFindings, severities } from '../../core/src/security-rules.mjs';
 import { createServer } from 'node:http';
 import { portalPage } from './portal-page.mjs';
 import { explainPage } from './portal-explain.mjs';
@@ -48,6 +49,13 @@ export function portalState({ store, activityLogStore, flow, after = 0 }) {
   return { generatedAt: new Date().toISOString(), subscriptionId: store.subscriptionId, groups, deployments, activity, hops: flow ? flow.list({ after }) : [] };
 }
 
+// The 300 most severe security findings and the number of all of them. The fix of a rule is given once.
+function portalFindings(store) {
+  const findings = securityFindings(store), rank = ({ severity }) => severities.indexOf(severity);
+  const shown = findings.sort((a, b) => rank(b) - rank(a)).slice(0, 300);
+  return { count: findings.length, findings: shown.map(({ fix, ...finding }) => finding), fixes: Object.fromEntries(shown.map(({ ruleId, fix }) => [ruleId, fix])) };
+}
+
 // Full record of one resource: its ARM body, change history from the activity log, and its recent hops.
 export function portalResource({ store, activityLogStore, flow, id }) {
   const resource = store.resources.get(lower(id));
@@ -67,6 +75,10 @@ export function createPortalServer({ store, activityLogStore, flow, explained = 
     if (url.pathname === '/api/state') {
       const body = JSON.stringify(portalState({ store, activityLogStore, flow, after: Number(url.searchParams.get('after') ?? 0) }));
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
+      return;
+    }
+    if (url.pathname === '/api/check') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(portalFindings(store)));
       return;
     }
     // Push stream: a snapshot on connect, every hop as it is recorded, and a fresh snapshot after each ARM change.

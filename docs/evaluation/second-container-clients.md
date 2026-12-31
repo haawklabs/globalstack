@@ -28,6 +28,27 @@ The report names the versions of these three clients. A client whose image or di
 
 How each result is checked: every Azure CLI command is compared with an expected value, the downloaded blob is compared with the uploaded one, the Terraform run reads the container back from the management API after `apply` and gets `404` for the resource group after `destroy`, and the Python script asserts on each step. A client passes when its container exits with 0.
 
+### Clients run from a prepared kit
+
+`scripts/e2e/client-rehearsal.sh` runs ten more client workflows, one at a time, each against a new emulator. The client files are staged beforehand as described in [the kit's README](../../scripts/e2e/second-container/README.md). All ten passed on 2026-12-24 ([#597](https://github.com/haawklabs/globalstack/pull/597)). The versions are those of the recorded run, not always those pinned now.
+
+| Client | Version in the run | What it did |
+|---|---|---|
+| Azure SDK for JavaScript | `@azure/identity` 4.14.1, `@azure/arm-resources` 8.0.0, `@azure/arm-storage` 21.0.0, `@azure/storage-blob` 12.34.0 | group and storage account; write, overwrite, read and delete a blob; the error for a missing blob; removal of the group |
+| Azure SDK for .NET | .NET 8, `Azure.Identity` 1.21.0, `Azure.ResourceManager.Storage` 1.9.0, `Azure.Storage.Blobs` 12.26.0, `Azure.Core` 1.65.1 ([#629](https://github.com/haawklabs/globalstack/pull/629)) | the same |
+| Azure SDK for Java | Java 21, `azure-identity` 1.18.1, `azure-resourcemanager-resources` 2.56.2, `azure-resourcemanager-storage` 2.55.0, `azure-storage-blob` 12.31.0 | the same |
+| Azure SDK for Go | `azidentity` 1.15.0, `armresources` 1.2.0, `armstorage` 1.8.1, `azblob` 1.8.4, `azcore` 1.23.3 | the same |
+| Terraform with AzAPI | Terraform 1.17.1, AzAPI 2.7.0; again with AzAPI 2.14.0 by 2026-12-29 ([#1071](https://github.com/haawklabs/globalstack/pull/1071)) | group and storage account; a refused API version; repair of a changed tag; a plan without changes; destroy |
+| OpenTofu with AzAPI | OpenTofu 1.11.5, AzAPI 2.7.0 | the same |
+| Pulumi | Pulumi 3.281.0, Azure Native 3.18.0, a YAML program | a resource group; stack output; refresh and repair of a changed tag; a preview without changes; destroy |
+| Ansible | ansible-core 2.21.6, `azure.azcollection` 4.3.0 | a resource group: create, repeat without a change, update a tag, read, remove |
+| Azure Developer CLI | 1.11.0 with Bicep 0.29.47 | `azd up` of a Bicep project; outputs; a refused template; `azd provision` with a changed parameter; `azd down` |
+| Azure PowerShell | Az.Accounts 5.5.5, Az.Resources 10.2.3, Az.Storage 9.8.0, Az.KeyVault 6.6.2 | groups and tags, storage and Key Vault cmdlets, removal |
+
+The PowerShell container shares the network namespace of the emulator and uses its loopback addresses, because the cmdlets need [a registered environment](../iac/azure-powershell.md). The other nine reach the emulator over the internal network by Azure host names.
+
+These runs check the emulator with real clients. They do not compare its answers with Azure.
+
 ## What each client needed
 
 Every client needed the variables from `globalstack env --for-container` and the certificate file. Beyond that:
@@ -70,8 +91,8 @@ Terraform azurerm failed on `azurerm_storage_container` with `parsing Account ID
 
 ## Not verified
 
-- **The Azure SDK for .NET.** No .NET SDK image was on the machine and none was pulled.
-- **The Azure Developer CLI.** Its image was not on the machine. azd downloads the Bicep CLI on first use, which a network without egress refuses, so it would also need a Bicep binary supplied beforehand. On one machine azd is covered by [azd](../iac/azd.md).
 - **Bicep through `az`**, that is `az deployment group create --template-file main.bicep` with a Bicep binary installed for the Azure CLI.
-- The Azure SDKs for JavaScript service clients, Go and Java, Azure PowerShell, Pulumi, OpenTofu and the AzAPI provider.
-- Any service other than resource groups, deployments, storage accounts, Blob storage and Key Vault secrets, and Key Vault from Terraform or Python. Of management locks, only one `CanNotDelete` lock on a resource group was tested, set and removed with curl.
+- **Azure PowerShell from a network of its own.** It ran only in the emulator's network namespace.
+- **`azurerm` with OpenTofu**, and Pulumi programs in a language other than YAML.
+- **Later pins of the kit.** No run is recorded for OpenTofu with AzAPI 2.14.0, `azcore` 1.24.1 for Go or `azure-storage-blob` 12.37.3 for Java.
+- Any service other than resource groups, deployments, storage accounts, Blob storage and Key Vault secrets, except the queue, table and Key Vault cmdlets of Azure PowerShell. Of management locks, only one `CanNotDelete` lock on a resource group was tested, set and removed with curl.

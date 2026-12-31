@@ -5,7 +5,7 @@ import { endFailedRequest, reportHandlerFailure } from '../../packages/core/src/
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { propertiesWithStepBodies } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
-import { statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
+import { checkPath, statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled } from './endpoints.mjs';
 import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
 import { createWriteList, watchStore } from './write-evidence.mjs';
@@ -362,8 +362,8 @@ export function verifyActivityPage(page) {
   return page.nextAfter !== null || hash === page.head;
 }
 
-// Routes on agent-facing listeners that export, import or reset state, or read the recorded flows.
-const adminRoutes = { arm: pathname => pathname === statePath, portal: pathname => pathname.startsWith('/api/') };
+// Routes on agent-facing listeners that export, import or reset state, or read the recorded flows or security findings.
+const adminRoutes = { arm: pathname => [statePath, checkPath].includes(pathname), portal: pathname => pathname.startsWith('/api/') };
 const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults|seal\/resources|seal\/activity|seal)(?:\/([^/]+)(\/restore)?)?$/;
 const graderPrefix = /^\/grader\/v1(\/|$)/;
 // Carries the key of a restore with `replay=1` on the grader's own requests to the agent-facing listeners.

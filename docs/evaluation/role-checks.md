@@ -12,7 +12,7 @@ export GLOBALSTACK_AZURE_CLIENT_SECRET=$(openssl rand -hex 32)
 npx globalstack start
 ```
 
-The administrator is the client `11111111-1111-1111-1111-111111111111` with this secret. It owns the subscription and can change the local directory. `globalstack-local-token` and the default secret stop working, so the commands `globalstack state` and `globalstack env --tool pwsh` or `azd` do too. To use a fixed administrator token in setup scripts, set `GLOBALSTACK_AZURE_ACCESS_TOKEN` to another random value of at least 32 characters that does not end with a period.
+The administrator is the client `11111111-1111-1111-1111-111111111111` with this secret. It owns the subscription and can change the local directory. `globalstack-local-token` and the default secret stop working, so the commands `globalstack state`, `globalstack check` and `globalstack env --tool pwsh` or `azd` do too. To use a fixed administrator token in setup scripts, set `GLOBALSTACK_AZURE_ACCESS_TOKEN` to another random value of at least 32 characters that does not end with a period.
 
 ## Make a limited identity
 
@@ -86,7 +86,7 @@ Make the identity from the emulator's container, not the agent's. The `private-s
 
 These are closed, because they would give more than a role does:
 
-- App Configuration, the IoT Hub HTTP surface, the portal and the state routes answer only the administrator.
+- App Configuration, the IoT Hub HTTP surface, the portal, the state routes and the check route answer only the administrator.
 - Interactive and device sign-in answer `501`, since they need no password. A user can sign in with a password, and cannot change the directory.
 - The metadata endpoint gives a token to the container of a virtual machine. On loopback, `x-globalstack-imds-caller` also needs the administrator's token.
 - Account keys depend on the administrator secret and cannot be computed from a resource ID.

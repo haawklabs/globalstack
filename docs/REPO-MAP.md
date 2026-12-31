@@ -95,6 +95,7 @@ flowchart TD
 - `packages/core/src/relay-head.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/resource-type-names.mjs`
+- `packages/core/src/security-rules.mjs`
 - `packages/core/src/state-codec.mjs`
 - `packages/core/src/state-directory.mjs`
 - `packages/core/src/state-format.mjs`
@@ -582,6 +583,7 @@ flowchart TD
 - `packages/conformance/src/search-semantic.test.mjs`
 - `packages/conformance/src/search-token-auth.test.mjs`
 - `packages/conformance/src/security-boundaries.test.mjs`
+- `packages/conformance/src/security-check.test.mjs`
 - `packages/conformance/src/service-bus-basic.test.mjs`
 - `packages/conformance/src/service-bus-gateway.test.mjs`
 - `packages/conformance/src/service-bus-queue-arm.test.mjs`
@@ -843,6 +845,7 @@ flowchart TD
 - `npm run build:images`
 - `npm run capture:azure`
 - `npm run check:fixture-identities`
+- `npm run check:generated-docs`
 - `npm run check:local`
 - `npm run check:published-content`
 - `npm run ci:local`

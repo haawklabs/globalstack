@@ -386,7 +386,7 @@ async function runControlPlaneMatrix() {
         properties: { groupShortName: '' },
       }));
       assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
+      assert.equal(errorCode(result), 'GroupShortNameIsNullOrEmpty');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
@@ -521,7 +521,7 @@ async function runControlPlaneMatrix() {
         metricAlertPath(resourceGroup, metricAlertName),
         metricAlertBody({ actionGroupId, resourceGroup }),
       );
-      assert.equal(result.status, 201);
+      assert.equal(result.status, 200);
       assert.equal(result.body.type, 'Microsoft.Insights/metricAlerts');
       assert.equal(result.body.properties.severity, 3);
       assert.equal(result.body.properties.provisioningState, 'Succeeded');

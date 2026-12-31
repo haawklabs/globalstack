@@ -9,8 +9,8 @@ No call in this file is considered Azure-correct until the exact request shape, 
 - Capabilities: 31
 - Tier 1 capabilities: 15
 - Tier 2 capabilities: 16
-- Candidate calls: 500
-- Create/update calls with parameter variance cases: 125
+- Candidate calls: 520
+- Create/update calls with parameter variance cases: 130
 
 ## Validation Policy
 
@@ -204,6 +204,14 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | container-registry | ECR | Microsoft.ContainerRegistry/registries/scopeMaps | Get | GET | 2023-07-01 | 0 |
 | container-registry | ECR | Microsoft.ContainerRegistry/registries/scopeMaps | ListByResourceGroup | GET | 2023-07-01 | 0 |
 | container-registry | ECR | Microsoft.ContainerRegistry/registries/scopeMaps | Delete | DELETE | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/replications | CreateOrUpdate | PUT | 2023-07-01 | 8 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/replications | Get | GET | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/replications | ListByResourceGroup | GET | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/replications | Delete | DELETE | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/webhooks | CreateOrUpdate | PUT | 2023-07-01 | 8 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/webhooks | Get | GET | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/webhooks | ListByResourceGroup | GET | 2023-07-01 | 0 |
+| container-registry | ECR | Microsoft.ContainerRegistry/registries/webhooks | Delete | DELETE | 2023-07-01 | 0 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | CreateOrUpdate | PUT | 2024-02-01 | 9 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | Get | GET | 2024-02-01 | 0 |
 | aks-metadata | EKS | Microsoft.ContainerService/managedClusters | ListByResourceGroup | GET | 2024-02-01 | 0 |
@@ -244,10 +252,22 @@ Provider-operation metadata is inventory input only. It does not prove status co
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/activityLogAlerts | Get | GET | 2020-10-01 | 0 |
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/activityLogAlerts | ListByResourceGroup | GET | 2020-10-01 | 0 |
 | monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/activityLogAlerts | Delete | DELETE | 2020-10-01 | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes | CreateOrUpdate | PUT | 2021-07-01-preview | 8 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes | Get | GET | 2021-07-01-preview | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes | ListByResourceGroup | GET | 2021-07-01-preview | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes | Delete | DELETE | 2021-07-01-preview | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes/scopedResources | CreateOrUpdate | PUT | 2021-07-01-preview | 7 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes/scopedResources | Get | GET | 2021-07-01-preview | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes/scopedResources | ListByResourceGroup | GET | 2021-07-01-preview | 0 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Microsoft.Insights/privateLinkScopes/scopedResources | Delete | DELETE | 2021-07-01-preview | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | CreateOrUpdate | PUT | 2023-09-01 | 12 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | Get | GET | 2023-09-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | ListByResourceGroup | GET | 2023-09-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks | Delete | DELETE | 2023-09-01 | 0 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworkGateways | CreateOrUpdate | PUT | 2023-09-01 | 8 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworkGateways | Get | GET | 2023-09-01 | 0 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworkGateways | ListByResourceGroup | GET | 2023-09-01 | 0 |
+| virtual-network | VPC | Microsoft.Network/virtualNetworkGateways | Delete | DELETE | 2023-09-01 | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks/virtualNetworkPeerings | CreateOrUpdate | PUT | provider-default-required | 8 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks/virtualNetworkPeerings | Get | GET | provider-default-required | 0 |
 | virtual-network | VPC | Microsoft.Network/virtualNetworks/virtualNetworkPeerings | ListByResourceGroup | GET | provider-default-required | 0 |
