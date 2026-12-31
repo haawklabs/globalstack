@@ -12,7 +12,7 @@ import { clusterImageFor, createAksClusterManager } from '../../azure-data-plane
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from '../../azure-data-plane/src/docker-workloads.mjs';
 import { createDockerFunctionsProvisioner } from '../../azure-data-plane/src/docker-functions-provisioner.mjs';
 import { createDockerContainerAppProvisioner } from '../../azure-data-plane/src/docker-container-app-provisioner.mjs';
-import { createIsolatedServiceBusBackend } from '../../azure-data-plane/src/isolated-service-bus-backend.mjs';
+import { createIsolatedServiceBusBackend } from './support/isolated-service-bus-backend.mjs';
 import { createNativeFunctionsPlatform } from '../../azure-data-plane/src/native-functions-platform.mjs';
 
 delete process.env.GLOBALSTACK_ENABLE_DOCKER_WORKLOADS;

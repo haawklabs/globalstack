@@ -84,6 +84,8 @@ test('a vault host on the management port serves secrets with identifiers on the
   const read = await call('GET', '/secrets/db-password?api-version=7.4', { host, headers: { 'x-forwarded-proto': 'https' } });
   assert.equal(read.body.id, set.body.id);
   assert.equal(read.body.value, 'first');
+  const proxied = await call('GET', '/secrets/db-password?api-version=7.4', { host, headers: { 'x-forwarded-proto': 'https, http' } });
+  assert.equal(proxied.body.id, set.body.id);
   const overHttp = await call('GET', '/secrets/db-password?api-version=7.4', { host });
   assert.ok(overHttp.body.id.startsWith(`http://${host}/secrets/db-password/`), overHttp.body.id);
   const removed = await call('DELETE', '/secrets/db-password?api-version=7.4', { host, headers: { 'x-forwarded-proto': 'https' } });

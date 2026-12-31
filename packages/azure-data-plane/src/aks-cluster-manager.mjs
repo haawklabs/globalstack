@@ -5,6 +5,7 @@ import { request as httpsRequest } from 'node:https';
 import { hostname as localHostname } from 'node:os';
 import { checkServerIdentity } from 'node:tls';
 import { once } from 'node:events';
+import { forwardedHost } from '../../core/src/host-allowlist.mjs';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
@@ -49,7 +50,7 @@ function sendJson(res, status, body, headers = {}) {
 }
 
 function requestHostName(headers) {
-  return String(headers['x-forwarded-host'] ?? headers['x-globalstack-kubernetes-host'] ?? headers.host ?? '')
+  return String(forwardedHost(headers) ?? headers['x-globalstack-kubernetes-host'] ?? headers.host ?? '')
     .split(':')[0]
     .toLowerCase();
 }

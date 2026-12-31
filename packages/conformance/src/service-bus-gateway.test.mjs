@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createServiceBusTokenAuthorizer, serviceBusRoles } from '../../azure-data-plane/src/service-bus-token-auth.mjs';
-import { createIsolatedServiceBusBackend } from '../../azure-data-plane/src/isolated-service-bus-backend.mjs';
+import { createIsolatedServiceBusBackend } from './support/isolated-service-bus-backend.mjs';
 import { createServiceBusAmqpGateway } from '../../azure-data-plane/src/service-bus-amqp-gateway.mjs';
 
 const exec = promisify(execFile);

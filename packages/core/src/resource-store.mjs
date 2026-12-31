@@ -578,7 +578,10 @@ function issuedIdentity(identity, existing, random) {
   return /systemassigned/i.test(rest.type) ? { ...rest, principalId: existing?.principalId ?? random.uuid() } : rest;
 }
 
-function materializeIdentity(identity, resourceId) {
+const configuredTenant = () => process.env.GLOBALSTACK_AZURE_TENANT_ID ?? process.env.ARM_TENANT_ID ?? process.env.AZURE_TENANT_ID
+  ?? '00000000-0000-0000-0000-000000000000';
+
+function materializeIdentity(identity, resourceId, existing) {
   if (!identity || typeof identity !== 'object') return identity;
   const type = String(identity.type ?? '');
   const includesSystemAssigned = type
@@ -586,11 +589,10 @@ function materializeIdentity(identity, resourceId) {
     .map(value => value.trim().toLowerCase())
     .includes('systemassigned');
   if (!includesSystemAssigned) return deepClone(identity);
-  return {
-    ...deepClone(identity),
-    principalId: identity.principalId ?? deterministicGuid(`${resourceId}:principalId`),
-    tenantId: identity.tenantId ?? '00000000-0000-0000-0000-000000000000',
-  };
+  const principalId = identity.principalId ?? deterministicGuid(`${resourceId}:principalId`);
+  // A principal stays in its tenant.
+  const kept = existing?.principalId === principalId ? existing.tenantId : undefined;
+  return { ...deepClone(identity), principalId, tenantId: kept ?? identity.tenantId ?? configuredTenant() };
 }
 
 function userAssignedIdentityProperties(existingProperties, random) {
@@ -598,11 +600,7 @@ function userAssignedIdentityProperties(existingProperties, random) {
     ...(existingProperties ?? {}),
     clientId: existingProperties?.clientId ?? random.uuid(),
     principalId: existingProperties?.principalId ?? random.uuid(),
-    tenantId:
-      existingProperties?.tenantId
-      ?? process.env.GLOBALSTACK_AZURE_TENANT_ID
-      ?? process.env.ARM_TENANT_ID
-      ?? '00000000-0000-0000-0000-000000000000',
+    tenantId: existingProperties?.tenantId ?? configuredTenant(),
     provisioningState: existingProperties?.provisioningState ?? 'Succeeded',
   };
 }
@@ -979,7 +977,7 @@ export class ResourceStore {
       kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux'
         : type === 'Microsoft.Web/serverfarms' && body.sku?.name !== 'Y1'
           && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
-      identity: materializeIdentity(this.issueIdentities ? issuedIdentity(identity, existing?.identity, this.random) : identity, id),
+      identity: materializeIdentity(this.issueIdentities ? issuedIdentity(identity, existing?.identity, this.random) : identity, id, existing?.identity),
       properties: {
         ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config',
           'Microsoft.Network/virtualNetworks/subnets', 'Microsoft.Network/virtualNetworkGateways'].includes(type) ? {} : existing?.properties ?? {}),

@@ -3,6 +3,7 @@ import { databaseSetting } from './sql-database-settings.mjs';
 import { azureErrorText } from './arm-error-text.mjs';
 import { armResponseReplacer, hiddenResponse, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
 import { within } from './management-locks.mjs';
+import { forwardedProtocol } from '../../core/src/host-allowlist.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
@@ -114,9 +115,7 @@ export function sendError(res, status, code, message, details = []) {
 }
 
 export function facadeOrigin(req) {
-  // Each proxy adds its own value. The first is the one the client used.
-  const forwarded = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
-  const proto = ['http', 'https'].includes(forwarded) ? forwarded : req.socket?.encrypted ? 'https' : 'http';
+  const proto = forwardedProtocol(req.headers) ?? (req.socket?.encrypted ? 'https' : 'http');
   return `${proto}://${req.headers.host ?? '127.0.0.1'}`;
 }
 
@@ -389,6 +388,14 @@ export function providerNamespaces(subscriptionId = localIdentity.subscriptionId
       capabilities: 'SupportsTags,SupportsLocation',
     })),
   }));
+}
+
+const knownNamespaces = new Set(supportedCapabilities.flatMap(({ resourceTypes }) => resourceTypes.map(type => type.split('/')[0].toLowerCase())));
+
+/** The answer to a namespace that cannot exist, or null. The catalogue lacks many real Microsoft namespaces, and those are not invalid. */
+export function invalidNamespace(namespace) {
+  if (/^microsoft\./i.test(namespace) || knownNamespaces.has(namespace.toLowerCase())) return null;
+  return { status: 404, body: { error: { code: 'InvalidResourceNamespace', message: `The resource namespace '${namespace}' is invalid.`, details: [] } } };
 }
 
 export function providerNamespace(namespace, subscriptionId = localIdentity.subscriptionId) {

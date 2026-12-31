@@ -86,7 +86,7 @@ test('Docker reclaims a killed owner and leaves a live sibling running', {
   assert.deepEqual(await reclaimOrphanedWorkloads({ exec }), { containers: [], networks: [] });
 });
 
-test('managed bridges refuse missing policy, unexpected context and permissive rules', async () => {
+test('managed bridges refuse missing policy, unexpected context and permissive rules', { skip: process.platform !== 'linux' && 'the host policy needs Linux' }, async () => {
   const { checkBridgePolicy } = await import('../../azure-data-plane/src/bridge-policy.mjs');
   const execute = async (_file, [command]) => ({ stdout: command === 'context' ? 'unix:///var/run/docker.sock'
     : command === 'info' ? hostname() : 'table inet globalstack_workloads { }' });

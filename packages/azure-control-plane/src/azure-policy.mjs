@@ -688,7 +688,8 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       throw new PolicyRequestError('InvalidCreatePolicyAssignmentRequest', `The policy assignment '${name}' request is invalid. Policy assignments with a deployIfNotExists or modify effect must have a managed identity.`);
     }
     let identity;
-    if (identityType === 'systemassigned') identity = { type: 'SystemAssigned', principalId: existing?.identity?.principalId ?? randomUUID(), tenantId: localIdentity.tenantId };
+    if (identityType === 'systemassigned') identity = { type: 'SystemAssigned', principalId: existing?.identity?.principalId ?? randomUUID(),
+      tenantId: (existing?.identity?.principalId && existing.identity.tenantId) || localIdentity.tenantId };
     else if (identityType === 'userassigned') identity = { type: 'UserAssigned', userAssignedIdentities: Object.fromEntries(Object.keys(body.identity.userAssignedIdentities ?? {})
       .map(key => [key, (store.issueIdentities && attachedIdentity(key)) || { principalId: existing?.identity?.userAssignedIdentities?.[key]?.principalId ?? randomUUID(), clientId: existing?.identity?.userAssignedIdentities?.[key]?.clientId ?? randomUUID() }])) };
     else if (identityType === 'none') identity = { type: 'None' };

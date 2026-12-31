@@ -314,7 +314,7 @@ GlobalStack does not accept resource types it does not emulate. A request for on
 }
 ```
 
-A direct request under a resource group for an unknown provider namespace outside `Microsoft.` returns `404 InvalidResourceNamespace`.
+A direct request under a resource group, or a template, with an unknown provider namespace outside `Microsoft.` returns `404 InvalidResourceNamespace`.
 
 The supported services are listed in [Services](services/README.md).
 

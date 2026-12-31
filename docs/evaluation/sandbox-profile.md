@@ -68,23 +68,24 @@ The startup time includes the time Docker takes to create and start the containe
 ## What the check does
 
 ```bash
+npm ci --ignore-scripts
 docker build -t gs-sandbox-profile:local -f templates/emulator/Dockerfile .
-node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:local
+node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:local --client-modules node_modules
 ```
 
-The script needs Docker and Node.js and has no dependencies. It never pulls an image. It:
+The script needs Docker and Node.js and has no dependencies. `--client-modules` names the `node_modules` folder that holds the client's Azure SDK package; it is mounted read-only into the client container only. Without the option that step is skipped. The script never pulls an image. It:
 
 1. creates an internal network and starts the emulator on it with the flags above and a random grader token,
 2. polls `/_globalstack/health` over loopback with docker exec from the first attempt and records the time to the first healthy answer,
 3. samples memory with `docker stats`, idle and again during and after the workload,
-4. starts a second container from the same image on the same network, with the same restrictions, and pipes it a Node.js script that uses only built-ins. That client creates a resource group, a storage account, a Key Vault, a managed identity, a virtual network, an App Configuration store and a Log Analytics workspace through the management API, uploads and reads a blob with a Shared Key signature, and sets and reads a Key Vault secret, each on the plain HTTP port with a `Host` header,
-5. has that client repeat the management, blob and Key Vault requests as HTTPS requests to the Azure host names, with TLS verification on. The client sets nothing per request: the proxy and the trusted certificate come from the variables of [Clients in another container](container-networking.md), and the certificate was fetched from the emulator's certificate route before the workload started. It also signs in at `login.microsoftonline.com`, reads the secret with the built-in `fetch` and with the Azure SDK for JavaScript HTTP pipeline that is in the image, and checks that an App Configuration host name reaches its data plane,
+4. starts a second container from the same image on the same network, with the same restrictions, and pipes it a Node.js script. That client creates a resource group, a storage account, a Key Vault, a managed identity, a virtual network, an App Configuration store and a Log Analytics workspace through the management API, uploads and reads a blob with a Shared Key signature, and sets and reads a Key Vault secret, each on the plain HTTP port with a `Host` header,
+5. has that client repeat the management, blob and Key Vault requests as HTTPS requests to the Azure host names, with TLS verification on. The client sets nothing per request: the proxy and the trusted certificate come from the variables of [Clients in another container](container-networking.md), and the certificate was fetched from the emulator's certificate route before the workload started. It also signs in at `login.microsoftonline.com`, reads the secret with the built-in `fetch` and with the Azure SDK for JavaScript HTTP pipeline that the client supplies, and checks that an App Configuration host name reaches its data plane,
 6. has the client ask the proxy for an outside name and an outside address, which must be refused with `403`, and try to connect to an outside address, resolve an outside name and connect to the grader port, all of which must fail,
 7. reads `/proc/1/status` and `/proc/net/snmp` in the emulator container: the process must be non-root with no effective capability, and the network namespace must count one TCP active open per health probe and zero sent IPv4 UDP datagrams,
 8. reads the grader's resources, activity and summary inside the emulator container, checks that the resources the client created are listed and that the management, blob and Key Vault requests are in the log, and [verifies the hash chain](grader-interface.md#verify-the-chain),
 9. removes the two containers and the network, on success, failure and interruption. Their names start with `gs-sandbox-`, and the script removes nothing it did not create.
 
-It writes `dist/sandbox-profile/report.json` and `report.md` and exits non-zero when a step fails or a threshold is exceeded. `--help` lists the options, among them `--memory`, `--cpus`, `--pids-limit`, `--user` and `--runtime`.
+It writes `dist/sandbox-profile/report.json` and `report.md` and exits non-zero when a step fails or a threshold is exceeded. `--help` lists the options, among them `--memory`, `--cpus`, `--pids-limit`, `--user`, `--runtime` and `--client-modules`.
 
 ## What it proves and what it does not
 

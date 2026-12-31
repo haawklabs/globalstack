@@ -92,7 +92,7 @@ Auth conformance expectations:
 | API Management gateway | The subscription key, for an API that requires one | Tokens. |
 | AI Search | The admin or query key of a service created through the management API | Bearer tokens, until `GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
 | Azure OpenAI, Content Safety, Language | The account key | Bearer tokens are refused until `GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
-| Cosmos DB (when started) | Nothing by default: only Entra tokens are accepted | Tokens, until `GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
+| Cosmos DB (when started) | The account key, unless the account has `disableLocalAuth: true`. A read-only key cannot write. | Bearer tokens are refused until `GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
 | IoT Hub | Device and policy SAS on MQTT | The HTTP surface accepts any bearer or SAS header without checking it. |
 
 ## Known Limits of the Management API

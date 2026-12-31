@@ -198,8 +198,7 @@ The package also holds modules that `globalstack start` never imports. They run 
 
 | Module | What it would do |
 |---|---|
-| `isolated-service-bus-backend.mjs` | Runs Microsoft's SQL Server and Service Bus emulator images with `docker run`, which pulls them when they are missing. Needs Docker workloads enabled and `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y`. |
-| `azure-sql-gateway.mjs`, `tds-protocol.mjs` | Runs Microsoft's SQL Server image with `docker run`, which pulls it when it is missing, and connects to it on loopback. Needs the same licence variable. |
+| `azure-sql-gateway.mjs`, `tds-protocol.mjs` | Runs Microsoft's SQL Server image with `docker run`, which pulls it when it is missing, and connects to it on loopback. Needs `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y`. |
 | `language-pii.mjs` (`startPresidioAnalyzer`) | Runs a Presidio analyzer image with `docker run`, which pulls it when it is missing. |
 | `storage-proxy.mjs`, `azurite-client.mjs` | Forward storage requests to a storage backend named by the caller. |
 | `local-postgres-principals.mjs` | Connects to a PostgreSQL backend named by the caller. |

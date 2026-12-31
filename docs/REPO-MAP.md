@@ -226,7 +226,6 @@ flowchart TD
 - `packages/azure-data-plane/src/iot-hub-mqtt.mjs`
 - `packages/azure-data-plane/src/iot-hub-router.mjs`
 - `packages/azure-data-plane/src/iot-hub-routing.mjs`
-- `packages/azure-data-plane/src/isolated-service-bus-backend.mjs`
 - `packages/azure-data-plane/src/key-vault-router.mjs`
 - `packages/azure-data-plane/src/key-vault-token-auth.mjs`
 - `packages/azure-data-plane/src/kql.mjs`
@@ -399,6 +398,7 @@ flowchart TD
 - `packages/conformance/src/compute-runtime.test.mjs`
 - `packages/conformance/src/compute-scale-set-shapes.test.mjs`
 - `packages/conformance/src/compute-zone-preflight.test.mjs`
+- `packages/conformance/src/configured-tenant.test.mjs`
 - `packages/conformance/src/container-app-auth.test.mjs`
 - `packages/conformance/src/container-app-child-reads.test.mjs`
 - `packages/conformance/src/container-app-egress.test.mjs`
@@ -454,6 +454,7 @@ flowchart TD
 - `packages/conformance/src/event-hub-write-shapes.test.mjs`
 - `packages/conformance/src/event-hubs-malformed-uri.test.mjs`
 - `packages/conformance/src/flow-study.test.mjs`
+- `packages/conformance/src/forwarded-headers.test.mjs`
 - `packages/conformance/src/function-app-auth.test.mjs`
 - `packages/conformance/src/functions-egress.test.mjs`
 - `packages/conformance/src/functions-extension-bundle.test.mjs`
@@ -612,6 +613,7 @@ flowchart TD
 - `packages/conformance/src/support/databricks-fixture.mjs`
 - `packages/conformance/src/support/failing-handler.mjs`
 - `packages/conformance/src/support/https-client.mjs`
+- `packages/conformance/src/support/isolated-service-bus-backend.mjs`
 - `packages/conformance/src/support/limited-emulator.mjs`
 - `packages/conformance/src/support/queue-events.mjs`
 - `packages/conformance/src/support/request-guard-fixture.mjs`

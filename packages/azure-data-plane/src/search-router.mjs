@@ -1,7 +1,7 @@
 import { publicEndpointDenied } from './private-link-access.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { forwardedHost, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { evaluateSearch } from './search-query.mjs';
 import { semanticSearch } from './search-semantic.mjs';
@@ -47,7 +47,7 @@ function serviceFromHost(host) {
 }
 
 function requestHost(req) {
-  return req.headers['x-forwarded-host'] ?? req.headers.host;
+  return forwardedHost(req.headers) ?? req.headers.host;
 }
 
 function requireApiVersion(url) {
