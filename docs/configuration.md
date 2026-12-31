@@ -121,7 +121,7 @@ For evaluations in which an agent uses the emulator and a grader checks the resu
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most named snapshots the grader keeps in memory. `0` turns snapshots off. |
 | `GLOBALSTACK_INDEX_GROUPS` | `auto` | Starting on the third group lookup at 1,024 or more resources, index up to 2,048 records per lookup. Reads scan until the index is complete. Inserts, replacements and deletes restart an unfinished build. Clearing or restoring resets this count. Set to `1` for immediate indexing or `0` to keep scans. Uses extra memory for group membership. Raw map writes revert to scanning until the map is cleared. Store-owned IDs are fixed as each record enters the index. |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
-| `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | With the grader on, `/_globalstack/state` on the management API and the portal's data routes answer `403`. `1` keeps them open. Without the grader this variable does nothing. |
+| `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | With the grader on, `/_globalstack/state` and `/_globalstack/policy/report` on the management API and the portal's data routes answer `403`. `1` keeps them open. `/_globalstack/snapshots` and `/_globalstack/preflight` are closed either way. Without the grader this variable does nothing. |
 
 ## Evaluation profile
 

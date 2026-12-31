@@ -384,7 +384,7 @@ The emulator does not clear its stores one by one. It disconnects the clients of
 - A [fault plan](fault-injection.md#reset-restore-and-snapshots) stays in effect and starts over: its counters return to 0 and its random choices start again from the seed. `faults` in the answer is `restarted`, `cleared` or `none`. `POST /grader/v1/reset?faults=clear` drops the plan.
 - A new activity chain starts. Its first entry is a reset marker (`listener` `grader`, `operation` `GlobalStack/grader/reset`). Read the old chain before a reset if you need it: its entries are gone afterwards, and only its head and count are kept in `previousChain` and in `resetFrom`.
 
-A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. A request sent during that time can fail or wait. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
+A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. A request sent during that time can fail or wait, and HTTP requests that can write are answered `503`. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
 
 **What a reset cannot clear** depends on what is enabled. With the default settings the list is empty. These settings add an entry to `notReset`:
 
@@ -404,7 +404,7 @@ When `notReset` is not empty, `POST /grader/v1/reset` changes nothing and answer
 
 `POST /grader/v1/reset?partial=1` resets everything else and answers `200` with `"complete": false` and the same list. With an empty list, `partial=1` changes nothing about the answer.
 
-`warnings` lists resources whose removal from the old data planes reported an error. If a reset fails part-way, the answer is `500` with code `ResetFailed`, and agent-facing listeners can be closed; send the reset again or restart the emulator.
+`warnings` lists resources whose removal from the old data planes reported an error. If the new state cannot be completed, for example because the state directory is full, the answer is `500` with code `ResetFailed` and nothing was changed: the instance keeps its state, its `state.json` and its activity chain. The new state is built before the old one is given up, so for a moment the process holds both. That is not possible with Docker workloads, because the containers of an AKS cluster are named after the cluster, nor for a restore while the instance has a PostgreSQL or MySQL database, because the database on the backend server is named after the resource. Then the old state goes first, and a failure after that ends the process with a [crash record](#when-the-emulator-crashes) and leaves `state.json` as it was. The same happens when a listener cannot open again.
 
 `globalstack state reset` and `DELETE /_globalstack/state` are a different, smaller operation: they remove the resources and tell the data planes, and leave the rest. See [State format](../state.md).
 
@@ -578,13 +578,13 @@ With `refuse`, the entry limit must be at least `5` and the byte limit at least 
 With the grader interface enabled:
 
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
-- `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance. A spelling of the path with an encoded slash answers `400`.
+- `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance. The same holds for `/_globalstack/preflight`, `/_globalstack/policy/report` and `/_globalstack/snapshots`. A spelling of the path with an encoded slash answers `400`.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
 - Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this, except a restore [for a replay](#keep-the-agent-out-during-a-replay), after which requests with its key are answered.
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
 - Large or slow request bodies, too many requests at once and slow or idle connections are refused. This is stricter than Azure. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections).
 
-`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
+`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps these routes open, except snapshots and preflight. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
 One more thing changes: `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 

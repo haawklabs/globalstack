@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { runtimeSnapshots } from './runtime-snapshots.mjs';
+import { snapshotRoute } from './snapshot-route.mjs';
 import { createWorld, WorldStartError } from './world.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
@@ -42,8 +44,8 @@ try {
 setOutboundPolicy(outboundPolicy);
 
 // Settings and files are read once. Everything the emulator holds while it runs lives in a "world" built from them:
-// the resource store, the data planes, the directory, and the servers that answer for them. A grader reset disconnects the
-// world's clients, disposes it and builds a new one the way a start does, so no state has to be cleared piece by piece.
+// the resource store, the data planes, the directory, and the servers that answer for them. A reset or a
+// restore builds a new one the way a start does, disconnects the clients of the old one and disposes it, so no state has to be cleared piece by piece.
 const jsonFile = async name => (process.env[name] ? JSON.parse(await readFile(process.env[name], 'utf8')) : null);
 const entraDomain = process.env.GLOBALSTACK_ENTRA_TENANT_DOMAIN ?? 'globalstack.onmicrosoft.com';
 // External federated issuers come from a JSON file of [{ issuer, jwks }].
@@ -91,36 +93,43 @@ const notCaptured = () => [
 ];
 
 let world = null;
+// A stop waits for a replacement under way, so that it saves and closes one complete world, and none starts after it.
+let replacing = null, stopping = null, underWay = false;
+const replace = options => {
+  underWay = true;
+  return replacing = replaceWorld(options).finally(() => { underWay = false; });
+};
 // RSA pairs of keys first used after a snapshot, by the snapshot's data, so that they go when the grader drops it.
 const snapshotPairs = new WeakMap();
+function capture() {
+  const warnings = [];
+  // Ended before their time, so that the saved Azure activity log has the removal of what the saved resources lack.
+  world.store.endDeletions();
+  const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
+  const data = serialize({ document: serializePrivateState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
+    sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records,
+    directory: world.directory?.captureSnapshot() });
+  snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
+  return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
+}
+async function restore(data, restartLog, keep) {
+  const snapshot = deserialize(data);
+  parseState(snapshot.document);
+  return replace({ restartLog, saved: snapshot, pairs: snapshotPairs.get(data), keep });
+}
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
   settings: graderConfig, profile: profile?.name ?? null, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
   closeIdle: () => { for (const server of [...Object.values(world.servers), world.tlsServer]) server?.closeIdleConnections?.(); },
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
     cosmos: Boolean(cosmosItems), entraDataPlaneTrust: Boolean(world.directory) || process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
-  reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
-  snapshots: {
-    notCaptured,
-    captured: () => ['search-indexes', 'digital-twins-graph', ...runtimeSnapshots(world.runtime).supported],
-    capture() {
-      const warnings = [];
-      // Ended before their time, so that the saved Azure activity log has the removal of what the saved resources lack.
-      world.store.endDeletions();
-      const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
-      const data = serialize({ document: serializePrivateState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
-        sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records,
-        directory: world.directory?.captureSnapshot() });
-      snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
-      return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
-    },
-    async restore(data, restartLog) {
-      const snapshot = deserialize(data);
-      parseState(snapshot.document);
-      return replaceWorld({ restartLog, saved: snapshot, pairs: snapshotPairs.get(data) });
-    },
-  },
+  reset: { notReset, run: restartLog => replace({ restartLog }) },
+  snapshots: { notCaptured, captured: () => ['search-indexes', 'digital-twins-graph', ...runtimeSnapshots(world.runtime).supported], capture, restore },
 }) : null;
+// A restore builds a world that outlives the request which asked for it, so it must not run in the context of that request.
+const outsideRequest = AsyncLocalStorage.snapshot();
+const localRoute = snapshotRoute({ closed: Boolean(grader), capture, notCaptured, notReset,
+  restore: (data, socket) => outsideRequest(() => restore(data, () => {}, socket)) });
 
 // Keep ordinary HTTP ports reserved between episodes. Releasing an ephemeral
 // listener lets a concurrent client or worker claim its port before we rebind.
@@ -138,7 +147,7 @@ function retainHttp(name, server, owner) {
 
 async function bind(world, key, server, port, host, decorate) {
   const rebinding = bound.has(key);
-  if (grader && world && server instanceof HttpServer && !server.listenerCount('upgrade') &&
+  if (world && server instanceof HttpServer && !server.listenerCount('upgrade') &&
       server.listenerCount('connection') === 1 && server.listenerCount('request') === 1) {
     retainHttp(key, server, world);
   } else server.on('connection', socket => { world?.sockets.add(socket); socket.once('close', () => world?.sockets.delete(socket)); });
@@ -197,7 +206,8 @@ async function openTls(world) {
 const tlsDescription = () => (tlsListener
   ? { port: tlsListener.port, certificateFile: tlsListener.certificateFile, trustFile: tlsListener.trustFile, ...(tlsListener.proxy ? { proxy: tlsListener.proxy } : {}) } : null);
 
-async function closeListeners(world, { resetting = false } = {}) {
+// `keep` is the socket of a request that is answered after its world is gone.
+async function closeListeners(world, { resetting = false, keep = null } = {}) {
   const servers = [...Object.values(world.servers), ...(world.tlsServer ? [world.tlsServer] : [])];
   const reserved = new Set();
   if (resetting) {
@@ -208,56 +218,105 @@ async function closeListeners(world, { resetting = false } = {}) {
       reserved.add(entry.server);
     }
   }
-  const closed = servers.filter(server => !reserved.has(server)).map(server => new Promise(resolve => { server.close(resolve); }));
+  const closed = servers.filter(server => !reserved.has(server)).map(server => new Promise(resolve => {
+    server.close(resolve);
+    if (server === keep?.server) resolve();
+  }));
   // Open streams, such as the portal event feed or a device connection, would otherwise keep a server from closing.
-  for (const socket of world.sockets) socket.destroy();
-  for (const server of servers) server.closeAllConnections?.();
+  // The HTTPS listener tracks the TCP connection under the TLS one.
+  for (const socket of world.sockets) if (socket !== keep && socket !== keep?._parent) socket.destroy();
+  for (const server of servers) if (server !== keep?.server) server.closeAllConnections?.();
   await Promise.all(closed);
 }
 
-/** Discards the current world and builds a new one, empty or holding a saved snapshot. */
-async function replaceWorld({ restartLog, saved = null, pairs }) {
-  const old = world, warnings = [];
-  await closeListeners(old, { resetting: true });
-  old.stateDirectory?.stop();
-  // Unregistering every resource releases what the old data planes hold: timers, workers and containers.
+/** Unregisters every resource, which releases what the data planes of a world hold: timers, workers and containers. */
+async function discardWorld({ store, runtime, dispose }) {
+  const warnings = [];
   try {
-    const removed = await replaceState({ store: old.store, document: serializeState(new ResourceStore({ subscriptionId: old.store.subscriptionId })),
-      onResourcePut: old.runtime.syncResource, onResourceDelete: old.runtime.unsyncResource });
+    const removed = await replaceState({ store, document: serializeState(new ResourceStore({ subscriptionId: store.subscriptionId })),
+      onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource });
     warnings.push(...removed.warnings);
   } catch (error) { warnings.push(`Cleanup: ${error.message}`); }
-  await old.dispose().catch(error => warnings.push(`Cleanup: ${error.message}`));
-  await old.stateDirectory?.idle();
-  restartLog();
-  outboundPolicy.resetCounts();
+  await dispose().catch(error => warnings.push(`Cleanup: ${error.message}`));
+  return warnings;
+}
+
+/** A world that is empty or holds a saved snapshot, already written to the state directory. */
+async function buildWorld(saved, pairs, warnings) {
   const next = await createWorld(worldContext);
-  if (saved) {
-    const azureLog = next.runtime.activityLogStore;
-    // Registering the saved resources would log a write for each of them. The saved log is put back instead.
-    azureLog.emit = () => null;
-    try {
-      const loaded = await replaceState({ store: next.store, document: saved.document, onResourcePut: next.runtime.syncResource, onResourceDelete: next.runtime.unsyncResource,
-        contents: { import: planes => next.collectWarnings(warnings, () => next.stateContents.import(planes)) } });
-      restoreVaultRecovery(next.store, saved.document);
-      warnings.push(...loaded.warnings);
-    } finally { delete azureLog.emit; }
-    azureLog.records = saved.activityLog;
-    importPolicyState(next.store, saved.policy);
-    runtimeSnapshots(next.runtime).restore(saved.sections, warnings);
-    next.runtime.keyVaultRouter.restorePendingPairs(pairs);
-    next.directory?.restoreSnapshot(saved.directory);
+  try {
+    if (saved) {
+      const azureLog = next.runtime.activityLogStore;
+      // Registering the saved resources would log a write for each of them. The saved log is put back instead.
+      azureLog.emit = () => null;
+      try {
+        const loaded = await replaceState({ store: next.store, document: saved.document, onResourcePut: next.runtime.syncResource, onResourceDelete: next.runtime.unsyncResource,
+          contents: { import: planes => next.collectWarnings(warnings, () => next.stateContents.import(planes)) } });
+        restoreVaultRecovery(next.store, saved.document);
+        warnings.push(...loaded.warnings);
+      } finally { delete azureLog.emit; }
+      azureLog.records = saved.activityLog;
+      importPolicyState(next.store, saved.policy);
+      runtimeSnapshots(next.runtime).restore(saved.sections, warnings);
+      next.runtime.keyVaultRouter.restorePendingPairs(pairs);
+      next.directory?.restoreSnapshot(saved.directory);
+    }
+    await next.stateDirectory?.save();
+    return next;
+  } catch (error) {
+    await discardWorld(next);
+    throw error;
   }
-  await next.stateDirectory?.save();
-  for (const [name, entry] of retained) {
-    const handler = next.servers[name].listeners('request')[0];
-    entry.server.on('request', handler);
-    next.servers[name] = entry.server;
+}
+
+/** Ends the process with a crash record, because no complete state is left to serve. The state file is not touched. */
+function abandon(message, cause) {
+  setImmediate(() => { throw new Error(`${message}: ${cause.message}. Start the emulator again.`, { cause }); });
+  return new Promise(() => {});
+}
+
+/**
+ * Replaces the current world with a new one, empty or holding a saved snapshot. The old one stays in use, and in the state
+ * file, until the new one is complete, so nothing changed when this throws. Where the old one has to go first, a failure
+ * after that ends the process.
+ */
+async function replaceWorld({ restartLog, saved = null, pairs, keep = null }) {
+  if (stopping) throw new Error('The emulator is stopping.');
+  const old = world, warnings = [];
+  // An AKS cluster has its containers, and a PostgreSQL or MySQL database its database on the backend server, under a name made
+  // from the resource. Two worlds with the same one would share it, and discarding either would take it from the other.
+  const oldFirst = dockerWorkloadsEnabled()
+    || Boolean(saved) && [...old.store.resources.values()].some(({ type }) => /^Microsoft\.DBfor(PostgreSQL|MySQL)\/flexibleServers\/databases$/i.test(type));
+  let next = null;
+  old.stateDirectory?.stop();
+  await old.stateDirectory?.idle();
+  try {
+    if (oldFirst) await old.stateDirectory?.ensureWritable();
+    else next = await buildWorld(saved, pairs, warnings);
+  } catch (error) {
+    old.startSaving();
+    throw error;
   }
-  world = next;
-  grader?.watch(next.store);
-  await openListeners(next);
-  await openTls(next);
-  for (const entry of retained.values()) entry.owner = next;
+  if (oldFirst) await old.stateDirectory?.save().catch(error => console.error(`Could not save ${old.stateDirectory.file}: ${error.message}`));
+  try {
+    await closeListeners(old, { resetting: true, keep });
+    // With nothing to serve in between, a stop has nothing to save either.
+    world = next ?? { ...old, store: new ResourceStore({ subscriptionId: old.store.subscriptionId }), stateDirectory: null };
+    warnings.push(...await discardWorld(old));
+    next ??= world = await buildWorld(saved, pairs, warnings);
+    restartLog();
+    outboundPolicy.resetCounts();
+    for (const [name, entry] of retained) {
+      const handler = next.servers[name].listeners('request')[0];
+      entry.server.on('request', handler);
+      next.servers[name] = entry.server;
+    }
+    grader?.watch(next.store);
+    await openListeners(next);
+    await openTls(next);
+    for (const entry of retained.values()) entry.owner = next;
+  } catch (error) { return abandon('The state could not be replaced', error); }
+  next.startSaving();
   return { warnings };
 }
 
@@ -282,8 +341,8 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 }
 
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
-const worldContext = { env: process.env, grader, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
-  cosmosItems, iotHubTls, tlsRequested, profile, gate, maxRecordBytes, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started };
+const worldContext = { env: process.env, grader, localRoute, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
+  cosmosItems, iotHubTls, tlsRequested, profile, gate, maxRecordBytes, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started, replacing: () => underWay };
 try { world = await createWorld(worldContext, { initial: true }); }
 catch (error) {
   if (!(error instanceof WorldStartError)) throw error;
@@ -331,6 +390,7 @@ export const endpoints = { ...listening(), ...(grader ? { grader: { port: grader
 
 const stop = async () => {
   try {
+    await replacing?.catch(() => {});
     world.stateDirectory?.stop();
     await world.stateDirectory?.save().catch(error => console.error(`Could not save ${world.stateDirectory.file}: ${error.message}`));
     await Promise.all([closeListeners(world), ...(grader ? [new Promise(resolve => { grader.server.close(resolve); grader.server.closeAllConnections?.(); })] : [])]);
@@ -344,7 +404,6 @@ const stop = async () => {
   process.exit(0);
 };
 // A second signal while the first stop is still running joins it; it does not start another or cut the first short.
-let stopping = null;
 const shutdown = () => { stopping ??= stop(); };
 
 installCrashRecord({ activity: () => { if (!grader) return null; const { chainId, head, count } = grader.log.summary(); return { chainId, head, count }; } });

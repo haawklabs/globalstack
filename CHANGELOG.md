@@ -4,6 +4,12 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+
+- `globalstack snapshot save`, `restore`, `list` and `delete` keep the state of a running instance under a name and return to it. See [Named snapshots](https://github.com/haawklabs/globalstack/blob/main/docs/state.md#named-snapshots).
+- `globalstack preflight` checks a compiled ARM template against validation, API versions, regions, names and policies without deploying it, and says what it did not check. See [ARM templates](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#check-a-template-before-you-deploy-it).
+- `globalstack policy report` lists the resources that break an assigned policy, with the field that failed. See [Policy report](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#policy-report).
+
 ### Changed
 
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
@@ -11,6 +17,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Fixed
 
+- A grader reset or restore that fails, for example because the state directory is full, no longer empties the instance and its `state.json`: the state from before stays in use. HTTP requests that can write are answered `503` while the new state is prepared. With Docker workloads, or for a restore while there is a PostgreSQL or MySQL database, the process ends instead and keeps the file.
+- With `GLOBALSTACK_ROLE_CHECKS` on, only the administrator can read `/_globalstack/policy/events`.
+- `globalstack state` sends `GLOBALSTACK_AZURE_ACCESS_TOKEN` when it is set, so it works with role checks on.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.

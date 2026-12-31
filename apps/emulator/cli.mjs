@@ -6,6 +6,7 @@ import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { useCompileCache } from './compile-cache.mjs';
 import { configuredPort, endpointDefinition, endpointDefinitions, graderEndpoint } from './endpoints.mjs';
 
+const endpoint = { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' };
 const commands = {
   start: {
     summary: 'Start the emulator (default command)',
@@ -26,7 +27,7 @@ const commands = {
     summary: 'Show the version and endpoints of a running instance',
     usage: 'globalstack status [--endpoint <url>] [--json]',
     options: {
-      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      endpoint,
       json: { type: 'boolean', description: 'Print the health response as JSON' },
     },
   },
@@ -34,7 +35,7 @@ const commands = {
     summary: 'Print variables that point Azure tools at the emulator',
     usage: 'eval "$(globalstack env)"',
     options: {
-      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      endpoint,
       shell: { type: 'string', description: 'Output syntax: posix (default) or powershell' },
       tool: { type: 'string', description: 'Print setup commands for one tool instead of variables: az, pwsh or azd' },
       'for-container': { type: 'string', description: 'Print variables for a client in another container that reaches the emulator under this name or address' },
@@ -52,7 +53,7 @@ const commands = {
     summary: 'Check the local setup and say what to fix',
     usage: 'globalstack doctor [--endpoint <url>] [--json]',
     options: {
-      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      endpoint,
       json: { type: 'boolean', description: 'Print every check with its status and fix as JSON' },
     },
     notes: () => ['Checks Node.js, ports, a running emulator, Docker, identity variables and the configuration of Terraform, the Azure CLI and Pulumi.',
@@ -63,11 +64,43 @@ const commands = {
     usage: 'globalstack state <export <file> | import <file> | reset> [--endpoint <url>]',
     positionals: true,
     options: {
-      endpoint: { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' },
+      endpoint,
     },
     notes: () => ['export writes the state to a file; "-" writes to standard output. The file can hold secrets such as app settings and Key Vault values.',
       'import replaces the state of the running instance with the file. reset removes every resource.',
       'The state holds resources and the contents of Storage, Key Vault and App Configuration.'],
+  },
+  snapshot: {
+    summary: 'Save the state of a running instance under a name and return to it',
+    usage: 'globalstack snapshot <save <name> | restore <name> | delete <name> | list> [--endpoint <url>]',
+    positionals: true,
+    options: {
+      endpoint,
+    },
+    notes: () => ['Snapshots stay in the memory of the instance and are gone when it stops. "globalstack state export" keeps a state in a file.'],
+  },
+  preflight: {
+    summary: 'Check a compiled ARM template without deploying it',
+    usage: 'globalstack preflight <template.json> [--parameters <file>] [--resource-group <name>] [--location <region>] [--json]',
+    positionals: true,
+    options: {
+      endpoint,
+      parameters: { type: 'string', description: 'ARM parameters file (JSON)' },
+      'resource-group': { type: 'string', short: 'g', description: 'Resource group to check against. It is not created' },
+      location: { type: 'string', short: 'l', description: 'Region of a resource group that does not exist, or of a subscription deployment (default eastus)' },
+      json: { type: 'boolean', description: 'Print the report as JSON' },
+    },
+    notes: () => ['The exit code is 1 when a check fails, and 2 when the template could not be checked. Real Azure can still refuse a template that passes; the report says what was not checked.'],
+  },
+  policy: {
+    summary: 'List the resources that break an assigned policy, and the field that failed',
+    usage: 'globalstack policy report [--endpoint <url>] [--json]',
+    positionals: true,
+    options: {
+      endpoint,
+      json: { type: 'boolean', description: 'Print the report as JSON' },
+    },
+    notes: () => ['The exit code is 1 when a resource breaks a policy, and 2 when there is no report.'],
   },
 };
 const globalOptions = {
@@ -84,7 +117,7 @@ export function helpText(command) {
     `  ${`${short ? `-${short}, ` : '    '}--${name}${type === 'string' ? ' <value>' : ''}`.padEnd(26)} ${description}`);
   if (!command) {
     return ['GlobalStack: a local cloud emulator, starting with Azure, for testing infrastructure code and evaluating AI agents.', '', 'Usage: globalstack [command] [options]', '', 'Commands:',
-      ...Object.entries(commands).map(([name, { summary }]) => `  ${name.padEnd(8)} ${summary}`), '', 'Options:', ...optionLines(globalOptions),
+      ...Object.entries(commands).map(([name, { summary }]) => `  ${name.padEnd(9)} ${summary}`), '', 'Options:', ...optionLines(globalOptions),
       '', 'Run "globalstack <command> --help" for the options of one command.'].join('\n');
   }
   const { summary, usage, options, notes } = commands[command];
@@ -203,7 +236,8 @@ async function start(values, { stdout, stderr }) {
   return undefined;
 }
 
-function defaultEndpoint(values, env = process.env) {
+/** Management API URL of the instance a command talks to. Throws UsageError. */
+export function defaultEndpoint(values, env = process.env) {
   const endpoint = values.endpoint ?? env.GLOBALSTACK_ENDPOINT ?? `http://127.0.0.1:${configuredPort('arm', env) || endpointDefinition('arm').port}`;
   let url;
   try { url = new URL(endpoint); } catch { throw new UsageError(`Invalid endpoint "${endpoint}". Use a URL such as http://127.0.0.1:4770.`); }
@@ -446,8 +480,7 @@ async function exportStateFile(file, output) {
 }
 
 async function state(values, { stdout, stderr }, [action, file]) {
-  const url = new URL('/_globalstack/state', defaultEndpoint(values));
-  const headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+  const { callInstance } = await import('./management-client.mjs');
   let body;
   if (action === 'import') {
     try { body = await readFile(file, 'utf8'); }
@@ -456,32 +489,20 @@ async function state(values, { stdout, stderr }, [action, file]) {
     try { parseState(body); }
     catch (error) { stderr.write(`State import failed: ${error.message}\n`); return 1; }
   }
-  let response, text;
-  try {
-    response = await fetch(url, { method: { export: 'GET', import: 'PUT', reset: 'DELETE' }[action], headers, body, redirect: 'error' });
-    text = await response.text();
-  } catch (error) {
-    stderr.write(`GlobalStack is not reachable at ${url.origin}: ${error.cause?.code ?? error.message}.\nStart it with "globalstack start", or pass --endpoint <url>.\n`);
-    return 1;
-  }
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`;
-    try { message = JSON.parse(text).error?.message ?? message; } catch { /* keep the status */ }
-    stderr.write(`State ${action} failed: ${message}\n`);
-    return 1;
-  }
+  const result = await callInstance(values, '/_globalstack/state', { method: { export: 'GET', import: 'PUT', reset: 'DELETE' }[action], body, action: `State ${action}` }, stderr);
+  if (!result) return 1;
   if (action === 'export') {
     const { parseState } = await import('../../packages/core/src/state-format.mjs');
     // Write only a checked state document, re-serialized, never the raw response.
     let document;
     try {
-      document = parseState(text);
+      document = parseState(result);
       // A partial import may omit empty sections. An export must include both inventories.
       if (!Array.isArray(document.resourceGroups) || !Array.isArray(document.resources)) {
         throw new Error('Missing resource groups or resources.');
       }
     }
-    catch (error) { stderr.write(`State export failed: ${url.origin} did not return a state document: ${error.message}\n`); return 1; }
+    catch (error) { stderr.write(`State export failed: the instance did not return a state document: ${error.message}\n`); return 1; }
     const output = `${JSON.stringify(document)}\n`;
     if (file === '-') { stdout.write(output); return 0; }
     try { await exportStateFile(file, output); }
@@ -489,12 +510,13 @@ async function state(values, { stdout, stderr }, [action, file]) {
     stdout.write(`Exported ${document.resourceGroups.length} resource groups and ${document.resources.length} resources to ${file}.\n`);
     return 0;
   }
-  const result = JSON.parse(text);
-  for (const warning of result.warnings ?? []) stderr.write(`Warning: ${warning}\n`);
   stdout.write(action === 'reset' ? 'State reset. The instance has no resources.\n'
     : `Imported ${result.resourceGroups} resource groups and ${result.resources} resources from ${file}.\n`);
   return 0;
 }
+
+// A command in a module of its own, loaded when it runs.
+const loaded = name => async (...args) => (await import(`./${name}-command.mjs`))[name](...args);
 
 /** Runs the CLI and resolves to an exit code, or undefined while the emulator keeps running. */
 export async function main(argv, io = { stdout: process.stdout, stderr: process.stderr }) {
@@ -509,7 +531,8 @@ export async function main(argv, io = { stdout: process.stdout, stderr: process.
       io.stdout.write(`${globalstackVersion}\n`);
       return 0;
     }
-    return await { start, status, env: environment, state, doctor }[parsed.command](parsed.values, io, parsed.positionals);
+    return await { start, status, env: environment, state, doctor,
+      snapshot: loaded('snapshot'), preflight: loaded('preflight'), policy: loaded('policy') }[parsed.command](parsed.values, io, parsed.positionals);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr.write(`${error.message}\nRun "globalstack --help" for usage.\n`);

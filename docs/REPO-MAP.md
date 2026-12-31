@@ -135,6 +135,7 @@ flowchart TD
 - `packages/azure-control-plane/src/database-child-reads.mjs`
 - `packages/azure-control-plane/src/databricks-validation.mjs`
 - `packages/azure-control-plane/src/deployment-evidence.mjs`
+- `packages/azure-control-plane/src/deployment-preflight.mjs`
 - `packages/azure-control-plane/src/deployment-preview.mjs`
 - `packages/azure-control-plane/src/deployment-queue.mjs`
 - `packages/azure-control-plane/src/deployment-recovery.mjs`
@@ -539,11 +540,13 @@ flowchart TD
 - `packages/conformance/src/outbound-policy-features.test.mjs`
 - `packages/conformance/src/outbound-policy.test.mjs`
 - `packages/conformance/src/peering-state.test.mjs`
+- `packages/conformance/src/policy-report.test.mjs`
 - `packages/conformance/src/portal-page.test.mjs`
 - `packages/conformance/src/portal-stream.test.mjs`
 - `packages/conformance/src/postgres-gateway-unreachable.test.mjs`
 - `packages/conformance/src/postgres-pgvector.test.mjs`
 - `packages/conformance/src/postgres-preflight.test.mjs`
+- `packages/conformance/src/preflight-command.test.mjs`
 - `packages/conformance/src/private-dns-answers.test.mjs`
 - `packages/conformance/src/private-dns-link-delete.test.mjs`
 - `packages/conformance/src/private-dns-overlapping-zones.test.mjs`
@@ -585,6 +588,7 @@ flowchart TD
 - `packages/conformance/src/service-bus-sasl-mechanisms.test.mjs`
 - `packages/conformance/src/service-bus-sessions-client.mjs`
 - `packages/conformance/src/service-bus-sessions.test.mjs`
+- `packages/conformance/src/snapshot-command.test.mjs`
 - `packages/conformance/src/snapshot-warnings.test.mjs`
 - `packages/conformance/src/state-format.test.mjs`
 - `packages/conformance/src/state-restart.test.mjs`
