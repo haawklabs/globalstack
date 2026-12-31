@@ -28,6 +28,30 @@ Both deployment scopes used in the tests work:
 
 For a subscription-scope deployment, put a `location` next to `properties` in the request body, as Azure requires. Its template can create resource groups and nested deployments into them.
 
+## Check a template before you deploy it
+
+```bash
+npx globalstack preflight main.json --parameters main.parameters.json --resource-group rg-example
+```
+
+`preflight` asks a running instance whether a compiled template would deploy, and leaves nothing behind. The answer has three parts:
+
+| Part | What it holds |
+|---|---|
+| Fails | Errors in the template, its parameters and the resource definitions, including names and the SKU rules of a type. API versions and regions that the type does not have. Names of storage accounts, key vaults and web apps that are in use in this instance. Policies with a `deny` effect, and locks. Nested deployments into a resource group that exists nowhere, and child resources without a parent. |
+| Passes | Each of these checks, with the number of resources it passed for. |
+| Not checked | What GlobalStack could not check for this template, with the reason, and what no local check can tell: quota and capacity, the SKUs open to your subscription, names that other Azure customers hold, policies and access that exist only in Azure, and errors that appear while resources are created. |
+
+**A template without failures can still be refused by Azure.** Validation of resource definitions stops at the first one that fails, so run the command again after a fix. A value that reads a resource which does not exist yet is not checked against policies.
+
+- `--resource-group` names an existing group. Add `--location <region>` to check as if a group that does not exist was there. Without a group, the template is checked in a stand-in group in `eastus` or `--location`. The stand-in is never a group of the instance.
+- A template with the subscription schema is checked at the subscription.
+- `--json` prints the report as JSON. The exit code is `0` when nothing fails, `1` when something does, and `2` when the template could not be checked.
+- Values of secure parameters are shown as `********`, also inside longer text. Short values and ordinary words are hidden only in names, IDs and quoted values, and short ones only where they stand alone. A value derived from a secret, for example with `base64()` or `substring()`, is not hidden.
+- Compile Bicep first: `az bicep build --file main.bicep --outfile main.json`.
+
+The command does not work while the grader interface is on.
+
 ## What to expect
 
 - At either scope, `POST {deploymentId}/exportTemplate` returns the saved template without supplied parameter values. It returns 404 if no template was saved, which includes a template that does not fit in the record limit.

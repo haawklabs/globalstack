@@ -427,7 +427,9 @@ test('the grader reads resources and a verifiable activity log that agents canno
   // Isolation: state export, import and reset, and the portal's view of recorded flows, are closed to agents.
   for (const [method, path] of [['GET', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['GET', '/_globalstack/state?x=1'], ['GET', '/_globalstack/check'],
     ['GET', '/_globalstack/calls'], ['GET', '/_globalstack/calls?source=client'], ['GET', '/x/../_globalstack/%2e/calls'],
-    ['GET', '/_globalstack/%2e/state'], ['DELETE', '/x/../_globalstack/state'], ['DELETE', '//localhost/_globalstack/state']]) {
+    ['GET', '/_globalstack/%2e/state'], ['DELETE', '/x/../_globalstack/state'], ['DELETE', '//localhost/_globalstack/state'],
+    ['GET', '/_globalstack/snapshots'], ['PUT', '/_globalstack/snapshots/one'], ['POST', '/_globalstack/snapshots/one/restore'], ['DELETE', '/x/../_globalstack/snapshots/one'],
+    ['POST', '/_globalstack/preflight'], ['POST', '/_globalstack/%2e/preflight'], ['GET', '/_globalstack/policy/report'], ['GET', '//localhost/_globalstack/policy/report']]) {
     const response = await arm(method, path, method === 'PUT' ? {} : undefined);
     assert.equal(response.status, 403, `${method} ${path}`);
     assert.equal(response.json.error.code, 'AdministrativeRouteDisabled');

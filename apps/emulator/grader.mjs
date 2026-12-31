@@ -5,10 +5,9 @@ import { endFailedRequest, reportHandlerFailure } from '../../packages/core/src/
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { propertiesWithStepBodies } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
-import { checkPath, statePath } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
-import { callsPath } from '../../packages/azure-control-plane/src/calls-endpoint.mjs';
 import { configuredHost, endpointDefinitions, graderEnabled } from './endpoints.mjs';
 import { FaultPlanError, createFaultPlan, parseFaultPlan } from './faults.mjs';
+import { namedSnapshots } from './runtime-snapshots.mjs';
 import { createWriteList, watchStore } from './write-evidence.mjs';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
@@ -363,13 +362,12 @@ export function verifyActivityPage(page) {
   return page.nextAfter !== null || hash === page.head;
 }
 
-// Routes on agent-facing listeners that export, import or reset state, or read the recorded flows or security findings.
-const adminRoutes = { arm: pathname => [statePath, checkPath, callsPath].includes(pathname), portal: pathname => pathname.startsWith('/api/') };
+// Routes on agent-facing listeners that export, import, reset or restore state, check a template, explain policies, or read the recorded flows or security findings.
+const adminRoutes = { arm: pathname => /^\/_globalstack\/(state|snapshots|preflight|policy\/report|check|calls)(\/|$)/.test(pathname), portal: pathname => pathname.startsWith('/api/') };
 const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults|seal\/resources|seal\/activity|seal)(?:\/([^/]+)(\/restore)?)?$/;
 const graderPrefix = /^\/grader\/v1(\/|$)/;
 // Carries the key of a restore with `replay=1` on the grader's own requests to the agent-facing listeners.
 const replayHeader = 'x-globalstack-replay-key';
-const snapshotName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 // A resource's place in the list, for a reader to send back. An ID is the agent's to choose and can be too long or too
 // odd for a query string; its hash is neither. Hashed as UTF-16 so that IDs differing in an unpaired surrogate differ here.
@@ -489,7 +487,8 @@ const cutWaitMs = 2000;
  */
 export function createGrader({ settings, profile = null, store, reset, snapshots, features = () => ({}), outbound = () => null, closeIdle = () => {}, version = null }) {
   const log = createActivityLog({ limit: settings.limit, maxBytes: settings.maxBytes, whenFull: settings.whenFull });
-  const saved = new Map(), active = profile ? { profile } : {};
+  const saved = namedSnapshots({ limit: settings.snapshotLimit, setting: 'GLOBALSTACK_GRADER_SNAPSHOT_LIMIT', capture: () => snapshots.capture() });
+  const active = profile ? { profile } : {};
   // Requests accepted and not yet answered, kept per activity chain. `idle` is called when the last one is.
   let flights = { open: new Set(), running: new Set(), idle: null };
   // The change under way: null, 'reset' (also for a restore) or 'seal'.
@@ -508,8 +507,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     watchStore(watched, (list, id) => {
       const request = current.getStore() ?? unattributed();
       if (request.flight !== flights) return;
-      // A reset or a restore empties the old store and fills the new one.
-      if (request.arrival === null && (changing === 'reset' || watched !== store())) return;
+      // A reset or a restore empties the old store once another one is in use.
+      if (request.arrival === null && watched !== store()) return;
       if (request.writes.add(list, id) && request.completed && !request.running) recordLate(request);
     });
     // One late entry for each piece of work, and none when it wrote nothing. Work of no request has a budget of its own.
@@ -850,16 +849,10 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         return send(200, { version, startedAt, ...active, lifecycle, seal: lifecycle === 'open' ? null : { refused: turnedAway }, features: features(), resources: { count, byType }, activity: { ...activity, byStatusClass, inFlight: flights.open.size }, outbound: outbound(), snapshots: { count: saved.size, limit: settings.snapshotLimit },
           faults: plan && { rules: plan.length, hits: plan.reduce((sum, rule) => sum + rule.hits, 0) } });
       }
-      const describe = ([key, snapshot]) => ({ name: key, createdAt: snapshot.createdAt, resources: snapshot.resources, sizeBytes: snapshot.data.length });
-      if (route === 'snapshots' && name === undefined) return send(200, { count: saved.size, limit: settings.snapshotLimit, value: [...saved].map(describe) });
-      if (route === 'snapshots' && !snapshotName.test(name)) {
-        return fail(400, 'InvalidSnapshotName', 'A snapshot name is 1 to 63 characters: lower-case letters, digits and hyphens, starting with a letter or digit.');
-      }
-      if (route === 'snapshots' && req.method !== 'PUT' && !saved.has(name)) return fail(404, 'SnapshotNotFound', `There is no snapshot named '${name}'.`);
-      if (route === 'snapshots' && req.method === 'DELETE') {
-        saved.delete(name);
-        return send(200, { deleted: name, count: saved.size });
-      }
+      if (route === 'snapshots' && name === undefined) return send(200, saved.list());
+      const unusable = route === 'snapshots' && saved.refusal(name, { exists: req.method !== 'PUT' });
+      if (unusable) return fail(unusable.status, unusable.code, unusable.message);
+      if (route === 'snapshots' && req.method === 'DELETE') return send(200, saved.delete(name));
       const drain = url.searchParams.get('drainMs') ?? '5000';
       if (route === 'seal') {
         if (req.method === 'GET') return sealed ? send(200, sealed.receipt) : fail(404, 'NotSealed', 'This instance is not sealed.');
@@ -887,14 +880,9 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         return send(200, sealed.receipt);
       }
       if (route === 'snapshots' && req.method === 'PUT') {
-        if (!saved.has(name) && saved.size >= settings.snapshotLimit) {
-          return fail(409, 'SnapshotLimitReached', `This instance keeps at most ${settings.snapshotLimit} snapshots (GLOBALSTACK_GRADER_SNAPSHOT_LIMIT). Delete one, or save under an existing name to replace it.`,
-            { limit: settings.snapshotLimit });
-        }
-        const replaced = saved.has(name);
-        const { data, resources, warnings = [] } = snapshots.capture();
-        saved.set(name, { createdAt: new Date().toISOString(), resources, data, warnings: [...warnings] });
-        return send(replaced ? 200 : 201, { ...describe([name, saved.get(name)]), replaced, notCaptured: snapshots.notCaptured(), warnings });
+        const { refused, warnings, ...result } = saved.save(name);
+        if (refused) return fail(refused.status, refused.code, refused.message, refused.extra);
+        return send(result.replaced ? 200 : 201, { ...result, notCaptured: snapshots.notCaptured(), warnings });
       }
       const replay = url.searchParams.has('replay');
       if (replay && (!restore || url.searchParams.get('replay') !== '1')) return fail(400, 'InvalidParameter', '`replay=1` is an option of a restore and takes no other value.');
@@ -930,7 +918,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         catch (error) {
           if (error.code === 'InvalidStateFile') return fail(409, 'InvalidSnapshot', `The snapshot cannot be restored, and nothing was changed. ${error.message}`);
           console.error(`[globalstack] grader: ${restore ? 'restore' : 'reset'} failed: ${error.message}`);
-          return fail(500, 'ResetFailed', `The ${restore ? 'restore' : 'reset'} did not finish: ${error.message}. Agent-facing listeners can be closed. Send a reset again, or restart the emulator.`);
+          return fail(500, 'ResetFailed', `The ${restore ? 'restore' : 'reset'} did not finish, and nothing was changed: ${error.message}`);
         }
         if (!marker) restartLog();
         // A service being registered does not prove this seed survived the round trip.

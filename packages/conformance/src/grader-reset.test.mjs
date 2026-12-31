@@ -3,7 +3,7 @@ import { fork } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import http from 'node:http';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -319,6 +319,32 @@ test('with a state directory a reset leaves the file of a first start, and the n
 
   const restarted = await start(t, settings(directories[0]));
   assert.deepEqual(await fingerprint(restarted), fresh);
+});
+
+test('a reset or restore that fails leaves the state, the file and the activity chain as they were', { timeout: 120000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-reset-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const emulator = await start(t, { GLOBALSTACK_STATE_DIR: directory, GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS: '0' });
+  const { arm, grader } = emulator, path = `${group}?api-version=2021-04-01`, file = join(directory, 'state.json');
+  assert.equal((await arm('PUT', path, { location: 'westus2' })).status, 201);
+  assert.equal((await grader('PUT', '/grader/v1/snapshots/one')).status, 201);
+  assert.equal((await grader('POST', '/grader/v1/snapshots/one/restore')).status, 200);
+  const saved = await readFile(file, 'utf8'), { chainId } = (await grader('GET', '/grader/v1/activity')).json;
+  // A directory in the place of the file that a save writes first makes the save fail.
+  const temporary = `${file}.${emulator.pid}.tmp`;
+  await mkdir(temporary);
+  for (const action of ['/grader/v1/reset', '/grader/v1/snapshots/one/restore']) {
+    const failed = await grader('POST', action);
+    assert.equal(failed.status, 500, action);
+    assert.equal(failed.json.error.code, 'ResetFailed');
+    assert.match(failed.json.error.message, /nothing was changed/);
+    assert.equal((await arm('GET', path)).status, 200, action);
+    assert.equal((await grader('GET', '/grader/v1/activity')).json.chainId, chainId);
+    assert.equal(await readFile(file, 'utf8'), saved);
+  }
+  await rm(temporary, { recursive: true });
+  assert.equal((await grader('POST', '/grader/v1/reset')).status, 200);
+  assert.equal((await arm('GET', path)).status, 404);
 });
 
 const capturedAreas = label => !label.startsWith('graph ') && !['workflow runs', 'portal state'].includes(label);

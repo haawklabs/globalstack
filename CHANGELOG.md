@@ -6,6 +6,9 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Added
 
+- `globalstack snapshot save`, `restore`, `list` and `delete` keep the state of a running instance under a name and return to it. See [Named snapshots](https://github.com/haawklabs/globalstack/blob/main/docs/state.md#named-snapshots).
+- `globalstack preflight` checks a compiled ARM template against validation, API versions, regions, names and policies without deploying it, and says what it did not check. See [ARM templates](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#check-a-template-before-you-deploy-it).
+- `globalstack policy report` lists the resources that break an assigned policy, with the field that failed. See [Policy report](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#policy-report).
 - `GET /_globalstack/calls` returns the recorded calls between resources, filtered by source, target, operation and time, and says when a call can be missing. See [Recorded calls](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#recorded-calls).
 - Assertions that a call happened, happened in order or did not happen, for JavaScript tests (`globalstack-azure/testing/calls.cjs`) and Python tests (`globalstack_calls.py` in the same directory). See [Assertions in tests](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#assertions-in-tests).
 - `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
@@ -20,6 +23,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Fixed
 
+- A grader reset or restore that fails, for example because the state directory is full, no longer empties the instance and its `state.json`: the state from before stays in use. HTTP requests that can write are answered `503` while the new state is prepared. With Docker workloads, or for a restore while there is a PostgreSQL or MySQL database, the process ends instead and keeps the file.
+- `globalstack state` sends `GLOBALSTACK_AZURE_ACCESS_TOKEN` when it is set, so it works with role checks on.
 - The portal shows every attempt of an API gateway that retries or fails over, all WebSocket handshakes on it and failed calls made by its policies and MCP tools.
 - A call to an ingress or load balancer of a local Kubernetes cluster ends in the portal when its client leaves, and its connection to the node is closed. A WebSocket handshake at an API gateway closes its connection to the backend in the same case.
 - A shared access signature for Blob storage with `spr=https` that arrives over HTTP answers `403 AuthorizationProtocolMismatch`, as Microsoft documents, instead of `400 AccountRequiresHttps`. From an address outside its `sip` range it answers `403 AuthorizationSourceIPMismatch` instead of `403 AuthorizationFailure`.

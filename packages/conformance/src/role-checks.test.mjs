@@ -142,6 +142,26 @@ test('lists hold what the caller may read, and a caller without a role gets no l
     { properties: { roleDefinitionId: role(roles.owner), principalId: agent.principal } })).status, 403);
 });
 
+test('the local routes are for the administrator, except the public ones', async t => {
+  const env = await start(t, { GLOBALSTACK_GRADER_PORT: 'off' });
+  const agent = await env.identity();
+  await env.grant(agent.principal, roles.owner);
+  const bearer = await env.token(agent);
+  for (const path of ['policy/report', 'policy/events', 'snapshots', 'state']) {
+    assert.equal((await env.as(settings.GLOBALSTACK_AZURE_ACCESS_TOKEN, 'GET', `/_globalstack/${path}`)).status, 200, path);
+  }
+  // The last one stands for a route that is added later.
+  for (const path of ['policy/report', 'policy/events', 'snapshots', 'state', 'not-there-yet']) {
+    for (const method of ['GET', 'HEAD', 'POST']) assert.equal((await env.as(bearer, method, `/_globalstack/${path}`)).status, 403, `${method} ${path}`);
+  }
+  for (const path of ['health', 'capabilities', 'coverage']) assert.equal((await env.as(bearer, 'GET', `/_globalstack/${path}`)).status, 200, path);
+  assert.equal((await env.as(bearer, 'GET', '/subscriptions')).status, 200, 'a read of Azure outside a subscription');
+  const exported = token => spawnSync(process.execPath, [fileURLToPath(new URL('../../../bin/globalstack.mjs', import.meta.url)), 'state', 'export', '-', '--endpoint', `http://127.0.0.1:${env.ports.arm}`],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_AZURE_ACCESS_TOKEN: token } });
+  assert.equal(exported(settings.GLOBALSTACK_AZURE_ACCESS_TOKEN).status, 0);
+  assert.equal(exported(bearer).status, 1);
+});
+
 test('whoever starts an operation can poll it, and nobody else without a role', async t => {
   const env = await start(t);
   const [agent, other] = [await env.identity(), await env.identity()];

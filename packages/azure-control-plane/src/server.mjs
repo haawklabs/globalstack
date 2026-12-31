@@ -50,6 +50,7 @@ import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-se
 import { cosmosThroughputResponse, cosmosThroughputTypes, ownThroughput } from './cosmos-throughput.mjs';
 import { checkPath, handleStateRequest } from './state-endpoint.mjs';
 import { handleCallsRequest } from './calls-endpoint.mjs';
+import { preflightReport } from './deployment-preflight.mjs';
 import { securityFindings } from '../../core/src/security-rules.mjs';
 import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
@@ -91,6 +92,7 @@ import {
   localIdentity,
   isPublicRoute as isPublicArmRoute,
   providerOperations,
+  activeSubscriptionId,
   providerRouteFromResourceId,
   readBody,
   scopedDiagnosticSettingsRoute,
@@ -395,6 +397,8 @@ export function createArmRequestHandler({
   onResourcePut = null,
   onResourceDelete = null,
   stateContents = null,
+  // Answers further local routes of the surrounding process: async ({ req, method, pathname }) => { status, body, headers } or null.
+  localRoute = null,
   // The recorder of calls between resources, served on /_globalstack/calls.
   flow = null,
   workflowRunner = null,
@@ -507,7 +511,7 @@ export function createArmRequestHandler({
     if (!(error instanceof StoreRefusal)) throw error;
     return { status: error.status, body: { error: { code: error.code, message: error.message, details: [] } } };
   };
-  function putResourceGroupWithPolicy(subscriptionId, name, body) {
+  function checkResourceGroup(subscriptionId, name, body, dryRun = false) {
     const blocked = lockedOperation(store, 'PUT', `/subscriptions/${subscriptionId}/resourceGroups/${name}`);
     if (blocked) return { error: blocked };
     const existing = store.getResourceGroup(subscriptionId, name);
@@ -521,9 +525,13 @@ export function createArmRequestHandler({
       return { error: envelopedError(409, 'InvalidResourceGroupLocation',
         `The resource group '${name}' already exists in location '${existing.location}'.`) };
     }
-    const gate = policyGate({ id: `/subscriptions/${subscriptionId}/resourceGroups/${name}`, type: resourceGroupType, name,
+    const gate = policyGate({ id: `/subscriptions/${subscriptionId}/resourceGroups/${name}`, type: resourceGroupType, name, dryRun,
       body: { location, tags: body.tags ?? existing?.tags ?? {} } });
-    if (gate.error) return { error: gate.error };
+    return { error: gate.error, location, gate };
+  }
+  function putResourceGroupWithPolicy(subscriptionId, name, body) {
+    const { error, location, gate } = checkResourceGroup(subscriptionId, name, body);
+    if (error) return { error };
     let result;
     try { result = store.putResourceGroup(subscriptionId, name, { ...body, location, ...(gate.changed ? { tags: gate.view.tags } : {}) }); }
     catch (error) { return { error: refusalAnswer(error) }; }
@@ -2262,6 +2270,12 @@ export function createArmRequestHandler({
     return selected && selected.attributes?.enabled !== false && typeof selected.value === 'string' ? selected.value : null;
   }
 
+  function validateTemplate(caller, route, body) {
+    return validateDeployment({ evaluationMode, deployer: caller?.deployer, guard: templateGuard(caller), checkComputeAvailability, isOpenAiRestricted, ...route, body,
+      resourceGroupLocation: route.resourceGroupName ? store.getResourceGroup(route.subscriptionId, route.resourceGroupName)?.location : undefined,
+      resourceExists: id => { const target = providerRouteFromResourceId(id); return Boolean(target && store.getResource(target)); }, storedResource: storedAsIs });
+  }
+
   function sendDeployment(req, res, url, { status, body }) {
     if (status >= 400 || body?.properties?.provisioningState !== 'Failed') return sendJson(res, status, body);
     const version = encodeURIComponent(url.searchParams.get('api-version') ?? '');
@@ -2296,8 +2310,10 @@ export function createArmRequestHandler({
     return [...found].map(([namespace, resourceTypes]) => ({ namespace, resourceTypes }));
   }
 
-  // A deployment that a recovery starts while another one writes shares the limits of that one.
-  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null }, outermost, releaseRecordRoom) {
+  // A deployment that a recovery starts while another one writes shares the limits of that one. With `inspect`, nothing is
+  // written: it is called with the operations of the template, the checks before the first write, for one of them, and what
+  // gives the body of one, and its result is the answer.
+  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null, inspect = null }, outermost, releaseRecordRoom) {
     const originalTemplate = JSON.stringify(body.properties?.template);
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
@@ -2450,7 +2466,7 @@ export function createArmRequestHandler({
         message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
     // Checks that run over a set of expanded operations before any of them is applied.
-    function preflight(operations) {
+    function preflight(operations, deployed = operations) {
       // A template error in any resource is reported before the first resource is written.
       const invalid = operations.find(operation => operation.kind === 'error');
       if (invalid) return { status: invalid.status, body: { error: { code: invalid.code, message: invalid.message, details: [] } } };
@@ -2458,10 +2474,10 @@ export function createArmRequestHandler({
         const unknown = providerRoute && invalidNamespace(providerRoute.providerNamespace);
         if (unknown) return unknown;
       }
-      const written = new Set(operations.filter(operation => operation.kind === 'resource').map(operation => operationId(operation).toLowerCase()));
+      const written = new Set(deployed.filter(operation => operation.kind === 'resource').map(operation => operationId(operation).toLowerCase()));
       // An inline child that this deployment writes, itself or with its parent, is read once the write is done.
       // The same holds for any child when a nested deployment is still to be read.
-      const nested = operations.some(operation => operation.kind === 'deployment');
+      const nested = deployed.some(operation => operation.kind === 'deployment');
       const settledResource = id => {
         const key = String(id).toLowerCase(), pending = nested || written.has(key) || written.has(key.split('/').slice(0, -2).join('/'));
         return pending && !store.resources.has(key) ? null : storedResource(id);
@@ -2684,6 +2700,10 @@ export function createArmRequestHandler({
       }
       return complete ? {} : { failed: true };
     }
+    if (inspect) {
+      return inspect(expanded.operations, operation => preflight([operation], expanded.operations),
+        (operation, onMissing) => finishArmValue(operation.body, operation.evaluationContext, { __resourceLookup: rememberingLookup(id => storedResource(id) ?? onMissing(id)) }));
+    }
     const rejected = preflight(expanded.operations);
     if (rejected) return rejected;
     if (outermost) startTemplateWrites();
@@ -2885,6 +2905,21 @@ export function createArmRequestHandler({
       const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken, publicToken: authorization?.publicToken,
         generator: `globalstack-azure/${globalstackVersion}`, onResourcePut, onResourceDelete, contents: stateContents });
       if (stateResult) return sendJson(res, stateResult.status, stateResult.body);
+      if (method === 'POST' && pathname === '/_globalstack/preflight') {
+        // The group it checks against for a moment would be in the grader's record of what the agent wrote.
+        if (evaluationMode) return sendError(res, 403, 'AdministrativeRouteDisabled', 'Preflight is not available while the grader interface is on.');
+        const request = await readBody(req), caller = req.armCaller ?? null, subscriptionId = activeSubscriptionId();
+        for (const name of ['resourceGroup', 'location']) {
+          if (request?.[name] !== undefined && (typeof request[name] !== 'string' || !request[name])) return sendError(res, 400, 'InvalidRequestContent', `'${name}' must be a string that is not empty.`);
+        }
+        return sendJson(res, 200, preflightReport({ store, subscriptionId, request, policyAssigned: policy.hasAssignments(),
+          validate: (route, deployment) => validateTemplate(caller, route, deployment),
+          inspect: (route, deployment, inspect) => applyDeployment({ ...route, caller, origin: facadeOrigin(req), body: deployment, inspect }),
+          checkGroup: (name, group) => checkResourceGroup(subscriptionId, name, group, true).error ?? null, readSecret: secretReference,
+          namesTaken: { 'microsoft.storage/storageaccounts': storageNameAvailability, 'microsoft.web/sites': siteNameAvailability, 'microsoft.keyvault/vaults': vaultNameAvailability } }));
+      }
+      const local = await localRoute?.({ req, method, pathname });
+      if (local) return sendJson(res, local.status, local.body, local.headers);
 
       const callsResult = flow && handleCallsRequest({ req, method, pathname, query: url.searchParams, flow, accessToken: localIdentity.accessToken, publicToken: authorization?.publicToken });
       if (callsResult) return sendJson(res, callsResult.status, callsResult.body);
@@ -3165,7 +3200,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, guard: templateGuard(req.armCaller), checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
+        const result = validateTemplate(req.armCaller, subscriptionDeploymentRoute, await readBody(req));
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -3220,7 +3255,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, guard: templateGuard(req.armCaller), checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
+        const result = validateTemplate(req.armCaller, resourceGroupDeploymentRoute, body);
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
