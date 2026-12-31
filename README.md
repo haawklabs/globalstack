@@ -28,12 +28,14 @@ The read-only portal at `http://127.0.0.1:10010` shows resources, deployments, c
 
 For agent tasks, a separate [grader](docs/evaluation/grader-interface.md) can inspect resources and request history, inject repeatable faults and reset the environment. It is disabled by default. Isolate it from the agent. See the [Inspect integration guide](docs/evaluation/inspect.md) for examples.
 
+Optional [role checks](docs/evaluation/role-checks.md) restrict management access. Blob Storage supports public reads and shared access signatures. An [activity log](docs/services/README.md#activity-log) records management changes.
+
 ## Quickstart
 
-For release 0.1.8, install Node.js 22.23.0 or newer and npm 10.9.9 or newer.
+For release 0.1.9, install Node.js 22.23.0 or newer and npm 10.9.9 or newer.
 
 ```bash
-npm install --global globalstack-azure@0.1.8
+npm install --global globalstack-azure@0.1.9
 globalstack start
 ```
 
@@ -54,7 +56,7 @@ For HTTPS, start with `globalstack start --tls` (port 4771, configurable with `G
 ## Try the demo from source
 
 ```bash
-git clone --branch v0.1.8 --depth 1 https://github.com/haawklabs/globalstack.git
+git clone --branch v0.1.9 --depth 1 https://github.com/haawklabs/globalstack.git
 cd globalstack
 npm ci
 npm run demo
@@ -65,7 +67,7 @@ The demo starts a temporary server by default. Set `GLOBALSTACK_ENDPOINT` to reu
 ## Run the container
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.8
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.9
 ```
 
 Run the health check above in another terminal. Publish any additional [ports](docs/endpoints.md) your application needs. Some services require a configured backend or Docker workloads.
@@ -76,7 +78,7 @@ Compatibility depends on the resource type, client, API version and operation. C
 
 Keep the emulator off untrusted networks. HTTP listeners check the request host and browser origin. See the [security guide](SECURITY.md) before adding names or origins with `GLOBALSTACK_ALLOWED_HOSTS` or `GLOBALSTACK_ALLOWED_ORIGINS`.
 
-Docker workloads are disabled by default. Set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` only on a trusted, disposable host. Before upgrading to 0.1.8 or enabling workloads, review the [Linux networking and upgrade instructions](docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads). With Docker workloads enabled, GlobalStack attempts to reclaim labelled containers and networks from stopped processes on the same host. Verify cleanup after interruptions.
+Docker workloads are disabled by default. Set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` only on a trusted, disposable host. Before upgrading from 0.1.7 or older, or enabling workloads, review the [Linux networking and upgrade instructions](docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads). With Docker workloads enabled, GlobalStack attempts to reclaim labelled containers and networks from stopped processes on the same host. Verify cleanup after interruptions.
 
 The scenario suite runs 7 profiles across 5 applications with a deterministic model stub. It checks previously passing behaviour, runner failures and cleanup. A full run requires a disposable Docker host, application dependencies, at least 40 GiB free and acceptance of applicable image licences. Read the [prerequisites](experiments/production-scenarios/README.md#running-locally) first.
 
