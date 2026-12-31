@@ -25,10 +25,10 @@ async function fixture(t, tenantId = tenant, options = {}) {
   t.after(() => new Promise(done => arm.close(done)));
   const token = (oid, claims = {}) => new SignJWT({ oid, tid: tenantId, ...claims }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('https://management.azure.com/')
     .setIssuedAt(Math.floor(Date.now() / 1000) - 5).setNotBefore(Math.floor(Date.now() / 1000) - 5).setExpirationTime(claims.exp ?? '10m').sign(privateKey);
-  const call = async (bearer, method, path, body, version = '2023-05-01') => { const r = await fetch(`http://127.0.0.1:${arm.address().port}${path}${path.includes('?') ? '&' : '?'}api-version=${version}`,
+  const call = async (bearer, method, path, body, version = '2023-05-01') => { const r = await fetch(path.startsWith('http') ? path : `http://127.0.0.1:${arm.address().port}${path}${path.includes('?') ? '&' : '?'}api-version=${version}`,
     { method, body: body && JSON.stringify(body), headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' } });
     if (method === 'HEAD') return { status: r.status, length: r.headers.get('content-length') };
-    return { status: r.status, body: await r.json().catch(() => null) }; };
+    return { status: r.status, headers: r.headers, body: await r.json().catch(() => null) }; };
   const admin = (method, path, body, version) => call(localIdentity.accessToken, method, path, body, version);
   const grant = (principal, roleGuid, extra = {}) => admin('PUT', `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`,
     { properties: { roleDefinitionId: role(roleGuid), principalId: principal, principalType: 'ServicePrincipal', ...extra } }, '2022-04-01');
@@ -38,6 +38,43 @@ async function fixture(t, tenantId = tenant, options = {}) {
 
 const account = `${group}/providers/Microsoft.Storage/storageAccounts/authzdata`;
 const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
+
+test('a group Contributor can poll link writes and interface deletion only with resource access', async t => {
+  const { call, admin, grant, token } = await fixture(t);
+  const principal = randomUUID(), caller = await token(principal), outsider = await token(randomUUID());
+  assert.ok((await grant(principal, roles.contributor)).status < 300);
+  const network = group + '/providers/Microsoft.Network';
+  const zone = network + '/privateDnsZones/links.example', nic = network + '/networkInterfaces/api';
+  const vnet = network + '/virtualNetworks/net', subnet = vnet + '/subnets/default';
+  const version = '2023-09-01', dns = '2020-06-01';
+  for (const [id, prefix] of [[vnet, '10.0.0.0/16'], [vnet + '2', '10.1.0.0/16']]) {
+    assert.ok((await admin('PUT', id, { location: 'westus2', properties: { addressSpace: { addressPrefixes: [prefix] } } }, version)).status < 300);
+  }
+  assert.ok((await admin('PUT', zone, { location: 'global' }, dns)).status < 300);
+  assert.ok((await admin('PUT', subnet, { properties: { addressPrefix: '10.0.0.0/24' } }, version)).status < 300);
+  assert.ok((await admin('PUT', nic, { location: 'westus2', properties: {
+    ipConfigurations: [{ name: 'ip', properties: { subnet: { id: subnet } } }] } }, version)).status < 300);
+  async function poll(response, header = 'azure-asyncoperation') {
+    assert.ok([200, 202].includes(response.status));
+    const url = response.headers.get(header);
+    assert.equal((await call(outsider, 'GET', url)).status, 403);
+    return call(caller, 'GET', url);
+  }
+  const put = id => call(caller, 'PUT', zone + '/virtualNetworkLinks/link',
+    { location: 'global', properties: { registrationEnabled: false, virtualNetwork: { id } } }, dns);
+  const created = await put(vnet);
+  assert.equal((await poll(created)).body.status, 'Succeeded');
+  assert.deepEqual((await poll(created, 'location')).body, {});
+  const change = await put(vnet + '2');
+  const failed = (await poll(change)).body;
+  assert.equal(failed.status, 'Failed');
+  assert.equal(failed.error.code, 'BadRequest');
+  assert.deepEqual((await poll(change, 'location')).body, failed);
+  const deleted = await call(caller, 'DELETE', nic, undefined, version);
+  assert.equal((await poll(deleted)).body.status, 'Succeeded');
+  assert.equal((await poll(deleted, 'location')).status, 200);
+  assert.equal((await poll(await call(caller, 'DELETE', zone + '/virtualNetworkLinks/link', undefined, dns))).body.status, 'InProgress');
+});
 
 test('request paths map to Azure RBAC actions and scopes', () => {
   const gateway = group + '/providers/Microsoft.Network/virtualNetworkGateways/edge';
@@ -57,6 +94,8 @@ test('request paths map to Azure RBAC actions and scopes', () => {
   const type = 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
   assert.deepEqual(armRequestAction('GET', sub + '/rules'), { scope: sub, action: type + '/read' });
   assert.deepEqual(armRequestAction('PUT', sub + '/rules/region'), { scope: sub + '/rules/region', action: type + '/write' });
+  const scope = group + '/providers/Microsoft.Insights/privateLinkScopes/monitor';
+  assert.deepEqual(armRequestAction('GET', scope + '/scopedResources'), { scope, action: 'Microsoft.Insights/privateLinkScopes/scopedResources/read' });
   assert.equal(armRequestAction('DELETE', group).action, 'Microsoft.Resources/subscriptions/resourceGroups/delete');
 });
 
@@ -609,7 +648,10 @@ test('the activity log filters as recorded and as the Azure CLI asks, and refuse
     [since(" and color eq 'x'"), '', 'The filter property: color is not supported.'],
     [since(" and resourceGroupName eq 'a' and resourceProvider eq 'b'"), '', 'Only one of these parameters can be specified: EventSource, ResourceProvider, ResourceGroup, ResourceUri.'],
     [since(), '&$select=color', "'color' is not a valid item for $select"],
-  ]) assert.deepEqual(await get(filter, more), { status: 400, body: { code: 'BadRequest', message } });
+  ]) {
+    const { status, body } = await get(filter, more);
+    assert.deepEqual({ status, body }, { status: 400, body: { code: 'BadRequest', message } });
+  }
   for (const [filter, more] of [[since(" or status eq 'Failed'")], [since(" and eventChannels eq 'Admin'")], [since(" and status ne 'Failed'")], [since(' and')], ["eventTimestamp ge 'today'"], [since(" and eventTimestamp le '2999-02-30T00:00:00Z'")],
     [since(), '&$top=1'], [since(), '&$select=caller'], [since(), '&$skiptoken=x'], [since(" and status eq 'a' and status eq 'b'")], [since(' and status eq status')]]) {
     assert.equal((await get(filter, more)).status, 501, filter + (more ?? ''));

@@ -795,8 +795,8 @@ async function runControlPlaneMatrix() {
           },
         },
       );
-      assert.equal(result.status, 201);
-      return { status: result.status, resourceId: result.body.id };
+      assert.equal(result.status, 202);
+      return { status: result.status };
     });
 
     await record('virtual network peering list includes created resource', async () => {
@@ -959,7 +959,14 @@ async function runControlPlaneMatrix() {
         'DELETE',
         providerPath(resourceGroup, 'Microsoft.Network', `privateDnsZones/${privateEndpointDnsZoneName}/virtualNetworkLinks/${privateDnsZoneGroupName}`, '2020-06-01'),
       );
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
+      const { pathname, search } = new URL(result.headers['azure-asyncoperation']);
+      let poll;
+      for (let count = 0; count < 50 && poll?.body.status !== 'Succeeded'; count += 1) {
+        if (poll) await new Promise(resolve => setTimeout(resolve, 100));
+        poll = await httpJson(armPort, 'GET', pathname + search);
+      }
+      assert.equal(poll.body.status, 'Succeeded');
       return { status: result.status };
     });
 

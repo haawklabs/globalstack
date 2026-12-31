@@ -5,28 +5,30 @@ import { test } from 'node:test';
 import { createGrader, graderSettings } from '../../../apps/emulator/grader.mjs';
 import { createWorld } from '../../../apps/emulator/world.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 import { replaceState } from '../../azure-control-plane/src/state-endpoint.mjs';
 import { privateLinkPath } from '../../azure-data-plane/src/private-link-access.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
-import { serializeState } from '../../core/src/state-format.mjs';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import { fixedClock } from '../../core/src/world-sources.mjs';
 
 const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-links';
 const network = name => `${group}/providers/Microsoft.Network/${name}`;
 const vnet = network('virtualNetworks/net'), other = network('virtualNetworks/other'), zone = network('privateDnsZones/links.example'), link = `${zone}/virtualNetworkLinks/net`;
+const providerRoute = { subscriptionId: group.split('/')[2], resourceGroupName: 'rg-links', providerNamespace: 'Microsoft.Network', typePath: 'virtualNetworks/net' };
 const linkBody = (id = vnet) => ({ location: 'global', properties: { registrationEnabled: false, virtualNetwork: { id } } });
 const versionOf = path => (/resourceGroups\/[^/]+$|\/deployments\//.test(path) ? '2022-09-01' : /privateDnsZones/i.test(path) ? '2020-06-01' : '2023-09-01');
 
-async function fixture(t) {
+async function fixture(t, maxRecordBytes) {
   let ahead = 0;
-  const store = new ResourceStore({ clock: { now: () => 1_800_000_000_000 + ahead } }), removed = [];
+  const store = new ResourceStore({ maxRecordBytes, clock: { now: () => 1_800_000_000_000 + ahead } }), removed = [];
   const server = createArmServer({ store, onResourceDelete: ({ resource }) => { removed.push(resource.id); } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   const origin = `http://127.0.0.1:${server.address().port}`;
   async function call(method, path, body) {
     const response = await fetch(path.startsWith('/_') ? origin + path : path.startsWith('http') ? path : `${origin}${path}?api-version=${versionOf(path)}`, { method,
-      headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+      headers: { authorization: `Bearer ${localIdentity.accessToken}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const text = await response.text();
     return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
   }
@@ -34,12 +36,16 @@ async function fixture(t) {
   await put(group, { location: 'eastus' });
   for (const [id, prefix] of [[vnet, '10.0.0.0/16'], [other, '10.1.0.0/16']]) await put(id, { location: 'eastus', properties: { addressSpace: { addressPrefixes: [prefix] } } });
   await put(zone, { location: 'global' });
-  await put(link, linkBody());
+  const created = await call('PUT', link, linkBody());
+  assert.equal(created.status, 202);
   const deploy = id => call('PUT', `${group}/providers/Microsoft.Resources/deployments/links`, { properties: { mode: 'Incremental', template: {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
     resources: [{ type: 'Microsoft.Network/privateDnsZones/virtualNetworkLinks', apiVersion: '2020-06-01', name: 'links.example/net', ...linkBody(id) }] } } });
-  return { store, call, put, deploy, removed, wait: ms => { ahead += ms; } };
+  return { server, store, call, put, deploy, created, removed, wait: ms => { ahead += ms; } };
 }
+
+/** What a store holds, counted by loading a copy of it into an empty one. */
+const walked = store => { const copy = new ResourceStore({ maxRecordBytes: Infinity }); restoreState(copy, serializeState(store)); return copy.records.used; };
 
 /** Waits as a client does: by the Retry-After of each answer. */
 async function finish({ call, wait }, accepted) {
@@ -53,6 +59,298 @@ async function finish({ call, wait }, accepted) {
   throw new Error('the operation did not end');
 }
 
+test('an unusual group or link name does not change the polls of a link', async t => {
+  const { call, put, store } = await fixture(t);
+  const zones = ['operationStatuses', 'privateDnsOperationResults', 'gr%C3%BCn'].map(name => zone.replace('rg-links', name));
+  for (const path of zones) {
+    await put(path.split('/providers/')[0], { location: 'eastus' });
+    await put(path, { location: 'global' });
+  }
+  const pending = store.resources.get(vnet.toLowerCase());
+  const completeAll = t.mock.method(store, 'completeAsyncProvisioning');
+  for (const path of [...zones.map(id => id + '/virtualNetworkLinks/net'), zone + '/virtualNetworkLinks/operationStatuses']) {
+    const created = await call('PUT', path, linkBody(other));
+    assert.equal(created.status, 202);
+    assert.equal((await call('GET', created.headers.get('azure-asyncoperation'))).body.status, 'Succeeded');
+    assert.deepEqual((await call('GET', created.headers.get('location'))).body, {});
+    const change = (await call('PUT', path, linkBody(vnet))).headers.get('azure-asyncoperation');
+    assert.equal((await call('GET', change.replace('gr%C3%BCn', 'GR%C3%9CN'))).body.status, 'Failed');
+    assert.equal(pending.properties.provisioningState, 'Updating');
+  }
+  const bogus = `/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Resources/operationStatuses/providers`;
+  assert.equal((await call('GET', bogus)).status, 404);
+  assert.equal(completeAll.mock.callCount(), 0);
+});
+
+test('operation polls accept a trailing slash and encoded route segments, and only the group of the operation', async t => {
+  const { call } = await fixture(t);
+  const create = await call('PUT', network('virtualNetworks/third'), {
+    location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.2.0.0/16'] } },
+  });
+  const change = await call('PUT', link, linkBody(other)), added = await call('PUT', link + '2', linkBody(other));
+  for (const { headers } of [change, added]) {
+    const url = headers.get('azure-asyncoperation');
+    assert.equal((await call('GET', url)).status, 200);
+    assert.equal((await call('GET', url.replace('rg-links', 'rg-other'))).status, 404);
+    assert.notEqual((await call('GET', url.replace('?', '/extra?'))).status, 200);
+    for (const path of ['/providers', '/resourceGroups/rg-links/providers']) {
+      assert.equal((await call('GET', url.replace(/\/resourceGroups.*OperationStatuses/, path + '/Microsoft.Resources/operationStatuses'))).status, 404);
+    }
+  }
+  const dns = create.headers.get('azure-asyncoperation').replace('Microsoft.Resources/operationStatuses', 'Microsoft.Network/privateDnsOperationStatuses');
+  for (const url of [dns, dns.replace('/providers/', '/resourceGroups/rg-links/providers/')]) assert.notEqual((await call('GET', url)).status, 200);
+  for (const [write, status] of [[create, 'Succeeded'], [change, 'Failed']]) {
+    const url = write.headers.get('azure-asyncoperation');
+    for (const path of [url.replace('?', '/?'), url.replace(/perationStatuses/, '%70erationStatuses')]) {
+      const poll = await call('GET', path);
+      assert.equal(poll.status, 200);
+      assert.equal(poll.body.status, status);
+      if (status === 'Failed') assert.equal(poll.body.error.code, 'BadRequest');
+    }
+  }
+});
+
+test('tag limits reject link updates before accepting a network change', async t => {
+  for (const limit of [undefined, 64000]) for (const id of [vnet, other]) {
+    const { call, store } = await fixture(t, limit);
+    const before = (await call('GET', link)).body;
+    const count = store.asyncOperations.size;
+    const response = await call('PUT', link, { ...linkBody(id), tags: { label: 'x'.repeat(257) } });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error.code, 'InvalidTagValueLength');
+    assert.equal(response.headers.has('azure-asyncoperation'), false);
+    assert.equal(store.asyncOperations.size, count);
+    assert.deepEqual((await call('GET', link)).body, before);
+  }
+});
+
+test('link changes must fit the same storage limit as ordinary updates', async t => {
+  const { call, store } = await fixture(t, 64000);
+  const before = (await call('GET', link)).body, record = () => JSON.stringify(store.resources.get(link.toLowerCase())), stored = record();
+  for (const id of [vnet, other]) {
+    const response = await call('PUT', link, { properties: { ...linkBody(id).properties, extra: 'x'.repeat(64000) }, location: 'global' });
+    assert.equal(response.status, 413);
+    assert.equal(response.headers.has('azure-asyncoperation'), false);
+  }
+  assert.equal((await call('PUT', link, linkBody(other))).status, 202);
+  assert.equal(record(), stored);
+  // The check makes the write and takes it back, also when it fails for another reason, before or after the record is stored.
+  const count = store.asyncOperations.size;
+  assert.equal((await call('PUT', link, { ...linkBody(other), identity: { type: { toString: 1 } } })).status, 500);
+  const set = t.mock.method(store.resourceTimes, 'set', () => { throw new Error('failed after the record was stored'); });
+  assert.equal((await call('PUT', link, linkBody(other))).status, 500);
+  assert.equal(set.mock.callCount(), 1);
+  set.mock.restore();
+  assert.deepEqual([record(), store.asyncOperations.size, store.records.used], [stored, count, walked(store)]);
+  assert.deepEqual((await call('GET', link)).body, before);
+});
+
+test('a network change and an ordinary update of a link meet the storage limit at the same size', async t => {
+  const tags = Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`t${index}`, 'x'.repeat(250)]));
+  const body = (id, size, more) => ({ ...linkBody(id), properties: { ...linkBody(id).properties, extra: 'x'.repeat(size), ...more } });
+  // The largest body that fits, found from fresh stores. Tags are kept when left out, and a state in the body is replaced.
+  const largest = async (id, more) => {
+    const { call, store } = await fixture(t, 64000);
+    await call('PUT', link, { ...linkBody(), tags });
+    const stored = structuredClone(store.resources.get(link.toLowerCase()));
+    let low = 0, high = 64000;
+    while (high - low > 1) {
+      const size = (low + high) >> 1, { status } = await call('PUT', link, body(id, size, more));
+      assert.ok([202, 413].includes(status));
+      if (status === 202) low = size; else high = size;
+      store.resources.set(link.toLowerCase(), structuredClone(stored));
+    }
+    return low;
+  };
+  for (const more of [{}, { provisioningState: 'x'.repeat(45_000) }, { sku: { name: 'x'.repeat(5000) } }]) {
+    const [ordinary, change] = [await largest(vnet, more), await largest(other, more)];
+    assert.ok(ordinary > 1000 && ordinary < 63_000);
+    // The names of the two networks differ in length by two characters.
+    assert.ok(Math.abs(ordinary - change) <= 4, `${ordinary} and ${change}`);
+  }
+});
+
+test('every write of a link and its deletion answer as recorded from Azure, with a shorter wait', async t => {
+  const { call, wait } = await fixture(t), base = group + '/providers/Microsoft.Network/privateDnsOperation';
+  for (const [method, path, body] of [['PUT', link + '2', linkBody()], ['PUT', link + '2', linkBody()], ['PUT', link + '2', { ...linkBody(), tags: { a: '1' } }], ['DELETE', link + '2']]) {
+    const answer = await call(method, path, body);
+    assert.deepEqual([answer.status, answer.body, answer.headers.get('retry-after')], [202, body ? {} : null, '1']);
+    const [status, result] = ['azure-asyncoperation', 'location'].map(name => new URL(answer.headers.get(name)));
+    const id = status.pathname.split('/').at(-1);
+    assert.deepEqual([status.pathname, result.pathname], [`${base}Statuses/${id}`, `${base}Results/${id}`]);
+    assert.deepEqual([status.search, result.search], ['?api-version=2020-06-01', '?api-version=2020-06-01']);
+    wait(1000);
+    for (const [url, end] of [[status, { status: 'Succeeded' }], [result, {}]]) {
+      const poll = await call('GET', url.href);
+      assert.deepEqual([poll.status, poll.body], [200, end]);
+    }
+    if (body?.tags) assert.deepEqual((await call('GET', path)).body.tags, body.tags);
+  }
+});
+
+test('a link create succeeds and a network change fails without changing the link', async t => {
+  const run = await fixture(t), { call, created, store } = run;
+  assert.equal((await finish(run, created)).body.status, 'Succeeded');
+  const before = (await call('GET', link)).body;
+  assert.equal(before.properties.virtualNetwork.id, vnet);
+  for (const body of [null, [], { properties: { virtualNetwork: { id: 1 } } }]) {
+    assert.equal((await call('PUT', link, body)).status, 400);
+  }
+  const change = await call('PUT', link, linkBody(other));
+  assert.equal(change.status, 202);
+  const failed = await finish(run, change);
+  assert.equal(failed.body.status, 'Failed');
+  assert.deepEqual(failed.body.error, { code: 'BadRequest', message: 'Virtual network associated with the link cannot be changed.' });
+  assert.deepEqual((await call('GET', change.headers.get('location'))).body, failed.body);
+  assert.deepEqual((await call('GET', link)).body, before);
+  assert.equal((await call('PUT', link, linkBody(vnet.toUpperCase()))).status, 202);
+  for (let i = 0; i < 1100; i++) store.registerAsyncOperation(String(i), { providerRoute });
+  const deletion = await call('DELETE', link);
+  assert.deepEqual((await call('GET', change.headers.get('azure-asyncoperation'))).body, failed.body);
+  assert.equal((await call('GET', link)).body.properties.provisioningState, 'Deleting');
+  await finish(run, deletion);
+  assert.deepEqual((await finish(run, change)).body, failed.body);
+  const state = '/_globalstack/state';
+  assert.equal((await call('PUT', state, (await call('GET', state)).body)).status, 200);
+  assert.equal((await call('GET', change.headers.get('azure-asyncoperation'))).status, 404);
+});
+
+test('link operations wait for provisioning and keep their own terminal results', async t => {
+  const { server, store, call, wait } = await fixture(t);
+  t.mock.method(Date, 'now', () => store.clock.now());
+  const error = { code: 'BadRequest', message: 'Provisioning failed.' };
+  const path = link + '2';
+  const polls = [];
+  for (const failure of [null, error]) {
+    server.prependOnceListener('request', req => {
+      req.provisioningFault = () => ({ durationMs: 1000, error: failure });
+    });
+    const write = await call('PUT', path, linkBody(other));
+    const poll = write.headers.get('azure-asyncoperation');
+    assert.equal((await call('GET', poll)).body.status, 'InProgress');
+    const repeated = await call('PUT', path, linkBody(other)), again = repeated.headers.get('azure-asyncoperation');
+    for (const { headers } of [write, repeated]) {
+      for (const name of ['azure-asyncoperation', 'location']) {
+        const running = await call('GET', headers.get(name));
+        assert.deepEqual([running.status, running.body.status, running.headers.get('retry-after')], [202, 'InProgress', headers.get('retry-after')]);
+      }
+      assert.equal(headers.get('retry-after'), '1');
+    }
+    const change = await call('PUT', path, linkBody(vnet));
+    const rejected = await call('GET', change.headers.get('azure-asyncoperation'));
+    assert.equal(rejected.body.status, 'Failed');
+    assert.equal(rejected.body.error.code, 'BadRequest');
+    wait(1000);
+    const result = (await call('GET', poll)).body;
+    assert.equal(result.status, failure ? 'Failed' : 'Succeeded');
+    if (failure) assert.deepEqual(result.error, failure);
+    polls.push([poll, result], [again, result]);
+  }
+  assert.equal((await call('DELETE', path)).status, 202);
+  for (const [url, result] of polls) assert.deepEqual((await call('GET', url)).body, result);
+  assert.equal((await call('GET', path)).body.properties.provisioningState, 'Deleting');
+  wait(1000);
+  for (let i = 0; i < 1000; i++) store.registerAsyncOperation(String(i), { providerRoute });
+  for (const [url, result] of polls) {
+    assert.deepEqual((await call('GET', url)).body, result);
+  }
+});
+
+test('a repeated link write keeps the end of its own delay through a shorter one and a deletion', async t => {
+  const { server, store, call, wait } = await fixture(t), path = link + '2';
+  t.mock.method(Date, 'now', () => store.clock.now());
+  const delayed = fault => { server.prependOnceListener('request', req => { req.provisioningFault = () => fault; }); return call('PUT', path, linkBody(other)); };
+  const status = async ({ headers }) => (await call('GET', headers.get('azure-asyncoperation'))).body.status;
+  await delayed({ durationMs: 60_000, error: { code: 'Refused', message: 'Provisioning failed.' } });
+  const repeated = await call('PUT', path, linkBody(other)), shorter = await delayed({ durationMs: 1000 });
+  wait(1000);
+  assert.deepEqual([await status(repeated), await status(shorter)], ['InProgress', 'Succeeded']);
+  assert.equal((await call('GET', path)).body.properties.provisioningState, 'Succeeded');
+  wait(59_000);
+  assert.deepEqual([await status(repeated), await status(shorter)], ['Failed', 'Succeeded']);
+  assert.equal((await call('DELETE', path)).status, 202);
+  assert.deepEqual([await status(repeated), await status(shorter)], ['Failed', 'Succeeded']);
+  wait(1000);
+  assert.equal((await call('GET', path)).status, 404);
+  assert.deepEqual([await status(repeated), await status(shorter)], ['Failed', 'Succeeded']);
+});
+
+test('after 1000 failed link changes each poll completes only its own network', async t => {
+  const run = await fixture(t), { call, store } = run;
+  const change = await call('PUT', link, linkBody(other));
+  const failed = await finish(run, change);
+  assert.equal(failed.body.status, 'Failed');
+  for (let i = 1; i < 1000; i++) store.registerAsyncOperation(String(i), { providerRoute, result: { operationError: failed.body.error } });
+
+  const creates = [];
+  for (let i = 2; i < 6; i++) {
+    creates.push(await call('PUT', network(`virtualNetworks/net${i}`), {
+      location: 'eastus', properties: { addressSpace: { addressPrefixes: [`10.${i}.0.0/16`] } },
+    }));
+  }
+  const completeAll = t.mock.method(store, 'completeAsyncProvisioning');
+  for (const create of creates) {
+    const resource = store.resources.get(create.body.id.toLowerCase());
+    assert.equal(resource.properties.provisioningState, 'Updating');
+    assert.equal((await finish(run, create)).body.status, 'Succeeded');
+    assert.equal(resource.properties.provisioningState, 'Succeeded');
+  }
+  assert.equal(completeAll.mock.callCount(), 0);
+  assert.deepEqual((await finish(run, change)).body, failed.body);
+  store.registerAsyncOperation('next', { providerRoute, result: { operationError: failed.body.error } });
+  assert.deepEqual((await finish(run, change)).body, failed.body);
+  for (let i = 1001; i < 10_000; i++) store.registerAsyncOperation(String(i), { providerRoute, result: { operationError: failed.body.error } });
+  assert.deepEqual((await finish(run, change)).body, failed.body);
+  store.registerAsyncOperation('overflow', { providerRoute, result: { operationError: failed.body.error } });
+  assert.equal((await call('GET', change.headers.get('azure-asyncoperation'))).status, 404);
+  assert.equal(store.asyncOperationStatus('next').status, 'Failed');
+});
+
+test('link creates do not push out the operation of another network resource', async t => {
+  const run = await fixture(t), { call, store, created } = run;
+  const create = (name, prefix) => call('PUT', network(`virtualNetworks/${name}`), {
+    location: 'eastus', properties: { addressSpace: { addressPrefixes: [prefix] } } });
+  const first = await create('first', '10.2.0.0/16'), second = await create('second', '10.3.0.0/16');
+  const kept = store.asyncOperations.size;
+  for (let i = 0; i < 20; i++) assert.equal((await call('PUT', `${zone}/virtualNetworkLinks/link${i}`, linkBody(other))).status, 202);
+  assert.equal(store.asyncOperations.size, kept);
+  assert.equal((await finish(run, first)).body.status, 'Succeeded');
+  assert.equal(store.resources.get(second.body.id.toLowerCase()).properties.provisioningState, 'Updating');
+  for (let i = 0; i < 1100; i++) store.registerAsyncOperation(String(i), { providerRoute });
+  for (let i = 0; i < 2; i++) assert.equal((await finish(run, created)).body.status, 'Succeeded');
+  assert.equal(store.resources.get(second.body.id.toLowerCase()).properties.provisioningState, 'Updating');
+});
+
+test('private DNS records have stable etags and only records report isAutoRegistered', async t => {
+  const { call, put, store, wait } = await fixture(t);
+  const path = `${zone}/A/api`;
+  const write = (TTL, metadata = { a: 'one', b: 'two' }, tags) => put(path, { tags, properties: { TTL, metadata, ARecords: [{ ipv4Address: '10.0.0.4' }] } });
+  await write(60);
+  const first = (await call('GET', path)).body;
+  assert.ok(first.etag);
+  assert.equal(first.properties.isAutoRegistered, false);
+  assert.equal((await call('GET', path)).body.etag, first.etag);
+  await write(60, { b: 'two', a: 'one' });
+  assert.equal((await call('GET', path)).body.etag, first.etag);
+  await write(120);
+  const updated = (await call('GET', path)).body;
+  assert.ok(updated.etag);
+  assert.notEqual(updated.etag, first.etag);
+  await write(120, undefined, { env: 'abc' });
+  const tagged = (await call('GET', path)).body;
+  await write(120, undefined, { env: 'def' });
+  const changed = (await call('GET', path)).body;
+  assert.equal(changed.tags.env, 'def');
+  assert.notEqual(changed.etag, tagged.etag);
+  store.holdProvisioning({ ...providerRoute, typePath: 'privateDnsZones/links.example/A/api' },
+    { state: 'Updating', until: store.clock.now() + 1000 });
+  wait(1000);
+  const settled = (await call('GET', path)).body;
+  assert.equal(settled.properties.provisioningState, 'Succeeded');
+  assert.deepEqual((await call('GET', path)).body, settled);
+  assert.equal((await call('GET', link)).body.properties.isAutoRegistered, undefined);
+});
+
 test('a link is deleted when its operation ends', async t => {
   const run = await fixture(t), { call, removed, wait } = run;
   const accepted = await call('DELETE', link);
@@ -60,9 +358,9 @@ test('a link is deleted when its operation ends', async t => {
   assert.ok(accepted.headers.get('location'));
   assert.ok(Number(accepted.headers.get('retry-after')) > 0);
   const result = await call('GET', accepted.headers.get('location'));
-  assert.deepEqual([result.status, result.headers.get('retry-after'), result.headers.get('location')], [202, accepted.headers.get('retry-after'), accepted.headers.get('location')]);
+  assert.deepEqual([result.status, result.headers.get('retry-after')], [202, accepted.headers.get('retry-after')]);
   const running = await call('GET', accepted.headers.get('azure-asyncoperation'));
-  assert.deepEqual([running.status, running.body.status, running.headers.get('retry-after')], [200, 'InProgress', accepted.headers.get('retry-after')]);
+  assert.deepEqual([running.status, running.body, running.headers.get('retry-after')], [202, { status: 'InProgress' }, accepted.headers.get('retry-after')]);
   // Only the clock ends it, not the number of reads.
   for (let count = 0; count < 4; count += 1) {
     const read = await call('GET', link);
@@ -72,7 +370,8 @@ test('a link is deleted when its operation ends', async t => {
   assert.deepEqual(removed, []);
   const ended = await finish(run, accepted);
   assert.deepEqual([ended.status, ended.body.status], [200, 'Succeeded']);
-  assert.equal((await call('GET', accepted.headers.get('location'))).status, 204);
+  const last = await call('GET', accepted.headers.get('location'));
+  assert.deepEqual([last.status, last.body], [200, {}]);
   assert.equal((await call('GET', link)).status, 404);
   assert.deepEqual(removed, [link]);
   const missing = await call('DELETE', link);
@@ -84,7 +383,7 @@ test('a link is deleted when its operation ends', async t => {
 test('a second delete does not extend the first, and removes the link once', async t => {
   const run = await fixture(t), { call, wait, removed } = run;
   const first = await call('DELETE', link);
-  wait(1000 * Number(first.headers.get('retry-after')) - 1);
+  wait(999);
   const second = await call('DELETE', link.replace('/net', '/NET'));
   assert.equal(second.status, 202);
   wait(1);
@@ -96,7 +395,7 @@ test('a second delete does not extend the first, and removes the link once', asy
 test('an ended delete does not run again with a later one, however it ended', async t => {
   const { store, call, put, wait } = await fixture(t), state = '/_globalstack/state';
   const polled = async ({ headers }) => [(await call('GET', headers.get('azure-asyncoperation'))).body.status, (await call('GET', headers.get('location'))).status];
-  const ended = ['Succeeded', 204], running = ['InProgress', 202];
+  const ended = ['Succeeded', 200], running = ['InProgress', 202];
   const linkAgain = async () => {
     await put(group, { location: 'eastus' });
     await put(vnet, { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } } });
@@ -135,6 +434,11 @@ test('a link is written again only after its delete has ended', async t => {
   assert.equal((await call('PUT', link, linkBody(other))).status, 409);
   for (const id of [vnet, other]) {
     const put = await deploy(id);
+    if (id === other) {
+      const operations = await call('GET', `${put.body.id}/operations`);
+      assert.equal(operations.body.value[0].properties.statusMessage.error.code, 'BadRequest');
+      assert.equal((await call('GET', put.body.id)).body.properties.error.details[0].code, 'ResourceDeploymentFailure');
+    }
     assert.equal((await call('GET', put.headers.get('azure-asyncoperation'))).body.status, 'Failed', id);
   }
   await finish(run, accepted);
