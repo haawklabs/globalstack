@@ -20,6 +20,9 @@ const dataPlaneCaptures = await jsonFiles('fixtures/azure-storage-data-plane-cap
 
 const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'scripts/conformance/verify-azure-captures.mjs')], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
 const verification = JSON.parse(stdout);
+if (process.env.GLOBALSTACK_CAPTURE_REPORT_OUTPUT) {
+  await writeFile(process.env.GLOBALSTACK_CAPTURE_REPORT_OUTPUT, stdout);
+}
 const provider = verification.rows.filter(row => row.suite !== 'environment');
 const captured = new Map(captures.map(capture => [capture.id, capture.response]));
 function group({ id, suite, method, expected }) {
@@ -126,4 +129,4 @@ const lines = [
   '- Data-plane behaviour, such as blob or queue operations, is covered by the client and SDK tests more than by captures.',
   '',
 ];
-await writeFile(join(root, 'docs/coverage/azure-evidence.md'), lines.join('\n'));
+await writeFile(join(process.argv[2] ?? process.env.GLOBALSTACK_DOCS_OUTPUT ?? join(root, 'docs'), 'coverage/azure-evidence.md'), lines.join('\n'));

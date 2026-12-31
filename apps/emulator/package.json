@@ -4,9 +4,21 @@
   "private": true,
   "type": "module",
   "files": [
-    "server.mjs",
+    "azure-proxy.mjs",
     "cli.mjs",
+    "crash.mjs",
+    "doctor.mjs",
     "endpoints.mjs",
+    "episode-identity.mjs",
+    "evaluation-profile.mjs",
+    "faults.mjs",
+    "grader.mjs",
+    "request-gate.mjs",
+    "request-guard.mjs",
+    "runtime-snapshots.mjs",
+    "server.mjs",
+    "world.mjs",
+    "write-evidence.mjs",
     "README.md"
   ],
   "exports": {

@@ -236,7 +236,7 @@ async def run(client, act):
 
 async def main():
     client = GraderClient(http_transport())
-    print(json.dumps({name: await run(client, CONTROLS[name]) for name in sys.argv[3:]}))
+    print(json.dumps([(name, await run(client, CONTROLS[name])) for name in sys.argv[3:]]))
 
 
 if __name__ == "__main__":

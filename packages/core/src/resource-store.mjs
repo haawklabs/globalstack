@@ -795,6 +795,15 @@ export class ResourceStore {
     for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.serviceKeys, this.daprSecrets, this.appSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
   }
 
+  #removeInlineChildren(removed) {
+    if (!removed.size) return;
+    for (const key of removed) this.#removeResource(key);
+    for (const id of this.managementLocks.keys()) {
+      const suffix = id.lastIndexOf('/providers/microsoft.authorization/locks/');
+      if (suffix > 0 && removed.has(id.slice(0, suffix))) this.managementLocks.delete(id);
+    }
+  }
+
   deleteResourceGroup(subscriptionId, name) {
     const id = normalizeResourceGroupId(subscriptionId, name);
     const key = id.toLowerCase();
@@ -1758,11 +1767,13 @@ export class ResourceStore {
             },
           });
         }
-        for (const resourceId of [...this.resources.keys()]) {
+        const removed = new Set();
+        for (const resourceId of this.resources.keys()) {
           if (!resourceId.startsWith(subnetPrefix)) continue;
           const subnetName = resourceId.slice(subnetPrefix.length).split('/')[0];
-          if (!expectedSubnetNames.has(subnetName)) this.#removeResource(resourceId);
+          if (!expectedSubnetNames.has(subnetName)) removed.add(resourceId);
         }
+        this.#removeInlineChildren(removed);
         this.onceKept(() => this.scopeRemoved());
       }
     }
@@ -1823,11 +1834,13 @@ export class ResourceStore {
           },
         });
       }
-      for (const resourceId of [...this.resources.keys()]) {
+      const removed = new Set();
+      for (const resourceId of this.resources.keys()) {
         if (!resourceId.startsWith(agentPoolPrefix)) continue;
         const agentPoolName = resourceId.slice(agentPoolPrefix.length).split('/')[0];
-        if (!expectedAgentPoolNames.has(agentPoolName)) this.#removeResource(resourceId);
+        if (!expectedAgentPoolNames.has(agentPoolName)) removed.add(resourceId);
       }
+      this.#removeInlineChildren(removed);
       this.onceKept(() => this.scopeRemoved());
     }
     if (type === 'Microsoft.ContainerService/managedClusters/agentPools') {
