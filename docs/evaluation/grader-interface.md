@@ -579,6 +579,7 @@ With the grader interface enabled:
 
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
 - `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance. A spelling of the path with an encoded slash answers `400`.
+- `/_globalstack/calls` on the management API, the [recorded calls between resources](../services/README.md#recorded-calls), answers `403`.
 - `/_globalstack/check` answers `403`, so `globalstack check` does not run against this instance. Its findings would tell an agent what is left to fix.
 - The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`, `/api/check`) answer `403`. They return every resource, the security findings and the recorded flows. The portal page still loads but shows no data.
 - Error answers have no `x-globalstack-explain` header, and the portal's `/explain` page answers `404`, also with `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. The causes and fixes there would help the agent. The `globalstack explain` command works without the emulator, so keep the package out of the agent's container if that matters.
@@ -586,7 +587,7 @@ With the grader interface enabled:
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
 - Large or slow request bodies, too many requests at once and slow or idle connections are refused. This is stricter than Azure. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections).
 
-`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state, check and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
+`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state, check, calls and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
 One more thing changes: `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 

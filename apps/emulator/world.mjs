@@ -204,6 +204,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     onResourcePut: args => (disposed ? undefined : runtime.syncResource(args)),
     onResourceDelete: runtime.unsyncResource,
     stateContents,
+    flow,
     workflowRunner: runtime.workflowRunner,
     dataFactoryRunner: runtime.dataFactoryRunner,
     migrationRunner: runtime.migrationRunner,

@@ -22,6 +22,7 @@ import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { localizeConnectionString, resolveNativeAppInsightsEndpoint } from './native-app-insights-endpoint.mjs';
 import { tagNetworkOrigin } from './private-link-access.mjs';
+import { coverApp, recordOnFinish } from './flow-recorder.mjs';
 import { resolveNativeStorageConnections } from './native-functions-triggers.mjs';
 
 const exec = promisify(execFile);
@@ -116,12 +117,8 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
     if (!dockerWorkloads) throw new DockerWorkloadsDisabledError('The native Azure Functions platform');
     // Calls from the Functions app to platform-served services become hops in the portal's flow view.
     const appHost = `${String(resource.name).toLowerCase()}.azurewebsites.net`;
-    const trackHop = (req, res) => {
-      if (!flow) return;
-      const hop = { from: appHost, to: String(req.headers.host ?? '').split(':')[0].toLowerCase(), kind: 'app-service', method: req.method, path: new URL(req.url, 'https://localhost').pathname };
-      const started = Date.now(), id = flow.begin(hop);
-      res.once('close', () => flow.record({ ...hop, id, status: res.statusCode, ms: Date.now() - started }));
-    };
+    const trackHop = (req, res) => recordOnFinish(flow, res, { from: appHost, to: String(req.headers.host ?? '').split(':')[0].toLowerCase(), kind: 'app-service',
+      method: req.method, path: req.url });
     const settings = Object.fromEntries((resource.properties?.siteConfig?.appSettings ?? []).map(item => [item.name, item.value]));
     assert.equal(settings.AzureWebJobsStorage__credential, 'managedidentity');
     assert.ok(!settings.AzureWebJobsStorage, 'Shared-key host storage is outside this platform mode');
@@ -159,8 +156,9 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
     }
     const appHandler = services.length ? containerAppRouter().handler() : null;
     const name = `gs-functions-net-${randomUUID()}`, servers = [], busGateways = [], schedulerGateways = [];
-    let binding, workloadSource, networkCreated = false;
+    let binding, workloadSource, covers, networkCreated = false;
     async function dispose() {
+      flow?.coverage.delete(covers);
       workloadSource = undefined;
       await disposeNativeFunctionsPlatform({ binding, gateways: [...busGateways, ...schedulerGateways], servers,
         removeNetwork: async () => {
@@ -316,6 +314,9 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
         env.DB_PORT = String(await listen(gatewayServer, gateway));
       }
       signal.throwIfAborted();
+      // Service Bus, Durable Task and database connections do not pass trackHop.
+      const untracked = [...buses, ...schedulers, ...tcpServices].map(item => item.hostname).concat(postgresHost ?? []);
+      covers = coverApp(flow, appHost, hostnames, untracked);
       return { network: name, env, bindSource(source) {
         assert.equal(isIP(source), 4); assert.equal(workloadSource, undefined, 'Functions source is already bound');
         workloadSource = source;

@@ -6,6 +6,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Added
 
+- `GET /_globalstack/calls` returns the recorded calls between resources, filtered by source, target, operation and time, and says when a call can be missing. See [Recorded calls](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#recorded-calls).
+- Assertions that a call happened, happened in order or did not happen, for JavaScript tests (`globalstack-azure/testing/calls.cjs`) and Python tests (`globalstack_calls.py` in the same directory). See [Assertions in tests](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#assertions-in-tests).
 - `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
 - Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
 - `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
@@ -18,6 +20,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Fixed
 
+- The portal shows every attempt of an API gateway that retries or fails over, all WebSocket handshakes on it and failed calls made by its policies and MCP tools.
+- A call to an ingress or load balancer of a local Kubernetes cluster ends in the portal when its client leaves, and its connection to the node is closed. A WebSocket handshake at an API gateway closes its connection to the backend in the same case.
 - A shared access signature for Blob storage with `spr=https` that arrives over HTTP answers `403 AuthorizationProtocolMismatch`, as Microsoft documents, instead of `400 AccountRequiresHttps`. From an address outside its `sip` range it answers `403 AuthorizationSourceIPMismatch` instead of `403 AuthorizationFailure`.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
