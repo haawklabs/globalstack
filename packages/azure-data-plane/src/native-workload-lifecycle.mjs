@@ -112,6 +112,16 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
     error: id => entries.get(lower(id))?.error ?? null,
     // Health check state for a workload with a health check path, or null.
     health: id => { const health = entries.get(lower(id))?.health; return health ? { ...health, unhealthySince: health.unhealthySince ? new Date(health.unhealthySince).toISOString() : null } : null; },
+    // Resolves once no start or stop of this workload is in progress, or done() is true.
+    async settled(id, done) {
+      const task = () => entries.get(lower(id))?.task;
+      for (let seen; seen !== task() && !done();) {
+        seen = task();
+        await seen;
+        // A restart stops the worker and starts it again in the same turn.
+        if (this.status(id) === 'stopped') await new Promise(resolve => setImmediate(resolve));
+      }
+    },
     async settle() { await Promise.all([...entries.values()].map(entry => entry.task)); },
     async dispose() {
       disposed = true;

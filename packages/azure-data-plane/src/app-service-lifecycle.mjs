@@ -30,10 +30,11 @@ export function wantsAppServiceWorker(resource, content) {
  */
 export function createAppServiceLifecycle({ router, provision, ...options }) {
   assert.equal(typeof provision, 'function', 'An App Service worker provisioner is required');
-  return createNativeWorkloadLifecycle({ healthCheck: functionHealthCheck, ...options, router,
+  router.lifecycle = createNativeWorkloadLifecycle({ healthCheck: functionHealthCheck, ...options, router,
     accepts: resource => wantsAppServiceWorker(resource, router.activeContent(resource.id)),
     bind: appServiceBindings,
     provision: ({ resource, signal }) => provision({ resource, signal, content: router.activeContent(resource.id) }),
     configuration: resource => ({ kind: resource.kind, identity: resource.identity, siteConfig: resource.properties?.siteConfig,
-      serverFarmId: resource.properties?.serverFarmId, deploymentId: router.activeContent(resource.id)?.deploymentId ?? null }) });
+      serverFarmId: resource.properties?.serverFarmId, deploymentId: describeWebApp(resource).mode === 'container' ? null : router.activeContent(resource.id)?.deploymentId ?? null }) });
+  return router.lifecycle;
 }

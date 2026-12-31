@@ -23,7 +23,7 @@ npm run repo:clean-runtime
 
 ## Workspace Validation
 
-`npm run check:local` builds the workspaces, regenerates navigation documentation and runs local tests. Review generated changes before committing. Use `npm run demo` for a deployment check. `npm run test:docker` enables Docker tests. Review the [workload prerequisites](docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads) first.
+`npm run check:local` builds the workspaces, regenerates navigation documentation and runs local tests. Review generated changes before committing. Use `npm run demo` for a deployment check. `npm run test:docker` enables Docker tests. `npm run e2e:app-service-zip` deploys zip packages to a web app in real containers and needs `python:3.12-slim-bookworm` in the local Docker store. The manual `Scenario regression` workflow runs it too. Review the [workload prerequisites](docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads) first.
 
 Use the workspace-owned scripts when you want structural checks without the full smoke path:
 

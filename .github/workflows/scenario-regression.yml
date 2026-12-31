@@ -105,20 +105,55 @@ jobs:
       - name: Clean disposable runner after the scenario
         if: always()
         run: bash scripts/repository/prepare-hosted-runner.sh finalize
+  web-app:
+    if: ${{ !inputs.portal_only }}
+    name: Web app zip deployments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --global npm@11.14.1
+      - run: npm ci
+      - name: Prepare the Python stack image
+        run: |
+          image=$(node --input-type=module -e "import { appServiceStacks } from './packages/core/src/app-service-sites.mjs'; console.log(appServiceStacks['python|3.12'].image)")
+          docker pull "$image"
+      - name: Protect managed bridges on this disposable runner
+        run: |
+          if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
+          sudo mkdir /sys/fs/cgroup/globalstack
+          sudo nft --file docs/security/workload-input.nft
+      - name: Deploy zip packages to a web app
+        env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
+        run: |
+          sudo tee /sys/fs/cgroup/globalstack/cgroup.procs <<<"$$" >/dev/null
+          exec npm run e2e:app-service-zip
+      - name: Clean disposable runner after the check
+        if: always()
+        run: bash scripts/repository/prepare-hosted-runner.sh finalize
   gate:
     name: Scenario regression gate
-    needs: [unit, scenario]
+    needs: [unit, scenario, web-app]
     if: ${{ always() && !inputs.portal_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require the unit tests and every scenario
+      - name: Require the unit tests, every scenario and the web app check
         env:
           UNIT: ${{ needs.unit.result }}
           SCENARIOS: ${{ needs.scenario.result }}
+          WEB_APP: ${{ needs.web-app.result }}
         run: |
           test "$UNIT" = success
           test "$SCENARIOS" = success
+          test "$WEB_APP" = success
 
   portal:
     name: Local Portal and recording gate

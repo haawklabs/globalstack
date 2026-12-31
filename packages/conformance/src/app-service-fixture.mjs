@@ -38,10 +38,12 @@ export async function close(server) {
 
 /**
  * A provisioner that runs no container: each worker is an in-process HTTP server reporting what it was started with.
+ * A test sets onStart to delay or refuse a start.
  */
 export function fakeAppServiceProvisioner() {
   const started = [];
-  const provision = async ({ resource, content }) => {
+  const provision = async ({ resource, content, signal }) => {
+    await fake.onStart?.({ resource, content, signal });
     const settings = Object.fromEntries((resource.properties?.siteConfig?.appSettings ?? []).map(item => [item.name, item.value]));
     const server = createServer((req, res) => {
       const body = JSON.stringify({ worker: resource.name, image: resource.properties?.siteConfig?.linuxFxVersion ?? null,
@@ -54,7 +56,8 @@ export function fakeAppServiceProvisioner() {
     started.push(worker);
     return { origin, dispose: async () => { worker.disposed = true; await close(server); } };
   };
-  return { provision, started, running: () => started.filter(item => !item.disposed) };
+  const fake = { provision, started, onStart: null, running: () => started.filter(item => !item.disposed) };
+  return fake;
 }
 
 export async function request(origin, path, { method = 'GET', host, headers = {}, body } = {}) {

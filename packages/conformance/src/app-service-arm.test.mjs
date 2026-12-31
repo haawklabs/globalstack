@@ -805,7 +805,7 @@ test('deployment slots inherit the plan, get their own hostnames and follow plan
 
 test('slot swap exchanges content and non-sticky settings and keeps slotConfigNames settings in place', async t => {
   const swaps = [];
-  const { send, plan, calls, store } = await fixture(t, { appServiceRouter: { swapContent: (source, target) => swaps.push([source, target]) } });
+  const { send, plan, calls, store } = await fixture(t, { appServiceRouter: { deploying: () => false, swapContent: (source, target) => swaps.push([source, target]) } });
   await plan('plan', { name: 'P1v3', tier: 'PremiumV3' });
   await send('PUT', 'sites/shop', linuxApp('NODE|20-lts', { alwaysOn: true, appSettings: [{ name: 'ENV', value: 'production' }, { name: 'COLOR', value: 'blue' }],
     connectionStrings: [{ name: 'db', connectionString: 'prod-db', type: 'Custom' }] }));

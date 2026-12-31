@@ -669,6 +669,7 @@ flowchart TD
 - `scripts/conformance/run-azure-api-conformance.mjs`
 - `scripts/conformance/verify-azure-captures.mjs`
 - `scripts/conformance/verify-azure-rechecks.mjs`
+- `scripts/e2e/app-service-zip.mjs`
 - `scripts/e2e/azd-sample/azure.yaml`
 - `scripts/e2e/azd-sample/infra/main.bicep`
 - `scripts/e2e/azd-sample/infra/main.parameters.json`
@@ -857,6 +858,7 @@ flowchart TD
 - `npm run e2e:aks-metadata-parity`
 - `npm run e2e:api-management-parity`
 - `npm run e2e:app-configuration-parity`
+- `npm run e2e:app-service-zip`
 - `npm run e2e:azure-files-parity`
 - `npm run e2e:azure-functions-parity`
 - `npm run e2e:container-registry-parity`

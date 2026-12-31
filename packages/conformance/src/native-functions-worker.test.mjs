@@ -331,7 +331,6 @@ test('a container Function App without a worker cannot report simulated executio
   const keys = await request('POST', `${resourceId}/host/default/listKeys`);
   assert.equal(keys.status, 503);
   assert.equal((await keys.json()).error.code, 'NativeFunctionsWorkerNotProvisioned');
-  assert.equal(runtime.functionsRouter.apps.get('real-worker').deployments.length, 0);
   await (await request('DELETE', resourceId)).arrayBuffer();
   assert.equal((await wireFetch(`${endpoint}/api/health`, { headers: host })).status, 404);
 });

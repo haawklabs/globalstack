@@ -420,6 +420,14 @@ const artifacts = [
     purpose: 'Azurite and GlobalStack storage proxy end-to-end coverage.',
   }),
   artifact({
+    path: 'scripts/e2e/app-service-zip.mjs',
+    kind: 'e2e-tool',
+    owner: 'app-service',
+    command: 'npm run e2e:app-service-zip',
+    editPolicy: 'edit directly with Docker cleanup',
+    purpose: 'App Service zip deployments run in real containers: success, failure, replacement, stop and start.',
+  }),
+  artifact({
     path: 'scripts/e2e/e2e-azure-service-bus-emulator.mjs',
     kind: 'e2e-tool',
     owner: 'service-bus',

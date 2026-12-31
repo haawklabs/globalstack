@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
-import { createFunctionsRouterServer, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
+import { createFunctionsRouterServer, deterministicHostKey, deterministicPublishingPassword, deterministicPublishingUsername } from '../../azure-data-plane/src/functions-router.mjs';
 
 // Routing and key checks here run without a worker, so they ask for the request echo.
 process.env.GLOBALSTACK_FUNCTIONS_ECHO = 'on';
@@ -61,6 +61,17 @@ test('Function App ARM updates preserve registered routes and Durable instance s
     const gap = await invoke('GET', '/api/health');
     process.env.GLOBALSTACK_FUNCTIONS_ECHO = 'on';
     assert.deepEqual([gap.status, gap.body.error.code], [501, 'GlobalStackFunctionRuntimeNotConfigured']);
+    assert.match(gap.body.error.message, /DOCKER\|<image>.*GLOBALSTACK_FUNCTIONS_WORKERS_FILE/); assert.doesNotMatch(gap.body.error.message, /package/);
+    // A zip package cannot run, so it is refused and leaves no deployment record.
+    const publisher = { authorization: `Basic ${Buffer.from(`${deterministicPublishingUsername(appName)}:${deterministicPublishingPassword(appName)}`).toString('base64')}` };
+    const scm = (method, path, body, headers = publisher) => exchange(data, method, path, body, { host: `${appName}.scm.azurewebsites.net`, ...headers });
+    assert.equal((await scm('POST', '/api/zipdeploy', 'package', {})).status, 401);
+    assert.equal((await scm('POST', '/api/zipdeploy')).status, 400);
+    const refused = await scm('POST', '/api/zipdeploy', 'package');
+    assert.deepEqual([refused.status, refused.body.error.code], [501, 'GlobalStackZipDeployNotImplemented']);
+    assert.match(refused.body.error.message, /DOCKER\|<image>.*GLOBALSTACK_FUNCTIONS_WORKERS_FILE/);
+    assert.deepEqual((await scm('GET', '/api/deployments')).body, []);
+    assert.equal((await scm('GET', '/api/deployments/latest')).status, 404);
     const before = await invoke('GET', '/runtime/webhooks/durabletask/instances/persisted-workflow?showHistory=true');
     assert.equal(before.status, 200);
     assert.equal(before.body.runtimeStatus, 'Running');

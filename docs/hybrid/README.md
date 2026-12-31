@@ -29,8 +29,8 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 
 | Capability | AWS Analogue | Azure Equivalent | Implementation Kind | Cloud Validated | Known Gaps |
 |---|---|---|---|---|---|
-| blob-storage | S3 | Azure Blob Storage / Storage Account | facade-plus-local-runtime | no | 5 |
-| azure-functions | Lambda | Azure Functions / Function Apps | facade-plus-local-runtime | no | 9 |
+| blob-storage | S3 | Azure Blob Storage / Storage Account | facade-plus-local-runtime | no | 6 |
+| azure-functions | Lambda | Azure Functions / Function Apps | facade-plus-local-runtime | no | 10 |
 | api-management | API Gateway | Azure API Management | facade-plus-local-runtime | no | 2 |
 | identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 3 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | facade-plus-local-runtime | no | 2 |
@@ -42,7 +42,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | container-registry | ECR | Azure Container Registry | facade-plus-local-runtime | no | 3 |
 | aks-metadata | EKS | Azure Kubernetes Service | facade-plus-local-runtime | no | 2 |
 | monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | facade-plus-local-runtime | no | 2 |
-| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | facade-plus-local-runtime | no | 1 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | facade-plus-local-runtime | no | 2 |
 | virtual-network | VPC | Virtual Network / Private Endpoint / Private DNS | facade-plus-local-runtime | no | 2 |
 
 ## Tier 2 Capabilities
@@ -58,7 +58,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | load-balancing | ALB/NLB | Azure Application Gateway / Load Balancer | facade-plus-local-runtime | no | 3 |
 | front-door-cdn | CloudFront | Azure Front Door / Azure CDN | facade-plus-local-runtime | no | 2 |
 | waf-policy | WAF | Azure Web Application Firewall policy | facade-plus-local-runtime | no | 2 |
-| activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | facade-plus-local-runtime | no | 2 |
+| activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | facade-plus-local-runtime | no | 3 |
 | azure-files | EFS | Azure Files / Azure NetApp Files | metadata-only-control-plane | no | 3 |
 | event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | facade-plus-local-runtime | no | 5 |
 | synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | metadata-only-control-plane | no | 2 |

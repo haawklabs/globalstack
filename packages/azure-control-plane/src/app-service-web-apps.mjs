@@ -383,6 +383,9 @@ export async function handleWebAppArm({ store, providerRoute, method, readBody, 
     const destination = store.resources.get(`${base}/${destinationPath}`.toLowerCase());
     if (!destination) return appServiceError(404, 'NotFound', `Cannot find slot '${body.targetSlot}' for site '${parts[1]}'.`);
     if (destination === target) return badRequest('The source and target slots of a swap must be different.');
+    if ([target, destination].some(item => appServiceRouter?.deploying(item.id))) {
+      return appServiceError(409, 'Conflict', 'Cannot swap the slots while a deployment to one of them is in progress.');
+    }
     const sticky = store.resources.get(`${site.id}/config/slotConfigNames`.toLowerCase())?.properties ?? {};
     const swapped = swapSiteConfigs(target.properties?.siteConfig ?? {}, destination.properties?.siteConfig ?? {}, sticky);
     appServiceRouter?.swapContent(target.id, destination.id);
