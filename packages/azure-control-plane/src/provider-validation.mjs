@@ -5,6 +5,8 @@ import { balancerCollections, zonalNetworkTypes } from '../../core/src/resource-
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
+import { changes, validateDocumentedValues, validServerPassword } from './documented-values.mjs';
+import { validateNamespaceSku, validateServerSku } from './sku-validation.mjs';
 import { validateWebAppSite } from './app-service-web-apps.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
 import { linearRegexProblem, stepBudget, StepLimitError } from '../../core/src/linear-regex.mjs';
@@ -2127,19 +2129,21 @@ export function validateBalancerRules(rules, probes, id) {
   return null;
 }
 
-function validatePostgresqlPayload(resourceType, body, providerRoute, postgres, missingStorage) {
+function validatePostgresqlPayload(resourceType, body, providerRoute, postgres, missingStorage, stored) {
   if (resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers') {
     const name = providerRoute?.typePath?.split('/')[1] ?? '';
     if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name)) {
       return envelopedError(400, 'InvalidParameterValue', 'Invalid value given for parameter serverName. Specify a valid parameter value.');
     }
-    if (body.sku?.name === 'GlobalStack_InvalidSku_For_Conformance' || !body.sku?.name || !body.sku?.tier) {
+    if (!body.sku?.name || !body.sku?.tier) {
       return envelopedError(
         400,
         'MissingRequiredParameter',
         "Parameter 'Sku.Tier' must be specified. This parameter cannot be NULL or empty.",
       );
     }
+    const skuError = validateServerSku(body, stored);
+    if (skuError) return skuError;
     if (body.properties === null) return envelopedError(400, 'MissingRequiredParameter',
       "Parameter 'Version' must be specified. This parameter cannot be NULL or empty.");
     const versions = postgres?.versions;
@@ -2159,11 +2163,9 @@ function validatePostgresqlPayload(resourceType, body, providerRoute, postgres, 
         "Parameter 'AdministratorLoginPassword' must be specified. This parameter cannot be NULL or empty.",
       );
     }
-    if (!entraOnly && !missingStorage && String(body.properties.administratorLoginPassword).length < 8) {
+    if (!entraOnly && !missingStorage && !validServerPassword(body.properties.administratorLoginPassword)
+      && changes(body, stored, 'properties.administratorLoginPassword')) {
       return envelopedError(400, 'InvalidParameterValue', 'The password validation failed. Please retry using a valid password.');
-    }
-    if (body.properties?.version && !['11', '12', '13', '14', '15', '16'].includes(String(body.properties.version))) {
-      return envelopedError(400, 'InvalidParameterValue', 'Invalid value given for parameter Version. Specify a valid parameter value.');
     }
   }
 
@@ -2209,19 +2211,21 @@ function validatePostgresqlPayload(resourceType, body, providerRoute, postgres, 
   return null;
 }
 
-function validateMysqlPayload(resourceType, body, providerRoute = null) {
+function validateMysqlPayload(resourceType, body, providerRoute, stored) {
   if (resourceType === 'Microsoft.DBforMySQL/flexibleServers') {
     const name = providerRoute?.typePath?.split('/')[1] ?? '';
     if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name)) {
       return envelopedError(400, 'InvalidParameterValue', 'Invalid value given for parameter serverName. Specify a valid parameter value.');
     }
-    if (body.sku?.name === 'GlobalStack_InvalidSku_For_Conformance' || !body.sku?.name || !body.sku?.tier) {
+    if (!body.sku?.name || !body.sku?.tier) {
       return envelopedError(
         400,
         'InvalidParameterValue',
         'Invalid value given for parameter Sku.Name. Specify a valid parameter value.',
       );
     }
+    const skuError = validateServerSku(body, stored);
+    if (skuError) return skuError;
     if (!isNonEmptyString(body.properties?.administratorLogin)) {
       return envelopedError(400, 'MissingRequiredParameter', "Parameter 'AdministratorLogin' must be specified. This parameter cannot be NULL or empty.");
     }
@@ -2232,11 +2236,8 @@ function validateMysqlPayload(resourceType, body, providerRoute = null) {
         'The AdministratorLoginPassword cannot be empty or null.',
       );
     }
-    if (String(body.properties.administratorLoginPassword).length < 8) {
+    if (!validServerPassword(body.properties.administratorLoginPassword) && changes(body, stored, 'properties.administratorLoginPassword')) {
       return envelopedError(400, 'InvalidAdminLoginPassword', 'The password validation failed. Please retry using a valid password.');
-    }
-    if (body.properties?.version && !['5.7', '8.0.21'].includes(String(body.properties.version))) {
-      return envelopedError(400, 'InvalidParameterValue', 'Invalid value given for parameter Version. Specify a valid parameter value.');
     }
   }
 
@@ -2298,8 +2299,8 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
     if (setting && autoscaleSettings !== undefined && !(Number.isInteger(autoscaleSettings?.maxThroughput) && autoscaleSettings.maxThroughput > 0)) {
       return envelopedError(400, 'BadRequest', 'Cosmos DB maxThroughput must be a positive integer.');
     }
-    if (throughput !== undefined && (!Number.isInteger(throughput) || throughput < 400)) {
-      return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer of at least 400 RU/s for this local parity surface.');
+    if (throughput !== undefined && !Number.isInteger(throughput)) {
+      return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer.');
     }
   }
 
@@ -2331,8 +2332,8 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
       return envelopedError(400, 'BadRequest', `Cosmos DB partition key kind '${partitionKey.kind}' is invalid.`);
     }
     const throughput = body.properties?.options?.throughput;
-    if (throughput !== undefined && (!Number.isInteger(throughput) || throughput < 400)) {
-      return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer of at least 400 RU/s for this local parity surface.');
+    if (throughput !== undefined && !Number.isInteger(throughput)) {
+      return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer.');
     }
     const searchPolicyError = validateCosmosSearchPolicies(body.properties?.resource ?? {});
     if (searchPolicyError) return envelopedError(400, 'BadRequest', searchPolicyError);
@@ -3157,7 +3158,7 @@ export function validateNameAndLocation(resourceType, location, providerRoute) {
   return null;
 }
 
-export function capturedProviderValidation({ isDeferred, store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+export function capturedProviderValidation({ isDeferred, store, stored, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -3236,12 +3237,8 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
     return envelopedError(405, 'DeleteNotSupported', 'The resource type does not support delete operation.');
   }
 
-  if (method === 'GET' && resourceType === 'Microsoft.Authorization/roleAssignments') {
-    return envelopedError(404, 'RoleAssignmentNotFound', "The role assignment '11111111-1111-4111-8111-111111111111' is not found.");
-  }
-
   if (method === 'GET' && resourceType === 'Microsoft.Authorization/roleDefinitions') {
-    return envelopedError(404, 'RoleDefinitionDoesNotExist', "The specified role definition with ID '22222222-2222-4222-8222-222222222222' does not exist.");
+    return envelopedError(404, 'RoleDefinitionDoesNotExist', `The specified role definition with ID '${providerRoute.typePath.split('/').at(-1)}' does not exist.`);
   }
 
   if (method !== 'PUT') return null;
@@ -3379,10 +3376,10 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const loadBalancerPayloadValidation = validateLoadBalancerPayload(resourceType, body, providerRoute);
   if (loadBalancerPayloadValidation) return loadBalancerPayloadValidation;
 
-  const postgresqlPayloadValidation = validatePostgresqlPayload(resourceType, body, providerRoute, postgres, missingStorage);
+  const postgresqlPayloadValidation = validatePostgresqlPayload(resourceType, body, providerRoute, postgres, missingStorage, stored);
   if (postgresqlPayloadValidation) return postgresqlPayloadValidation;
 
-  const mysqlPayloadValidation = validateMysqlPayload(resourceType, body, providerRoute);
+  const mysqlPayloadValidation = validateMysqlPayload(resourceType, body, providerRoute, stored);
   if (mysqlPayloadValidation) return mysqlPayloadValidation;
 
   const serviceBusPayloadValidation = validateServiceBusPayload(resourceType, body, isDeferred);
@@ -3420,18 +3417,6 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
 
   const dataMigrationPayloadValidation = validateDataMigrationPayload(resourceType, body);
   if (dataMigrationPayloadValidation) return dataMigrationPayloadValidation;
-
-  if (resourceType === 'Microsoft.Insights/actionGroups' && emptyObject(body.properties)) {
-    return topLevelError(400, 'BadRequest', "'Group Short Name' must not be empty.");
-  }
-
-  if (resourceType === 'Microsoft.Insights/metricAlerts' && emptyObject(body.properties)) {
-    return topLevelError(
-      400,
-      'BadRequest',
-      `Required property 'severity' not found in JSON. Path 'properties', line 1, position 36. Activity ID: ${randomUUID()}.`,
-    );
-  }
 
   if (resourceType === 'Microsoft.App/containerApps' && body.properties === null) {
     return envelopedError(400, 'ContainerAppInvalidRequest',
@@ -3486,15 +3471,9 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   const accountNameError = validateStorageAccountName(resourceType, providerRoute);
   if (accountNameError) return accountNameError;
 
-  if (
-    ['Microsoft.EventHub/namespaces', 'Microsoft.ServiceBus/namespaces'].includes(resourceType)
-    && body.sku?.name === 'GlobalStack_InvalidSku_For_Conformance'
-  ) {
-    return envelopedError(
-      400,
-      'ValidateResourceInfoFailedWithInvalidSkuName',
-      "Sku name 'GlobalStack_InvalidSku_For_Conformance' is invalid",
-    );
+  if (['Microsoft.EventHub/namespaces', 'Microsoft.ServiceBus/namespaces'].includes(resourceType)) {
+    const skuError = validateNamespaceSku(resourceType, body, stored);
+    if (skuError) return skuError;
   }
 
   if (resourceType.startsWith('Microsoft.ServiceBus/')) {
@@ -3502,7 +3481,7 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
     if (serviceBusNameValidation) return serviceBusNameValidation;
   }
 
-  return null;
+  return validateDocumentedValues(resourceType, body, stored);
 }
 
 export function capturedPutMissingParent(resourceType, parent) {

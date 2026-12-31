@@ -336,11 +336,11 @@ test('Cosmos tables require EnableTable and keep throughput on the table record'
   const scaled = (await read(setting)).body.properties.resource;
   scaled.autoscaleSettings.maxThroughput = 8000;
   assert.equal((await update(scaled)).status, 200);
-  assert.equal((await update({ autoscaleSettings: { maxThroughput: 100 } })).status, 200);
+  assert.equal((await update({ autoscaleSettings: { maxThroughput: 1000 } })).status, 200);
   const low = (await read(setting)).body.properties.resource;
   low.autoscaleSettings.maxThroughput = 8000;
   for (const throughput of [false, true, 'bad', '1.5', 0, 1, 800, '800', [100], { toString: 0 }]) assert.equal((await update({ ...low, throughput })).status, 400);
-  assert.equal((await read(setting)).body.properties.resource.autoscaleSettings.maxThroughput, 100);
+  assert.equal((await read(setting)).body.properties.resource.autoscaleSettings.maxThroughput, 1000);
   assert.equal((await update(low)).status, 200);
   assert.deepEqual((await read(table)).body.properties.options, { autoscaleSettings: { maxThroughput: 8000 } });
   assert.equal((await read(setting)).body.properties.resource.autoscaleSettings.maxThroughput, 8000);
@@ -355,7 +355,7 @@ test('Cosmos tables require EnableTable and keep throughput on the table record'
   assert.equal((await update({ throughput: 800 })).status, 403);
   assert.deepEqual((await read(table)).body, saved);
   assert.equal((await call('DELETE', assignment, undefined, '2023-04-01')).status, 200);
-  assert.equal((await put({ throughput: 400, autoscaleSettings: { maxThroughput: 100 } })).status, 200);
+  assert.equal((await put({ throughput: 400, autoscaleSettings: { maxThroughput: 1000 } })).status, 200);
   assert.equal((await update({ autoscaleSettings })).status, 200);
   assert.deepEqual((await read(setting)).body.properties.resource.autoscaleSettings, autoscaleSettings);
   assert.equal((await update({ throughput: 800 })).body.properties.resource.throughput, 800);

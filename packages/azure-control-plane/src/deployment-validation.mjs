@@ -836,7 +836,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
           const rejected = share && validateShareWrite(operation.body ?? {}) || appSettings && validateAppSettings(properties)
             || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
             apiVersion: monitorScope ? operation.apiVersion : undefined,
-            isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
+            stored: storedResource(id), isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
           if (isContainerApp) {

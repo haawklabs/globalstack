@@ -95,6 +95,8 @@ This matrix is generated from \`packages/core/src/azure-tier1-capabilities.mjs\`
 - \`metadata-control-plane-facade\` means GlobalStack accepts and stores Azure-shaped management-plane resources locally, with exact behavior limited to captured expectations.
 - \`provider-accepted\` evidence is not full parity. It only means Azure accepted that request shape in the captured context.
 - \`capture-infrastructure-gap\` evidence is a capture setup or subscription artifact, not service behavior.
+- Settings that Microsoft documents as a closed list or range are refused with \`400\` outside it, unless the resource already has that value. The error codes and messages are recorded from Azure only for some types; the others are approximations, listed in \`packages/azure-control-plane/src/documented-values.mjs\`.
+- \`publicNetworkAccess: SecuredByPerimeter\` is stored, but no network security perimeter is enforced: the service stays open.
 
 ## Tier 1
 

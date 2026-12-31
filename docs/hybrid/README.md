@@ -35,9 +35,9 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 3 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | facade-plus-local-runtime | no | 2 |
 | key-vault-keys | KMS | Key Vault keys / Managed HSM | facade-plus-local-runtime | no | 1 |
-| postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | facade-plus-local-runtime | no | 3 |
+| postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | facade-plus-local-runtime | no | 5 |
 | cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | facade-plus-local-runtime | no | 5 |
-| service-bus-topics | SNS | Service Bus topics / Event Grid topics | facade-plus-local-runtime | no | 4 |
+| service-bus-topics | SNS | Service Bus topics / Event Grid topics | facade-plus-local-runtime | no | 5 |
 | event-grid | EventBridge | Event Grid | facade-plus-local-runtime | no | 4 |
 | container-registry | ECR | Azure Container Registry | facade-plus-local-runtime | no | 4 |
 | aks-metadata | EKS | Azure Kubernetes Service | facade-plus-local-runtime | no | 2 |
@@ -50,7 +50,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | Capability | AWS Analogue | Azure Equivalent | Implementation Kind | Cloud Validated | Known Gaps |
 |---|---|---|---|---|---|
 | controlled-sql-egress | NAT Gateway | Azure NAT Gateway | facade-plus-local-runtime | no | 4 |
-| mysql-flexible-server | RDS MySQL | Azure Database for MySQL Flexible Server | facade-plus-local-runtime | no | 2 |
+| mysql-flexible-server | RDS MySQL | Azure Database for MySQL Flexible Server | facade-plus-local-runtime | no | 4 |
 | queue-storage | SQS | Azure Queue Storage / Service Bus queues | facade-plus-local-runtime | no | 3 |
 | redis-cache | ElastiCache Redis | Azure Cache for Redis | facade-plus-local-runtime | no | 2 |
 | logic-workflows | Step Functions | Azure Logic Apps / Durable Functions | facade-plus-local-runtime | no | 2 |
