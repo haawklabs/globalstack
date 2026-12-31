@@ -15,6 +15,8 @@ export const defaultApiVersions = {
   'Microsoft.Cdn/profiles/endpoints': '2024-02-01',
   'Microsoft.Cdn/profiles/securityPolicies': '2024-02-01',
   'Microsoft.ContainerRegistry/registries': '2023-07-01',
+  'Microsoft.ContainerRegistry/registries/replications': '2023-07-01',
+  'Microsoft.ContainerRegistry/registries/webhooks': '2023-07-01',
   'Microsoft.ContainerRegistry/registries/scopeMaps': '2023-07-01',
   'Microsoft.ContainerService/managedClusters': '2024-02-01',
   'Microsoft.DataMigration/services': '2022-03-30-preview',
@@ -40,6 +42,8 @@ export const defaultApiVersions = {
   'Microsoft.Insights/activityLogAlerts': '2020-10-01',
   'Microsoft.Insights/diagnosticSettings': '2021-05-01-preview',
   'Microsoft.Insights/metricAlerts': '2018-03-01',
+  'Microsoft.Insights/privateLinkScopes': '2021-07-01-preview',
+  'Microsoft.Insights/privateLinkScopes/scopedResources': '2021-07-01-preview',
   'Microsoft.KeyVault/vaults': '2023-07-01',
   'Microsoft.KeyVault/vaults/keys': '2023-07-01',
   'Microsoft.KeyVault/vaults/secrets': '2023-07-01',
@@ -75,6 +79,7 @@ export const defaultApiVersions = {
   'Microsoft.Network/privateDnsZones/virtualNetworkLinks': '2020-06-01',
   'Microsoft.Network/privateEndpoints': '2023-09-01',
   'Microsoft.Network/virtualNetworks': '2023-09-01',
+  'Microsoft.Network/virtualNetworkGateways': '2023-09-01',
   'Microsoft.OperationalInsights/workspaces': '2022-10-01',
   'Microsoft.ServiceBus/namespaces': '2021-11-01',
   'Microsoft.ServiceBus/namespaces/queues': '2021-11-01',
@@ -137,6 +142,8 @@ function baseCollectionUrl(resourceType) {
 }
 
 function bodyFor(resourceType) {
+  if (resourceType === 'Microsoft.ContainerRegistry/registries/replications') return { location: 'eastus', properties: {} };
+  if (resourceType === 'Microsoft.ContainerRegistry/registries/webhooks') return { location: 'westus2', properties: { serviceUri: 'https://example.com/hook', actions: ['push'] } };
   if (resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') return { properties: { actions: ['repositories/releases/content/read'] } };
   const lower = resourceType.toLowerCase();
   if (lower === 'microsoft.managedidentity/userassignedidentities') return { location: '{location}', properties: {} };
@@ -444,6 +451,12 @@ function bodyFor(resourceType) {
   }
   if (lower.includes('webapplicationfirewallpolicies')) return { location: '{location}', properties: { policySettings: { state: 'Enabled', mode: 'Prevention' }, managedRules: { managedRuleSets: [{ ruleSetType: 'OWASP', ruleSetVersion: '3.2' }] } } };
   if (lower.includes('microsoft.appconfiguration/configurationstores')) return { location: '{location}', sku: { name: 'free' }, properties: { disableLocalAuth: false } };
+  if (lower === 'microsoft.insights/privatelinkscopes') {
+    return { location: 'global', properties: { accessModeSettings: { ingestionAccessMode: 'Open', queryAccessMode: 'PrivateOnly' } } };
+  }
+  if (lower === 'microsoft.insights/privatelinkscopes/scopedresources') {
+    return { properties: { linkedResourceId: baseResourceUrl('Microsoft.OperationalInsights/workspaces') } };
+  }
   if (lower.includes('microsoft.operationalinsights/workspaces')) return { location: '{location}', properties: { retentionInDays: 30 }, sku: { name: 'PerGB2018' } };
   if (lower.includes('microsoft.web/serverfarms')) return { location: '{location}', sku: { name: 'Y1', tier: 'Dynamic' }, properties: {} };
   if (lower.includes('microsoft.web/sites')) return { location: '{location}', kind: 'functionapp', properties: { serverFarmId: '{serverFarmId}', httpsOnly: true } };
@@ -1758,7 +1771,8 @@ function varianceCases(resourceType, createBody) {
   }
   cases.push(...serviceSpecificVarianceCases(resourceType, createBody));
   const rule = resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
-  if (rule || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+  if (rule || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType.startsWith('Microsoft.ContainerRegistry/registries/')
+    || resourceType === 'Microsoft.Insights/privateLinkScopes' || resourceType === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
     for (const variant of cases) delete variant.expectedAzure;
   }
   return cases;

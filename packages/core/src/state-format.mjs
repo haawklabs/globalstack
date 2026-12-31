@@ -7,9 +7,9 @@ export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
 // Load appSecrets before resources so older inline values can be moved into the same map.
-const sections = ['resourceGroups', 'appSecrets', 'serviceKeys', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'deletedVaults', 'deletedServices', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
+const sections = ['resourceGroups', 'appSecrets', 'serviceKeys', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'registryWebhooks', 'registryWebhookEvents', 'deletedVaults', 'deletedServices', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
-const recordSections = new Set(['resourceGroups', 'resources', 'deployments']);
+const recordSections = new Set(['resourceGroups', 'resources', 'deployments', 'registryWebhooks']);
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -25,6 +25,7 @@ export class StateFormatError extends Error {
  * Running operations and request history are not part of it.
  */
 export function serializeState(store, { savedAt = new Date().toISOString(), generator = null, dataPlanes = null } = {}) {
+  store.expireDeleted(store.deletedVaults);
   const document = { format: stateFormat, version: stateFormatVersion, savedAt, ...(generator ? { generator } : {}), subscriptionId: store.subscriptionId };
   for (const section of sections) document[section] = [...store[section].entries()].map(([key, value]) => ({ key, value }));
   // A deletion that still runs is saved as finished: a loaded state has nothing that would end it.
@@ -41,6 +42,8 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   if (!document.deletedServices.length) delete document.deletedServices;
   if (!document.serviceKeys.length) delete document.serviceKeys;
   if (!document.daprSecrets.length) delete document.daprSecrets;
+  if (!document.registryWebhooks.length) delete document.registryWebhooks;
+  if (!document.registryWebhookEvents.length) delete document.registryWebhookEvents;
   if (!document.managementLocks.length) delete document.managementLocks;
   if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;
@@ -76,6 +79,9 @@ export function parseState(input) {
     || typeof value.name !== 'string' || !value.name || !value.id.endsWith('/providers/Microsoft.Authorization/locks/' + value.name)
     || !['CanNotDelete', 'ReadOnly'].includes(value.properties?.level))) {
     throw new StateFormatError('InvalidStateFile', 'Invalid management lock.');
+  }
+  if (document.registryWebhookEvents?.some(({ value }) => !Array.isArray(value))) {
+    throw new StateFormatError('InvalidStateFile', 'Invalid registry webhook events.');
   }
   if (document.storageDeletions?.some(({ value }) => !Number.isSafeInteger(value) || value < 0)) {
     throw new StateFormatError('InvalidStateFile', 'Invalid storage deletion deadline.');

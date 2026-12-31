@@ -61,7 +61,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | cognitive-services-extension | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
 | compute-virtual-machines | 0 | 0 | 0 | 0 of 0 | 4 of 4 | none |
 | container-instances | 0 | 0 | 0 | 0 of 0 | 1 of 1 | none |
-| container-registry | 12 | 2 | 10 | 12 of 12 | 2 of 2 | local expectations |
+| container-registry | 12 | 2 | 10 | 12 of 12 | 4 of 4 | local expectations |
 | controlled-sql-egress | 9 | 1 | 0 | 9 of 9 | 1 of 1 | outside the original manifest |
 | cosmos-nosql-table | 41 | 3 | 12 | 14 of 14 | 1 of 8 | local expectations |
 | data-factory | 0 | 0 | 0 | 0 of 0 | 2 of 6 | none |
@@ -81,7 +81,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | load-balancing | 34 | 5 | 19 | 34 of 34 | 3 of 3 | local expectations |
 | logic-workflows | 20 | 4 | 14 | 20 of 20 | 2 of 2 | local expectations |
 | monitor-logs | 27 | 5 | 14 | 27 of 27 | 3 of 4 | local expectations |
-| monitor-metrics-alerts | 31 | 4 | 19 | 31 of 31 | 3 of 3 | local expectations |
+| monitor-metrics-alerts | 31 | 4 | 19 | 31 of 31 | 5 of 5 | local expectations |
 | mysql-flexible-server | 17 | 2 | 16 | 17 of 17 | 1 of 3 | local expectations |
 | network-security-groups | 0 | 0 | 0 | 0 of 0 | 1 of 2 | none |
 | postgresql-flexible-server | 31 | 3 | 18 | 20 of 20 | 1 of 4 | local expectations |
@@ -93,7 +93,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | service-discovery | 37 | 5 | 11 | 11 of 11 | 5 of 7 | local expectations |
 | static-web-apps | 0 | 0 | 0 | 0 of 0 | 6 of 9 | none |
 | synapse-warehouse | 23 | 3 | 20 | 23 of 23 | 2 of 2 | local expectations |
-| virtual-network | 41 | 8 | 24 | 29 of 29 | 3 of 5 | local expectations |
+| virtual-network | 41 | 8 | 24 | 29 of 29 | 4 of 6 | local expectations |
 | waf-policy | 31 | 3 | 19 | 31 of 31 | 3 of 3 | local expectations |
 
 ## Scenario captures

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { vaultRetentionDays } from '../../core/src/resource-store.mjs';
 
 // Response bodies below were captured from Azure on 2026-12-09.
 const vaultType = 'microsoft.keyvault/vaults';
@@ -11,40 +12,45 @@ const notFound = name => ({
 
 const sameSubscription = (record, subscriptionId) => record.id.toLowerCase().startsWith(`/subscriptions/${subscriptionId}/`.toLowerCase());
 
+export function collectVaultChild(byVault, child) {
+  if (!/^Microsoft\.KeyVault\/vaults\/(keys|secrets)$/i.test(child.type)) return;
+  const id = child.id.split('/').slice(0, -2).join('/').toLowerCase();
+  if (!byVault.has(id)) byVault.set(id, []);
+  byVault.get(id).push(child);
+}
+
 /** Keep a deleted vault recoverable for its retention period, as Azure does for every vault. */
-export function softDeleteVault(store, resource, now = new Date()) {
+export function softDeleteVault(store, resource, byVault) {
   if (String(resource?.type).toLowerCase() !== vaultType) return;
+  const now = new Date(store.clock.now());
+  const key = resource.name.toLowerCase();
   const subscriptionId = resource.id.split('/')[2];
-  const days = Number(resource.properties?.softDeleteRetentionInDays) || 90;
-  store.deletedVaults.set(resource.name.toLowerCase(), {
+  const record = {
     id: `/subscriptions/${subscriptionId}/providers/Microsoft.KeyVault/locations/${resource.location}/deletedVaults/${resource.name}`,
     name: resource.name,
     type: 'Microsoft.KeyVault/deletedVaults',
     properties: {
       vaultId: resource.id,
+      ...(resource.properties?.enablePurgeProtection === true && { purgeProtectionEnabled: true }),
       location: resource.location,
       tags: resource.tags ?? {},
       deletionDate: withoutMillis(now),
-      scheduledPurgeDate: withoutMillis(new Date(now.getTime() + days * 86_400_000)),
+      scheduledPurgeDate: withoutMillis(new Date(now.getTime() + vaultRetentionDays(resource.properties) * 86_400_000)),
     },
-  });
+  };
+  const children = byVault.get(resource.id.toLowerCase()) ?? [];
+  store.vaultRecovery.set(record, { resource, children });
+  store.deletedVaults.set(key, record);
 }
 
-/**
- * A vault name stays taken while its deleted vault exists. Returns the 409 for a plain create,
- * or null after releasing the name for `createMode: recover`. Secrets of a recovered vault are not restored.
- */
-export function deletedVaultConflict(store, resourceType, name, body) {
-  if (String(resourceType).toLowerCase() !== vaultType || !store.deletedVaults.has(String(name).toLowerCase())) return null;
-  if (String(body?.properties?.createMode).toLowerCase() === 'recover') {
-    store.deletedVaults.delete(String(name).toLowerCase());
-    return null;
-  }
-  return {
-    status: 409,
-    body: { error: { code: 'ConflictError', message: 'A vault with the same name already exists in deleted state. You need to either recover or purge existing key vault. Follow this link https://go.microsoft.com/fwlink/?linkid=2149745 for more information on soft delete.' } },
-  };
-}
+export const recoversVault = body => {
+  const mode = body?.properties?.createMode;
+  return typeof mode === 'string' && mode.toLowerCase() === 'recover';
+};
+
+const refusal = (status, code, message) => ({ status, body: { error: { code, message } } });
+export const deletedVaultConflict = refusal(409, 'ConflictError', 'A vault with the same name already exists in deleted state. You need to either recover or purge existing key vault. Follow this link https://go.microsoft.com/fwlink/?linkid=2149745 for more information on soft delete.');
+export const nothingToRecover = refusal(400, 'SoftDeletedVaultDoesNotExist', 'A soft deleted vault with the given name does not exist. Ensure that the name for the vault that is being attempted to recover is in a recoverable state. For more information on soft delete please follow this link https://go.microsoft.com/fwlink/?linkid=2149745');
 
 /** Deleted-vault routes under /subscriptions/{id}/providers/Microsoft.KeyVault, or null for any other path. */
 export function deletedVaultResponse({ store, method, segments, origin, apiVersion }) {
@@ -52,6 +58,7 @@ export function deletedVaultResponse({ store, method, segments, origin, apiVersi
   if (lowered[0] !== 'subscriptions' || lowered[2] !== 'providers' || lowered[3] !== 'microsoft.keyvault') return null;
   const subscriptionId = segments[1];
   if (segments.length === 5 && lowered[4] === 'deletedvaults' && method === 'GET') {
+    store.expireDeleted(store.deletedVaults);
     return { status: 200, body: { value: [...store.deletedVaults.values()].filter(record => sameSubscription(record, subscriptionId)) } };
   }
   // Managed HSMs are not emulated, so none is ever soft-deleted. The Azure CLI lists both kinds together.
@@ -63,11 +70,15 @@ export function deletedVaultResponse({ store, method, segments, origin, apiVersi
     return { status: 200, body: { createdDateTime: at, lastActionDateTime: at, status: 'Succeeded' } };
   }
   if (lowered[6] !== 'deletedvaults' || !segments[7]) return null;
+  store.expireDeleted(store.deletedVaults, lowered[7]);
   const record = store.deletedVaults.get(lowered[7]);
   const found = record && sameSubscription(record, subscriptionId) && record.properties.location.toLowerCase() === lowered[5];
   if (segments.length === 8 && method === 'GET') return found ? { status: 200, body: record } : notFound(segments[7]);
   if (segments.length === 9 && lowered[8] === 'purge' && method === 'POST') {
     if (!found) return notFound(segments[7]);
+    if (record.properties.purgeProtectionEnabled) {
+      return { status: 405, body: { error: { code: 'MethodNotAllowed', message: 'Operation DeletedVaultPurge is not allowed as purge protection is enabled.' } } };
+    }
     store.deletedVaults.delete(lowered[7]);
     const location = `${origin}/subscriptions/${subscriptionId}/providers/Microsoft.KeyVault/locations/${segments[5]}/operationResults/${randomUUID()}?api-version=${apiVersion}`;
     return { status: 202, headers: { location, 'retry-after': '0' } };
@@ -163,6 +174,7 @@ export function vaultNameAvailability(store, body, hsm) {
   const target = hsm ? 'microsoft.keyvault/managedhsms' : vaultType;
   const key = name.toLowerCase();
   const taken = () => unavailable('AlreadyExists', hsm ? 'The name is in use.' : vaultNameTakenMessage(name));
+  if (!hsm) store.expireDeleted(store.deletedVaults, key);
   if (!hsm && store.deletedVaults.has(key)) return taken();
   for (const resource of store.resources.values()) {
     if (resource.type.toLowerCase() === target && resource.name.toLowerCase() === key) return taken();

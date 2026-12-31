@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Client as PgClient } from 'pg';
-import mysql from 'mysql2/promise';
+import { loadPostgres } from './postgres-client.mjs';
 import { applyExtensionAllowlist } from './postgres-extension-allowlist.mjs';
 
 function parseEndpoint(value, fallback) {
@@ -108,7 +107,8 @@ function selectedTableMap(selection, discoveredTables) {
 }
 
 async function withPgClient(endpoint, database, fn) {
-  const client = new PgClient(pgConnectConfig(endpoint, database));
+  const { Client } = await loadPostgres();
+  const client = new Client(pgConnectConfig(endpoint, database));
   await client.connect();
   try {
     return await fn(client);
@@ -117,7 +117,10 @@ async function withPgClient(endpoint, database, fn) {
   }
 }
 
+let mysqlModule;
+
 async function withMysqlConnection(endpoint, database, fn) {
+  const { default: mysql } = await (mysqlModule ??= import('mysql2/promise'));
   const connection = await mysql.createConnection(mysqlConnectConfig(endpoint, database));
   try {
     return await fn(connection);

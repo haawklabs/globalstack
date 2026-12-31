@@ -1,5 +1,6 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
+import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
@@ -135,13 +136,14 @@ export async function checkSelfImports(filePath) {
   return errors;
 }
 
-async function runCommand(command, args, cwd) {
+async function runCommand(command, args, cwd, stderr) {
   await new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, {
       cwd,
-      stdio: 'inherit',
+      stdio: stderr ? ['inherit', 'inherit', 'pipe'] : 'inherit',
     });
-    child.on('exit', code => {
+    if (stderr) child.stderr.on('data', chunk => stderr.push(chunk));
+    child.on('close', code => {
       if (code === 0) {
         resolvePromise();
         return;
@@ -167,11 +169,19 @@ export async function runPackageCheck(packageDir, mode = 'validate') {
 
   if (mode === 'build' || mode === 'validate') {
     const syntaxFiles = await collectSyntaxFiles(packageDir);
-    for (const filePath of syntaxFiles) {
-      const importErrors = await checkSelfImports(filePath);
-      if (importErrors.length) throw new Error(importErrors.join('\n'));
-      // Node checks one entry file per --check invocation.
-      await runCommand(process.execPath, ['--check', resolve(filePath)], packageDir);
+    const concurrency = Math.min(4, availableParallelism());
+    for (let i = 0; i < syntaxFiles.length; i += concurrency) {
+      const batch = syntaxFiles.slice(i, i + concurrency);
+      const diagnostics = batch.map(() => []);
+      const results = await Promise.allSettled(batch.map(async (filePath, index) => {
+        const importErrors = await checkSelfImports(filePath);
+        if (importErrors.length) throw new Error(importErrors.join('\n'));
+        await runCommand(process.execPath, ['--check', resolve(filePath)], packageDir, diagnostics[index]);
+      }));
+      for (const [index, result] of results.entries()) {
+        for (const chunk of diagnostics[index]) process.stderr.write(chunk);
+        if (result.status === 'rejected') throw result.reason;
+      }
     }
     console.log(`${label}: build ok`);
   }

@@ -116,6 +116,21 @@ test('a write keeps the state that the connection has', async t => {
   assert.deepEqual(stateOf(await done('GET', endpoint), manual), [pending]);
 });
 
+test('connections keep the order of their endpoints when an endpoint changes its target', () => {
+  const store = new ResourceStore();
+  const [a, b] = ['a', 'b'].map(name => `${group}/providers/Microsoft.Storage/storageAccounts/${name}`);
+  const connect = (name, target) => {
+    const id = `${group}/providers/Microsoft.Network/privateEndpoints/${name}`;
+    store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.Network/privateEndpoints', properties: {
+      privateLinkServiceConnections: [{ name: 'c', properties: { privateLinkServiceId: target } }] } });
+    return id;
+  };
+  const one = connect('one', a), two = connect('two', b);
+  connect('one', b);
+  const { properties } = store.linked()({ id: b, name: 'b', type: 'Microsoft.Storage/storageAccounts', properties: {} });
+  assert.deepEqual(properties.privateEndpointConnections.map(each => each.properties.privateEndpoint.id), [one, two]);
+});
+
 test('other targets list their connections too', async t => {
   const { store, done } = await fixture(t);
   await done('PUT', vault, { location: 'eastus', properties: { tenantId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
@@ -291,7 +306,7 @@ test('a Standard gateway can acquire and release a public address', async t => {
   for (const publicIpAddresses of [undefined, [{ id }], undefined]) {
     await done('PUT', gateway, { ...body, properties: { ...body.properties, publicIpAddresses } });
     await ready(gateway);
-    if (publicIpAddresses) assert.equal((await call('PUT', gateway, { ...body, zones: ['1'] })).status, 501);
+    if (publicIpAddresses) assert.equal((await call('PUT', gateway, { ...body, zones: [1] })).status, 400);
     const { properties } = await done('GET', gateway);
     assert.equal(properties.idleTimeoutInMinutes, 4);
     assert.deepEqual(properties.publicIpAddresses ?? [], publicIpAddresses ?? []);

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStateDirectory, restoreVaultRecovery, serializePrivateState } from '../../core/src/state-directory.mjs';
+import { Readable } from 'node:stream';
+import { createReplayTransport } from './arm-replay-transport.mjs';
+import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
+import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
+import { createArmRequestHandler, createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -401,7 +410,8 @@ test('vault access policies can depend on a new identity', async t => {
   await deploy('invalid-policies', plan);
   const failed = (await request('GET', deployment('invalid-policies'))).body.properties;
   assert.equal(failed.provisioningState, 'Failed');
-  assert.match(failed.error.details[0].message, /accessPolicies must be an array/);
+  assert.equal(failed.error.details[0].code, 'BadRequest');
+  assert.equal(failed.error.details[0].message, 'Bad JSON content found in the request.');
   assert.equal((await request('GET', path)).status, 404);
   vault.properties.accessPolicies = `[if(empty(reference(${id}, '2023-01-31').principalId), 'invalid', json('[]'))]`;
   assert.equal((await validate()).status, 200);
@@ -468,4 +478,523 @@ test('vault child PUTs leave certificate-owned keys and secrets in place', async
       assert.deepEqual(vault[kind], before);
     }
   }
+});
+
+const vaultProperties = { tenantId: subscription, sku: { family: 'A', name: 'standard' }, accessPolicies: [] };
+const vaultBody = { location: 'westus2', properties: vaultProperties };
+
+const recoverVault = { location: 'westus2', properties: { createMode: 'recover' } };
+const vaultPath = name => `${group}/providers/Microsoft.KeyVault/vaults/${name}?api-version=2023-07-01`;
+const purgePath = name => `/subscriptions/${subscription}/providers/Microsoft.KeyVault/locations/westus2/deletedVaults/${name}/purge?api-version=2023-07-01`;
+
+function recoveryFixture(store = new ResourceStore()) {
+  store.putResourceGroup(subscription, 'preflight-check', { location: 'westus2' });
+  const runtime = createEmulatorRuntime({ store });
+  const request = createReplayTransport({ store, stateContents: createDataPlaneContents(runtime),
+    onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource });
+  const vaultRequest = vaultName => async (method, url, body, headers = {}) => {
+    let status;
+    const req = body instanceof Readable ? body : Readable.from(body !== undefined ? [Buffer.from(JSON.stringify(body))] : []);
+    await runtime.keyVaultRouter.handler()(Object.assign(req, { method, url: url + '?api-version=7.4',
+      headers: { ...headers, host: vaultName + '.vault.azure.net', authorization: 'Bearer ' + localIdentity.accessToken } }),
+      { writeHead(code) { status = code; }, end() {} });
+    return status;
+  };
+  return { store, runtime, request, vaultRequest };
+}
+
+test('vault recovery restores the original settings and versions only after a valid write', async t => {
+  const { request, runtime, store, vaultRequest } = recoveryFixture();
+  const vaultName = 'recover-vault', router = runtime.keyVaultRouter;
+  const path = vaultPath(vaultName);
+  const properties = { tenantId: subscription, sku: { family: 'A', name: 'premium' }, enablePurgeProtection: true,
+    softDeleteRetentionInDays: 7, accessPolicies: [{ tenantId: subscription, objectId: crypto.randomUUID(), permissions: { secrets: ['get'] } }] };
+  const body = { location: 'westus2', tags: { $cost: 'ops' }, kind: 'vault', identity: { type: 'SystemAssigned' }, properties };
+  let now = Date.UTC(2030, 0, 1) + 900;
+  store.clock = { now: () => now };
+  const created = await request('PUT', path, body);
+  assert.equal(created.status, 200);
+  const fresh = structuredClone([...store.resources.values()]);
+  const again = await request('PUT', path, recoverVault);
+  assert.deepEqual([again.status, again.body], [200, created.body]);
+  assert.deepEqual([...store.resources.values()], fresh);
+  const data = vaultRequest(vaultName);
+  const values = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const value of values) router.setSecret({ vaultName, secretName: 'live', value, tags: { $cost: 'ops' } });
+  router.createKey({ vaultName, keyName: 'saved' });
+  const policy = { issuer: { name: 'Self' }, x509_props: { subject: 'CN=example.local' } };
+  for (let i = 0; i < 2; i++) assert.equal(await data('POST', '/certificates/site/create', { policy }), 202);
+  const original = router.vaults.get(vaultName);
+  const versions = [...original.secrets.get('live').versions.keys()];
+  assert.equal((await request('DELETE', path)).status, 200);
+  assert.equal(await data('GET', '/secrets/live'), 404);
+  const checkExport = async () => {
+    const state = await request('GET', '/_globalstack/state');
+    assert.equal(state.status, 200);
+    for (const value of values) assert.ok(!JSON.stringify(state.body).includes(value));
+  };
+  await checkExport();
+  const directory = await mkdtemp(join(tmpdir(), 'vault-recovery-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const state = createStateDirectory({ store, directory, contents: createDataPlaneContents(runtime) });
+  assert.equal(await state.save(), true);
+  await state.load();
+  const purge = () => request('POST', purgePath(vaultName));
+  const refused = await purge();
+  assert.equal(refused.status, 405);
+  assert.deepEqual(refused.body.error, { code: 'MethodNotAllowed',
+    message: 'Operation DeletedVaultPurge is not allowed as purge protection is enabled.' });
+  const recover = recoverVault.properties;
+  for (const invalid of [{ ...recoverVault, identity: 42 }, { ...recoverVault, tags: [] },
+    ...[{ enablePurgeProtection: 'x' }, { enableSoftDelete: 0 }, { tenantId: 42 }, { accessPolicies: false }]
+      .map(fields => ({ location: 'westus2', properties: { ...recover, ...fields } }))]) {
+    const refused = await request('PUT', path, invalid);
+    assert.equal(refused.status, 400);
+    assert.notEqual(refused.body.error.code, 'LocationRequired');
+    assert.equal(router.vaults.has(vaultName), false);
+    assert.equal(store.deletedVaults.size, 1);
+  }
+  const { resource: retained, children } = structuredClone(store.vaultRecovery.get(store.deletedVaults.get(vaultName)));
+  const sent = { location: 'West US 2', identity: { type: 'None' }, kind: 'other', tags: { team: 'other' },
+    properties: { ...recover, tenantId: crypto.randomUUID(), sku: { name: 'standard' }, accessPolicies: [],
+      enablePurgeProtection: null, networkAcls: null, enabledForDiskEncryption: true } };
+  const restored = await request('PUT', path, sent);
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+  delete retained.globalstack.lifecycleState;
+  retained.tags = sent.tags;
+  assert.deepEqual(store.resources.get(retained.id.toLowerCase()), retained);
+  for (const child of children) assert.deepEqual(store.resources.get(child.id.toLowerCase()), child);
+  assert.deepEqual(restored.body.identity, created.body.identity);
+  const vault = router.vaults.get(vaultName);
+  assert.equal(await state.save(), true);
+  for (const body of [{ ...sent, tags: { team: 'third' } }, recoverVault]) {
+    const live = await request('PUT', path, body);
+    assert.equal(live.status, 200);
+    assert.deepEqual(live.body.tags, sent.tags);
+  }
+  assert.equal((await request('PUT', path, { ...sent, properties: { ...recover, enablePurgeProtection: 'x' } })).status, 400);
+  assert.deepEqual(store.resources.get(retained.id.toLowerCase()), retained);
+  const next = recoveryFixture();
+  const saved = await createStateDirectory({ store: next.store, directory }).load();
+  assert.equal(next.store.deletedVaults.size, 0);
+  next.runtime.keyVaultRouter.registerVault({ vaultName });
+  createDataPlaneContents(next.runtime).import(saved.dataPlanes);
+  const live = next.runtime.keyVaultRouter.vaults.get(vaultName).secrets.get('live');
+  assert.deepEqual(live.tags, { $cost: 'ops' });
+  assert.deepEqual([...live.versions.values()].map(version => version.value), values);
+  assert.equal(vault.keys.get('saved').kid, original.keys.get('saved').kid);
+  for (const version of original.certificates.get('site').versions.keys()) {
+    assert.equal(await data('GET', '/certificates/site/' + version), 200);
+  }
+  assert.deepEqual([...vault.secrets.get('live').versions.keys()], versions);
+  assert.equal(store.resources.get(path.split('?')[0].toLowerCase() + '/secrets/live').properties.value, values[1]);
+  assert.equal(await data('DELETE', '/secrets/live'), 200);
+  assert.equal(await data('DELETE', '/deletedsecrets/live'), 403);
+  assert.equal(await data('POST', '/deletedsecrets/live/recover'), 200);
+  assert.deepEqual([...vault.secrets.get('live').versions.keys()], versions);
+  router.setSecret({ vaultName, secretName: 'other', value: crypto.randomUUID() });
+  assert.equal(await data('DELETE', '/secrets/other'), 200);
+  const scans = t.mock.method(vault.deletedSecrets, 'keys');
+  assert.equal(await data('DELETE', '/secrets/live'), 200);
+  assert.equal(await data('GET', '/deletedsecrets/live'), 200);
+  assert.equal(await data('GET', '/keys'), 200);
+  assert.equal(scans.mock.callCount(), 0);
+  now += 7 * 86400000 - 500;
+  assert.equal(await data('POST', '/deletedsecrets/other/recover'), 200);
+  const replacement = { value: crypto.randomUUID() };
+  assert.equal(await data('PUT', '/secrets/live', replacement), 409);
+  const delayed = Readable.from((async function* () {
+    now += 1500;
+    yield Buffer.from(JSON.stringify(replacement));
+  })());
+  assert.equal(await data('PUT', '/secrets/live', delayed), 200);
+  assert.equal(vault.deletedSecrets.has('live'), false);
+  assert.equal(await data('POST', '/deletedsecrets/live/recover'), 404);
+  assert.equal(await data('GET', '/deletedsecrets'), 200);
+  assert.equal(vault.deletedSecrets.size, 0);
+  assert.equal((await request('DELETE', path)).status, 200);
+  now += 7 * 86400000 - 500;
+  assert.equal((await request('PUT', path, body)).status, 409);
+  assert.equal((await purge()).status, 405);
+  now += 1500;
+  assert.equal((await purge()).status, 404);
+  const nothing = await request('PUT', path, recoverVault);
+  assert.equal(nothing.status, 400);
+  assert.equal(nothing.body.error.code, 'SoftDeletedVaultDoesNotExist');
+  assert.equal((await request('PUT', path, body)).status, 200);
+  assert.equal(router.vaults.get(vaultName).keys.size, 0);
+});
+
+test('public state keeps the deadline of a deleted vault without its contents', async () => {
+  const { request, store, runtime } = recoveryFixture();
+  let now = Date.UTC(2030, 0, 1) + 500;
+  store.clock = { now: () => now };
+  const vaultName = 'export-vault', path = vaultPath(vaultName);
+  assert.equal((await request('PUT', path, { ...vaultBody,
+    properties: { ...vaultProperties, enablePurgeProtection: true, softDeleteRetentionInDays: 7 } })).status, 200);
+  const value = crypto.randomUUID();
+  runtime.keyVaultRouter.setSecret({ vaultName, secretName: 'live', value });
+  assert.equal((await request('DELETE', path)).status, 200);
+  const state = await request('GET', '/_globalstack/state');
+  assert.ok(!JSON.stringify(state.body).includes(value));
+  assert.equal((await request('PUT', '/_globalstack/state', state.body)).status, 200);
+  now += 7 * 86400000 - 1;
+  assert.equal((await request('POST', purgePath(vaultName))).status, 405);
+  assert.equal((await request('PUT', path, vaultBody)).status, 409);
+  now += 1001;
+  assert.equal((await request('PUT', path, vaultBody)).status, 200);
+});
+
+test('a deleted vault with a malformed deadline is kept and does not break exports', async () => {
+  const { request, store } = recoveryFixture();
+  assert.equal((await request('PUT', vaultPath('odd-vault'), vaultBody)).status, 200);
+  assert.equal((await request('DELETE', vaultPath('odd-vault'))).status, 200);
+  const { body } = await request('GET', '/_globalstack/state');
+  body.deletedVaults[0].value.properties.scheduledPurgeDate = { toString: 1 };
+  assert.equal((await request('PUT', '/_globalstack/state', body)).status, 200);
+  assert.equal((await request('GET', '/_globalstack/state')).status, 200);
+  assert.equal(store.deletedVaults.size, 1);
+});
+
+test('a protected deleted secret is not lost when its name was written again', async () => {
+  const { request, runtime, vaultRequest } = recoveryFixture();
+  for (const enablePurgeProtection of [true, null]) {
+    const vaultName = enablePurgeProtection ? 'guarded-vault' : 'open-vault', data = vaultRequest(vaultName);
+    assert.equal((await request('PUT', vaultPath(vaultName), { ...vaultBody, properties: { ...vaultProperties, enablePurgeProtection } })).status, 200);
+    const value = crypto.randomUUID();
+    assert.equal(await data('PUT', '/secrets/live', { value }), 200);
+    assert.equal(await data('DELETE', '/secrets/live'), 200);
+    assert.equal((await request('PUT', vaultPath(vaultName).replace('?', '/secrets/live?'), { properties: { value: crypto.randomUUID() } })).status, 200);
+    assert.equal(await data('DELETE', '/secrets/live'), enablePurgeProtection ? 409 : 200);
+    const { deletedSecrets, secrets } = runtime.keyVaultRouter.vaults.get(vaultName);
+    assert.equal(deletedSecrets.get('live').secret.value === value, enablePurgeProtection === true);
+    assert.equal(secrets.has('live'), enablePurgeProtection === true);
+  }
+});
+
+test('restoring a deleted vault snapshot twice preserves an unused RSA key', async () => {
+  const { request, runtime, store } = recoveryFixture();
+  const vaultName = 'snapshot-vault';
+  const path = vaultPath(vaultName);
+  assert.equal((await request('PUT', path, vaultBody)).status, 200);
+  runtime.keyVaultRouter.createKey({ vaultName, keyName: 'unused' });
+  assert.equal((await request('DELETE', path)).status, 200);
+  const snapshot = JSON.stringify(serializePrivateState(store));
+  const pairs = runtime.keyVaultRouter.pendingPairs();
+  async function restore() {
+    const next = recoveryFixture();
+    const router = next.runtime.keyVaultRouter;
+    restoreVaultRecovery(next.store, restoreState(next.store, snapshot));
+    router.restorePendingPairs(pairs);
+    assert.equal((await next.request('PUT', path, recoverVault)).status, 200);
+    const key = router.vaults.get(vaultName).keys.get('unused');
+    await router.ensureKeyMaterial(key);
+    return { kid: key.kid, publicKey: key.publicKey.export({ format: 'jwk' }) };
+  }
+  assert.deepEqual(await restore(), await restore());
+});
+
+test('expired deleted secrets release certificate names and leave private state without a lookup', async () => {
+  const { store, runtime, request, vaultRequest } = recoveryFixture();
+  let now = Date.UTC(2030, 0, 1);
+  store.clock = { now: () => now };
+  const vaultName = 'expiry-vault', data = vaultRequest(vaultName);
+  const path = vaultPath(vaultName);
+  assert.equal((await request('PUT', path, { ...vaultBody, properties: { ...vaultProperties, softDeleteRetentionInDays: 7 } })).status, 200);
+  const value = crypto.randomUUID();
+  for (const secretName of ['site', 'archived']) {
+    runtime.keyVaultRouter.setSecret({ vaultName, secretName, value });
+    assert.equal(await data('DELETE', '/secrets/' + secretName), 200);
+  }
+  const certificate = { policy: { issuer: { name: 'Self' }, x509_props: { subject: 'CN=example.local' } } };
+  const create = () => data('POST', '/certificates/site/create', certificate);
+  const contents = createDataPlaneContents(runtime);
+  const saved = () => JSON.stringify(serializePrivateState(store, { dataPlanes: contents.export() })).includes(value);
+  now += 7 * 86400000 - 1;
+  assert.equal(await create(), 409);
+  assert.equal(saved(), true);
+  const upload = Readable.from((async function* () {
+    now += 1001;
+    yield Buffer.from(JSON.stringify(certificate));
+  })());
+  assert.equal(await data('POST', '/certificates/site/create', upload), 202);
+  assert.equal(saved(), false);
+  runtime.keyVaultRouter.setSecret({ vaultName, secretName: 'retained', value });
+  assert.equal(await data('DELETE', '/secrets/retained'), 200);
+  now += 1001;
+  assert.equal((await request('DELETE', path)).status, 200);
+  assert.equal(saved(), true);
+  now += 7 * 86400000 - 1;
+  assert.equal(saved(), false);
+  assert.equal(store.deletedVaults.size, 1);
+});
+
+test('null and omitted retention keep the same protected vault deadline', async () => {
+  const { store, request } = recoveryFixture();
+  const now = Date.UTC(2030, 0, 1);
+  store.clock = { now: () => now };
+  for (const retention of [{}, { softDeleteRetentionInDays: null }]) {
+    const name = 'retention-' + store.deletedVaults.size;
+    const path = vaultPath(name);
+    const put = fields => request('PUT', path, { location: 'westus2', properties: { ...vaultProperties, ...fields } });
+    assert.equal((await put({ enablePurgeProtection: true, softDeleteRetentionInDays: 7 })).status, 200);
+    assert.equal((await put(retention)).status, 200);
+    for (const wrong of [{ enablePurgeProtection: 'false' }, { enablePurgeProtection: false }]) {
+      assert.equal((await put(wrong)).status, 400);
+      assert.equal((await request('PATCH', path, { properties: wrong })).status, 400);
+    }
+    assert.equal((await request('DELETE', path)).status, 200);
+    const deleted = store.deletedVaults.get(name).properties;
+    assert.equal(deleted.purgeProtectionEnabled, true);
+    assert.equal(Date.parse(deleted.scheduledPurgeDate), now + 7 * 86400000);
+  }
+});
+
+test('legacy vaults accept numeric retention strings and default invalid secret retention to 90 days', async () => {
+  const { store, request, runtime, vaultRequest } = recoveryFixture();
+  const id = group + '/providers/Microsoft.KeyVault/vaults/legacy-days';
+  const path = id + '?api-version=2023-07-01';
+  assert.equal((await request('PUT', path, vaultBody)).status, 200);
+  const stored = store.resources.get(id.toLowerCase()).properties;
+  stored.enablePurgeProtection = true;
+  stored.softDeleteRetentionInDays = 0;
+  const data = vaultRequest('legacy-days');
+  runtime.keyVaultRouter.setSecret({ vaultName: 'legacy-days', secretName: 'live', value: crypto.randomUUID() });
+  assert.equal(await data('DELETE', '/secrets/live'), 200);
+  const deleted = runtime.keyVaultRouter.vaults.get('legacy-days').deletedSecrets.get('live');
+  assert.equal(deleted.scheduledPurgeDate - deleted.deletedDate, 90 * 86400);
+  assert.equal(await data('DELETE', '/deletedsecrets/live'), 403);
+  assert.equal(await data('POST', '/deletedsecrets/live/recover'), 200);
+  stored.softDeleteRetentionInDays = '7';
+  await request('GET', path);
+  const tags = { team: 'ops' };
+  const patched = await request('PATCH', path, { tags });
+  assert.equal(patched.status, 200);
+  assert.deepEqual(patched.body.tags, tags);
+  assert.equal((await request('DELETE', path)).status, 200);
+  const { scheduledPurgeDate, deletionDate } = store.deletedVaults.get('legacy-days').properties;
+  assert.equal(Date.parse(scheduledPurgeDate) - Date.parse(deletionDate), 7 * 86400000);
+  assert.equal((await request('PUT', path, recoverVault)).status, 200);
+  assert.deepEqual((await request('GET', path)).body.tags, {});
+  Object.assign(store.resources.get(id.toLowerCase()).properties, { softDeleteRetentionInDays: { toString: 1 }, enablePurgeProtection: 'true' });
+  assert.equal((await request('PATCH', path, { tags })).status, 200);
+  assert.equal((await request('DELETE', path)).status, 200);
+  const dates = store.deletedVaults.get('legacy-days').properties;
+  assert.equal(Date.parse(dates.scheduledPurgeDate) - Date.parse(dates.deletionDate), 90 * 86400000);
+  for (const wrong of [{}, { softDeleteRetentionInDays: 7, enablePurgeProtection: true, sku: { family: 'A', name: { toString: 1 } } }]) {
+    Object.assign(store.vaultRecovery.get(store.deletedVaults.get('legacy-days')).resource.properties, wrong);
+    assert.equal((await request('PUT', path, recoverVault)).status, 400);
+    assert.equal(store.deletedVaults.has('legacy-days'), true);
+  }
+  store.vaultRecovery.get(store.deletedVaults.get('legacy-days')).resource.properties = null;
+  assert.equal((await request('PUT', path, recoverVault)).status, 400);
+});
+
+test('legacy vaults can recover into another resource group while retained contents require the original ID', async () => {
+  const { store, request, runtime } = recoveryFixture();
+  const path = vaultPath('old-vault');
+  assert.equal((await request('PUT', path, vaultBody)).status, 200);
+  assert.equal((await request('DELETE', path)).status, 200);
+  store.putResourceGroup(subscription, 'other', { location: 'westus2' });
+  const target = path.replace('preflight-check', 'other');
+  const recover = () => request('PUT', target, { ...vaultBody, properties: { ...vaultProperties, createMode: 'recover' } });
+  assert.equal((await recover()).status, 409);
+  restoreState(store, JSON.stringify(serializeState(store)));
+  assert.equal((await recover()).status, 200);
+  assert.equal(runtime.keyVaultRouter.vaults.get('old-vault').secrets.size, 0);
+  const { body } = await request('GET', target);
+  assert.deepEqual((await request('PUT', target, { ...body, tags: { team: 'ops' } })).body.tags, { team: 'ops' });
+});
+
+test('a rejected child restore leaves the vault deleted and available for ordinary purge', async () => {
+  const { store, request, runtime } = recoveryFixture(new ResourceStore({ maxRecordBytes: 16000 }));
+  const vaultName = 'limited-vault', router = runtime.keyVaultRouter;
+  const path = vaultPath(vaultName);
+  assert.equal((await request('PUT', path, vaultBody)).status, 200);
+  router.setSecret({ vaultName, secretName: 'large', value: crypto.randomUUID().repeat(500) });
+  assert.equal((await request('DELETE', path)).status, 200);
+  assert.equal((await request('PUT', path, recoverVault)).status, 413);
+  assert.equal(store.resources.size, 0);
+  assert.equal(router.vaults.has(vaultName), false);
+  assert.equal((await request('POST', purgePath(vaultName))).status, 202);
+  assert.equal((await request('PUT', path, vaultBody)).status, 200);
+  assert.equal(router.vaults.get(vaultName).secrets.size, 0);
+});
+
+test('individual and group deletion collect vault children without a separate scan per vault', async t => {
+  const { store, request, runtime } = recoveryFixture();
+  const count = 16;
+  for (let i = 0; i < count; i++) {
+    const vaultName = 'group-vault-' + i;
+    const path = vaultPath(vaultName);
+    assert.equal((await request('PUT', path, vaultBody)).status, 200);
+    runtime.keyVaultRouter.setSecret({ vaultName, secretName: 'child', value: crypto.randomUUID() });
+  }
+  const values = t.mock.method(store.resources, 'values');
+  const keyScans = t.mock.method(store.resources, 'keys');
+  for (let i = 0; i < count / 2; i++) {
+    assert.equal((await request('DELETE', vaultPath('group-vault-' + i))).status, 200);
+  }
+  assert.equal(keyScans.mock.callCount(), count / 2);
+  // The existing egress check scans resources once per DELETE.
+  assert.ok(values.mock.callCount() <= count / 2);
+  const removed = store.listResources(subscription, 'preflight-check');
+  t.mock.method(store, 'listResources', () => removed);
+  removed.filter = t.mock.fn(removed.filter);
+  removed[Symbol.iterator] = t.mock.fn(removed[Symbol.iterator]);
+  assert.equal((await request('DELETE', group + '?api-version=2022-09-01')).status, 202);
+  assert.equal(removed.filter.mock.callCount(), 0);
+  assert.ok(removed[Symbol.iterator].mock.callCount() < count / 2);
+  assert.equal(store.deletedVaults.size, count);
+  for (const record of store.deletedVaults.values()) {
+    const { children } = store.vaultRecovery.get(record);
+    assert.deepEqual(children.map(child => child.id), [record.properties.vaultId + '/secrets/child']);
+  }
+  const scans = t.mock.method(store.deletedVaults, Symbol.iterator);
+  const keys = t.mock.method(store.deletedVaults, 'keys');
+  for (let i = 0; i < count; i++) {
+    assert.equal((await request('POST', purgePath('group-vault-' + i))).status, 202);
+  }
+  assert.equal(scans.mock.callCount() + keys.mock.callCount(), 0);
+});
+
+test('the first save after offline vault expiry removes retained secrets from disk', async t => {
+  const { store, runtime, request, vaultRequest } = recoveryFixture();
+  let now = Date.UTC(2030, 0, 1);
+  store.clock = { now: () => now };
+  const vaultName = 'offline-vault';
+  const path = vaultPath(vaultName);
+  assert.equal((await request('PUT', path, { ...vaultBody, properties: { ...vaultProperties, softDeleteRetentionInDays: 7 } })).status, 200);
+  const value = crypto.randomUUID();
+  runtime.keyVaultRouter.setSecret({ vaultName, secretName: 'sample', value });
+  const earlier = crypto.randomUUID();
+  runtime.keyVaultRouter.setSecret({ vaultName, secretName: 'earlier', value: earlier });
+  assert.equal(await vaultRequest(vaultName)('DELETE', '/secrets/earlier'), 200);
+  now += 86400000;
+  assert.equal((await request('DELETE', path)).status, 200);
+  const directory = await mkdtemp(join(tmpdir(), 'vault-expiry-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const state = createStateDirectory({ store, directory });
+  await state.save();
+  const initial = await readFile(state.file, 'utf8');
+  assert.ok(initial.includes(value));
+  assert.ok(initial.includes(earlier));
+  now += 6 * 86400000 + 1000;
+  await state.load();
+  state.markSaved();
+  assert.equal(store.deletedVaults.size, 1);
+  assert.equal(await state.save(), true);
+  const saved = await readFile(state.file, 'utf8');
+  assert.ok(!saved.includes(earlier));
+  assert.ok(saved.includes(value));
+  assert.equal(await state.save(), false);
+  now += 86400000 + 1000;
+  await state.load();
+  state.markSaved();
+  assert.equal(store.deletedVaults.size, 0);
+  assert.equal(await state.save(), true);
+  assert.ok(!(await readFile(state.file, 'utf8')).includes(value));
+  assert.equal(await state.save(), false);
+});
+
+test('a lock and a vault policy denial keep recovery pending', async () => {
+  const { store, runtime, request } = recoveryFixture(new ResourceStore({ indexGroups: true }));
+  const vaultName = 'locked-vault';
+  const path = vaultPath(vaultName);
+  assert.equal((await request('PUT', path, { ...vaultBody, properties: { ...vaultProperties, enablePurgeProtection: true } })).status, 200);
+  for (let i = 0; i < 16; i++) runtime.keyVaultRouter.setSecret({ vaultName, secretName: 'child-' + i, value: crypto.randomUUID() });
+  assert.equal((await request('DELETE', path)).status, 200);
+  const lock = scope => ({ id: scope + '/providers/Microsoft.Authorization/locks/hold', name: 'hold', properties: { level: 'ReadOnly' } });
+  store.managementLocks.set('group', lock(group));
+  const recover = () => request('PUT', path, recoverVault);
+  assert.equal((await recover()).body.error.code, 'ScopeLocked');
+  assert.equal(store.resources.size, 0);
+  store.managementLocks.delete('group');
+  const scope = '/subscriptions/' + subscription + '/providers/Microsoft.Authorization';
+  const definition = scope + '/policyDefinitions/block-vault';
+  const version = '?api-version=2023-04-01';
+  const policyRule = { if: { field: 'type', equals: 'Microsoft.KeyVault/vaults' }, then: { effect: 'deny' } };
+  assert.equal((await request('PUT', definition + version, { properties: { mode: 'All', policyRule } })).status, 201);
+  assert.equal((await request('PUT', scope + '/policyAssignments/block' + version, { properties: { policyDefinitionId: definition } })).status, 201);
+  const retained = store.vaultRecovery.get(store.deletedVaults.get(vaultName));
+  assert.equal((await recover()).status, 403);
+  assert.equal(store.vaultRecovery.get(store.deletedVaults.get(vaultName)), retained);
+  assert.equal(retained.children.length, 16);
+  for (const [name, value] of [['enablePurgeProtection', false], ['enablePurgeProtection', 'false'], ['enablePurgeProtection', null], ['softDeleteRetentionInDays', 1]]) {
+    const field = 'Microsoft.KeyVault/vaults/' + name;
+    const details = { roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/f25e0fa2-a7c8-4377-a976-54943a77a395'],
+      operations: [{ operation: 'addOrReplace', field, value }] };
+    assert.ok((await request('PUT', definition + version, { properties: { mode: 'All',
+      policyRule: { if: policyRule.if, then: { effect: 'modify', details } } } })).status < 300);
+    assert.equal((await recover()).body.error.code, value === 'false' ? 'BadRequest' : 'GlobalStackPolicyEffectNotSupported');
+  }
+  assert.equal(store.vaultRecovery.get(store.deletedVaults.get(vaultName)), retained);
+  assert.equal(store.resources.size, 0);
+  assert.equal(runtime.keyVaultRouter.vaults.has(vaultName), false);
+  const effect = then => request('PUT', definition + version, { properties: { mode: 'All', policyRule: {
+    if: { allOf: [policyRule.if, { field: 'Microsoft.KeyVault/vaults/enablePurgeProtection', notEquals: true }] }, then } } });
+  const append = { effect: 'append', details: [{ field: 'tags.extra', value: 'x' }] };
+  assert.ok((await request('PUT', definition + version, { properties: { mode: 'All', policyRule: { if: policyRule.if, then: append } } })).status < 300);
+  const tags = Object.fromEntries(Array.from({ length: 50 }, (_, i) => ['tag' + i, 'x']));
+  assert.equal((await request('PUT', path, { ...recoverVault, tags })).body.error.code, 'TooManyTags');
+  assert.equal(store.resources.size, 0);
+  assert.equal(store.deletedVaults.size, 1);
+  assert.ok((await effect({ effect: 'deny' })).status < 300);
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.KeyVault/vaults', apiVersion: '2023-07-01', name: vaultName, ...recoverVault,
+      properties: { ...vaultProperties, ...recoverVault.properties } }] };
+  const deployed = await request('PUT', deployment('recover'), { properties: { mode: 'Incremental', template } });
+  assert.ok(deployed.status < 300, JSON.stringify(deployed.body));
+  assert.equal(store.resources.groupKeys(group.toLowerCase() + '/providers/').length, 17);
+});
+
+test('a delayed recovery leaves a newer deletion alone, and an injected fault does not fail recovery', async () => {
+  const { store, request } = recoveryFixture();
+  const path = vaultPath('retry-vault');
+  const handle = createArmRequestHandler({ store });
+  async function put(chunks, options) {
+    const req = Object.assign(Readable.from(chunks), { method: 'PUT', url: path }, options, {
+      headers: { authorization: 'Bearer ' + localIdentity.accessToken, 'transfer-encoding': 'chunked' },
+    });
+    let status;
+    await handle(req, { setHeader() {}, writeHead(code) { status = code; }, end() {} });
+    return status;
+  }
+  assert.equal((await request('PUT', path, vaultBody)).status, 200);
+  assert.equal((await request('DELETE', path)).status, 200);
+  async function* delayed() {
+    yield Buffer.from('{');
+    assert.equal((await request('PUT', path, recoverVault)).status, 200);
+    assert.equal((await request('DELETE', path)).status, 200);
+    yield Buffer.from(JSON.stringify(recoverVault).slice(1));
+  }
+  assert.equal(await put(delayed()), 409);
+  assert.equal(store.deletedVaults.size, 1);
+  store.clock = { now: () => Date.now() + 91 * 86400000 };
+  assert.equal(await put((async function* () {
+    yield Buffer.from('{');
+    assert.equal((await request('GET', purgePath('retry-vault').replace('/purge', ''))).status, 404);
+    yield Buffer.from(JSON.stringify(vaultBody).slice(1));
+  })()), 200);
+  assert.equal((await request('DELETE', path)).status, 200);
+  assert.equal(store.deletedVaults.size, 1);
+  for (const contents of [true, false]) {
+    if (!contents) {
+      assert.equal((await request('DELETE', path)).status, 200);
+      store.vaultRecovery = new WeakMap();
+    }
+    const properties = contents ? recoverVault.properties : { ...vaultProperties, ...recoverVault.properties };
+    assert.equal(await put([Buffer.from(JSON.stringify({ ...recoverVault, properties }))], {
+      provisioningFault: () => ({ durationMs: 0, error: { code: 'Conflict', message: 'Provisioning failed.' } }) }), 200);
+    // A vault without retained contents is provisioned like a new one.
+    if (!contents) await request('GET', path);
+    assert.equal((await request('GET', path)).body.properties.provisioningState, 'Succeeded');
+  }
+  const fault = { durationMs: 1000, error: { code: 'Conflict', message: 'Provisioning failed.' } };
+  assert.ok(await put([Buffer.from(JSON.stringify(vaultBody))], { provisioningFault: () => fault }) < 300);
+  assert.notEqual((await request('GET', path)).body.properties.provisioningState, 'Succeeded');
+  assert.equal((await request('DELETE', path)).status, 200);
+  assert.equal((await request('PUT', path, recoverVault)).status, 200);
+  store.clock = { now: () => Date.now() + 200 * 86400000 };
+  assert.equal((await request('GET', path)).body.properties.provisioningState, 'Succeeded');
 });

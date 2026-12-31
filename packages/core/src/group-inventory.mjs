@@ -1,13 +1,48 @@
+import { endpointConnections } from './linked-properties.mjs';
+
 const typeKey = record => typeof record?.type === 'string' ? record.type.toLowerCase() : '';
+
+// Lower-case IDs with what is found under each: a scoped resource under its scope and target, what extends a scoped resource, and the connections of a Monitor scope.
+function indexEntries(key, type, record) {
+  if (type === 'microsoft.insights/privatelinkscopes/scopedresources') {
+    return [[key.slice(0, key.lastIndexOf('/')), record], [String(record.properties?.linkedResourceId).toLowerCase(), record]];
+  }
+  if (type === 'microsoft.network/privateendpoints') {
+    return endpointConnections(record).filter(([id]) => /\/providers\/microsoft\.insights\/privatelinkscopes\/[^/]+$/.test(id));
+  }
+  const extended = /^.*?\/providers\/microsoft\.insights\/privatelinkscopes\/[^/]+\/scopedresources\/[^/]+(?=\/providers\/)/.exec(key);
+  return extended ? [[extended[0], record]] : [];
+}
 
 /** A resource map that also keeps the keys of each resource type, so a lookup by type does not scan every record. */
 export class TypedInventory extends Map {
   #types = new Map();
   #typeOf = new Map();
+  #links = new Map();
+  #linksOf = new Map();
+
+  // In the order of the keys, so that it does not depend on earlier writes.
+  linkedTo(id) {
+    return [...(this.#links.get(id) ?? [])].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, items]) => items);
+  }
+
+  #link(key, entries) {
+    for (const id of this.#linksOf.get(key) ?? []) {
+      const links = this.#links.get(id);
+      if (links?.delete(key) && !links.size) this.#links.delete(id);
+    }
+    if (entries.length) this.#linksOf.set(key, entries.map(([id]) => id)); else this.#linksOf.delete(key);
+    for (const [id, item] of entries) {
+      if (!this.#links.has(id)) this.#links.set(id, new Map());
+      const links = this.#links.get(id);
+      links.has(key) ? links.get(key).push(item) : links.set(key, [item]);
+    }
+  }
 
   set(key, value) {
     const type = typeKey(value);
     const previous = this.#typeOf.get(key);
+    this.#link(key, indexEntries(key, type, value));
     if (previous !== type) {
       if (previous !== undefined) this.#drop(previous, key);
       if (!this.#types.has(type)) this.#types.set(type, new Set());
@@ -18,12 +53,15 @@ export class TypedInventory extends Map {
   }
 
   delete(key) {
+    this.#link(key, []);
     const previous = this.#typeOf.get(key);
     if (previous !== undefined) { this.#drop(previous, key); this.#typeOf.delete(key); }
     return super.delete(key);
   }
 
   clear() {
+    this.#links.clear();
+    this.#linksOf.clear();
     this.#types.clear();
     this.#typeOf.clear();
     super.clear();

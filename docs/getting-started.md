@@ -10,7 +10,7 @@ GlobalStack runs on your machine. It does not create Azure resources and it does
 - `curl`.
 - Docker, only if you want to run the container or the [IaC runners](iac/README.md).
 
-CI runs the full suite on Linux (Ubuntu 24.04, x86-64). A pull request runs Node 22 and the checks for the languages it changes. The merge queue adds Node 24 and the Azure CLI, Azure PowerShell and azd smokes before a change reaches main. Native smoke tests on Linux, macOS and Windows cover concurrent worker reset, fault recovery and Key Vault operations. Pull requests use Intel macOS runners. Pushes to main and manual runs use Apple silicon. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
+CI runs the main test suite on Linux and selected native tests on Linux, macOS and Windows. Docker workloads, complete platform matrices and live-cloud checks have separate requirements. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
 
 Each [release](https://github.com/haawklabs/globalstack/releases) publishes a container image, `ghcr.io/haawklabs/globalstack`, and an npm tarball as a release asset. The same package is on the npm registry as [`globalstack-azure`](https://www.npmjs.com/package/globalstack-azure): `npm install --global globalstack-azure` installs the `globalstack` command, which replaces `npx globalstack` in the steps below. This guide runs it from a checkout; [Run it in a container](#run-it-in-a-container) uses the published image.
 
@@ -73,7 +73,7 @@ Management state is held in memory. Stopping the process discards every resource
 | `npx globalstack start` | Management API, local data planes and the portal. |
 | `npm run hybrid:emulator` | The same process, without the endpoint list. |
 | `npm start` | The management API only, on port 4770. No data-plane ports. |
-| `npm run demo` | A temporary server that deploys one example template, checks it and exits. |
+| `npm run demo` | Deploys and checks an example on a temporary server or the loopback server in `GLOBALSTACK_ENDPOINT`. |
 
 ## Run it in a container
 
@@ -90,7 +90,9 @@ docker build -t ghcr.io/haawklabs/globalstack/azure-emulator:local -f templates/
 docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack/azure-emulator:local
 ```
 
-This publishes only the management API. The process inside the container also listens on the data-plane ports listed in [Endpoints](endpoints.md). Publish the ones you need with more `-p` options, for example `-p 127.0.0.1:10000:10000` for Blob storage.
+This publishes only the management API. Some services require a backend or Docker workloads. Publish the [ports](endpoints.md) you need with more `-p` options, for example `-p 127.0.0.1:10000:10000` for Blob storage.
+
+From a checkout with dependencies installed, run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` in another POSIX shell to test the container.
 
 A Compose file with the emulator, a PostgreSQL backend and a MySQL backend is in `templates/docker-compose.globalstack-azure.yml`:
 

@@ -1,6 +1,7 @@
+import { templateIdentityFlags } from './template-identity.mjs';
 import { cosmosThroughputTypes } from './cosmos-throughput.mjs';
 import { customRoleAtScope, isBuiltinRole } from './builtin-role-definitions.mjs';
-import { balancerCollections } from '../../core/src/resource-store.mjs';
+import { balancerCollections, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
@@ -34,6 +35,7 @@ import {
   invalidRequestContent,
   invalidResourceLocation,
   malformedLocation,
+  validateMonitorEnvelope,
   validateTagShape,
   invalidServiceBusName,
   invalidStorageAccountName,
@@ -313,7 +315,7 @@ function validateAppServiceName(resourceType, providerRoute) {
   return null;
 }
 
-function validateKeyVaultName(resourceType, providerRoute) {
+export function validateKeyVaultName(resourceType, providerRoute) {
   if (resourceType === 'Microsoft.KeyVault/vaults') {
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'vaults');
     if (!validVaultName(name)) {
@@ -2013,7 +2015,6 @@ function validateNatGatewayPayload(resourceType, body, providerRoute) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
   const supported = body.sku?.name === 'Standard'
-    && (body.zones === undefined || Array.isArray(body.zones) && body.zones.length === 0)
     && typeof body.properties === 'object' && !Array.isArray(body.properties)
     && (none(p.publicIpAddresses) && none(p.publicIpPrefixes)
       || valid(p.publicIpAddresses, 'publicIPAddresses', 16) && none(p.publicIpPrefixes)
@@ -2021,7 +2022,7 @@ function validateNatGatewayPayload(resourceType, body, providerRoute) {
     && (p.idleTimeoutInMinutes === undefined || Number.isInteger(p.idleTimeoutInMinutes))
     && Object.keys(p).every(key => ['publicIpAddresses', 'publicIpPrefixes', 'idleTimeoutInMinutes'].includes(key));
   if (!supported) return envelopedError(501, 'GlobalStackNatConfigurationNotSupported',
-    'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. The idle timeout must be an integer. Zones are unsupported.');
+    'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. The idle timeout must be an integer.');
   if (p.idleTimeoutInMinutes < 4 || p.idleTimeoutInMinutes > 120) {
     return envelopedError(400, 'NatGatewayIdleTimeoutIsOutOfRange',
       `NAT Gateway ${providerRoute?.typePath.split('/').at(-1)} has invalid Idle Timeout. The value must be between 4 and 120 minutes.`);
@@ -3061,6 +3062,64 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
+function monitorError(status, code, message, exception = 'Microsoft.AppInsights.Nexus.ResourceStore.ResourceStoreException') {
+  return { status, body: { error: { code, message, innererror: { trace: [exception] } } } };
+}
+
+export const checksResourceEnvelope = type => ['Microsoft.Storage/storageAccounts', 'Microsoft.KeyVault/vaults',
+  'Microsoft.Web/sites', 'Microsoft.Web/sites/slots'].includes(type);
+
+const guid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
+const tenantGuid = new RegExp(`^(?:[a-f0-9]{32}|${guid}|\\{${guid}\\})$`, 'i');
+
+export function validateResourceInputs(resourceType, body, direct = false) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const { identity, tags, properties } = body;
+  const invalid = detail => envelopedError(400, 'InvalidRequestContent', `The request content was invalid and could not be deserialized: '${detail}'.`);
+  if (Array.isArray(identity)) return invalid('Cannot deserialize the current JSON array into a resource identity.');
+  if (identity != null && !plain(identity)) return invalid("Error converting value to type 'ResourceIdentity'. Path 'identity'.");
+  if (identity?.type != null) {
+    if (typeof identity.type === 'object') return invalid(`Unexpected token ${Array.isArray(identity.type) ? 'StartArray' : 'StartObject'} when parsing enum. Path 'identity.type'.`);
+    if (templateIdentityFlags(identity) === null) return invalid("Error converting value to type 'ResourceIdentityType'. Path 'identity.type'.");
+  }
+  if (tags != null && !plain(tags)) {
+    // A direct PUT gets its recorded text from the request.
+    return direct ? validateTagShape(resourceType, tags) : invalid("Error converting value to type 'TagsValidationDictionary'. Path ''.");
+  }
+  if (resourceType === 'Microsoft.KeyVault/vaults' && properties != null) {
+    const badJson = envelopedError(400, 'BadRequest', 'Bad JSON content found in the request.');
+    const invalidTenant = id => id != null && !(typeof id === 'string' && tenantGuid.test(id));
+    if (!plain(properties)) return envelopedError(400, 'InvalidRequestContent', 'The properties must be an object.');
+    if (invalidTenant(properties.tenantId)) return badJson;
+    for (const field of ['enablePurgeProtection', 'enableSoftDelete']) {
+      if (properties[field] != null && typeof properties[field] !== 'boolean') return badJson;
+    }
+    const policies = properties.accessPolicies;
+    if (policies != null && !Array.isArray(policies)) return badJson;
+    for (const [index, policy] of (policies ?? []).entries()) {
+      if (policy == null) return envelopedError(400, 'BadRequest', `accessPolicies[${index}] is null or absent, but must be specified`);
+      if (!plain(policy) || invalidTenant(policy.tenantId)) return badJson;
+    }
+  }
+  if (resourceType === 'Microsoft.Storage/storageAccounts' && properties != null) {
+    const acls = properties.networkAcls;
+    if (acls == null) return null;
+    const badJson = envelopedError(400, 'RequestIsNotValidJson', 'The request cannot be interpreted as valid Json.');
+    if (!plain(acls)) return badJson;
+    for (const field of ['ipRules', 'ipv6Rules', 'resourceAccessRules']) {
+      const rules = acls[field];
+      if (rules == null) continue;
+      if (!Array.isArray(rules)) return badJson;
+      if (field !== 'ipRules' && rules.includes(null)) {
+        return envelopedError(400, 'InvalidValuesForRequestParameters',
+          `Values for request parameters are invalid: networkAcls.${field}[*]. For more information, see - https://aka.ms/storagenetworkruleset`);
+      }
+      if (!rules.every(plain)) return envelopedError(400, 'BadRequest', `Each entry in networkAcls.${field} must be an object.`);
+    }
+  }
+  return null;
+}
+
 export function capturedProviderValidation({ isDeferred, store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
@@ -3071,6 +3130,55 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
   }
   if (method === 'PUT' && resourceType === 'Microsoft.Network/applicationGateways' && body.properties === null) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+  }
+  if (method === 'PUT' && !store && resourceType.startsWith('Microsoft.Insights/privateLinkScopes')) {
+    const error = validateMonitorEnvelope(resourceType, body, isDeferred);
+    if (error) return error;
+  }
+  if (method === 'PUT' && resourceType === 'Microsoft.Insights/privateLinkScopes') {
+    if (body.location == null) return locationRequired();
+    const settings = body.properties?.accessModeSettings;
+    if (isDeferred?.(body.properties) || isDeferred?.(settings)) return null;
+    if (settings == null && typeof apiVersion === 'string' && apiVersion.toLowerCase() === '2019-10-17-preview') return null;
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      return monitorError(400, 'BadRequest', "Value cannot be null.\r\nParameter name: properties.accessModeSettings must be specified. For example, a valid value for properties.accessModeSettings would be: {'queryAccessMode':'Open', 'ingestionAccessMode':'PrivateOnly'}", 'System.ArgumentNullException');
+    }
+    const modes = ['queryAccessMode', 'ingestionAccessMode'];
+    const validMode = value => isDeferred?.(value) || ['Open', 'PrivateOnly'].includes(value);
+    for (const field of modes) {
+      if (!validMode(settings[field])) return monitorError(400, 'BadRequest',
+        `properties.accessModeSettings.${field} is invalid, allowed values are: Open, PrivateOnly`, 'System.ArgumentException');
+    }
+    const { exclusions } = settings;
+    if (exclusions != null && typeof exclusions !== 'string') {
+      if (!Array.isArray(exclusions)) return envelopedError(400, 'BadRequest', 'exclusions must be an array.');
+      if (exclusions.length) return envelopedError(501, 'GlobalStackRouteNotImplemented', 'Access mode exclusions of a private link scope are not implemented locally.');
+    }
+    return null;
+  }
+  if (method === 'PUT' && resourceType === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+    const id = body.properties?.linkedResourceId;
+    if (isDeferred?.(body.properties) || isDeferred?.(id)) return null;
+    if (id == null) return monitorError(400, 'BadRequest', 'Value cannot be null.\r\nParameter name: linkedResourceId', 'System.ArgumentNullException');
+    if (typeof id !== 'string' || !/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/[^/]+\/[^/]+\/[^/]+$/i.test(id)) {
+      return envelopedError(400, 'LinkedInvalidPropertyId', typeof id !== 'string' ? 'properties.linkedResourceId must be a string.'
+        : `The value of 'properties.linkedResourceId' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'.`);
+    }
+    if (!/\/providers\/(Microsoft\.OperationalInsights\/workspaces|Microsoft\.Insights\/components)\/[^/]+$/i.test(id)) {
+      return monitorError(400, 'BadRequest', 'Linked resource type is not supported. Check that the linked resource id is properly formatted.');
+    }
+    if (!store) return null;
+    const key = id.toLowerCase();
+    if (!store.resources.has(key)) return monitorError(412, 'PreconditionFailed', `Linked resource not found, correlation ID: ${randomUUID()}`);
+    const current = resourcePath(providerRoute).toLowerCase();
+    if (store.resources.linkedTo(current.slice(0, current.lastIndexOf('/'))).some(link => link.id.toLowerCase() !== current && link.properties.linkedResourceId.toLowerCase() === key)) {
+      return monitorError(409, 'Conflict', 'Scoped resource with same linked resource id already exists in this private link scope');
+    }
+    return null;
+  }
+  if (method === 'PUT' && zonalNetworkTypes.has(resourceType) && body.zones != null && !isDeferred?.(body.zones)
+    && (!Array.isArray(body.zones) || body.zones.some(zone => typeof zone !== 'string'))) {
+    return envelopedError(400, 'InvalidRequestFormat', 'zones must be an array of strings.');
   }
   // Deserialize the request envelope before checking service-specific properties.
   const tagError = method === 'PUT' && validateTagShape(resourceType, body.tags);

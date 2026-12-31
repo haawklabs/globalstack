@@ -13,19 +13,17 @@ import { parseState } from '../../core/src/state-format.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
 import { decodeContents, encodeContents } from '../../core/src/state-codec.mjs';
-import { main } from '../../../apps/emulator/cli.mjs';
+import { main, startEnvironment } from '../../../apps/emulator/cli.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const group = `/subscriptions/${subscriptionId}/resourceGroups/restart-check`;
 const account = `${group}/providers/Microsoft.Storage/storageAccounts/restartcheck01`;
 const vault = `${group}/providers/Microsoft.KeyVault/vaults/kv-restart-check01`;
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
-const ports = ['ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH',
-  'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'ENTRA', 'GRAPH', 'STATIC_WEB_APPS', 'IOTHUB', 'IMDS', 'DATABRICKS'];
 
 async function start(t, directory, extra = {}) {
   const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_STATE_DIR: directory,
-    GLOBALSTACK_IOTHUB_MQTT_PORT: 'off', ...Object.fromEntries(ports.map(name => [`GLOBALSTACK_${name}_PORT`, '0'])), ...extra } });
+    ...startEnvironment({ 'random-ports': true }, {}), GLOBALSTACK_IOTHUB_MQTT_PORT: 'off', ...extra } });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
@@ -364,10 +362,9 @@ test('blobs, queue messages, table entities, keys and key-values round-trip thro
 });
 
 test('the contents codec keeps types and refuses values it cannot save', () => {
-  const value = { map: new Map([['a', new Map([[1, Buffer.from('x')]])]]), set: new Set([1n]), when: new Date(0), none: null, nan: NaN, list: [undefined, 1] };
+  const value = { map: new Map([['a', new Map([[1, Buffer.from('x')]])]]), set: new Set([1n]), when: new Date(0), none: null, tags: { $map: 1, plain: null }, odd: JSON.parse('{"__proto__":"x"}'), nan: NaN, list: [undefined, 1] };
   assert.deepEqual(decodeContents(JSON.parse(JSON.stringify(encodeContents(value)))), value);
   assert.throws(() => encodeContents({ run: () => {} }), /Cannot save \$\.run: unsupported value of type Function/);
-  assert.throws(() => encodeContents({ $map: 1 }), /must not start with/);
   assert.throws(() => decodeContents({ $surprise: 1 }), /Unknown tag/);
 });
 

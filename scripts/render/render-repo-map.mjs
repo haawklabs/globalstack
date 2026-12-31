@@ -4,7 +4,7 @@ import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { allCapabilities, officialEmulatorOptions } from '../../packages/core/src/azure-tier1-capabilities.mjs';
 
 const root = workspaceRoot(import.meta.url);
-const docsRoot = join(root, 'docs');
+const docsRoot = process.argv[2] ?? process.env.GLOBALSTACK_DOCS_OUTPUT ?? join(root, 'docs');
 const outputPath = join(docsRoot, 'REPO-MAP.md');
 
 async function listFiles(relativeDir) {

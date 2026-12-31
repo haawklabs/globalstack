@@ -35,8 +35,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Reserve space on this disposable hosted runner
-        run: bash scripts/repository/prepare-hosted-runner.sh
       - name: Check the tag against package.json and CHANGELOG.md
         id: version
         run: |
@@ -67,9 +65,6 @@ jobs:
           path: ${{ runner.temp }}/globalstack-release/release-notes.md
           retention-days: 14
           if-no-files-found: error
-      - name: Clean disposable runner after checks and artifact upload
-        if: always()
-        run: bash scripts/repository/prepare-hosted-runner.sh finalize
   package:
     name: npm tarball and SBOM
     needs: [verify]

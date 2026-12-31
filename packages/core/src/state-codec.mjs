@@ -20,9 +20,9 @@ export function encodeContents(value, path = '$') {
   }
   if (Array.isArray(value)) return value.map((item, index) => encodeContents(item, `${path}[${index}]`));
   if (typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    if (Object.keys(value).some(key => key.startsWith('$') || key === '__proto__')) return { $object: encodeContents(Object.entries(value), path) };
     const result = {};
     for (const [key, item] of Object.entries(value)) {
-      if (key.startsWith('$')) throw new Error(`Cannot save ${path}.${key}: a property name must not start with "$".`);
       if (item !== undefined) result[key] = encodeContents(item, `${path}.${key}`);
     }
     return result;
@@ -41,6 +41,7 @@ export function decodeContents(value) {
     if (tag === '$bigint') return BigInt(data);
     if (tag === '$bytes') return Buffer.from(data, 'base64');
     if (tag === '$date') return new Date(data);
+    if (tag === '$object') return Object.fromEntries(decodeContents(data));
     if (tag === '$map') return new Map(data.map(([key, item]) => [decodeContents(key), decodeContents(item)]));
     if (tag === '$set') return new Set(data.map(decodeContents));
     if (tag === '$key') {

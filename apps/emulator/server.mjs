@@ -7,7 +7,7 @@ import { ensureLocalCertificate } from '../../packages/core/src/local-certificat
 import { Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { attachAzureProxy, proxyTrustBundle } from './azure-proxy.mjs';
-import pg from 'pg';
+import { loadPostgres } from '../../packages/azure-data-plane/src/postgres-client.mjs';
 import { createCosmosItemStore } from '../../packages/azure-data-plane/src/cosmos-item-store.mjs';
 import { generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -20,6 +20,7 @@ import { evaluationProfile } from './evaluation-profile.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
 import { createRequestGate, gateSettings } from './request-gate.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
+import { restoreVaultRecovery, serializePrivateState } from '../../packages/core/src/state-directory.mjs';
 import { serializeState } from '../../packages/core/src/state-format.mjs';
 import { exportPolicyState, importPolicyState } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { deserialize, serialize } from 'node:v8';
@@ -106,7 +107,7 @@ const grader = graderConfig ? createGrader({
       // Ended before their time, so that the saved Azure activity log has the removal of what the saved resources lack.
       world.store.endDeletions();
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
-      const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
+      const data = serialize({ document: serializePrivateState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
         sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });
       snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
       return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
@@ -231,6 +232,7 @@ async function replaceWorld({ restartLog, saved = null, pairs }) {
     try {
       const loaded = await replaceState({ store: next.store, document: saved.document, onResourcePut: next.runtime.syncResource, onResourceDelete: next.runtime.unsyncResource,
         contents: { import: planes => next.collectWarnings(warnings, () => next.stateContents.import(planes)) } });
+      restoreVaultRecovery(next.store, saved.document);
       warnings.push(...loaded.warnings);
     } finally { delete azureLog.emit; }
     azureLog.records = saved.activityLog;
@@ -253,7 +255,8 @@ async function replaceWorld({ restartLog, saved = null, pairs }) {
 }
 
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
-  cosmosPool = new pg.Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
+  const { Pool } = await loadPostgres();
+  cosmosPool = new Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
   cosmosItems = createCosmosItemStore({ pool: cosmosPool });
   await cosmosItems.initialize();
 }

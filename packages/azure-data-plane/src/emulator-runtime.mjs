@@ -163,14 +163,6 @@ function frontDoorProfileName(typePath) {
   return cdnTypeParts(typePath)[1] ?? null;
 }
 
-function frontDoorEndpointName(typePath) {
-  return cdnTypeParts(typePath)[3] ?? null;
-}
-
-function frontDoorOriginGroupName(typePath) {
-  return cdnTypeParts(typePath)[3] ?? null;
-}
-
 function resourceIdMatches(a, b) {
   return String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
 }
@@ -716,7 +708,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
   }
 
-  function syncResource({ store: resourceStore, providerRoute, resourceType, resource }) {
+  function syncResource({ store: resourceStore, providerRoute, resourceType, resource, recoveredVault }) {
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'write' });
     messaging?.sync({ providerRoute, resource });
 
@@ -1035,6 +1027,11 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults') {
+      if (recoveredVault) {
+        // In-flight requests must still see a different vault after recovery.
+        store.onceKept(() => keyVaultRouter.vaults.set(resource.name.toLowerCase(), { ...recoveredVault }));
+        return;
+      }
       keyVaultRouter.registerVault({
         vaultName: resource.name,
         vaultUri: resource.properties?.vaultUri,
@@ -1467,19 +1464,22 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults') {
-      keyVaultRouter.unregisterVault(resource?.name ?? providerRoute.typePath.split('/')[1]);
+      const name = (resource?.name ?? providerRoute.typePath.split('/')[1]).toLowerCase();
+      const recovery = store.vaultRecovery.get(store.deletedVaults.get(name));
+      if (recovery) recovery.vault = keyVaultRouter.vaults.get(name);
+      keyVaultRouter.unregisterVault(name);
       return;
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults/secrets') {
       const [, vaultName, , secretName] = providerRoute.typePath.split('/');
-      keyVaultRouter.removeSecret({ vaultName, secretName });
+      if (!store.deletedVaults.has(vaultName.toLowerCase())) keyVaultRouter.removeSecret({ vaultName, secretName });
       return;
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults/keys') {
       const [, vaultName, , keyName] = providerRoute.typePath.split('/');
-      keyVaultRouter.removeKey({ vaultName, keyName });
+      if (!store.deletedVaults.has(vaultName.toLowerCase())) keyVaultRouter.removeKey({ vaultName, keyName });
       return;
     }
 

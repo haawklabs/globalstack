@@ -55,7 +55,7 @@ Required checks:
 
 | Check | Purpose |
 |---|---|
-| `CI gate` | Both supported Node.js jobs passed, including conformance, service, GCP and repository tests, workflow lint, dependency audit and the demo |
+| `CI gate` | The jobs passed on Node 22, and in the merge queue also on Node 24, including conformance, service, GCP and repository tests, workflow lint, dependency audit and the demo |
 | `Security gate` | Secret scan, dependency audit/review, and high-severity static-analysis checks pass |
 | `Accepted issue` | An administrator authored the PR, it is a verified Dependabot update, or an open issue was labeled accepted by an administrator |
 | `PR policy` | The PR title, branch name, required sections and breaking change details follow the conventions |

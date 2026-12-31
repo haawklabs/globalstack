@@ -123,6 +123,33 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 | Azure Databricks | `Microsoft.Databricks` | Yes, port 10017. Job runs start a Spark container and need Docker workloads. |
 | Azure Digital Twins | `Microsoft.DigitalTwins` | Not yet verified |
 
+## Static Web Apps
+
+Create a `Microsoft.Web/staticSites` resource and set `DEPLOYMENT_TOKEN` to the deployment token from `listSecrets`. Build the site and zip the contents of its output directory as `dist.zip`. With the emulator on its [default ports](../endpoints.md), upload the archive to production.
+
+```bash
+curl -X POST "http://127.0.0.1:10014/_globalstack/staticsites/deploy?environment=production" \
+  -H "authorization: $DEPLOYMENT_TOKEN" -H "content-type: application/zip" --data-binary @dist.zip
+```
+
+Use the site's `defaultHostname`, a preview hostname or a custom domain. Open `http://<hostname>.localhost:10014` without changing DNS. Include `staticwebapp.config.json` in the archive to configure routing. The local sign-in form at `/.auth/login/{provider}` uses roles from `createUserInvitation`. Requests to `/api/*` go to a linked Function App or the origin in `GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN`.
+
+## Virtual machines and instance metadata
+
+ARM supports selected operations on VMs, scale sets, managed disks and network interfaces. With Docker workloads enabled, each supported Ubuntu VM or scale set instance runs in a container that starts and stops with the VM. Other images provide management records only. The VM runtime can pull missing images.
+
+At first boot, GlobalStack runs a subset of cloud-init from `osProfile.customData`. Run Command and the CustomScript extension execute inside the container. Docker volumes mount at `/datadisks/lun<N>`.
+
+For host-only tests, keep the default loopback binding (`127.0.0.1`). For VM containers, set `GLOBALSTACK_IMDS_HOST` to the Docker bridge address. A bridge-only listener cannot accept loopback requests. To serve both, set `GLOBALSTACK_IMDS_HOST=0.0.0.0` only on a trusted host. This exposes the listener on all IPv4 interfaces.
+
+GlobalStack supplies a local metadata endpoint through `AZURE_POD_IDENTITY_AUTHORITY_HOST` and `GLOBALSTACK_IMDS_ENDPOINT`. From inside a VM, run
+
+```bash
+curl -H Metadata:true "$GLOBALSTACK_IMDS_ENDPOINT/metadata/instance?api-version=2021-02-01"
+```
+
+The service identifies the VM by container address. From the host, use loopback on the [configured port](../configuration.md) and add `x-globalstack-imds-caller: <VM resource ID>`. Instance and identity requests require `Metadata: true`. Version discovery at `/metadata/versions` and the loopback trust document at `/_globalstack/trust` are exceptions. The trust document describes the local signing key for tokens from `/metadata/identity/oauth2/token`.
+
 ## App workloads
 
 Function Apps, Container Apps and web apps are records by default. With `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1`, `globalstack start` runs the ones that name a container image:
@@ -202,5 +229,4 @@ A resource type that is not in the registry is rejected with `501 GlobalStackRes
 
 Setup steps for individual services are kept where they already exist:
 
-- Static Web Apps, virtual machines and instance metadata: the repository `README.md`.
 - Functions host binding, storage and Key Vault token trust, IoT Hub MQTT, API Management and Search limits: `packages/azure-data-plane/README.md`.

@@ -180,7 +180,8 @@ test('Azure live API catalog keeps parameter variance cases explicit', () => {
   const createCalls = catalog.calls.filter(call => call.operation === 'CreateOrUpdate');
   assert.ok(createCalls.length > 0);
   for (const call of createCalls) {
-    if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || call.resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+    if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || call.resourceType.startsWith('Microsoft.ContainerRegistry/registries/')
+      || call.resourceType === 'Microsoft.Insights/privateLinkScopes' || call.resourceType === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
       assert.ok(call.varianceCases.every(variant => !('expectedAzure' in variant)));
     }
     if (call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules') {
@@ -212,6 +213,15 @@ test('ARM facade exposes health, capabilities, and generated support state', asy
     const inventory = entries => entries.map(({ id, resourceTypes }) => ({ id, resourceTypes }));
     assert.deepEqual(inventory(capabilities.body.all), inventory(supportedCapabilities));
     assert.ok(capabilities.body.officialEmulators.some(item => item.id === 'azurite'));
+
+    const coverage = await httpJson(port, 'GET', '/_globalstack/coverage');
+    for (const id of ['azure-files', 'synapse-warehouse']) {
+      const capability = capabilities.body.all.find(item => item.id === id);
+      assert.deepEqual([capability.implementationKind, capability.backingEngines], ['metadata-only-control-plane', []]);
+      const names = Object.keys(coverage.body.operations[id]);
+      assert.equal(names.length, capability.implementedOperationCount);
+      assert.deepEqual(names.filter(name => /^(Files|Queries)\./.test(name)), []);
+    }
   });
 });
 

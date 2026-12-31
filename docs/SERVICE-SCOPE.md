@@ -28,11 +28,11 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | Microsoft.DocumentDB/databaseAccounts<br>Microsoft.DocumentDB/databaseAccounts/tables<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers<br>Microsoft.Storage/storageAccounts/tableServices/tables | facade-plus-local-runtime | globalstack-cosmos-router<br>local-postgres<br>globalstack-storage-router | no | 41 total; 5 provider-validation; 4 arm-surface; 3 provider-accepted; 1 parent-routing; 27 infra-gap | 5 |
 | service-bus-topics | SNS | Service Bus topics / Event Grid topics | Microsoft.ServiceBus/namespaces<br>Microsoft.ServiceBus/namespaces/topics<br>Microsoft.ServiceBus/namespaces/topics/subscriptions<br>Microsoft.ServiceBus/namespaces/topics/subscriptions/rules<br>Microsoft.ServiceBus/namespaces/topics/authorizationRules | facade-plus-local-runtime | globalstack-amqp-gateway<br>globalstack-event-router | no | 33 total; 5 provider-validation; 3 arm-surface; 4 provider-accepted; 5 parent-routing; 15 infra-gap | 4 |
 | event-grid | EventBridge | Event Grid | Microsoft.EventGrid/topics<br>Microsoft.EventGrid/eventSubscriptions<br>Microsoft.EventGrid/systemTopics/eventSubscriptions | facade-plus-local-runtime | globalstack-event-router | no | 23 total; 11 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 4 |
-| container-registry | ECR | Azure Container Registry | Microsoft.ContainerRegistry/registries<br>Microsoft.ContainerRegistry/registries/scopeMaps | facade-plus-local-runtime | local-oci-registry | no | 12 total; 7 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 3 |
+| container-registry | ECR | Azure Container Registry | Microsoft.ContainerRegistry/registries<br>Microsoft.ContainerRegistry/registries/scopeMaps<br>Microsoft.ContainerRegistry/registries/replications<br>Microsoft.ContainerRegistry/registries/webhooks | facade-plus-local-runtime | local-oci-registry | no | 12 total; 7 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 3 |
 | aks-metadata | EKS | Azure Kubernetes Service | Microsoft.ContainerService/managedClusters<br>Microsoft.ContainerService/managedClusters/maintenanceConfigurations<br>Microsoft.ContainerService/managedClusters/agentPools | facade-plus-local-runtime | globalstack-aks-runtime<br>rancher-k3s-cluster | no | 13 total; 8 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
 | monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | Microsoft.OperationalInsights/workspaces<br>Microsoft.OperationalInsights/workspaces/savedSearches<br>Microsoft.Insights/components<br>Microsoft.Insights/diagnosticSettings | facade-plus-local-runtime | globalstack-log-store | no | 27 total; 14 provider-validation; 3 arm-surface; 5 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
-| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | Microsoft.Insights/metricAlerts<br>Microsoft.Insights/actionGroups<br>Microsoft.Insights/activityLogAlerts | facade-plus-local-runtime | globalstack-metric-store | no | 31 total; 20 provider-validation; 3 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 1 |
-| virtual-network | VPC | Virtual Network / Private Endpoint / Private DNS | Microsoft.Network/virtualNetworks<br>Microsoft.Network/virtualNetworks/virtualNetworkPeerings<br>Microsoft.Network/privateEndpoints<br>Microsoft.Network/privateEndpoints/privateDnsZoneGroups<br>Microsoft.Network/privateDnsZones | facade-plus-local-runtime | globalstack-network-model | no | 41 total; 13 provider-validation; 3 arm-surface; 8 provider-accepted; 3 parent-routing; 12 infra-gap | 2 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | Microsoft.Insights/metricAlerts<br>Microsoft.Insights/actionGroups<br>Microsoft.Insights/activityLogAlerts<br>Microsoft.Insights/privateLinkScopes<br>Microsoft.Insights/privateLinkScopes/scopedResources | facade-plus-local-runtime | globalstack-metric-store | no | 31 total; 20 provider-validation; 3 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 2 |
+| virtual-network | VPC | Virtual Network / Private Endpoint / Private DNS | Microsoft.Network/virtualNetworks<br>Microsoft.Network/virtualNetworkGateways<br>Microsoft.Network/virtualNetworks/virtualNetworkPeerings<br>Microsoft.Network/privateEndpoints<br>Microsoft.Network/privateEndpoints/privateDnsZoneGroups<br>Microsoft.Network/privateDnsZones | facade-plus-local-runtime | globalstack-network-model | no | 41 total; 13 provider-validation; 3 arm-surface; 8 provider-accepted; 3 parent-routing; 12 infra-gap | 2 |
 
 ## Tier 2
 
@@ -48,9 +48,9 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | front-door-cdn | CloudFront | Azure Front Door / Azure CDN | Microsoft.Cdn/profiles<br>Microsoft.Cdn/profiles/afdEndpoints<br>Microsoft.Cdn/profiles/endpoints<br>Microsoft.Cdn/profiles/originGroups<br>Microsoft.Cdn/profiles/originGroups/origins<br>Microsoft.Cdn/profiles/afdEndpoints/routes | facade-plus-local-runtime | globalstack-edge-router | no | 41 total; 17 provider-validation; 4 arm-surface; 4 provider-accepted; 14 parent-routing; 0 infra-gap | 2 |
 | waf-policy | WAF | Azure Web Application Firewall policy | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies<br>Microsoft.Network/FrontDoorWebApplicationFirewallPolicies<br>Microsoft.Cdn/profiles/securityPolicies | facade-plus-local-runtime | globalstack-waf-runtime<br>globalstack-edge-router | no | 31 total; 14 provider-validation; 3 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | Microsoft.Insights/diagnosticSettings<br>Microsoft.EventGrid/systemTopics | facade-plus-local-runtime | globalstack-audit-log<br>globalstack-log-store | no | 23 total; 16 provider-validation; 2 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
-| azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | facade-plus-local-runtime | local-file-share | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 2 |
+| azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | metadata-control-plane-facade |  | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 3 |
 | event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/authorizationRules<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/eventhubs/authorizationRules<br>Microsoft.EventHub/namespaces/networkRuleSets | facade-plus-local-runtime | globalstack-event-hubs-router | no | 31 total; 8 provider-validation; 2 arm-surface; 4 provider-accepted; 5 parent-routing; 11 infra-gap | 5 |
-| synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | Microsoft.Synapse/workspaces<br>Microsoft.Synapse/workspaces/sqlPools | facade-plus-local-runtime | local-analytics-store | no | 23 total; 11 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
+| synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | Microsoft.Synapse/workspaces<br>Microsoft.Synapse/workspaces/sqlPools | metadata-control-plane-facade |  | no | 23 total; 11 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
 | app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | Microsoft.AppConfiguration/configurationStores<br>Microsoft.KeyVault/vaults/secrets | facade-plus-local-runtime | globalstack-app-configuration-router<br>globalstack-secret-store | no | 18 total; 6 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 3 |
 | database-migration-service | DMS | Azure Database Migration Service | Microsoft.DataMigration/services<br>Microsoft.DataMigration/services/projects<br>Microsoft.DataMigration/services/projects/tasks | facade-plus-local-runtime | globalstack-migration-plan-store<br>local-postgres<br>local-mysql | no | 23 total; 10 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | Microsoft.Network/privateDnsZones<br>Microsoft.App/managedEnvironments<br>Microsoft.App/managedEnvironments/daprComponents<br>Microsoft.App/managedEnvironments/storages<br>Microsoft.App/containerApps<br>Microsoft.App/containerApps/authConfigs<br>Microsoft.App/jobs | facade-plus-local-runtime | globalstack-service-registry<br>globalstack-dns-registry | no | 37 total; 0 provider-validation; 3 arm-surface; 5 provider-accepted; 3 parent-routing; 26 infra-gap | 4 |
@@ -151,7 +151,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 - Premium network rules are stored but do not restrict access to the local registry.
 - Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.
-- No ACR Tasks, content trust, geo-replication, webhooks, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.
+- Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.
 
 ### aks-metadata
 
@@ -165,12 +165,13 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### monitor-metrics-alerts
 
+- Monitor private link scopes do not enforce data-plane isolation.
 - No production alert evaluator, aggregation engine, action execution, or scheduled query rule parity in MVP.
 
 ### virtual-network
 
 - GlobalStack models bounded private endpoint DNS zone-group behavior, not full Azure private networking.
-- No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.
+- Virtual network gateways store VPN and ExpressRoute metadata only. No tunnels are built. Local network gateways and connections are unsupported. No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.
 
 ### controlled-sql-egress
 
@@ -229,6 +230,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### azure-files
 
 - Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.
+- File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.
 - No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP.
 
 ### event-hubs-streams
@@ -241,7 +243,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### synapse-warehouse
 
-- MVP stores Synapse metadata and may run simple local analytical queries only.
+- Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.
 - No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP.
 
 ### app-configuration-parameters

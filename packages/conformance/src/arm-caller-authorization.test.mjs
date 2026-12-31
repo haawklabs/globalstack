@@ -76,8 +76,16 @@ test('a group Contributor can poll link writes and interface deletion only with 
 });
 
 test('request paths map to Azure RBAC actions and scopes', () => {
+  const gateway = group + '/providers/Microsoft.Network/virtualNetworkGateways/edge';
+  assert.deepEqual(armRequestAction('PATCH', gateway), { scope: gateway, action: 'Microsoft.Network/virtualNetworkGateways/write' });
   assert.deepEqual(armRequestAction('PUT', account), { scope: account, action: 'Microsoft.Storage/storageAccounts/write' });
   assert.deepEqual(armRequestAction('POST', `${account}/listKeys`), { scope: account, action: 'Microsoft.Storage/storageAccounts/listKeys/action' });
+  const registry = group + '/providers/Microsoft.ContainerRegistry/registries/orders';
+  const hook = registry + '/webhooks/hook1';
+  assert.deepEqual(armRequestAction('POST', hook + '/getCallbackConfig'),
+    { scope: hook, action: 'Microsoft.ContainerRegistry/registries/webhooks/getCallbackConfig/action' });
+  assert.deepEqual(armRequestAction('GET', registry + '/replications'),
+    { scope: registry, action: 'Microsoft.ContainerRegistry/registries/replications/read' });
   const table = group + '/providers/Microsoft.DocumentDB/databaseAccounts/acct/tables/orders';
   assert.deepEqual(armRequestAction('PUT', table), { scope: table, action: 'Microsoft.DocumentDB/databaseAccounts/tables/write' });
   assert.equal(armRequestAction('PUT', table + '/throughputSettings/default').action, 'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings/write');
@@ -85,6 +93,8 @@ test('request paths map to Azure RBAC actions and scopes', () => {
   const type = 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
   assert.deepEqual(armRequestAction('GET', sub + '/rules'), { scope: sub, action: type + '/read' });
   assert.deepEqual(armRequestAction('PUT', sub + '/rules/region'), { scope: sub + '/rules/region', action: type + '/write' });
+  const scope = group + '/providers/Microsoft.Insights/privateLinkScopes/monitor';
+  assert.deepEqual(armRequestAction('GET', scope + '/scopedResources'), { scope, action: 'Microsoft.Insights/privateLinkScopes/scopedResources/read' });
   assert.equal(armRequestAction('DELETE', group).action, 'Microsoft.Resources/subscriptions/resourceGroups/delete');
 });
 

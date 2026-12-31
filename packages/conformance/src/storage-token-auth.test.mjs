@@ -1,6 +1,7 @@
 import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
@@ -396,4 +397,76 @@ test('a Queue path with malformed percent-encoding returns 400 to a bearer calle
     req.setTimeout(2000, () => req.destroy(new Error('timed out'))); req.on('error', reject); req.end();
   });
   assert.deepEqual(response, { status: 400, code: 'InvalidUri' });
+});
+
+test('Blob service SAS checks the signed time window after the signature', async t => {
+  const store = new ResourceStore(), runtime = createEmulatorRuntime({ store });
+  t.after(() => runtime.dispose());
+  const management = createReplayTransport({ store, onResourcePut: runtime.syncResource });
+  store.putResourceGroup(sub, 'token-tests', { location: 'westus2' });
+  const created = await management('PUT', `${accountId('tokenaccount')}?api-version=2023-05-01`, {
+    location: 'westus2', sku: { name: 'Standard_LRS' }, kind: 'StorageV2',
+  });
+  assert.equal(created.status, 202);
+  runtime.storageRouter.registerContainer({ accountName: 'tokenaccount', containerName: 'landing' });
+  const handle = runtime.storageRouter.blobHandler();
+  async function send(method, url, body = '') {
+    const req = Readable.from([Buffer.from(body)]);
+    req.method = method;
+    req.url = url;
+    req.headers = { host: 'tokenaccount.blob.core.windows.net', 'x-ms-blob-type': 'BlockBlob' };
+    const response = {};
+    await handle(req, {
+      writeHead(status, headers) { response.status = status; response.code = headers['x-ms-error-code']; },
+      end(bytes) { response.body = bytes.toString(); },
+    });
+    return response;
+  }
+  const action = `${accountId('tokenaccount')}/ListServiceSas?api-version=2023-05-01`;
+  for (const body of [{ toJSON: () => null }, [], { sharedAccessExpiryTime: 123 }, { sharedAccessStartTime: {} }]) {
+    assert.equal((await management('POST', action, body)).status, 400);
+  }
+  async function signedPath(sharedAccessStartTime, sharedAccessExpiryTime) {
+    const result = await management('POST', action, {
+      canonicalizedResource: '/blob/tokenaccount/landing/item', permissions: 'rw', protocols: 'https',
+      sharedAccessStartTime, sharedAccessExpiryTime,
+    });
+    assert.equal(result.status, 200);
+    return `/landing/item?${result.body.serviceSasToken}`;
+  }
+  const start = '2025-01-01T00:00Z', expiry = '2025-01-01T00:01:00Z';
+  const path = await signedPath(start, expiry);
+  let now = Date.parse(start);
+  runtime.storageRouter.now = () => now;
+  assert.equal((await send('PUT', path, 'original')).status, 201);
+  for (const [seconds, status] of [[-1, 403], [0, 200], [1, 200], [59, 200], [60, 403], [61, 403]]) {
+    now = Date.parse(start) + seconds * 1000;
+    const response = await send('GET', path);
+    assert.equal(response.status, status, String(seconds));
+    if (status === 403) {
+      assert.equal(response.code, 'AuthenticationFailed');
+      assert.ok(response.body.includes(`Signature not valid in the specified time frame: Start [${start}] - Expiry [${expiry}] - Current [${new Date(now).toISOString()}]`));
+    }
+  }
+  const invalid = await send('GET', path.replace('/item?', '/other?'));
+  assert.equal(invalid.status, 403);
+  assert.match(invalid.body, /SAS token is formed correctly/);
+  assert.doesNotMatch(invalid.body, /time frame/);
+  assert.equal((await send('PUT', path, 'replacement')).status, 403);
+  assert.equal((await send('GET', await signedPath('2025-01-01', '2025-01-02'))).status, 200);
+  for (const [from, to] of [
+    [null, null], ['bad', '2025-01-02'], [null, 'bad'], [null, '2025-02-30'],
+    ['2025-01-01T00:01:01.0000001Z', '2025-01-02'],
+  ]) {
+    const denied = await send('GET', await signedPath(from, to));
+    assert.equal(denied.status, 403);
+    assert.equal(denied.code, 'AuthenticationFailed');
+  }
+  const malformed = await send('GET', await signedPath('a<&\uFFFF', 'bad\0'));
+  assert.equal(malformed.status, 403);
+  assert.equal(malformed.code, 'AuthenticationFailed');
+  assert.match(malformed.body, /<AuthenticationErrorDetail>Signature not valid in the specified time frame: Start \[a&lt;&amp;\uFFFD\] - Expiry \[bad\uFFFD\] - Current /);
+  const valid = await send('GET', await signedPath(null, '2025-01-01T00:01:01.001Z'));
+  assert.equal(valid.status, 200);
+  assert.equal(valid.body, 'original');
 });

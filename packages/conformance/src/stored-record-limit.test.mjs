@@ -338,6 +338,7 @@ test('tags have the limits of Azure, with and without the grader', async t => {
   const tags = (count, name = 1, value = 1) => Object.fromEntries(Array.from({ length: count }, (_, index) => [String(index).padEnd(name, 'n'), 'v'.repeat(value)]));
   checkTags('Microsoft.Network/virtualNetworks', tags(50, 512, 256));
   checkTags('Microsoft.Storage/storageAccounts', tags(50, 128, 256));
+  assert.throws(() => checkTags('Microsoft.Storage/storageAccounts', tags(1, 129)), /Following tag name '0n{127}'/);
   for (const settings of [{}, { GLOBALSTACK_GRADER_PORT: 'off' }]) {
     const { arm, ok } = await emulator(t, settings), scope = `${group}/providers/Microsoft.Resources/tags/default`;
     const code = async (...request) => { const answer = await arm(...request); assert.equal(answer.status, 400, answer.text); return answer.json.error.code; };

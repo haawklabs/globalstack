@@ -628,6 +628,21 @@ const storageReuse = new Map([
   ['microsoft.storage/storageaccounts/fileservices/shares', { delay: 30000, code: 'ShareBeingDeleted' }],
 ]);
 
+const nonNullFields = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
+
+// The generic network types whose documented model has top-level zones.
+export const zonalNetworkTypes = new Set(['Microsoft.Network/publicIPAddresses', 'Microsoft.Network/natGateways', 'Microsoft.Network/applicationGateways']);
+
+// What a gateway answers for the settings that are not modelled.
+export const gatewayDefaults = {
+  vpnClientConfiguration: { vpnClientProtocols: ['OpenVPN', 'IkeV2'], vpnAuthenticationTypes: [], vpnClientRootCertificates: [],
+    vpnClientRevokedCertificates: [], vngClientConnectionConfigurations: [], radiusServers: [], vpnClientIpsecPolicies: [] },
+  virtualNetworkGatewayMigrationStatus: { state: 'None', phase: 'None', errorMessage: '' },
+  natRules: [], virtualNetworkGatewayPolicyGroups: [],
+};
+export const gatewayFlags = ['activeActive', 'enableBgp', 'enablePrivateIpAddress', 'isMigrateToCSES', 'disableIPSecReplayProtection',
+  'enableBgpRouteTranslationForNat', 'allowRemoteVnetTraffic', 'allowVirtualWanTraffic'];
+
 export const balancerCollections = ['frontendIPConfigurations', 'backendAddressPools', 'loadBalancingRules',
   'probes', 'inboundNatRules', 'inboundNatPools', 'outboundRules'];
 
@@ -640,6 +655,10 @@ export function loadBalancerEntry(parentId, collection, entry) {
 }
 
 export function appSecretMetadata(type, body, values, key) {
+  if (/^Microsoft[.]ContainerRegistry\/registries\/webhooks$/i.test(type) && body?.properties) {
+    const { serviceUri, customHeaders, ...properties } = body.properties;
+    return { ...body, properties };
+  }
   if (!/^Microsoft[.]App\/(containerApps|jobs)$/i.test(type)) return body;
   const configuration = body?.properties?.configuration;
   const entries = Array.isArray(configuration?.secrets) ? configuration.secrets : [];
@@ -662,11 +681,21 @@ export function appSecretMetadata(type, body, values, key) {
   return { ...body, properties: { ...body.properties, configuration: { ...configuration, secrets } } };
 }
 
+export function vaultRetentionDays(properties) {
+  const stored = properties?.softDeleteRetentionInDays;
+  const days = typeof stored === 'object' ? 0 : Math.trunc(Number(stored));
+  return days > 0 && days < 9e7 ? days : 90;
+}
+
 export class ResourceStore {
   #webGenerations = new Map();
 
   nowIso() {
     return new Date(this.clock.now()).toISOString();
+  }
+
+  monitorEtag(key, previous) {
+    return `"${deterministicGuid(`${key}|${previous}|${this.random.uuid()}`)}"`;
   }
 
   webResourceGeneration(id) {
@@ -697,9 +726,15 @@ export class ResourceStore {
     this.heldProvisioning = new Map();
     this.serviceKeys = new Map();
     this.searchKeys = new Map();
+    this.registryWebhooks = new Map();
+    this.registryWebhookEvents = new Map();
     this.daprSecrets = new Map();
     this.appSecrets = new Map();
     this.deletedVaults = new Map();
+    // Public deleted-vault records must never serialize their recoverable contents.
+    this.vaultRecovery = new WeakMap();
+    // Whether a retention has ended since the last save.
+    this.expired = false;
     this.deletedServices = new Map();
     this.storageDeletions = new Map();
     this.pendingTableCors = new Map();
@@ -707,7 +742,7 @@ export class ResourceStore {
     this.resourceTimes = new Map();
     this.calls = [];
     this.records = maxRecordBytes === null ? null
-      : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations], maxRecordBytes);
+      : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations, this.registryWebhooks, this.registryWebhookEvents], maxRecordBytes);
     for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.serviceKeys, this.daprSecrets, this.appSecrets, this.deletedVaults, this.deletedServices, this.storageDeletions,
       this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
   }
@@ -789,7 +824,16 @@ export class ResourceStore {
 
   /** Drops a record with what is kept beside it under the same key. */
   #removeResource(key) {
-    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.serviceKeys, this.daprSecrets, this.appSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
+    for (const map of [this.resources, this.#webGenerations, this.searchKeys, this.serviceKeys, this.registryWebhooks, this.registryWebhookEvents, this.daprSecrets, this.appSecrets, this.resourceTimes, this.heldProvisioning]) map.delete(key);
+  }
+
+  #removeInlineChildren(removed) {
+    if (!removed.size) return;
+    for (const key of removed) this.#removeResource(key);
+    for (const id of this.managementLocks.keys()) {
+      const suffix = id.lastIndexOf('/providers/microsoft.authorization/locks/');
+      if (suffix > 0 && removed.has(id.slice(0, suffix))) this.managementLocks.delete(id);
+    }
   }
 
   deleteResourceGroup(subscriptionId, name) {
@@ -867,6 +911,9 @@ export class ResourceStore {
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
     if (body.tags) checkTags(type, body.tags);
+    if (type === 'Microsoft.Network/virtualNetworkGateways') {
+      body = { ...nonNullFields(body), properties: nonNullFields(body.properties) };
+    }
     if (type.toLowerCase() === 'microsoft.web/serverfarms' && body?.sku) {
       const preservePlatform = body.sku.name === 'Y1' && (body.sku.tier === 'Dynamic' || Object.values(body.sku).filter(value => value != null).length > 1);
       // A null field counts as left out.
@@ -922,10 +969,12 @@ export class ResourceStore {
       // A subnet has no location of its own (captured).
       location: type === 'Microsoft.Network/virtualNetworks/subnets' ? undefined : body.location ?? existing?.location ?? 'global',
       tags: body.tags ?? existing?.tags ?? {},
+      ...(type === 'Microsoft.Network/virtualNetworkGateways' ? { etag: `W/"${this.random.uuid()}"` } : {}),
+      ...(zonalNetworkTypes.has(type) ? { zones: body.zones ?? existing?.zones } : {}),
       // A restored store can draw the same random values again, so each tag builds on the last one and on the content.
       ...(type === 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies' ? { etag: `"${deterministicGuid(`${existing?.etag}|${this.random.uuid()}|${JSON.stringify(body.properties)}`)}"` } : {}),
       sku:
-        type === 'Microsoft.Cache/redis'
+        type === 'Microsoft.Cache/redis' || type === 'Microsoft.Network/virtualNetworkGateways'
           ? undefined
           : type === 'Microsoft.Network/loadBalancers'
             ? {
@@ -944,7 +993,7 @@ export class ResourceStore {
       identity: materializeIdentity(identity, id),
       properties: {
         ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config',
-          'Microsoft.Network/virtualNetworks/subnets'].includes(type) ? {} : existing?.properties ?? {}),
+          'Microsoft.Network/virtualNetworks/subnets', 'Microsoft.Network/virtualNetworkGateways'].includes(type) ? {} : existing?.properties ?? {}),
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties, existing?.properties)
           : type === 'Microsoft.Web/sites/slots/config' ? withoutProvisioningState(body.properties) : body.properties),
         // Azure reports client affinity details only for a client-affine subscription.
@@ -1492,6 +1541,30 @@ export class ResourceStore {
               };
             })()
           : {}),
+        ...(type === 'Microsoft.Network/virtualNetworkGateways'
+          ? (() => {
+              const p = body.properties, vpn = p.gatewayType.toLowerCase() === 'vpn';
+              const ipConfigurations = p.ipConfigurations.map(({ name, properties }) => ({
+                name, id: `${id}/ipConfigurations/${name}`, type: type + '/ipConfigurations', etag: `W/"${this.random.uuid()}"`,
+                properties: { ...nonNullFields(properties), subnet: { id: properties.subnet.id },
+                  publicIPAddress: { id: properties.publicIPAddress.id },
+                  privateIPAllocationMethod: properties.privateIPAllocationMethod ?? 'Dynamic',
+                  provisioningState: 'Succeeded' },
+              }));
+              return {
+                ...deepClone(gatewayDefaults),
+                ...(vpn ? {} : { vpnClientConfiguration: undefined }),
+                ...Object.fromEntries(gatewayFlags.map(name => [name, p[name] ?? false])),
+                resourceGuid: existing?.properties?.resourceGuid ?? deterministicGuid(id),
+                sku: { name: p.sku.name, tier: p.sku.tier ?? p.sku.name, capacity: 2 },
+                packetCaptureDiagnosticState: 'None',
+                vpnType: p.vpnType ?? (vpn ? 'RouteBased' : undefined),
+                vpnGatewayGeneration: p.vpnGatewayGeneration ?? (vpn ? (/^VpnGw[45]/i.test(p.sku.name) ? 'Generation2' : 'Generation1') : 'None'),
+                ipConfigurations,
+                bgpSettings: { asn: p.bgpSettings?.asn ?? 65515, peerWeight: p.bgpSettings?.peerWeight ?? 0 },
+              };
+            })()
+          : {}),
         ...(type === 'Microsoft.Network/natGateways'
           ? { idleTimeoutInMinutes: body.properties?.idleTimeoutInMinutes ?? 4 }
           : {}),
@@ -1675,6 +1748,21 @@ export class ResourceStore {
         }
       }
     }
+    if (type === 'Microsoft.Insights/privateLinkScopes' || type === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+      const now = this.nowIso();
+      resource.etag = this.monitorEtag(key, existing?.etag);
+      resource.systemData = { createdAt: existing?.systemData?.createdAt ?? now, lastModifiedAt: now };
+      if (type === 'Microsoft.Insights/privateLinkScopes') {
+        resource.kind = null;
+        const settings = body.properties?.accessModeSettings;
+        resource.properties = { scopeId: existing?.properties.scopeId ?? deterministicGuid(`${key}|${this.random.uuid()}`), provisioningState: 'Succeeded' };
+        if (settings) resource.properties.accessModeSettings = deepClone(settings);
+      } else {
+        delete resource.location;
+        delete resource.tags;
+        resource.properties = { linkedResourceId: body.properties.linkedResourceId, provisioningState: 'Succeeded' };
+      }
+    }
     if (type === 'Microsoft.Sql/servers/databases' && (body.sku || existing?.sku)) resource.sku = resource.properties.currentSku;
     if (type === 'Microsoft.ContainerRegistry/registries') {
       if (body.sku?.name === 'Premium') {
@@ -1740,11 +1828,13 @@ export class ResourceStore {
             },
           });
         }
-        for (const resourceId of [...this.resources.keys()]) {
+        const removed = new Set();
+        for (const resourceId of this.resources.keys()) {
           if (!resourceId.startsWith(subnetPrefix)) continue;
           const subnetName = resourceId.slice(subnetPrefix.length).split('/')[0];
-          if (!expectedSubnetNames.has(subnetName)) this.#removeResource(resourceId);
+          if (!expectedSubnetNames.has(subnetName)) removed.add(resourceId);
         }
+        this.#removeInlineChildren(removed);
         this.onceKept(() => this.scopeRemoved());
       }
     }
@@ -1805,11 +1895,13 @@ export class ResourceStore {
           },
         });
       }
-      for (const resourceId of [...this.resources.keys()]) {
+      const removed = new Set();
+      for (const resourceId of this.resources.keys()) {
         if (!resourceId.startsWith(agentPoolPrefix)) continue;
         const agentPoolName = resourceId.slice(agentPoolPrefix.length).split('/')[0];
-        if (!expectedAgentPoolNames.has(agentPoolName)) this.#removeResource(resourceId);
+        if (!expectedAgentPoolNames.has(agentPoolName)) removed.add(resourceId);
       }
+      this.#removeInlineChildren(removed);
       this.onceKept(() => this.scopeRemoved());
     }
     if (type === 'Microsoft.ContainerService/managedClusters/agentPools') {
@@ -2150,7 +2242,7 @@ export class ResourceStore {
       body: { location, properties: { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } } } });
   }
 
-  deleteResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
+  deleteResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }, onRemove) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
     const typeParts = typePath.split('/');
@@ -2173,10 +2265,18 @@ export class ResourceStore {
     if (reuse && this.resources.has(key)) this.#recordStorageDeletion(key, reuse.delay);
     if (!reuse && providerNamespace.toLowerCase() === 'microsoft.storage') this.#forgetStorageChildren(key);
     let deleted = false;
-    for (const resourceId of [...this.resources.keys()]) {
-      if (resourceId === key || resourceId.startsWith(`${key}/`)) {
-        this.#removeResource(resourceId);
-        deleted = true;
+    if (type.toLowerCase() === 'microsoft.insights/privatelinkscopes/scopedresources') {
+      if (!this.resources.has(key)) return false;
+      for (const { id } of this.resources.linkedTo(key)) this.#removeResource(id.toLowerCase());
+      this.#removeResource(key);
+      deleted = true;
+    } else {
+      for (const resourceId of [...this.resources.keys()]) {
+        if (resourceId === key || resourceId.startsWith(`${key}/`)) {
+          onRemove?.(this.resources.get(resourceId));
+          this.#removeResource(resourceId);
+          deleted = true;
+        }
       }
     }
     if (deleted) this.onceKept(() => this.scopeRemoved());
@@ -2190,6 +2290,17 @@ export class ResourceStore {
     return [...this.resources.values()]
       .filter(resource => resource.id.toLowerCase().startsWith(prefix))
       .map(resource => linked(deepClone(resource)));
+  }
+
+  /** Drops the deleted vault or secret `name`, or every one without a name, whose retention has ended. */
+  expireDeleted(records, name) {
+    for (const key of name === undefined ? records.keys() : [name]) {
+      const { scheduledPurgeDate: seconds, properties } = records.get(key) ?? {};
+      const date = properties?.scheduledPurgeDate;
+      const deadline = typeof seconds === 'number' ? seconds * 1000 : typeof date === 'string' ? Date.parse(date) : NaN;
+      // Deadlines are stored in whole seconds, rounded down.
+      if (deadline + 1000 <= this.clock.now()) this.expired = records.delete(key);
+    }
   }
 
   /** Replace a stored vault's access policies; returns the vault, or null when it does not exist. */
@@ -2232,7 +2343,9 @@ export class ResourceStore {
     const collectionDepth = collectionPrefix.split('/').length;
     const typeParts = typePath.split('/');
     const resourceType = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
-    return this.resources.ofType(resourceType)
+    const records = resourceType.toLowerCase() === 'microsoft.insights/privatelinkscopes/scopedresources'
+      ? this.resources.linkedTo(collectionPrefix) : this.resources.ofType(resourceType);
+    return records
       .filter(resource => {
         const id = resource.id.toLowerCase();
         return id.startsWith(rgPrefix)
