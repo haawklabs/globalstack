@@ -4,6 +4,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+
+- Azure OpenAI and Cognitive Services accounts answer at `<account>.openai.localhost` and `<account>.cognitiveservices.localhost`, and a single account also at the plain loopback address, so a tool needs only a URL and a key.
+
 ## [0.1.9] - 2026-12-31
 
 ### Added

@@ -1,6 +1,7 @@
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { hostnameFromHeader, isLoopbackName, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { cognitiveModel } from '../../core/src/cognitive-models.mjs';
 import { cognitiveServicesAccountKey } from '../../core/src/resource-store.mjs';
 import { OpenAiError, ResponsesEngine, malformedBody, missingParameter, validateResponsesRequest, writeResponseStream } from './openai-responses.mjs';
@@ -110,7 +111,9 @@ export class CognitiveServicesRouter {
     extraApiVersions = String(env.GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS ?? '').split(',').map(item => item.trim()).filter(Boolean), now } = {}) {
     this.language = createLanguagePiiRouter(language);
     this.store = store; this.modelsUrl = modelsUrl; this.fetch = fetchImpl; this.timeoutMs = timeoutMs;
+    // Each host has a linked list of the accounts that ask for its subdomain. The first one answers there.
     this.accounts = new Map();
+    this.registered = new Map();
     this.proxy = proxy ? new OpenAiProxy(proxy, { fetchImpl: proxyFetch, env, timeoutMs }) : null;
     this.cassette = cassette ? new OpenAiCassette(cassette) : null;
     this.extraApiVersions = extraApiVersions;
@@ -121,14 +124,40 @@ export class CognitiveServicesRouter {
 
   registerAccount({ resourceId, kind, subdomain }) {
     const host = lower(kind) === 'openai' ? `${lower(subdomain)}.openai.azure.com` : `${lower(subdomain)}.cognitiveservices.azure.com`;
-    // Updating an account keeps its data-plane state (Content Safety blocklists), as Azure does.
-    const previous = this.accounts.get(host);
-    const kept = previous && lower(previous.resourceId) === lower(resourceId) ? { blocklists: previous.blocklists, responses: previous.responses } : {};
-    this.accounts.set(host, { resourceId, kind: lower(kind), subdomain: lower(subdomain), ...kept });
+    const id = lower(resourceId), earlier = this.registered.get(id);
+    // Updating an account keeps its data-plane state (Content Safety blocklists), as Azure does. It stays the same object for requests under way.
+    const account = Object.assign(earlier?.account ?? {}, { resourceId, host, kind: lower(kind), subdomain: lower(subdomain) });
+    if (earlier?.host === host) return;
+    this.unregisterAccount(resourceId);
+    const list = this.accounts.get(host) ?? {}, entry = { host, account, previous: list.last };
+    this.registered.set(id, entry);
+    if (list.last) list.last.next = entry; else list.first = entry;
+    list.last = entry;
+    this.accounts.set(host, list);
   }
 
   unregisterAccount(resourceId) {
-    for (const [host, account] of this.accounts) if (lower(account.resourceId) === lower(resourceId)) this.accounts.delete(host);
+    const entry = this.registered.get(lower(resourceId));
+    if (!entry) return;
+    const { host, previous, next } = entry, list = this.accounts.get(host);
+    this.registered.delete(lower(resourceId));
+    if (previous) previous.next = next; else list.first = next;
+    if (next) next.previous = previous; else list.last = previous;
+    if (!list.first) this.accounts.delete(host);
+  }
+
+  accountAt(host) { return this.accounts.get(host)?.first.account; }
+
+  /** The account a request addresses: { account }, or { message } for the 404 when there is none. */
+  accountFor(req) {
+    const host = hostnameFromHeader(String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0]);
+    const account = this.accountAt(host) ?? this.accountAt(host.replace(/\.localhost$/, '.azure.com'));
+    if (account) return { account };
+    if (host !== 'localhost' && !(isIP(host) && isLoopbackName(host))) return { message: 'No Cognitive Services account is registered for this host.' };
+    if (this.registered.size === 1) return { account: this.registered.values().next().value.account };
+    const forms = '<account>.openai.localhost (Azure OpenAI) or <account>.cognitiveservices.localhost (other kinds), with the port of this listener';
+    return { message: this.registered.size ? `Several Cognitive Services accounts are registered and this address does not name one. Use ${forms}.`
+      : `No Cognitive Services account is registered. Create one through the management API, then use this address or ${forms}.` };
   }
 
   localAuthDisabled(req, account) {
@@ -290,10 +319,9 @@ export class CognitiveServicesRouter {
   }
 
   async handle(req, res) {
-    const host = lower(String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(':')[0]);
-    const account = this.accounts.get(host);
-    if (!account) return send(res, 404, { error: { code: 'ResourceNotFound', message: 'No Cognitive Services account is registered for this host.' } });
-    const url = new URL(req.url, `https://${host}`);
+    const { account, message } = this.accountFor(req);
+    if (!account) return send(res, 404, { error: { code: 'ResourceNotFound', message } });
+    const url = new URL(req.url, 'https://localhost');
     if (languageAccountKinds.has(account.kind) && url.pathname.startsWith('/language/')) return this.language.handle(req, res, account, url, this);
     // Azure answers a key on a disableLocalAuth account like an invalid key (401 captured 2026-11-20).
     if (this.localAuthDisabled(req, account)) return send(res, 401, accessDenied);
@@ -419,8 +447,7 @@ export class CognitiveServicesRouter {
   // True when the account refuses this request: public network access is disabled and the caller has no Private Link path.
   publicAccessDisabled(account, req) {
     if (String(this.store.resources.get(lower(account.resourceId))?.properties?.publicNetworkAccess ?? '').toLowerCase() !== 'disabled') return false;
-    return !privateLinkPath(this.store, { callerResourceId: networkOriginOf(req), targetResourceId: account.resourceId, groupId: 'account',
-      hostname: lower(String(req?.headers?.['x-forwarded-host'] ?? req?.headers?.host ?? '').split(':')[0]) }).private;
+    return !privateLinkPath(this.store, { callerResourceId: networkOriginOf(req), targetResourceId: account.resourceId, groupId: 'account', hostname: account.host }).private;
   }
 
   blocklists(account) {
