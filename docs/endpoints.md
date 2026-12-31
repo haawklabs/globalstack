@@ -169,6 +169,8 @@ With Shared Key, listing containers, creating a container, and uploading, downlo
 
 Blob storage answers unsigned `GET` and `HEAD` requests when the account has `allowBlobPublicAccess: true` and the container has `publicAccess` set to `Blob` (its blobs) or `Container` (its blobs, the listing and the container properties). Switching either off works on the next request. Other unsigned requests get `401 NoAuthenticationInformation`. `PUT` requests and the list of containers get `404 ResourceNotFound`.
 
+List Containers and Get Container Properties report the level of a container as `PublicAccess` and `x-ms-blob-public-access`, and leave it out for a private one. With `allowBlobPublicAccess: false` they still report the level stored on the container.
+
 Blob storage accepts a service SAS for a blob (`sr=b`) or a container (`sr=c`) and an account SAS. Sign it with `key1`, or ask the management API for one with `ListServiceSas` or `ListAccountSas`. The signature, the time window, the permissions, the resource types, the protocol (`spr`) and the address (`sip`) are checked. A token with `spr=https` works only on the HTTPS listener. With `allowSharedKeyAccess: false` every SAS is refused.
 
 These get `501 NotImplemented` instead of being ignored:

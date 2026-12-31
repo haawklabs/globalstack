@@ -110,6 +110,9 @@ export function listBlobs(account, containerName, params) {
     + `<Blobs>${items}</Blobs>${tag('NextMarker', next)}</EnumerationResults>` };
 }
 
+/** The public access level of a container as the Blob service writes it, or null for a private container. */
+export const publicAccessLevel = ({ publicAccess }) => ['Container', 'Blob'].includes(publicAccess) ? publicAccess.toLowerCase() : null;
+
 /** Blob service List Containers: name order, with prefix, maxresults and a name-based marker. */
 export function listContainers(account, params) {
   const prefix = params.get('prefix') ?? '', marker = params.get('marker') ?? '';
@@ -125,6 +128,7 @@ export function listContainers(account, params) {
   const metadata = (params.get('include') ?? '').split(',').includes('metadata');
   const items = page.map(container => `<Container>${tag('Name', container.containerName)}`
     + `<Properties>${tag('Last-Modified', container.lastModified)}${tag('Etag', container.etag)}${leaseProperties(container)}`
+    + `${publicAccessLevel(container) ? tag('PublicAccess', publicAccessLevel(container)) : ''}`
     + '<HasImmutabilityPolicy>false</HasImmutabilityPolicy><HasLegalHold>false</HasLegalHold></Properties>'
     + `${metadata ? `<Metadata>${Object.entries(container.metadata ?? {}).map(([name, value]) => tag(name.replace(/^x-ms-meta-/, ''), value)).join('')}</Metadata>` : ''}</Container>`).join('');
   return { status: 200, body: `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ServiceEndpoint="https://${escape(account.accountName)}.blob.core.windows.net/">`
