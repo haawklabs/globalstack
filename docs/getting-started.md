@@ -103,7 +103,7 @@ GLOBALSTACK_UID=$(id -u) GLOBALSTACK_GID=$(id -g) docker compose -f templates/do
 
 The Compose file keeps control-plane state in `templates/volume/state`, so resources are still there after `docker compose restart`. The two variables run the container as you, the owner of that directory; without them it runs as user 1000. See [Configuration](configuration.md#persistent-state) for what is saved.
 
-The image runs as a non-root user with a read-only root filesystem. It has no access to the Docker socket. Features that start containers need an explicit opt-in, described in [Troubleshooting](troubleshooting.md#docker-workloads-are-disabled).
+The image runs as a non-root user. The Compose file also makes its root filesystem read-only. The container has no access to the Docker socket. Features that start containers need an explicit opt-in, described in [Troubleshooting](troubleshooting.md#docker-workloads-are-disabled).
 
 ## Check that it is running
 
@@ -256,7 +256,7 @@ The response is `201`. Check these fields:
 }
 ```
 
-The response also has a `globalstackDeploymentSteps` array that lists each resource the deployment wrote. Azure does not return this field.
+To see each resource the deployment wrote, send the header `x-globalstack-diagnostics: include`. The response then has a `globalstackDeploymentSteps` array, which Azure does not return.
 
 The endpoint values use Azure hostnames. To call them locally, send the request to the local port and keep the hostname in the `Host` header. See [Endpoints](endpoints.md).
 
@@ -299,7 +299,7 @@ curl -s -X DELETE "$GS/subscriptions/$SUB/resourcegroups/rg-quickstart?api-versi
   -H "Authorization: Bearer $TOKEN"
 ```
 
-A later `GET` of the group returns `404`. The delete returns `200`; whether Azure returns the same status for this call has not been compared.
+A later `GET` of the group returns `404`. The delete returns `202`.
 
 ## What happens with unsupported resources
 
