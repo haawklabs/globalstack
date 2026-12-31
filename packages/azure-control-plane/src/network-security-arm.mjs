@@ -326,7 +326,7 @@ function routeError(name, body, includeName = false) {
 }
 
 export function createNetworkSecurityPlane({ store }) {
-  if (!statesByStore.has(store)) statesByStore.set(store, { operations: new Set() });
+  if (!statesByStore.has(store)) statesByStore.set(store, { operations: new Map() });
   const state = statesByStore.get(store);
   const resourceId = (route, typePath) => `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/Microsoft.Network/${typePath}`;
   const stored = id => store.resources.get(lower(id));
@@ -736,10 +736,10 @@ export function createNetworkSecurityPlane({ store }) {
     catch { return fail(400, 'InvalidRequestFormat', 'Invalid operation URL.'); }
   }
 
-  function operationHeaders(req, route, location, apiVersion, { result = false, retryAfter = '1' } = {}) {
+  function operationHeaders(req, route, location, apiVersion, { result = false, retryAfter = '1', scope } = {}) {
     const id = randomUUID();
-    state.operations.add(id);
-    if (state.operations.size > 1000) state.operations.delete(state.operations.values().next().value);
+    state.operations.set(id, scope);
+    if (state.operations.size > 1000) state.operations.delete(state.operations.keys().next().value);
     const base = operationBase(req, route, location);
     return { 'azure-asyncoperation': `${base}/operations/${id}?api-version=${apiVersion}`,
       ...(result ? { location: `${base}/operationResults/${id}?api-version=${apiVersion}` } : {}), ...(retryAfter ? { 'retry-after': retryAfter } : {}) };
@@ -905,9 +905,13 @@ export function createNetworkSecurityPlane({ store }) {
     return send(unsupported(providerRoute));
   }
 
+  const operationPath = /^\/subscriptions\/[^/]+\/providers\/microsoft\.network\/locations\/[^/]+\/(operations|operationresults)\/([^/]+)$/i;
+  /** The resource whose read permission a poll needs, if its operation names one. */
+  const operationScope = pathname => state.operations.get(operationPath.exec(pathname)?.[2]);
+
   // Operation status for the Azure-AsyncOperation URLs issued above; local writes finish before the response.
   function handleSubscriptionRoute({ res, method, pathname }) {
-    const match = /^\/subscriptions\/[^/]+\/providers\/microsoft\.network\/locations\/[^/]+\/(operations|operationresults)\/([^/]+)$/i.exec(pathname);
+    const match = operationPath.exec(pathname);
     if (!match || method !== 'GET') return false;
     // Captured from Azure on 2026-12-10 for an operation ID it never issued to the caller.
     if (!state.operations.has(match[2])) {
@@ -915,6 +919,8 @@ export function createNetworkSecurityPlane({ store }) {
       return true;
     }
     if (lower(match[1]) === 'operations') sendJson(res, 200, { status: 'Succeeded' });
+    // Recorded from Azure for the deletion of an interface.
+    else if (operationScope(pathname)) sendJson(res, 200, null);
     else { res.writeHead(204); res.end(); }
     return true;
   }
@@ -925,7 +931,7 @@ export function createNetworkSecurityPlane({ store }) {
     return putGroup(route, route.typePath.split('/')[1], body, true);
   }
 
-  return { owns, put, handle, handleSubscriptionRoute, networkList, validateGroup, validatePools, operationHeaders };
+  return { owns, put, handle, handleSubscriptionRoute, operationScope, networkList, validateGroup, validatePools, operationError, operationHeaders };
 }
 
 /**

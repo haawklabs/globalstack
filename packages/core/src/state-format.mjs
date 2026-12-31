@@ -141,7 +141,7 @@ export function restoreState(store, input) {
     }
   });
   store.rebuildHeldProvisioning();
-  store.asyncOperations.clear();
+  store.clearAsyncOperations();
   store.calls.length = 0;
   store.resetWebGenerations();
   return document;

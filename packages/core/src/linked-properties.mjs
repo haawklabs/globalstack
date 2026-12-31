@@ -119,6 +119,13 @@ export function linkedProperties(resources, copy = structuredClone) {
       if (found) resource.properties = { ...resource.properties, ...(resource.type === addressType ? { ipConfiguration: found[0] }
         : { ipConfigurations: [...items(resource.properties.ipConfigurations), ...found] }) };
     }
+    if (resource.type?.startsWith('Microsoft.Network/privateDnsZones/') && !resource.type.endsWith('/virtualNetworkLinks')) {
+      resource.properties = { ...resource.properties, isAutoRegistered: false };
+      const record = JSON.stringify({ ...resource, apiVersion: undefined, etag: undefined, globalstack: undefined }, (_, value) =>
+        value && typeof value === 'object' && !Array.isArray(value)
+          ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+      resource.etag = `"${createHash('sha256').update(record).digest('hex').slice(0, 32)}"`;
+    }
     if (resource.type === 'Microsoft.ContainerRegistry/registries') {
       const { anonymousPullEnabled = false, dataEndpointEnabled = false } = resource.properties;
       resource.properties = { ...resource.properties, anonymousPullEnabled, dataEndpointEnabled, dataEndpointHostNames: dataEndpointEnabled && typeof resource.location === 'string'

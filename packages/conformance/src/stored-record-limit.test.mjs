@@ -139,9 +139,33 @@ test('a refused write leaves the group index in use, and finished operations are
   store.holdProvisioning(held, { state: 'Updating', until: Infinity, terminalStatus: 'Succeeded' });
   store.registerAsyncOperation('failed', { providerRoute: route, result: { deferredProvisioningError: { code: 'Refused', message: 'm' } } });
   store.registerAsyncOperation('running', { providerRoute: held });
+  store.asyncOperations[Symbol.iterator] = () => assert.fail('Eviction scanned the operation registry');
   for (let index = 0; index < 1100; index += 1) store.registerAsyncOperation(`o${index}`, { providerRoute: route });
-  assert.equal(store.asyncOperations.size, 1000);
+  assert.equal(store.asyncOperations.size, 1001);
   assert.deepEqual(['o1099', 'failed', 'running'].map(id => store.asyncOperationStatus(id)?.status), ['Succeeded', 'Failed', 'InProgress']);
+
+  // Meeting one that runs again and again does not make room for more, and many that ran at once make room when they end.
+  const more = (count, providerRoute) => { for (let index = 0; index < count; index += 1) store.registerAsyncOperation(`m${added += 1}`, { providerRoute }); };
+  let added = 0;
+  more(20_000, route);
+  assert.equal(store.asyncOperations.size, 1001);
+  more(3000, held);
+  assert.ok(store.asyncOperations.size > 3000);
+  store.holdProvisioning(held, { state: 'Updating', until: 0, terminalStatus: 'Succeeded' });
+  more(3000, route);
+  assert.equal(store.asyncOperations.size, 1001);
+  store.holdProvisioning(held, { state: 'Updating', until: Infinity, terminalStatus: 'Succeeded' });
+
+  // The bound of failed operations holds for running ones too, and still holds after the state is replaced.
+  const fail = (id, providerRoute) => store.registerAsyncOperation(id, { providerRoute, result: { deferredProvisioningError: { code: 'Refused', message: 'm' } } });
+  for (let index = 0; index < 10_100; index += 1) fail(`f${index}`, held);
+  assert.equal(store.asyncOperations.size, 11_000);
+  assert.deepEqual(['failed', 'f99', 'f100'].map(id => store.asyncOperationStatus(id)?.status), [undefined, undefined, 'InProgress']);
+  const { order } = store.operationQueues.Failed;
+  restoreState(store, serializeState(store));
+  assert.notEqual(store.operationQueues.Failed.order, order, 'an old iterator keeps the IDs of before in memory');
+  for (let index = 0; index < 1100; index += 1) store.registerAsyncOperation(`r${index}`, { providerRoute: route });
+  assert.deepEqual([store.asyncOperations.size, store.asyncOperationStatus('r99'), store.asyncOperationStatus('r100').status], [1000, null, 'Succeeded']);
 });
 
 test('the setting is a positive whole number', () => {
