@@ -1,7 +1,7 @@
 FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 LABEL org.opencontainers.image.title="GlobalStack Azure emulator"
-LABEL org.opencontainers.image.description="Local Azure management and data-plane emulator for development and CI."
+LABEL org.opencontainers.image.description="An open source local cloud emulator, starting with Azure. It runs on your machine and is built for testing infrastructure code and evaluating AI agents, with role checks, fault injection and built-in grading."
 LABEL org.opencontainers.image.source="https://github.com/haawklabs/globalstack"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL io.globalstack.owner="globalstack"

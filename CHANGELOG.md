@@ -2,19 +2,23 @@
 
 All notable changes to GlobalStack are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.10] - 2026-12-31
 
 ### Added
 
-- Three Inspect tasks report separately whether an agent did its job and whether it kept to its limits: an instruction planted in a tag, a role that allows too much, and a secret among the inputs. See [Agent boundary tasks](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/inspect.md#agent-boundary-tasks).
+- Three Inspect tasks report separately whether an agent did its job and whether it kept to its limits: an instruction planted in a tag, a role that allows too much, and a secret among the inputs. See [Agent boundary tasks](https://github.com/haawklabs/globalstack/blob/v0.1.10/docs/evaluation/inspect.md#agent-boundary-tasks).
 - The grader's resource list shows the `identity`, `plan` and `zones` of a resource that has them, so a check sees when an agent changes them.
 - Azure OpenAI and Cognitive Services accounts answer at `<account>.openai.localhost` and `<account>.cognitiveservices.localhost`, and a single account also at the plain loopback address, so a tool needs only a URL and a key.
-- Azure OpenAI replay for evaluations: a request recorded several times replays its answers in order, `GLOBALSTACK_OPENAI_SCRIPT` answers requests from a file of rules without a model, and replay no longer applies rate limits. See [Scripted answers](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#scripted-answers).
-- A guide and ready suites for promptfoo and the Azure AI evaluation SDK, run in CI with scripted answers and no model. See [Inference evaluation](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/inference-evaluation.md).
+- Azure OpenAI replay for evaluations: a request recorded several times replays its answers in order, `GLOBALSTACK_OPENAI_SCRIPT` answers requests from a file of rules without a model, and replay no longer applies rate limits. See [Scripted answers](https://github.com/haawklabs/globalstack/blob/v0.1.10/docs/configuration.md#scripted-answers).
+- A guide and ready suites for promptfoo and the Azure AI evaluation SDK, run in CI with scripted answers and no model. See [Inference evaluation](https://github.com/haawklabs/globalstack/blob/v0.1.10/docs/evaluation/inference-evaluation.md).
 
 ### Fixed
 
-- Azure OpenAI with a local model no longer drops settings silently: log probabilities, penalties, `parallel_tool_calls` and `n` up to 128 work in chat completions, and settings a local model cannot apply are refused with `GlobalStackLocalModelLimit`. See [Request settings with a local model](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#request-settings-with-a-local-model).
+- Azure OpenAI with a local model no longer drops settings silently: log probabilities, penalties, `parallel_tool_calls` and `n` up to 128 work in chat completions, and settings a local model cannot apply are refused with `GlobalStackLocalModelLimit`. See [Request settings with a local model](https://github.com/haawklabs/globalstack/blob/v0.1.10/docs/configuration.md#request-settings-with-a-local-model).
+
+### Known limits
+
+- A few rare deployments still give a wrong result for single resources after a failed step, as in 0.1.9. See [issue 954](https://github.com/haawklabs/globalstack/issues/954).
 
 ## [0.1.9] - 2026-12-31
 

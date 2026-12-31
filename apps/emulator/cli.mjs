@@ -82,7 +82,7 @@ export function helpText(command) {
   const optionLines = options => Object.entries(options).map(([name, { short, type, description }]) =>
     `  ${`${short ? `-${short}, ` : '    '}--${name}${type === 'string' ? ' <value>' : ''}`.padEnd(26)} ${description}`);
   if (!command) {
-    return ['GlobalStack: a local Azure emulator for development and CI.', '', 'Usage: globalstack [command] [options]', '', 'Commands:',
+    return ['GlobalStack: a local cloud emulator, starting with Azure, for testing infrastructure code and evaluating AI agents.', '', 'Usage: globalstack [command] [options]', '', 'Commands:',
       ...Object.entries(commands).map(([name, { summary }]) => `  ${name.padEnd(8)} ${summary}`), '', 'Options:', ...optionLines(globalOptions),
       '', 'Run "globalstack <command> --help" for the options of one command.'].join('\n');
   }

@@ -1,6 +1,8 @@
 # What is GlobalStack
 
-GlobalStack runs a bounded Azure management API on your machine, so you can develop and test infrastructure without creating Azure resources. ARM templates, Bicep, Terraform and the Azure CLI deploy against it on `http://127.0.0.1:4770`, and selected services also get a local data plane that applications can call.
+GlobalStack is an open source local cloud emulator, starting with Azure. It runs on your machine and is built for testing infrastructure code and evaluating AI agents, with role checks, fault injection and built-in grading.
+
+ARM templates, Bicep, Terraform and the Azure CLI deploy against it on `http://127.0.0.1:4770`, and selected services also get a local data plane that applications can call.
 
 GlobalStack is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft.
 

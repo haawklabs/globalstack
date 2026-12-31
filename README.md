@@ -7,7 +7,9 @@
 
 [![CI](https://github.com/haawklabs/globalstack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/haawklabs/globalstack/actions/workflows/ci.yml)
 
-GlobalStack is an open source Azure emulator for local development, CI and agent evaluation. Deploy infrastructure with Azure CLI, Bicep or Terraform, test applications against local services, and inspect the results without an Azure account.
+GlobalStack is an open source local cloud emulator, starting with Azure. It runs on your machine and is built for testing infrastructure code and evaluating AI agents, with role checks, fault injection and built-in grading.
+
+Deploy infrastructure with Azure CLI, Bicep or Terraform, test applications against local services, and inspect the results without an Azure account.
 
 Support varies by service and operation. Some resources run locally, while others provide management APIs only.
 
@@ -28,14 +30,16 @@ The read-only portal at `http://127.0.0.1:10010` shows resources, deployments, c
 
 For agent tasks, a separate [grader](docs/evaluation/grader-interface.md) can inspect resources and request history, inject repeatable faults and reset the environment. It is disabled by default. Isolate it from the agent. See the [Inspect integration guide](docs/evaluation/inspect.md) for examples.
 
+Tests of AI applications can use Azure OpenAI addresses with a local model, recorded answers or [scripted answers](docs/configuration.md#scripted-answers). The [inference evaluation guide](docs/evaluation/inference-evaluation.md) has ready suites for promptfoo and the Azure AI evaluation SDK.
+
 Optional [role checks](docs/evaluation/role-checks.md) restrict management access. Blob Storage supports public reads and shared access signatures. An [activity log](docs/services/README.md#activity-log) records management changes.
 
 ## Quickstart
 
-For release 0.1.9, install Node.js 22.23.0 or newer and npm 10.9.9 or newer.
+For release 0.1.10, install Node.js 22.23.0 or newer and npm 10.9.9 or newer.
 
 ```bash
-npm install --global globalstack-azure@0.1.9
+npm install --global globalstack-azure@0.1.10
 globalstack start
 ```
 
@@ -56,7 +60,7 @@ For HTTPS, start with `globalstack start --tls` (port 4771, configurable with `G
 ## Try the demo from source
 
 ```bash
-git clone --branch v0.1.9 --depth 1 https://github.com/haawklabs/globalstack.git
+git clone --branch v0.1.10 --depth 1 https://github.com/haawklabs/globalstack.git
 cd globalstack
 npm ci
 npm run demo
@@ -67,7 +71,7 @@ The demo starts a temporary server by default. Set `GLOBALSTACK_ENDPOINT` to reu
 ## Run the container
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.9
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.10
 ```
 
 Run the health check above in another terminal. Publish any additional [ports](docs/endpoints.md) your application needs. Some services require a configured backend or Docker workloads.

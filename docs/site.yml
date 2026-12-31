@@ -1,7 +1,7 @@
 # Pages published on docs.haawklabs.com/globalstack/, in sidebar order. Pages not listed stay on GitHub only.
 # The site rewrites links between listed pages; links to anything else go to GitHub.
 title: GlobalStack
-description: Local Azure development and testing with explicit compatibility boundaries.
+description: An open source local cloud emulator, starting with Azure. It runs on your machine and is built for testing infrastructure code and evaluating AI agents, with role checks, fault injection and built-in grading.
 sections:
   - title: Get started
     pages:
