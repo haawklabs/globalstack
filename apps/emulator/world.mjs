@@ -98,21 +98,23 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     externalIssuers, interactive: !checksRoles, resources: checksRoles ? queryResources : [],
   }));
   const entra = deferIdentity ? null : await directory.get();
-  // Data planes accept tokens from the local authority only when one of these is set.
-  const entraTrust = trusts => checksRoles || env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
+  const broker = episodeIdentity(() => createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
+    audiences: checksRoles ? [...imdsAudiences, ...queryResources.flatMap(({ uris }) => uris).filter(uri => uri !== databricksResourceAppId)] : imdsAudiences,
+    applicationAudiences: checksRoles ? [databricksResourceAppId] : [], tokenLifetimeSeconds: 3600 }));
+  const imdsIdentity = deferIdentity ? null : await broker.get();
+  // Data planes accept tokens from the local authority only when one of these is set. Role checks add those of managed identities.
+  const entraTrust = trusts => checksRoles ? [...withEntraTrust(trusts, entra), imdsIdentity.trust]
+    : env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
   const storageTokenTrusts = entraTrust(trustFiles.storage);
   const flow = createFlowRecorder();
   const servers = {};
   // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
   const functionsOrigin = () => servers.functions?.listening ? `http://${loopbackHost(env.GLOBALSTACK_HOST)}:${servers.functions.address().port}` : null;
-  const broker = episodeIdentity(() => createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
-    audiences: imdsAudiences, tokenLifetimeSeconds: 3600 }));
-  const imdsIdentity = deferIdentity ? null : await broker.get();
   const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
   // Microsoft's Service Bus and Event Hubs emulators, started per namespace when one is created. The AMQPS listener signs with the local certificate.
   const messaging = createMessagingEngine({ store, directory: workloadDirectory ? join(workloadDirectory, 'messaging') : null, host: configuredHost('amqps'),
     signingKey: () => tlsListener()?.material.key ?? null });
-  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
+  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, storageTokenTrusts: workloads && !checksRoles ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
     keyVaultTokenTrusts: entraTrust(trustFiles.keyVault), searchTokenTrusts: entraTrust(trustFiles.search), cognitiveTokenTrusts: entraTrust(trustFiles.cognitive),
     apiManagementOptions: {
       resolveBackend(target) {

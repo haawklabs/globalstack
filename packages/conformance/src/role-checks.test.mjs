@@ -312,6 +312,46 @@ test('a writer cannot take the roles of another identity', async t => {
   assert.equal((await env.as(managed, 'GET', group, '2022-09-01')).status, 200);
 });
 
+test('a managed identity reads blobs, secrets, an index and a workspace with a role for them, and not without', async t => {
+  const env = await start(t);
+  const network = provider('Microsoft.Network/virtualNetworks/net'), nic = provider('Microsoft.Network/networkInterfaces/nic');
+  await env.ok('PUT', network, '2023-09-01', { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [{ name: 'default', properties: { addressPrefix: '10.0.0.0/24' } }] } });
+  await env.ok('PUT', nic, '2023-09-01', { location: 'eastus', properties: { ipConfigurations: [{ name: 'ip', properties: { subnet: { id: `${network}/subnets/default` } } }] } });
+  await env.ok('PUT', vm, '2023-09-01', { location: 'eastus', identity: { type: 'SystemAssigned' }, properties: { hardwareProfile: { vmSize: 'Standard_B1s' }, networkProfile: { networkInterfaces: [{ id: nic }] },
+    osProfile: { computerName: 'worker', adminUsername: 'azureuser', adminPassword: `${randomBytes(8).toString('hex')}Aa1!` },
+    storageProfile: { imageReference: { publisher: 'Canonical', offer: '0001-com-ubuntu-server-jammy', sku: '22_04-lts', version: 'latest' }, osDisk: { createOption: 'FromImage' } } } });
+  const { principalId } = (await env.arm('GET', vm, '2023-09-01')).json.identity;
+  const vault = provider('Microsoft.KeyVault/vaults/rolevault'), search = provider('Microsoft.Search/searchServices/rolesearch');
+  await env.ok('PUT', account, '2023-05-01', accountBody);
+  while ((await env.arm('GET', account, '2023-05-01')).json.properties.provisioningState !== 'Succeeded') await new Promise(resolve => setTimeout(resolve, 50));
+  await env.ok('PUT', `${account}/blobServices/default/containers/data`, '2023-05-01', {});
+  await env.ok('PUT', vault, '2023-07-01', { location: 'eastus', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true } });
+  await env.ok('PUT', search, '2023-11-01', { location: 'eastus', sku: { name: 'basic' }, properties: { authOptions: { aadOrApiKey: { aadAuthFailureMode: 'http403' } } } });
+  const token = async resource => (await send(env.ports.imds, 'GET', `/metadata/identity/oauth2/token?api-version=2018-02-01&resource=${encodeURIComponent(resource)}`,
+    { headers: { metadata: 'true', 'x-globalstack-imds-caller': vm, authorization: `Bearer ${settings.GLOBALSTACK_AZURE_ACCESS_TOKEN}` } })).json.access_token;
+  const databricks = provider('Microsoft.Databricks/workspaces/rolebricks');
+  await env.ok('PUT', databricks, '2023-02-01', { location: 'eastus', sku: { name: 'premium' }, properties: { managedResourceGroupId: `${group}-databricks` } });
+  const { workspaceUrl } = (await env.arm('GET', databricks, '2023-02-01')).json.properties;
+  const planes = [
+    ['blob', 'https://storage.azure.com/', '/data?restype=container&comp=list', { host: 'rolechecks.blob.core.windows.net' }, '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1'],
+    ['keyVault', 'https://vault.azure.net', '/secrets?api-version=7.4', { host: 'rolevault.vault.azure.net' }, '4633458b-17de-408a-b874-0445c86b69e6'],
+    ['search', 'https://search.azure.com', "/indexes('none')/docs/count?api-version=2024-07-01", { host: 'rolesearch.search.windows.net' }, '1407120a-92aa-4202-b7e9-c0e197c71c8f'],
+    ['databricks', databricksResourceAppId, '/api/2.0/clusters/list', { host: workspaceUrl }, roles.contributor],
+  ];
+  await env.grant(principalId, roles.reader);
+  for (const [listener, resource, path, headers, dataReader] of planes) {
+    const bearer = await token(resource);
+    const read = () => send(env.ports[listener], 'GET', path, { headers: { 'x-ms-version': '2023-11-03', authorization: `Bearer ${bearer}`, ...headers } });
+    const refused = await read();
+    assert.equal(refused.status, 403, `${listener}: ${refused.text}`);
+    if (listener === 'blob') assert.match(refused.text, /<Code>AuthorizationPermissionMismatch</);
+    await env.grant(principalId, dataReader);
+    const answer = await read();
+    // There is no index, which only a caller with the role is told.
+    assert.equal(answer.status, listener === 'search' ? 404 : 200, `${listener}: ${answer.text}`);
+  }
+});
+
 test('a template reads only what its caller may read', async t => {
   const env = await start(t);
   const agent = await env.identity(), bearer = await env.token(agent), other = `${group}-other`;

@@ -92,7 +92,7 @@ export const officialEmulatorOptions = [
     covers: ['container-registry-data-plane'],
     image: 'registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373',
     ports: ['5000:5000'],
-    notes: 'Not an Azure emulator. Used behind an Azure Container Registry metadata facade.',
+    notes: 'Not an Azure emulator. The hybrid Compose file can run it beside GlobalStack for comparison.',
   },
 ];
 
@@ -468,7 +468,8 @@ export const tier1Capabilities = [
     resourceTypes: ['Microsoft.ContainerRegistry/registries', 'Microsoft.ContainerRegistry/registries/scopeMaps',
       'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['local-oci-registry'],
+    backingEngines: ['globalstack-registry-router'],
+    comparisonEmulators: ['local-oci-registry'],
     implementedOperations: [
       'Registries.CreateOrUpdate',
       'Registries.Get',
@@ -478,8 +479,9 @@ export const tier1Capabilities = [
       'Webhooks.CreateOrUpdate', 'Webhooks.Get', 'Webhooks.List', 'Webhooks.Update', 'Webhooks.Delete',
       'Webhooks.Ping', 'Webhooks.GetCallbackConfig', 'Webhooks.ListEvents',
       'Replications.CreateOrUpdate', 'Replications.Get', 'Replications.List', 'Replications.Update', 'Replications.Delete',
-      'Oci.ManifestPutGetDeleteLocal',
-      'Acr.CatalogAndTagsLocal',
+      'Oci.BlobUploadDownloadLocal',
+      'Oci.ManifestPutGetLocal',
+      'Oci.TagsListLocal',
     ],
     contractTested: false,
     cloudValidated: false,
@@ -487,7 +489,8 @@ export const tier1Capabilities = [
     knownGaps: [
       'Premium network rules are stored but do not restrict access to the local registry.',
       'Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.',
-      'Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.',
+      'Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.',
+      'The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials.',
     ],
   },
   {

@@ -189,13 +189,10 @@ flowchart TD
 - `packages/azure-data-plane/src/container-app-egress.mjs`
 - `packages/azure-data-plane/src/container-app-router.mjs`
 - `packages/azure-data-plane/src/container-group-runtime.mjs`
-- `packages/azure-data-plane/src/container-registry-router.mjs`
 - `packages/azure-data-plane/src/cosmos-account-auth.mjs`
-- `packages/azure-data-plane/src/cosmos-item-lifecycle.mjs`
 - `packages/azure-data-plane/src/cosmos-item-router.mjs`
 - `packages/azure-data-plane/src/cosmos-item-store.mjs`
 - `packages/azure-data-plane/src/cosmos-query.mjs`
-- `packages/azure-data-plane/src/cosmos-sql-router.mjs`
 - `packages/azure-data-plane/src/data-factory-connectors.mjs`
 - `packages/azure-data-plane/src/data-factory-expressions.mjs`
 - `packages/azure-data-plane/src/data-factory-formats.mjs`
@@ -301,7 +298,6 @@ flowchart TD
 - `packages/azure-data-plane/src/workload-owner.mjs`
 - `packages/azure-data-plane/src/workload-token-auth.mjs`
 - `packages/azure-data-plane/src/zip-archive.mjs`
-- `packages/conformance/src/acr-malformed-uri.test.mjs`
 - `packages/conformance/src/ai-child-reads.test.mjs`
 - `packages/conformance/src/aks-drain-node.test.mjs`
 - `packages/conformance/src/aks-node-labels.test.mjs`
@@ -414,7 +410,6 @@ flowchart TD
 - `packages/conformance/src/cosmos-preflight.test.mjs`
 - `packages/conformance/src/cosmos-private-link.test.mjs`
 - `packages/conformance/src/cosmos-query.test.mjs`
-- `packages/conformance/src/cosmos-sql-router.test.mjs`
 - `packages/conformance/src/cosmos-vector-search.test.mjs`
 - `packages/conformance/src/cross-service-flows.test.mjs`
 - `packages/conformance/src/data-factory-arm.test.mjs`

@@ -190,7 +190,7 @@
       "owner": "container-registry",
       "command": null,
       "editPolicy": "edit directly",
-      "purpose": "Container Registry ARM, local ACR/Docker Registry data-plane router, platform parity pack scope, outputs, and claim boundary.",
+      "purpose": "Container Registry ARM, local image transfers, platform parity pack scope, outputs, and claim boundary.",
       "group": "governance"
     },
     {
@@ -496,7 +496,7 @@
       "owner": "container-registry",
       "command": "npm run e2e:container-registry-parity",
       "editPolicy": "edit directly with validation",
-      "purpose": "Container Registry ARM parity matrix, local ACR/Docker Registry router E2E, and all-platform lifecycle coverage.",
+      "purpose": "Container Registry ARM parity matrix and all-platform lifecycle coverage.",
       "group": "generators"
     },
     {

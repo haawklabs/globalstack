@@ -50,7 +50,7 @@ function effectiveTtl(container, body) {
 }
 
 // Bounded item operations backed by explicit trust, deployed Cosmos SQL roles,
-// and a durable store. The older isolated protocol fixture is not used here.
+// and a durable store.
 export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [], bodyTimeoutMs = 10000, operationTimeoutMs = 10000, now = () => Date.now() }) {
   assert.ok(Number.isInteger(bodyTimeoutMs) && bodyTimeoutMs >= 50 && bodyTimeoutMs <= 10000);
   assert.ok(Number.isInteger(operationTimeoutMs) && operationTimeoutMs >= 50 && operationTimeoutMs <= 10000);

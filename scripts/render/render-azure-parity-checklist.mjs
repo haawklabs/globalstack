@@ -62,10 +62,6 @@ const dataPlaneEvidenceByCapability = new Map([
     script: 'e2e:azure-functions-parity',
     scope: 'local HTTP-trigger routing, function-key rejection, and post-delete route rejection',
   }],
-  ['container-registry', {
-    script: 'e2e:container-registry-parity',
-    scope: 'local ACR/Docker Registry bearer challenge, token, catalog, tag, manifest, and post-delete rejection smoke',
-  }],
   ['event-grid', {
     script: 'e2e:event-grid-parity',
     scope: 'Event Grid topic publish URL, key auth, malformed publish rejection, and local event capture',
@@ -787,7 +783,7 @@ const services = allCapabilities.map(capability => {
             'Keep unmodeled data-plane routes fail-closed until captured or explicitly scoped out.',
           ]
           : [
-            hasOfficialEmulator ? `Official/local backing option declared: ${capability.backingEngines.join(', ')}` : 'No durable local data-plane evidence is recorded yet.',
+            hasOfficialEmulator ? `Official/local backing option declared: ${capability.backingEngines.join(', ')}` : 'No data-plane evidence from a parity pack is recorded in this checklist.',
             'Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability.',
           ],
     }),

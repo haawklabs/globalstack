@@ -66,6 +66,34 @@ test('registry uploads are byte-exact, scoped to the repository and discarded on
   assert.equal((await send('GET', base + digest)).status, 404);
 });
 
+test('manifests are stored by tag and digest, and routes outside image transfer are refused', async t => {
+  const { send } = await fixture(t);
+  const base = '/v2/gsregistry01/team/one/';
+  const type = 'application/vnd.oci.image.manifest.v1+json';
+  const hash = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+  const config = Buffer.from('{}');
+  const manifest = JSON.stringify({ schemaVersion: 2, mediaType: type, layers: [],
+    config: { mediaType: 'application/vnd.oci.image.config.v1+json', digest: hash(config), size: config.length } });
+  const put = (body, headers) => send('PUT', base + 'manifests/v1', body, { 'content-type': type, ...headers });
+  assert.equal((await put(manifest)).status, 400, 'the config blob is missing');
+  const start = await send('POST', base + 'blobs/uploads/');
+  assert.equal((await send('PUT', start.headers.get('location') + '?digest=' + hash(config), config)).status, 201);
+  assert.equal((await put('{}')).status, 400);
+  assert.equal((await put(manifest, { authorization: 'Basic invalid' })).status, 401);
+  assert.equal((await send('GET', base + 'manifests/v1')).status, 404);
+  const stored = await put(manifest);
+  assert.deepEqual([stored.status, stored.headers.get('docker-content-digest')], [201, hash(manifest)]);
+  for (const reference of ['v1', hash(manifest)]) {
+    const read = await send('GET', base + 'manifests/' + reference);
+    assert.deepEqual([read.status, read.headers.get('content-type'), await read.text()], [200, type, manifest]);
+    assert.equal((await send('HEAD', base + 'manifests/' + reference)).headers.get('docker-content-digest'), hash(manifest));
+  }
+  assert.deepEqual(await (await send('GET', base + 'tags/list')).json(), { name: 'team/one', tags: ['v1'] });
+  assert.equal((await send('DELETE', base + 'manifests/v1')).status, 405);
+  assert.equal((await send('GET', '/v2/gsregistry01/_catalog')).status, 404);
+  assert.equal((await send('GET', base + 'manifests/v1')).status, 200);
+});
+
 test('Docker pushes and pulls a generated scratch image', {
   skip: process.env.GLOBALSTACK_TEST_DOCKER_REGISTRY !== '1', timeout: 120000,
 }, async t => {
