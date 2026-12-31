@@ -282,6 +282,7 @@ A chat answer of a local model and a recorded answer hold at most 128 MiB. A lar
 | `logit_bias` | Refused unless empty: token numbers belong to the Azure model. |
 | `functions`, `function_call`, `reasoning_effort`, `modalities`, `prediction`, `audio`, `data_sources`, `web_search_options`, `verbosity` | Refused, except for a default value such as `modalities: ["text"]` or `verbosity: "medium"`. |
 | Responses API: `top_logprobs`, `include`, `background`, `reasoning`, `truncation`, `max_tool_calls`, `prompt`, `conversation`, `context_management`, `text.verbosity` | Refused, except for a default value such as `truncation: "disabled"`. |
+| `encoding_format` in embeddings | `float` (the default) gives numbers and `base64` gives base64 of little-endian float32 values, whichever of the two the model server sends. |
 | `user`, `store`, `metadata`, `service_tier`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention` (Responses API), `user_security_context`, `include_obfuscation` in `stream_options` | Accepted. They do not change the generated answer. |
 
 #### Recorded answers
@@ -289,6 +290,7 @@ A chat answer of a local model and a recorded answer hold at most 128 MiB. A lar
 - Recording the same request again adds its answer to the list of that request. Replay gives the answers in the order they were recorded and starts over after the last one. The position is counted per running emulator, and parallel requests each take the next answer.
 - The first time a request is recorded after the emulator starts, its answer replaces those of an earlier session. Files of requests that are not sent again stay as they are, so use an empty directory for a clean recording. Let only one emulator record into a directory at a time.
 - Each answer is a file of its own: `<key>.json` for the first, then `<key>.<session>.2.json` and so on, with the ID of the recording session. The first file names the session, so replay never reads repeats of another one.
+- A file that was not written in the current recording format, version 1, is refused as `not a valid recording`.
 - Errors of GlobalStack itself (codes that start with `GlobalStack`), `429` and `5xx` answers are not recorded.
 - The rate limits of the deployment do not apply in replay, and the `x-ratelimit-*` headers are left out.
 

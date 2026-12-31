@@ -201,7 +201,7 @@ export function validateChatFormat(format) {
 }
 
 const textOf = content => typeof content === 'string' ? content
-  : Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text ?? '').join('') : '';
+  : Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text ?? part?.refusal ?? '').join('') : '';
 
 function normalizeInput(input) {
   if (typeof input === 'string') return [{ id: openAiId('msg'), type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] }];
@@ -255,7 +255,7 @@ export function validateResponsesRequest(body) {
   if (body.instructions !== undefined && body.instructions !== null && typeof body.instructions !== 'string') {
     throw invalid("Invalid type for 'instructions': expected a string, but got an object instead.", 'instructions', 'invalid_type');
   }
-  if (body.input === undefined && (body.previous_response_id === undefined || body.previous_response_id === null)) throw missingParameter('input');
+  if (body.input === undefined && (body.previous_response_id ?? body.prompt ?? null) === null) throw missingParameter('input');
   if (body.input !== undefined) normalizeInput(body.input);
   return { tools, toolChoice, format, maxOutput };
 }
@@ -263,7 +263,9 @@ export function validateResponsesRequest(body) {
 /** The error for a valid request that the local model, or a script in its place, cannot serve as asked, else null. */
 export function localResponsesProblem(body, scripted) {
   const wrongType = booleanProblem(body, 'parallel_tool_calls');
-  if (wrongType || scripted) return wrongType ?? localParameterProblem(body, scriptResponsesDefaults, 'A scripted answer');
+  // A script ignores a prompt next to an input, but it cannot take the input from one.
+  const scriptDefaults = body.input === undefined && (body.previous_response_id ?? null) === null ? { ...scriptResponsesDefaults, prompt: null } : scriptResponsesDefaults;
+  if (wrongType || scripted) return wrongType ?? localParameterProblem(body, scriptDefaults, 'A scripted answer');
   const unknown = Object.keys(body).find(key => !parameters.has(key));
   return unknown !== undefined ? invalidRequest(`Unrecognized request argument supplied: ${unknown}`)
     : localParameterProblem(body, localDefaults) ?? localParameterProblem(body.text ?? {}, { verbosity: 'medium' });
@@ -314,7 +316,8 @@ export class ResponsesEngine {
     onInput?.(inputTokens);
     const turn = await this.generate({ model: deployment.model.localModel, messages, tools, toolChoice, format,
       maxTokens: maxOutput ?? undefined, temperature: body.temperature, topP: body.top_p, parallel: body.parallel_tool_calls });
-    const outputTokens = turn.output.reduce((sum, item) => sum + countTokens(item.type === 'message' ? item.content.map(part => part.text).join('') : `${item.name}${item.arguments}`, encoding), 0);
+    const outputTokens = turn.output.flatMap(item => item.type === 'message' ? item.content.map(part => part.text ?? part.refusal) : `${item.name}${item.arguments}`)
+      .reduce((sum, text) => sum + countTokens(text, encoding), 0);
     const { name, version } = deployment.resource.properties.model;
     const response = {
       id: openAiId('resp'), object: 'response', created_at: Math.floor(Date.now() / 1000),
@@ -344,13 +347,14 @@ export class ResponsesEngine {
     return choice.message;
   }
 
-  // Asks for arguments with the tool's schema as a decoding constraint, so a forced call always parses.
+  // Asks for arguments with the tool's schema as a decoding constraint, so a forced call parses unless the model refuses.
   async forcedCall(base, tool, usage) {
     const schema = tool.parameters ?? { type: 'object', properties: {}, additionalProperties: false };
     const prompt = `Call the function ${tool.name}${tool.description ? ` (${tool.description})` : ''}. Reply with only the JSON object of its arguments.`;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const message = await this.chat({ ...base, messages: [...base.messages, { role: 'user', content: prompt }],
         response_format: { type: 'json_schema', json_schema: { name: tool.name, strict: true, schema } } }, usage);
+      if (message.refusal) return answerMessage(message);
       const parsed = parseJson(String(message.content ?? '').trim());
       if (parsed && isObject(parsed.value) && !schemaErrors(schema, parsed.value).length) return functionCall(tool.name, JSON.stringify(parsed.value));
     }
@@ -369,33 +373,40 @@ export class ResponsesEngine {
       const localTools = tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description ?? undefined,
         parameters: tool.parameters ?? { type: 'object', properties: {} } } }));
       const message = await this.chat({ ...base, tools: localTools, ...(typeof parallel === 'boolean' ? { parallel_tool_calls: parallel } : {}) }, usage);
-      const output = [];
+      const output = message.refusal ? [answerMessage(message)] : [];
+      let refused = output.length > 0;
       for (const call of message.tool_calls ?? []) {
         const tool = byName.get(call.function?.name);
         if (!tool) continue;
         const raw = call.function.arguments;
         const parsed = typeof raw === 'string' ? parseJson(raw) : { value: raw };
         const valid = parsed && isObject(parsed.value) && (!tool.parameters || !schemaErrors(tool.parameters, parsed.value).length);
-        output.push(valid ? functionCall(tool.name, JSON.stringify(parsed.value)) : await this.forcedCall(base, tool, usage));
+        // After a refusal the model is not asked again, so a malformed call is left out.
+        if (!valid && refused) continue;
+        const item = valid ? functionCall(tool.name, JSON.stringify(parsed.value)) : await this.forcedCall(base, tool, usage);
+        if (item.type === 'message') refused = true;
+        output.push(item);
         // The model server may ignore parallel_tool_calls, so the limit of one call is kept here.
-        if (parallel === false) break;
+        if (parallel === false && item.type === 'function_call') break;
       }
       if (output.length) return done(output);
       if (toolChoice === 'required') {
         const names = tools.map(tool => tool.name);
         const pick = await this.chat({ ...base, messages: [...messages, { role: 'user', content: `Choose the function to call next from: ${names.join(', ')}. Reply with JSON.` }],
           response_format: { type: 'json_schema', json_schema: { name: 'choice', strict: true, schema: { type: 'object', properties: { name: { type: 'string', enum: names } }, required: ['name'], additionalProperties: false } } } }, usage);
+        if (pick.refusal) return done([answerMessage(pick)]);
         const chosen = byName.get(parseJson(String(pick.content ?? '').trim())?.value?.name) ?? tools[0];
         return done([await this.forcedCall(base, chosen, usage)]);
       }
       if (format.type === 'text') return done([textMessage(message.content ?? '')]);
     }
-    if (format.type === 'text') return done([textMessage((await this.chat(base, usage)).content ?? '')]);
+    if (format.type === 'text') return done([answerMessage(await this.chat(base, usage))]);
     const responseFormat = format.type === 'json_object' ? { type: 'json_object' }
       : { type: 'json_schema', json_schema: { name: format.name, strict: format.strict, schema: format.schema } };
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const text = String((await this.chat({ ...base, response_format: responseFormat }, usage)).content ?? '').trim();
-      const parsed = parseJson(text);
+      const message = await this.chat({ ...base, response_format: responseFormat }, usage);
+      if (message.refusal) return done([answerMessage(message)]);
+      const parsed = parseJson(String(message.content ?? '').trim());
       const valid = parsed && (format.type === 'json_object' ? isObject(parsed.value) : !format.strict || !schemaErrors(format.schema, parsed.value).length);
       if (valid) return done([textMessage(JSON.stringify(parsed.value))]);
     }
@@ -405,6 +416,12 @@ export class ResponsesEngine {
 
 const textMessage = text => ({ id: openAiId('msg'), type: 'message', status: 'completed', role: 'assistant',
   content: [{ type: 'output_text', annotations: [], logprobs: [], text: String(text).trim() }] });
+/** The message for a chat answer: its text, its refusal, or both. */
+function answerMessage({ content, refusal }) {
+  const message = textMessage(content ?? '');
+  if (refusal) message.content = [...(message.content[0].text ? message.content : []), { type: 'refusal', refusal: refusal.trim() }];
+  return message;
+}
 const functionCall = (name, args) => ({ id: openAiId('fc'), type: 'function_call', status: 'completed', arguments: args, call_id: `call_${hex(12)}`, name });
 
 /** Writes a finished response as the Responses API server-sent event sequence. */
@@ -420,9 +437,15 @@ export function writeResponseStream(res, response, headers = {}) {
       emit('response.output_item.added', { output_index: outputIndex, item: { ...item, status: 'in_progress', content: [] } });
       item.content.forEach((part, contentIndex) => {
         const at = { item_id: item.id, output_index: outputIndex, content_index: contentIndex };
-        emit('response.content_part.added', { ...at, part: { ...part, text: '' } });
-        emit('response.output_text.delta', { ...at, delta: part.text, logprobs: [] });
-        emit('response.output_text.done', { ...at, text: part.text, logprobs: [] });
+        if (part.type === 'refusal') {
+          emit('response.content_part.added', { ...at, part: { ...part, refusal: '' } });
+          emit('response.refusal.delta', { ...at, delta: part.refusal });
+          emit('response.refusal.done', { ...at, refusal: part.refusal });
+        } else {
+          emit('response.content_part.added', { ...at, part: { ...part, text: '' } });
+          emit('response.output_text.delta', { ...at, delta: part.text, logprobs: [] });
+          emit('response.output_text.done', { ...at, text: part.text, logprobs: [] });
+        }
         emit('response.content_part.done', { ...at, part });
       });
     } else {

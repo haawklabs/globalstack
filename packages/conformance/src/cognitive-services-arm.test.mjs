@@ -92,3 +92,53 @@ test('purge refuses a live account and has no work after deletion', async () => 
   assert.equal(result.body, null);
   await checkMissing();
 });
+
+test('a custom subdomain belongs to one account until that account is deleted', async t => {
+  const { request, accounts } = await setup(t);
+  const put = (name, properties, kind = 'OpenAI') => request('PUT', `${accounts}/${name}`, { location: 'swedencentral', kind, sku: { name: 'S0' }, properties });
+  for (const kind of ['OpenAI', 'ContentSafety']) {
+    const refused = await put('second', { customSubDomainName: 'AOAI1' }, kind);
+    assert.deepEqual([refused.status, refused.body.error.code], [409, 'Conflict']);
+    assert.match(refused.body.error.message, /'AOAI1'/);
+  }
+  assert.equal((await request('GET', `${accounts}/second`)).status, 404);
+  for (const customSubDomainName of ['aoai1', 'AOAI1']) assert.equal((await put('aoai1', { customSubDomainName, publicNetworkAccess: 'Disabled' })).status, 200);
+  assert.equal((await put('second', { customSubDomainName: 'second' })).status, 201);
+  assert.equal((await put('second', { customSubDomainName: 'aoai1' })).status, 409);
+  assert.equal((await put('second', {})).status, 200);
+  await request('DELETE', `${accounts}/aoai1`);
+  assert.equal((await put('third', { customSubDomainName: 'aoai1' })).status, 201);
+  // An account that names no subdomain is not refused for its own name.
+  assert.equal((await put('aoai1', {})).status, 201);
+});
+
+test('a taken custom subdomain is refused in a template deployment and after a state restore', async () => {
+  const store = new ResourceStore(), group = `/subscriptions/${store.subscriptionId}/resourceGroups/ai-group`;
+  store.putResourceGroup(store.subscriptionId, 'ai-group', { location: 'swedencentral' });
+  const version = 'api-version=2024-10-01', account = name => `${group}/providers/Microsoft.CognitiveServices/accounts/${name}?${version}`;
+  const body = customSubDomainName => ({ location: 'swedencentral', kind: 'OpenAI', sku: { name: 'S0' }, properties: { customSubDomainName } });
+  const call = createReplayTransport({ store });
+  assert.equal((await call('PUT', account('first'), body('shared'))).status, 201);
+  const first = (await call('GET', account('first'))).body;
+  const deployment = `${group}/providers/Microsoft.Resources/deployments/taken?api-version=2022-09-01`;
+  const deploy = name => call('PUT', deployment, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.CognitiveServices/accounts', apiVersion: '2024-10-01', name, ...body('SHARED') }] } } });
+  await deploy('second');
+  const failed = (await call('GET', deployment)).body.properties;
+  assert.equal(failed.provisioningState, 'Failed');
+  assert.match(JSON.stringify(failed.error), /"Conflict".*'SHARED' is already used by another account/);
+  assert.equal((await call('GET', account('second'))).status, 404);
+  assert.deepEqual((await call('GET', account('first'))).body, first);
+  await deploy('first');
+  assert.equal((await call('GET', deployment)).body.properties.provisioningState, 'Succeeded', 'the account keeps its own name');
+
+  const document = (await call('GET', '/_globalstack/state')).body;
+  const restored = createReplayTransport({ store: new ResourceStore() });
+  assert.equal((await restored('PUT', '/_globalstack/state', document)).status, 200);
+  const refused = await restored('PUT', account('second'), body('Shared'));
+  assert.deepEqual([refused.status, refused.body.error.code], [409, 'Conflict']);
+  assert.equal((await restored('PUT', account('first'), body('shared'))).status, 200);
+  await restored('DELETE', account('first'));
+  assert.equal((await restored('PUT', account('second'), body('shared'))).status, 201);
+});
