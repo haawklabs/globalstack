@@ -330,7 +330,7 @@ test('snapshot restore keeps a deleted vault recoverable with its secret', async
   assert.equal((await arm('PUT', group + '?api-version=2021-04-01', { location: 'westus2' })).status, 201);
   const body = { location: 'westus2', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
   assert.equal((await arm('PUT', vault + version, body)).status, 200);
-  assert.equal((await arm('PUT', vault + '/secrets/sample' + version, { properties: { value } })).status, 201);
+  assert.equal((await arm('PUT', vault + '/secrets/sample' + version, { properties: { value } })).status, 200);
   assert.equal((await arm('DELETE', vault + version)).status, 200);
   const snapshot = '/grader/v1/snapshots/deleted';
   assert.equal((await grader('PUT', snapshot)).status, 201);

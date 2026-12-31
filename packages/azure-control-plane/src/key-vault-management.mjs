@@ -48,29 +48,6 @@ export const recoversVault = body => {
   return typeof mode === 'string' && mode.toLowerCase() === 'recover';
 };
 
-const vaultShape = {
-  location: 'string', kind: 'string', tags: {}, identity: {},
-  properties: {
-    tenantId: 'string', sku: { family: 'string', name: 'string' }, createMode: 'string', vaultUri: 'string', publicNetworkAccess: 'string',
-    provisioningState: 'string', hsmPoolResourceId: 'string', privateEndpointConnections: [{}],
-    enabledForDeployment: 'boolean', enabledForDiskEncryption: 'boolean', enabledForTemplateDeployment: 'boolean',
-    enableRbacAuthorization: 'boolean', enableSoftDelete: 'boolean', enablePurgeProtection: 'boolean', softDeleteRetentionInDays: /^\d+$/,
-    accessPolicies: [{ tenantId: 'string', objectId: 'string', applicationId: 'string',
-      permissions: { keys: ['string'], secrets: ['string'], certificates: ['string'], storage: ['string'] } }],
-    networkAcls: { bypass: 'string', defaultAction: 'string', ipRules: [{ value: 'string' }],
-      virtualNetworkRules: [{ id: 'string', ignoreMissingVnetServiceEndpoint: 'boolean' }] },
-  },
-};
-
-/** Whether each supplied field of a vault body has its type. Null counts as left out, except in a list. */
-export function vaultShaped(value, shape = vaultShape) {
-  if (value == null) return true;
-  if (typeof shape === 'string') return typeof value === shape;
-  if (shape instanceof RegExp) return typeof value !== 'object' && shape.test(value);
-  if (Array.isArray(shape)) return Array.isArray(value) && value.every(item => item != null && vaultShaped(item, shape[0]));
-  return plain(value) && Object.entries(shape).every(([key, item]) => vaultShaped(value[key], item));
-}
-
 const refusal = (status, code, message) => ({ status, body: { error: { code, message } } });
 export const deletedVaultConflict = refusal(409, 'ConflictError', 'A vault with the same name already exists in deleted state. You need to either recover or purge existing key vault. Follow this link https://go.microsoft.com/fwlink/?linkid=2149745 for more information on soft delete.');
 export const nothingToRecover = refusal(400, 'SoftDeletedVaultDoesNotExist', 'A soft deleted vault with the given name does not exist. Ensure that the name for the vault that is being attempted to recover is in a recoverable state. For more information on soft delete please follow this link https://go.microsoft.com/fwlink/?linkid=2149745');

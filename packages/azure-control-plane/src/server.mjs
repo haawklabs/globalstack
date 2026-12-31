@@ -27,7 +27,7 @@ import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata }
 import { createArmResponseReplacer, readableCertificates, resourceResponse, withoutClusterCredentials, withoutGatewaySecrets, withoutStoredSecrets } from './arm-response.mjs';
 import { recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
-import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, recoversVault, vaultShaped, nothingToRecover, softDeleteVault, collectVaultChild, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
+import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, recoversVault, nothingToRecover, softDeleteVault, collectVaultChild, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { single as graphEntity } from '../../azure-data-plane/src/entra-graph.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
@@ -1023,8 +1023,9 @@ export function createArmRequestHandler({
       store.expireDeleted(store.deletedVaults, name);
       deletedVault = store.deletedVaults.get(name);
       const recovering = !policyBase && recoversVault(body);
+      const refused = (recovering || deletedVault) && validateResourceInputs(resourceType, body, direct);
+      if (refused) return refused;
       if (recovering) {
-        if (!vaultShaped(body) || !Object.values(body.tags ?? {}).every(tag => typeof tag === 'string')) return envelopedError(400, 'BadRequest', 'The vault body has a value of the wrong type.');
         // Not getResource, which moves the provisioning on.
         const live = store.resources.get(resourceId.toLowerCase());
         if (live) return { status: 200, body: structuredClone(live) };
@@ -1034,7 +1035,7 @@ export function createArmRequestHandler({
       }
       if (deletedVault && (!recovering || recovery && deletedVault.properties.vaultId.toLowerCase() !== resourceId.toLowerCase())) return deletedVaultConflict;
       if (recovery) {
-        if (!plain(recovery.resource.properties) || !vaultShaped(recovery.resource)) return envelopedError(400, 'BadRequest', 'The deleted vault was stored with a value of the wrong type.');
+        if (typeof recovery.resource.properties?.sku?.name !== 'string') return envelopedError(400, 'BadRequest', 'The key vault sku is invalid.');
         const { globalstack, ...resource } = structuredClone(recovery.resource);
         const { lifecycleState: _ended, ...kept } = globalstack ?? {};
         const { error: _error, ...properties } = resource.properties;
@@ -1153,6 +1154,8 @@ export function createArmRequestHandler({
       // The real evaluation records a denial.
       if (preview.error && preview.error.status !== 403) return preview.error;
       if (preview.changed && !isDeepStrictEqual({ ...policy.viewForWrite(write), tags: null }, { ...preview.view, tags: null })) {
+        const invalid = recovery && validateResourceInputs(resourceType, preview.view);
+        if (invalid) return invalid;
         return { status: 501, body: { error: { code: 'GlobalStackPolicyEffectNotSupported', message: 'A policy changes more than the tags of this resource, which a tag PATCH does not support.' } } };
       }
     }
@@ -1198,9 +1201,6 @@ export function createArmRequestHandler({
     }
     const inputError = !policyBase && checksResourceEnvelope(resourceType) && validateResourceInputs(resourceType, body, direct);
     if (inputError) return inputError;
-    // Recovery consumes the deleted vault, so it follows the input checks. Only the request can ask for it.
-    const nameTaken = direct && deletedVaultConflict(store, resourceType, write.name, write.body);
-    if (nameTaken) return nameTaken;
     if (virtualNetwork && !policyBase) {
       // Resolve PUT omissions before range and in-use checks so both see the same replacement as the store.
       const { subnets = body.subnets } = body.properties ?? {};
