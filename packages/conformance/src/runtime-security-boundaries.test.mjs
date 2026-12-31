@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { test } from 'node:test';
 import { createStorageProxyServer } from '../../azure-data-plane/src/storage-proxy.mjs';
-import { AzureFilesRouter, createAzureFilesRouterServer } from '../../azure-data-plane/src/azure-files-router.mjs';
 import { createKeyVaultRouter, createKeyVaultRouterServer } from '../../azure-data-plane/src/key-vault-router.mjs';
 import { IotHubRouter, createIotHubRouterServer } from '../../azure-data-plane/src/iot-hub-router.mjs';
 import { DigitalTwinsRouter, createDigitalTwinsRouterServer } from '../../azure-data-plane/src/digital-twins-router.mjs';
@@ -63,21 +62,6 @@ test('storage proxy confines requests to its backend and never follows redirects
   const failure = await send(proxy, '/safe');
   assert.equal(failure.status, 502);
   assert.deepEqual(JSON.parse(failure.text), { error: 'Storage backend request failed.' });
-});
-
-test('Azure Files rejects oversized allocations and enforces a reclaimable storage budget', async t => {
-  const router = new AzureFilesRouter({ maxFileBytes: 16, maxStoredBytes: 24 });
-  router.registerShare({ accountName: 'files', shareName: 'share' });
-  const server = await listen(t, createAzureFilesRouterServer(router));
-  const headers = { host: 'files.file.core.windows.net', authorization: 'local-test', 'x-ms-version': '2023-11-03', 'x-ms-type': 'file' };
-  const create = (name, size) => send(server, `/share/${name}`, { method: 'PUT', headers: { ...headers, 'x-ms-content-length': String(size) } });
-  assert.equal((await create('huge', Number.MAX_SAFE_INTEGER)).status, 413);
-  assert.equal((await create('first', 16)).status, 201);
-  assert.equal((await create('second', 16)).status, 413);
-  assert.equal((await send(server, '/share/first', { method: 'DELETE', headers })).status, 202);
-  assert.equal((await create('second', 16)).status, 201);
-  assert.equal((await create('second', 8)).status, 201);
-  assert.equal((await create('third', 16)).status, 201);
 });
 
 test('Key Vault rejects arbitrary bearer tokens before reading secrets', async t => {

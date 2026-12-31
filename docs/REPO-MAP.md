@@ -68,7 +68,7 @@ flowchart TD
 
 - Tier 1 capabilities: 15
 - Tier 2 capabilities: 16
-- Official/local emulator options: 13
+- Official/local emulator options: 11
 
 ## Package Files
 
@@ -176,7 +176,6 @@ flowchart TD
 - `packages/azure-data-plane/src/app-service-lifecycle.mjs`
 - `packages/azure-data-plane/src/app-service-router.mjs`
 - `packages/azure-data-plane/src/app-service-stacks.mjs`
-- `packages/azure-data-plane/src/azure-files-router.mjs`
 - `packages/azure-data-plane/src/azure-sql-gateway.mjs`
 - `packages/azure-data-plane/src/azurite-client.mjs`
 - `packages/azure-data-plane/src/backend-proxy.mjs`
@@ -291,7 +290,6 @@ flowchart TD
 - `packages/azure-data-plane/src/storage-table-filter.mjs`
 - `packages/azure-data-plane/src/storage-token-auth.mjs`
 - `packages/azure-data-plane/src/storage-versions.mjs`
-- `packages/azure-data-plane/src/synapse-sql-runner.mjs`
 - `packages/azure-data-plane/src/tds-protocol.mjs`
 - `packages/azure-data-plane/src/vault-certificates.mjs`
 - `packages/azure-data-plane/src/waf-evaluator.mjs`
@@ -361,7 +359,6 @@ flowchart TD
 - `packages/conformance/src/azure-cli-cloud.test.mjs`
 - `packages/conformance/src/azure-derived-local-expectations.test.mjs`
 - `packages/conformance/src/azure-differential-harness.test.mjs`
-- `packages/conformance/src/azure-files-malformed-uri.test.mjs`
 - `packages/conformance/src/azure-lifecycle-local-expectations.test.mjs`
 - `packages/conformance/src/azure-local-lifecycle.test.mjs`
 - `packages/conformance/src/azure-policy-compliance.test.mjs`
