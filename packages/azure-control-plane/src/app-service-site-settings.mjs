@@ -35,7 +35,7 @@ const ok = body => ({ status: 200, body });
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * Serves the site settings documents Terraform azurerm reads and writes next to a site: logs, auth settings,
+ * Serves the site settings documents Terraform azurerm reads and writes next to a site and reads next to a slot: logs, auth settings,
  * metadata, storage mounts, the backup configuration and the basic publishing credential policies.
  * Returns null for anything else. The documents are stored; they do not change how the local site runs.
  */
@@ -43,24 +43,39 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
   if (providerRoute.providerNamespace.toLowerCase() !== 'microsoft.web') return null;
   const parts = providerRoute.typePath.split('/');
   if (parts[0].toLowerCase() !== 'sites' || parts.length < 4) return null;
-  const rest = parts.slice(2).map(part => part.toLowerCase());
+  const slotted = parts[2].toLowerCase() === 'slots';
+  const sitePath = parts.slice(0, slotted ? 4 : 2).join('/'), siteType = slotted ? 'Microsoft.Web/sites/slots' : 'Microsoft.Web/sites';
+  const rest = parts.slice(slotted ? 4 : 2).map(part => part.toLowerCase());
   const isPolicy = rest[0] === 'basicpublishingcredentialspolicies' && rest.length === 2 && policyNames.has(rest[1]);
   const isBackup = rest[0] === 'config' && rest[1] === 'backup';
   const isConfig = rest[0] === 'config' && configNames.has(rest[1]);
   if (!isPolicy && !isBackup && !isConfig) return null;
-  const siteId = `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.Web/sites/${parts[1]}`;
+  const dictionary = ['metadata', 'azurestorageaccounts'].includes(rest[1]);
+  if (method === 'GET' && rest.length === 2 && (isBackup || dictionary)) {
+    return { status: 405, body: { error: { code: 'MethodNotAllowed', message: `Use POST config/${rest[1]}/list to read this configuration.` } } };
+  }
+  const siteId = `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.Web/${sitePath}`;
   const site = store.resources.get(siteId.toLowerCase());
   if (!site) {
     return { status: 404, body: { error: { code: 'ResourceNotFound',
-      message: `The Resource 'Microsoft.Web/sites/${parts[1]}' under resource group '${providerRoute.resourceGroupName}' was not found.` } } };
+      message: `The Resource 'Microsoft.Web/${sitePath}' under resource group '${providerRoute.resourceGroupName}' was not found.` } } };
   }
-  const stored = path => store.resources.get(`${site.id}/${path}`.toLowerCase())?.properties?.document;
-  const save = (path, document) => store.putResource({ ...providerRoute, typePath: `sites/${parts[1]}/${path}`, apiVersion,
-    body: { properties: { document } }, capability: capabilityForResourceType('Microsoft.Web/sites/config') });
+  // The general resource path stores the config documents of a slot.
+  const plain = slotted && !isPolicy;
+  if (plain && method === 'PUT') return null;
+  const stored = path => {
+    const properties = store.resources.get(`${site.id}/${path}`.toLowerCase())?.properties;
+    if (!plain || !properties) return properties?.document;
+    // State saved by an earlier version holds a provisioning state among the entries.
+    const { provisioningState, ...document } = properties;
+    return isBackup || dictionary ? document : { ...defaults[canonical[rest[1]]], ...document };
+  };
+  const save = (path, document) => store.putResource({ ...providerRoute, typePath: `${sitePath}/${path}`, apiVersion,
+    body: { properties: { document } }, capability: capabilityForResourceType(`${siteType}/config`) });
 
   if (isPolicy) {
     const body = properties => ({ id: `${site.id}/basicPublishingCredentialsPolicies/${rest[1]}`, name: rest[1],
-      type: 'Microsoft.Web/sites/basicPublishingCredentialsPolicies', location: site.location, properties });
+      type: `${siteType}/basicPublishingCredentialsPolicies`, location: site.location, properties });
     const path = `basicPublishingCredentialsPolicies/${rest[1]}`;
     if (method === 'GET') return ok(body(stored(path) ?? { allow: true }));
     if (method !== 'PUT') return null;
@@ -72,13 +87,15 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
 
   if (isBackup) {
     if (rest.length === 3 && rest[2] === 'list' && method === 'POST') {
-      return appServiceError(404, 'NotFound', `Backup configuration not found for site '${site.name}' with slot 'Production'`);
+      const saved = plain && stored('config/backup');
+      if (saved) return ok({ id: `${site.id}/config/backup`, name: 'backup', type: `${siteType}/config`, location: site.location, properties: structuredClone(saved) });
+      return appServiceError(404, 'NotFound', `Backup configuration not found for site '${slotted ? parts[1] : site.name}' with slot '${slotted ? parts[3] : 'Production'}'`);
     }
     return null;
   }
 
   const name = canonical[rest[1]], path = `config/${name}`;
-  const body = properties => ({ id: `${site.id}/config/${name}`, name, type: 'Microsoft.Web/sites/config', location: site.location, properties });
+  const body = properties => ({ id: `${site.id}/config/${name}`, name, type: `${siteType}/config`, location: site.location, properties });
   const current = () => structuredClone(stored(path) ?? defaults[name]);
   const readWith = configNames.get(rest[1]);
   if (rest.length === 3 && rest[2] === 'list' && method === 'POST' && readWith === 'list') return ok(body(current()));
@@ -87,7 +104,6 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
   if (method !== 'PUT') return null;
   const requested = (await readBody())?.properties;
   if (!object(requested)) return appServiceError(400, 'BadRequest', "Missing 'properties'");
-  const dictionary = ['metadata', 'azurestorageaccounts'].includes(name);
   // Dictionaries are replaced whole; the structured documents keep defaults for what the request leaves out.
   const document = dictionary ? requested : { ...defaults[name], ...requested };
   save(path, document);

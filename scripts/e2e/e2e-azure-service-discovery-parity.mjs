@@ -182,7 +182,7 @@ function deploymentBody({ zoneName, environmentName, appName, resourceGroup }) {
             apiVersion: '2023-05-01',
             name: appName,
             location: 'eastus',
-            properties: containerAppBody(environmentId).properties,
+            properties: containerAppBody(environmentId, { properties: { managedEnvironmentId: undefined, environmentId } }).properties,
           },
         ],
         outputs: {
@@ -432,6 +432,7 @@ async function runControlPlaneMatrix() {
       const result = await httpJson(armPort, 'GET', containerAppPath(resourceGroup, appName));
       assert.equal(result.status, 200);
       assert.equal(result.body.name, appName);
+      assert.equal(result.body.properties.environmentId, environmentId);
       return { status: result.status };
     });
 

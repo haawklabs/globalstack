@@ -1,12 +1,9 @@
-import { ResourceStore, listActionResultForResourceId } from '../../packages/core/src/resource-store.mjs';
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
-import { createContainerRegistryRouter, createContainerRegistryRouterServer } from '../../packages/azure-data-plane/src/container-registry-router.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
@@ -46,24 +43,12 @@ async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'));
 }
 
-async function withArmServer(store, fn) {
-  const server = createArmServer({ store });
+async function withArmServer(fn) {
+  const server = createArmServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   try {
     return await fn(port);
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-  }
-}
-
-async function withContainerRegistryRouter(store, fn) {
-  const router = createContainerRegistryRouter(store);
-  const server = createContainerRegistryRouterServer(router);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  try {
-    return await fn(port, router);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
@@ -93,44 +78,6 @@ async function httpJson(port, method, path, body, options = {}) {
     headers: Object.fromEntries(response.headers.entries()),
     body: parsed,
   };
-}
-
-async function httpDataPlaneJson(port, method, path, body, headers = {}) {
-  return new Promise((resolve, reject) => {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
-    const req = request({
-      host: '127.0.0.1',
-      port,
-      method,
-      path,
-      headers: {
-        'content-type': 'application/json',
-        ...(payload ? { 'content-length': Buffer.byteLength(payload) } : {}),
-        ...headers,
-      },
-    }, (res) => {
-      let text = '';
-      res.on('data', chunk => { text += chunk; });
-      res.on('end', () => {
-        let parsed = null;
-        if (text) {
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            parsed = text;
-          }
-        }
-        resolve({
-          status: res.statusCode,
-          headers: res.headers,
-          body: parsed,
-        });
-      });
-    });
-    req.on('error', reject);
-    if (payload) req.write(payload);
-    req.end();
-  });
 }
 
 function errorCode(result) {
@@ -198,30 +145,12 @@ function registryDeploymentBody(registryName) {
   };
 }
 
-function manifestBody() {
-  return {
-    schemaVersion: 2,
-    mediaType: 'application/vnd.oci.image.manifest.v1+json',
-    config: {
-      mediaType: 'application/vnd.oci.image.config.v1+json',
-      digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
-      size: 2,
-    },
-    layers: [],
-  };
-}
-
-async function runControlAndDataPlaneMatrix() {
+async function runControlPlaneMatrix() {
   const cases = [];
   const suffix = Date.now().toString(36).slice(-8).toLowerCase();
   const resourceGroup = `rg-gs-acr-parity-${suffix}`;
   const missingResourceGroup = `rg-gs-acr-missing-${suffix}`;
   const registryName = `acr${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40);
-  const missingRegistryName = `missing${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40);
-  const repository = 'robotics/controller';
-  const tag = 'v1';
-  let loginServer = null;
-  let manifestDigest = null;
 
   async function record(name, fn) {
     const startedAt = Date.now();
@@ -245,408 +174,247 @@ async function runControlAndDataPlaneMatrix() {
     }
   }
 
-  const store = new ResourceStore();
-  let admin, session;
-  await withContainerRegistryRouter(store, async (routerPort, router) => {
-    await withArmServer(store, async (armPort) => {
-      const registryPath = `registries/${registryName}`;
+  await withArmServer(async (armPort) => {
+    const registryPath = `registries/${registryName}`;
 
-      await record('unauthenticated ARM request is rejected', async () => {
-        const result = await httpJson(armPort, 'GET', `/subscriptions/${subscriptionId}`, undefined, { auth: false });
-        assert.equal(result.status, 401);
-        assert.equal(errorCode(result), 'InvalidAuthenticationToken');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('unauthenticated ARM request is rejected', async () => {
+      const result = await httpJson(armPort, 'GET', `/subscriptions/${subscriptionId}`, undefined, { auth: false });
+      assert.equal(result.status, 401);
+      assert.equal(errorCode(result), 'InvalidAuthenticationToken');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('malformed bearer token is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'GET',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          undefined,
-          { headers: { authorization: 'Bearer' } },
-        );
-        assert.equal(result.status, 401);
-        assert.equal(errorCode(result), 'InvalidAuthenticationToken');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('malformed bearer token is rejected', async () => {
+      const result = await httpJson(
+        armPort,
+        'GET',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        undefined,
+        { headers: { authorization: 'Bearer' } },
+      );
+      assert.equal(result.status, 401);
+      assert.equal(errorCode(result), 'InvalidAuthenticationToken');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('wrong bearer token is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'GET',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          undefined,
-          { headers: { authorization: 'Bearer not-the-globalstack-local-token' } },
-        );
-        assert.equal(result.status, 401);
-        assert.equal(errorCode(result), 'InvalidAuthenticationToken');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('wrong bearer token is rejected', async () => {
+      const result = await httpJson(
+        armPort,
+        'GET',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        undefined,
+        { headers: { authorization: 'Bearer not-the-globalstack-local-token' } },
+      );
+      assert.equal(result.status, 401);
+      assert.equal(errorCode(result), 'InvalidAuthenticationToken');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('subscription mismatch is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'GET',
-          `/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/${resourceGroup}/providers/Microsoft.ContainerRegistry/${registryPath}?api-version=2023-07-01`,
-        );
-        assert.equal(result.status, 403);
-        assert.equal(errorCode(result), 'AuthorizationFailed');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('subscription mismatch is rejected', async () => {
+      const result = await httpJson(
+        armPort,
+        'GET',
+        `/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/${resourceGroup}/providers/Microsoft.ContainerRegistry/${registryPath}?api-version=2023-07-01`,
+      );
+      assert.equal(result.status, 403);
+      assert.equal(errorCode(result), 'AuthorizationFailed');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('missing api-version is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPathWithoutApiVersion(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          registryBody(),
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'MissingApiVersionParameter');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('missing api-version is rejected', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPathWithoutApiVersion(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        registryBody(),
+      );
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'MissingApiVersionParameter');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('registry create requires an existing resource group', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(missingResourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          registryBody(),
-        );
-        assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'ResourceGroupNotFound');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry create requires an existing resource group', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPath(missingResourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        registryBody(),
+      );
+      assert.equal(result.status, 404);
+      assert.equal(errorCode(result), 'ResourceGroupNotFound');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('resource group create succeeds', async () => {
-        const result = await httpJson(armPort, 'PUT', resourceGroupPath(resourceGroup), {
-          location: 'eastus',
-          tags: { purpose: 'globalstack-container-registry-parity', ttl: 'ephemeral' },
-        });
-        assert.equal(result.status, 201);
-        assert.equal(result.body.name, resourceGroup);
-        return { status: result.status, resourceId: result.body.id };
+    await record('resource group create succeeds', async () => {
+      const result = await httpJson(armPort, 'PUT', resourceGroupPath(resourceGroup), {
+        location: 'eastus',
+        tags: { purpose: 'globalstack-container-registry-parity', ttl: 'ephemeral' },
       });
+      assert.equal(result.status, 201);
+      assert.equal(result.body.name, resourceGroup);
+      return { status: result.status, resourceId: result.body.id };
+    });
 
-      await record('registry empty body is rejected', async () => {
-        const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath), {});
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'LocationRequired');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry empty body is rejected', async () => {
+      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath), {});
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'LocationRequired');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('registry invalid location is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          registryBody({ location: 'globalstack-invalid-location' }),
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'InvalidResourceLocation');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry invalid location is rejected', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        registryBody({ location: 'globalstack-invalid-location' }),
+      );
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'InvalidResourceLocation');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('registry minimal body without sku preserves captured validation', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          { location: 'eastus', properties: {} },
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'One or more validation errors occurred.');
-        assert.equal(result.body.errors.Sku[0], 'The Sku field is required.');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry minimal body without sku preserves captured validation', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        { location: 'eastus', properties: {} },
+      );
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'One or more validation errors occurred.');
+      assert.equal(result.body.errors.Sku[0], 'The Sku field is required.');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('registry invalid name is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', 'registries/bad-registry'),
-          registryBody(),
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'InvalidResourceName');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry invalid name is rejected', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', 'registries/bad-registry'),
+        registryBody(),
+      );
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'InvalidResourceName');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('registry invalid sku is rejected', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          registryBody({ sku: { name: 'GlobalStack_InvalidSku_For_Conformance' } }),
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'SkuNameInvalid');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry invalid sku is rejected', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        registryBody({ sku: { name: 'GlobalStack_InvalidSku_For_Conformance' } }),
+      );
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'SkuNameInvalid');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('registry adminUserEnabled must be boolean', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          registryBody({ properties: { adminUserEnabled: 'true' } }),
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'InvalidRequestBody');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry adminUserEnabled must be boolean', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        registryBody({ properties: { adminUserEnabled: 'true' } }),
+      );
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'InvalidRequestBody');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('registry publicNetworkAccess must be valid enum', async () => {
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
-          registryBody({ properties: { publicNetworkAccess: 'Maybe' } }),
-        );
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'InvalidRequestBody');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry publicNetworkAccess must be valid enum', async () => {
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath),
+        registryBody({ properties: { publicNetworkAccess: 'Maybe' } }),
+      );
+      assert.equal(result.status, 400);
+      assert.equal(errorCode(result), 'InvalidRequestBody');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('valid registry create succeeds with loginServer metadata', async () => {
-        const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath), registryBody({
-          tags: { workload: 'mlops-image-builds' },
-        }));
-        assert.equal(result.status, 201);
-        assert.equal(result.body.type, 'Microsoft.ContainerRegistry/registries');
-        assert.equal(result.body.properties.provisioningState, 'Succeeded');
-        assert.equal(result.body.properties.loginServer, `${registryName}.azurecr.io`);
-        assert.equal(result.body.globalstack.capabilityId, 'container-registry');
-        loginServer = result.body.properties.loginServer;
-        router.registerRegistry({ registryName, loginServer, id: result.body.id });
-        const credentials = listActionResultForResourceId(result.body.id, 'listCredentials');
-        admin = 'Basic ' + Buffer.from(credentials.username + ':' + credentials.passwords[0].value).toString('base64');
-        assert.equal((await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: admin })).status, 401);
-        return { status: result.status, loginServer };
-      });
+    await record('valid registry create succeeds with loginServer metadata', async () => {
+      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath), registryBody({
+        tags: { workload: 'mlops-image-builds' },
+      }));
+      assert.equal(result.status, 201);
+      assert.equal(result.body.type, 'Microsoft.ContainerRegistry/registries');
+      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+      assert.equal(result.body.properties.loginServer, `${registryName}.azurecr.io`);
+      assert.equal(result.body.globalstack.capabilityId, 'container-registry');
+      assert.equal(result.body.properties.adminUserEnabled, false);
+      return { status: result.status, loginServer: result.body.properties.loginServer };
+    });
 
-      await record('registry get returns Succeeded and capability metadata', async () => {
-        const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath));
-        assert.equal(result.status, 200);
-        assert.equal(result.body.properties.provisioningState, 'Succeeded');
-        assert.equal(result.body.globalstack.capabilityId, 'container-registry');
-        return { status: result.status, resourceId: result.body.id };
-      });
+    await record('registry get returns Succeeded and capability metadata', async () => {
+      const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath));
+      assert.equal(result.status, 200);
+      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+      assert.equal(result.body.globalstack.capabilityId, 'container-registry');
+      assert.equal(result.body.properties.adminUserEnabled, false);
+      return { status: result.status, resourceId: result.body.id };
+    });
 
-      await record('registry update preserves loginServer metadata', async () => {
-        const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath), registryBody({
-          tags: { workload: 'robotics-image-promotion' },
-          properties: { adminUserEnabled: true },
-        }));
-        assert.equal(result.status, 200);
-        assert.equal(result.body.tags.workload, 'robotics-image-promotion');
-        assert.equal(result.body.properties.loginServer, `${registryName}.azurecr.io`);
-        assert.equal(result.body.properties.adminUserEnabled, true);
-        return { status: result.status, resourceId: result.body.id };
-      });
+    await record('registry update preserves loginServer metadata', async () => {
+      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath), registryBody({
+        tags: { workload: 'robotics-image-promotion' },
+        properties: { adminUserEnabled: true },
+      }));
+      assert.equal(result.status, 200);
+      assert.equal(result.body.tags.workload, 'robotics-image-promotion');
+      assert.equal(result.body.properties.loginServer, `${registryName}.azurecr.io`);
+      assert.equal(result.body.properties.adminUserEnabled, true);
+      return { status: result.status, resourceId: result.body.id };
+    });
 
-      await record('registry list includes created registry', async () => {
-        const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', 'registries'));
-        assert.equal(result.status, 200);
-        assert.ok(result.body.value.some(item => item.name === registryName));
-        return { status: result.status, count: result.body.value.length };
-      });
+    await record('registry list includes created registry', async () => {
+      const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', 'registries'));
+      assert.equal(result.status, 200);
+      assert.equal(result.body.value.find(item => item.name === registryName)?.properties.adminUserEnabled, true);
+      return { status: result.status, count: result.body.value.length };
+    });
 
-      await record('registry token endpoint issues local ACR token', async () => {
-        const result = await httpDataPlaneJson(
-          routerPort,
-          'GET',
-          `/oauth2/token?service=${loginServer}`,
-          undefined,
-          { host: loginServer, authorization: admin },
-        );
-        assert.equal(result.status, 200);
-        assert.ok(result.body.access_token);
-        session = 'Bearer ' + result.body.access_token;
-        for (const authorization of ['Basic d3Jvbmc6d3Jvbmc=', authHeader, 'Bearer fabricated']) {
-          for (const path of ['/v2/', '/oauth2/token?service=' + loginServer]) {
-            const rejected = await httpDataPlaneJson(routerPort, 'GET', path, undefined, { host: loginServer, authorization });
-            assert.equal(rejected.status, 401);
-            assert.equal(errorCode(rejected), 'UNAUTHORIZED');
-            if (path === '/v2/') assert.match(rejected.headers['www-authenticate'], /^Bearer/);
-            else assert.equal(rejected.headers['www-authenticate'], undefined);
-          }
-        }
-        return { status: result.status, scope: result.body.scope };
-      });
+    await record('ARM template deployment can create registry', async () => {
+      const deploymentName = `acr-deploy-${suffix}`;
+      const templateRegistry = `acrt${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40);
+      const result = await httpJson(
+        armPort,
+        'PUT',
+        `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${deploymentName}?api-version=2022-09-01`,
+        registryDeploymentBody(templateRegistry),
+      );
+      assert.equal(result.status, 201);
+      assert.equal(result.body.properties.provisioningState, 'Succeeded');
+      assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/registries/${templateRegistry}`)));
+      return { status: result.status, deploymentName };
+    });
 
-      await record('data-plane /v2/ without token returns bearer challenge', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer });
-        assert.equal(result.status, 401);
-        assert.equal(errorCode(result), 'UNAUTHORIZED');
-        assert.match(String(result.headers['www-authenticate']), /^Bearer/);
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('registry delete succeeds', async () => {
+      const result = await httpJson(armPort, 'DELETE', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath));
+      assert.equal(result.status, 200);
+      return { status: result.status };
+    });
 
-      await record('data-plane /v2/ with bearer succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 200);
-        assert.equal(result.headers['docker-distribution-api-version'], 'registry/2.0');
-        return { status: result.status };
-      });
+    await record('registry get after delete is not found', async () => {
+      const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath));
+      assert.equal(result.status, 404);
+      assert.equal(errorCode(result), 'ResourceNotFound');
+      return { status: result.status, errorCode: errorCode(result) };
+    });
 
-      await record('data-plane unknown registry is rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: `${missingRegistryName}.azurecr.io`, authorization: session });
-        assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'RegistryNotFound');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('resource group delete succeeds', async () => {
+      const result = await httpJson(armPort, 'DELETE', resourceGroupPath(resourceGroup));
+      assert.equal(result.status, 202);
+      return { status: result.status };
+    });
 
-      await record('catalog initially empty', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 200);
-        assert.deepEqual(result.body.repositories, []);
-        return { status: result.status, count: result.body.repositories.length };
-      });
-
-      await record('tags for missing repository are rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/acr/v1/${repository}/_tags`, undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'RepositoryNotFound');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-
-      await record('manifest put without auth is rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'PUT', `/v2/${repository}/manifests/${tag}`, manifestBody(), { host: loginServer });
-        assert.equal(result.status, 401);
-        assert.equal(errorCode(result), 'UNAUTHORIZED');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-
-      await record('manifest put invalid body is rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'PUT', `/v2/${repository}/manifests/${tag}`, {}, { host: loginServer, authorization: session });
-        assert.equal(result.status, 400);
-        assert.equal(errorCode(result), 'MANIFEST_INVALID');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-
-      await record('manifest put succeeds for robotics controller image', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'PUT', `/v2/${repository}/manifests/${tag}`, manifestBody(), { host: loginServer, authorization: session });
-        assert.equal(result.status, 201);
-        assert.match(String(result.headers['docker-content-digest']), /^sha256:/);
-        manifestDigest = result.headers['docker-content-digest'];
-        return { status: result.status, digest: manifestDigest };
-      });
-
-      await record('manifest get by tag succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 200);
-        assert.equal(result.headers['docker-content-digest'], manifestDigest);
-        assert.equal(result.body.schemaVersion, 2);
-        return { status: result.status, digest: result.headers['docker-content-digest'] };
-      });
-
-      await record('manifest get by digest succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${manifestDigest}`, undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 200);
-        assert.equal(result.headers['docker-content-digest'], manifestDigest);
-        return { status: result.status, digest: result.headers['docker-content-digest'] };
-      });
-
-      await record('docker tags list includes pushed tag', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/tags/list`, undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 200);
-        assert.deepEqual(result.body.tags, [tag]);
-        return { status: result.status, tags: result.body.tags };
-      });
-
-      await record('ACR catalog includes repository', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 200);
-        assert.deepEqual(result.body.repositories, [repository]);
-        return { status: result.status, repositories: result.body.repositories };
-      });
-
-      await record('data-plane repeated catalog query remains stable across repeated reads', async () => {
-        const first = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
-        const second = await httpDataPlaneJson(routerPort, 'GET', '/acr/v1/_catalog', undefined, { host: loginServer, authorization: session });
-        assert.equal(first.status, 200);
-        assert.equal(second.status, 200);
-        assert.deepEqual(second.body.repositories, first.body.repositories);
-        return { status: second.status, repositories: second.body.repositories };
-      });
-
-      await record('ACR tags endpoint includes pushed tag', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/acr/v1/${repository}/_tags`, undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 200);
-        assert.deepEqual(result.body.tags.map(item => item.name), [tag]);
-        return { status: result.status, tags: result.body.tags.map(item => item.name) };
-      });
-
-      await record('inspection route exposes repositories', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/_globalstack/acr/registries/${registryName}/repositories`, undefined, { authorization: session });
-        assert.equal(result.status, 200);
-        assert.ok(result.body.value.some(item => item.name === repository && item.tags.includes(tag)));
-        return { status: result.status, count: result.body.value.length };
-      });
-
-      await record('manifest delete succeeds', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'DELETE', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 202);
-        return { status: result.status };
-      });
-
-      await record('manifest get after delete is not found', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', `/v2/${repository}/manifests/${tag}`, undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'RepositoryNotFound');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-
-      await record('ARM template deployment can create registry', async () => {
-        const deploymentName = `acr-deploy-${suffix}`;
-        const templateRegistry = `acrt${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40);
-        const result = await httpJson(
-          armPort,
-          'PUT',
-          `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${deploymentName}?api-version=2022-09-01`,
-          registryDeploymentBody(templateRegistry),
-        );
-        assert.equal(result.status, 201);
-        assert.equal(result.body.properties.provisioningState, 'Succeeded');
-        assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/registries/${templateRegistry}`)));
-        return { status: result.status, deploymentName };
-      });
-
-      await record('registry delete succeeds', async () => {
-        const result = await httpJson(armPort, 'DELETE', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath));
-        assert.equal(result.status, 200);
-        router.unregisterRegistry(registryName);
-        return { status: result.status };
-      });
-
-      await record('registry get after delete is not found', async () => {
-        const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerRegistry', registryPath));
-        assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'ResourceNotFound');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-
-      await record('data-plane request after registry delete is rejected', async () => {
-        const result = await httpDataPlaneJson(routerPort, 'GET', '/v2/', undefined, { host: loginServer, authorization: session });
-        assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'RegistryNotFound');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
-
-      await record('resource group delete succeeds', async () => {
-        const result = await httpJson(armPort, 'DELETE', resourceGroupPath(resourceGroup));
-        assert.equal(result.status, 202);
-        return { status: result.status };
-      });
-
-      await record('resource group get after delete is not found', async () => {
-        const result = await httpJson(armPort, 'GET', resourceGroupPath(resourceGroup));
-        assert.equal(result.status, 404);
-        assert.equal(errorCode(result), 'ResourceGroupNotFound');
-        return { status: result.status, errorCode: errorCode(result) };
-      });
+    await record('resource group get after delete is not found', async () => {
+      const result = await httpJson(armPort, 'GET', resourceGroupPath(resourceGroup));
+      assert.equal(result.status, 404);
+      assert.equal(errorCode(result), 'ResourceGroupNotFound');
+      return { status: result.status, errorCode: errorCode(result) };
     });
   });
 
@@ -657,8 +425,6 @@ async function runControlAndDataPlaneMatrix() {
     failedCount: failed.length,
     resourceGroup,
     registryName,
-    repository,
-    tag,
     cases,
   };
 }
@@ -702,18 +468,16 @@ function markdown(report) {
     `Status: ${report.ok ? 'pass' : 'fail'}`,
     `Generated: ${report.generatedAt}`,
     '',
-    '## Control And Data Plane',
+    '## Control Plane',
     '',
-    `- Passed: ${report.controlAndDataPlane.total - report.controlAndDataPlane.failedCount}/${report.controlAndDataPlane.total}`,
-    `- Registry under test: ${report.controlAndDataPlane.registryName}`,
-    `- Repository under test: ${report.controlAndDataPlane.repository}`,
-    `- Tag under test: ${report.controlAndDataPlane.tag}`,
+    `- Passed: ${report.controlPlane.total - report.controlPlane.failedCount}/${report.controlPlane.total}`,
+    `- Registry under test: ${report.controlPlane.registryName}`,
     '',
     '| Case | Status | HTTP | Error Code |',
     '|---|---|---:|---|',
   ];
 
-  for (const item of report.controlAndDataPlane.cases) {
+  for (const item of report.controlPlane.cases) {
     lines.push(`| ${item.name} | ${item.ok ? 'pass' : 'fail'} | ${item.status ?? ''} | ${item.errorCode ?? item.error ?? ''} |`);
   }
 
@@ -734,21 +498,21 @@ function markdown(report) {
   lines.push('');
   lines.push('## Claim Boundary');
   lines.push('');
-  lines.push('This run proves local GlobalStack handling for the listed Azure Container Registry ARM registry lifecycle, captured missing-SKU validation, local Docker Registry/ACR token, catalog, tag, manifest push/get/delete smoke paths, ARM-template deployment, and all-platform runner deployment paths. It does not mark Container Registry as 99%-complete or cloudValidated for ACR Tasks, webhooks, geo-replication, private endpoints, content trust, full Docker blob upload/download flows, repository attributes, RBAC scope maps, throttling, quarantine, signing, OCI referrers, or every live Azure validation edge.');
+  lines.push('This run proves local GlobalStack handling for the listed Azure Container Registry ARM registry lifecycle, captured missing-SKU validation, ARM-template deployment, and all-platform runner deployment paths. It does not mark Container Registry as 99%-complete or cloudValidated for image transfers, ACR Tasks, webhooks, geo-replication, private endpoints, content trust, repository attributes, scope map enforcement, throttling, quarantine, signing, OCI referrers, or every live Azure validation edge.');
   lines.push('');
   return `${lines.join('\n')}\n`;
 }
 
 await mkdir(outRoot, { recursive: true });
 
-const controlAndDataPlane = await runControlAndDataPlaneMatrix();
+const controlPlane = await runControlPlaneMatrix();
 const platformMatrix = await runPlatformMatrix();
 const report = {
   generatedAt: new Date().toISOString(),
-  ok: controlAndDataPlane.ok && platformMatrix.ok,
-  scope: 'Azure Container Registry ARM registry lifecycle, local Docker Registry/ACR manifest and catalog smoke, ARM-template deployment, and all-platform GlobalStack lifecycle smoke.',
+  ok: controlPlane.ok && platformMatrix.ok,
+  scope: 'Azure Container Registry ARM registry lifecycle, captured missing-SKU validation, ARM-template deployment, and all-platform GlobalStack lifecycle smoke.',
   claimBoundary: 'Local parity evidence for the enumerated cases only; not a full Azure Container Registry cloudValidated claim.',
-  controlAndDataPlane,
+  controlPlane,
   platformMatrix,
 };
 

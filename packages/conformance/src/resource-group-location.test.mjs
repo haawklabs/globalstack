@@ -36,6 +36,17 @@ test('resource group location is canonical and rejected writes leave tags intact
     assert.equal(error.error.code, code);
     assert.deepEqual(await request('GET'), saved);
   }
+  for (const [method, path] of [
+    ['DELETE', 'rg-check'], ['PUT', 'rg-check'], ['PATCH', 'rg-check'],
+    ['GET', 'rg-check'], ['HEAD', 'rg-check'], ['GET', '.'], ['PUT', 'rg-new'], ['PUT', 'rg-new?api-version='],
+  ]) {
+    const body = ['PUT', 'PATCH'].includes(method) ? JSON.stringify({ location: 'westus2', tags: { stage: 'changed' } }) : undefined;
+    const response = await fetch(new URL(path, url), { method, headers, body });
+    assert.equal(response.status, 400, method);
+    if (method !== 'HEAD') assert.equal((await response.json()).error.code, 'MissingApiVersionParameter');
+    assert.deepEqual(await request('GET'), saved);
+  }
+  assert.equal((await fetch(new URL('rg-new?api-version=2022-09-01', url), { headers })).status, 404);
   const deleted = await fetch(url, { method: 'DELETE', headers });
   assert.equal(deleted.status, 202);
   const receipt = new URL(deleted.headers.get('location'));

@@ -4,6 +4,8 @@
 
 `npm start` opens only the management API. The container image runs the full process but its documented `docker run` command publishes only port 4770; add `-p` options for the other ports you need.
 
+The management endpoint also serves `GET /v1.0/servicePrincipals` for the local service principal only, filtered by `servicePrincipalNames` or `appId`, and accepts its object ID as a path segment.
+
 ## Port table
 
 | Service | Default | Variable | Routed by `Host` |
@@ -21,7 +23,7 @@
 | AKS Kubernetes API | `http://127.0.0.1:10005` | `GLOBALSTACK_KUBERNETES_PORT` | The cluster FQDN |
 | AI Search | `http://127.0.0.1:10006` | `GLOBALSTACK_SEARCH_PORT` | `<service>.search.windows.net` |
 | API Management | `http://127.0.0.1:10007` | `GLOBALSTACK_API_MANAGEMENT_PORT` | `<service>.azure-api.net` |
-| Cognitive Services | `http://127.0.0.1:10008` | `GLOBALSTACK_COGNITIVE_PORT` | `<name>.openai.azure.com`, `<name>.cognitiveservices.azure.com` |
+| Cognitive Services | `http://127.0.0.1:10008` | `GLOBALSTACK_COGNITIVE_PORT` | `<name>.openai.azure.com`, `<name>.cognitiveservices.azure.com`, or [a local name](#azure-openai-and-cognitive-services-by-local-address) |
 | Local portal | `http://127.0.0.1:10010` | `GLOBALSTACK_PORTAL_PORT` | No |
 | Application Insights and Log Analytics | `http://127.0.0.1:10011` | `GLOBALSTACK_APP_INSIGHTS_PORT` | No |
 | Entra authority | `http://127.0.0.1:10012` | `GLOBALSTACK_ENTRA_PORT` | No |
@@ -101,6 +103,15 @@ Limits:
 - The management port and the Key Vault port also answer for `<vault>.vault.localhost`. Terraform azurerm is given that host as the `vaultUri`; direct responses use that local host. Through the HTTPS proxy, vault identifiers retain the original Azure hostname so a client can follow them through the same proxy.
 - File, Data Lake and static website endpoints move to the suffix too, and requests to them get `404 ResourceNotFound`, because those services have no local listener.
 
+### Azure OpenAI and Cognitive Services by local address
+
+Tools that take only a URL and an API key can use the Cognitive Services port directly, over plain HTTP:
+
+- `http://<account>.openai.localhost:10008` reaches an Azure OpenAI account. `http://<account>.cognitiveservices.localhost:10008` reaches an account of any other kind, such as Content Safety or Language. `<account>` is the custom subdomain of the account, or its name when it has none. A `PUT` that names a `customSubDomainName` of another account, of any kind and in any letter case, gets `409 Conflict`; deleting that account frees the name. An account created without one is never refused, so accounts of the same name in different resource groups can share an address. Then the first registered one answers until it is deleted.
+- `http://127.0.0.1:10008`, `http://[::1]:10008` and `http://localhost:10008` reach the account when exactly one is registered, of any kind. With none or several the answer is `404 ResourceNotFound`, and the message names the forms above.
+
+Keys, tokens and `publicNetworkAccess` are checked as under the Azure hostname. The management API still reports the Azure hostname as the endpoint of the account. The client must resolve names under `.localhost` to loopback, and `[::1]` needs a listener bound to that address.
+
 ### SDK clients
 
 Most Azure SDK clients build the `Host` header from the endpoint URL, and many refuse plain HTTP. Three approaches work:
@@ -140,7 +151,8 @@ Authentication differs by service. It follows what each Azure service uses.
 | Data plane | What to send |
 |---|---|
 | Key Vault | `Authorization: Bearer globalstack-local-token` |
-| Blob, Queue and Table storage | Shared Key signature with an account key |
+| Blob storage | Shared Key signature with an account key, a shared access signature, or nothing for public containers |
+| Queue and Table storage | Shared Key signature with an account key |
 | Static Web Apps deployment | The deployment token from `listSecrets` |
 
 For storage, read the account key from the management API and sign requests the same way you would for Azure:
@@ -150,9 +162,25 @@ curl -s -X POST "http://127.0.0.1:4770/subscriptions/00000000-0000-0000-0000-000
   -H "Authorization: Bearer globalstack-local-token"
 ```
 
-The local bearer token is not accepted by the storage listeners. Bearer tokens work there only when you configure a token trust file (see [Configuration](configuration.md#token-trust-files)). Unsigned container requests return `501` because container SAS authorization is not implemented.
-
+The local bearer token is not accepted by the storage listeners. Bearer tokens work there only when you configure a token trust file (see [Configuration](configuration.md#token-trust-files)).
 With Shared Key, listing containers, creating a container, and uploading, downloading, listing and deleting blobs work.
+
+### Public containers and shared access signatures
+
+Blob storage answers unsigned `GET` and `HEAD` requests when the account has `allowBlobPublicAccess: true` and the container has `publicAccess` set to `Blob` (its blobs) or `Container` (its blobs, the listing and the container properties). Switching either off works on the next request. Other unsigned requests get `401 NoAuthenticationInformation`. `PUT` requests and the list of containers get `404 ResourceNotFound`.
+
+List Containers and Get Container Properties report the level of a container as `PublicAccess` and `x-ms-blob-public-access`, and leave it out for a private one. With `allowBlobPublicAccess: false` they still report the level stored on the container.
+
+Blob storage accepts a service SAS for a blob (`sr=b`) or a container (`sr=c`) and an account SAS. Sign it with `key1`, or ask the management API for one with `ListServiceSas` or `ListAccountSas`. The signature, the time window, the permissions, the resource types, the protocol (`spr`) and the address (`sip`) are checked. A token with `spr=https` works only on the HTTPS listener. With `allowSharedKeyAccess: false` every SAS is refused.
+
+These get `501 NotImplemented` instead of being ignored:
+
+- user delegation SAS, encryption scopes, snapshots, versions, directories and any query parameter that is not known
+- replacing a blob with the create permission (`c`) and without write (`w`); creating one works
+- operations on the container itself with a container SAS, except listing; use an account SAS for them
+- `keyToSign: key2` and `signedIdentifier` in the two management operations
+
+Stored access policies are not kept, so a SAS that names one with `si` gets `403 AuthenticationFailed`.
 
 Authentication for the other data planes is described in [Services](services/README.md) only where it was verified. For the rest, treat it as not yet verified and check the service's entry in [service scope](SERVICE-SCOPE.md).
 

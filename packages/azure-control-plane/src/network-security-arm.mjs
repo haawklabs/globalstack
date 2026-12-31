@@ -1,3 +1,9 @@
+import { validateBalancerRules } from './provider-validation.mjs';
+import { validateHeaderValue } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
+import { isIPv4 } from 'node:net';
+import { loadBalancerEntry } from '../../core/src/resource-store.mjs';
+import { checkTags } from '../../core/src/stored-records.mjs';
 import { createHash } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, readBody, sendJson } from './server-support.mjs';
@@ -11,13 +17,13 @@ const guidFor = seed => {
 };
 const armError = (status, code, message) => ({ status, body: { error: { code, message } } });
 const fail = (status, code, message, details = []) => ({ status, body: { error: { code, message, details } } });
-const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackNetworkShapeNotCaptured', message,
+export const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackNetworkShapeNotCaptured', message,
   details: [{ code: 'ExplicitGap', message: 'Capture this request shape against Azure before accepting it locally.' }] } } });
 const resourceNotFound = (type, name, group) => armError(404, 'ResourceNotFound',
   `The Resource '${type}/${name}' under resource group '${group}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix`);
 const notFound = id => fail(404, 'NotFound', `Resource ${id} not found.`);
+export const sameLocation = (left, right) => lower(left).replace(/\s+/g, '') === lower(right).replace(/\s+/g, '');
 const locationRequired = () => armError(400, 'LocationRequired', 'The location property is required for this definition.');
-const sameLocation = (left, right) => lower(left).replace(/\s+/g, '') === lower(right).replace(/\s+/g, '');
 const locationConflict = (name, existing, group, requested) => armError(409, 'InvalidResourceLocation',
   `The resource '${name}' already exists in location '${existing}' in resource group '${group}'. A resource with the same name cannot be created in location '${requested}'. Please select a new resource name.`);
 
@@ -25,8 +31,17 @@ const locationConflict = (name, existing, group, requested) => armError(409, 'In
 const upperNames = id => String(id).replace(/\/(resourceGroups|virtualNetworks|subnets|networkSecurityGroups|publicIPPrefixes|publicIPAddresses|privateDnsZones)\/([^/]+)/gi,
   (_, key, value) => `/${key}/${value.toUpperCase()}`);
 
+const balancerType = 'Microsoft.Network/loadBalancers';
+const balancerChildren = ['backendAddressPools', 'loadBalancingRules'];
+const balancerChild = part => balancerChildren.find(key => lower(key) === lower(part));
 const nsgType = 'Microsoft.Network/networkSecurityGroups';
 const prefixType = 'Microsoft.Network/publicIPPrefixes';
+const tableType = 'Microsoft.Network/routeTables';
+const asgType = 'Microsoft.Network/applicationSecurityGroups';
+const policyType = 'Microsoft.Network/serviceEndpointPolicies';
+const definitions = 'serviceEndpointPolicyDefinitions';
+const storageScope = /^\/subscriptions\/[^/\s]+(?:\/resourceGroups\/[^/\s]+(?:\/providers\/Microsoft\.Storage\/storageAccounts\/[^/\s]+)?)?$/i;
+const types = [nsgType, prefixType, tableType, asgType, policyType];
 const contract = 'Microsoft.WindowsAzure.Networking.Nrp.Frontend.Contract.Csm.Public';
 const namePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,78}[A-Za-z0-9_])?$/;
 const protocols = ['Icmp', 'Tcp', 'Udp', 'Esp', 'Ah', 'Icmpv6', '*'];
@@ -63,7 +78,7 @@ videoindexer windows365 windowsadmincenter windowsvirtualdesktop zerotrustsegmen
 const capturedServiceTags = ['Internet', 'VirtualNetwork', 'AzureLoadBalancer'];
 // Azure ignores the read-only fields a GET returns when they are sent back on PUT, stale or altered values included.
 const echoedKeys = ['name', 'id', 'type', 'etag'];
-const ruleKeys = ['provisioningState', 'description', 'protocol', 'sourcePortRange', 'destinationPortRange', 'sourceAddressPrefix', 'destinationAddressPrefix',
+const ruleKeys = ['sourceApplicationSecurityGroups', 'destinationApplicationSecurityGroups', 'provisioningState', 'description', 'protocol', 'sourcePortRange', 'destinationPortRange', 'sourceAddressPrefix', 'destinationAddressPrefix',
   'sourcePortRanges', 'destinationPortRanges', 'sourceAddressPrefixes', 'destinationAddressPrefixes', 'access', 'priority', 'direction'];
 
 // [name, description, source, destination, priority, access, direction]
@@ -135,6 +150,10 @@ function ruleError(ruleId, properties) {
       if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) {
         return gap(`${side}${kind} lists must be arrays of strings.`);
       }
+      if (single === '' && (given(list) || kind === 'AddressPrefix' && given(properties[`${side}ApplicationSecurityGroups`]))) {
+        delete properties[`${side}${kind}`];
+        continue;
+      }
       if (!given(single) || !given(list)) continue;
       if (kind === 'AddressPrefix') return gap(`Combining ${side}${kind} with its list form was not captured against Azure.`);
       const title = `${side[0].toUpperCase()}${side.slice(1)}PortRange`;
@@ -147,7 +166,11 @@ function ruleError(ruleId, properties) {
     return fail(400, 'SecurityRuleParameterMissing', `Required security rule parameter Protocol is missing for security rule with Id: ${ruleId}.`);
   }
   for (const [side, title] of [['source', 'Source'], ['destination', 'Destination']]) {
-    if (!given(properties[`${side}AddressPrefix`]) && !given(properties[`${side}AddressPrefixes`])) {
+    const groups = properties[`${side}ApplicationSecurityGroups`];
+    if (groups !== undefined && !Array.isArray(groups)) return gap('Application security groups must be a list.');
+    const address = given(properties[`${side}AddressPrefix`]) || given(properties[`${side}AddressPrefixes`]);
+    if (given(groups) && address) return gap('Combining application security groups and address prefixes is unsupported.');
+    if (!given(groups) && !address) {
       return fail(400, 'SecurityRuleParametersMissing',
         `${missing} Security rule must specify ${title}AddressPrefixes, ${title}AddressPrefix, or ${title}ApplicationSecurityGroups.`);
     }
@@ -184,6 +207,8 @@ function ruleError(ruleId, properties) {
     for (const address of [properties[`${side}AddressPrefix`], ...(properties[`${side}AddressPrefixes`] ?? [])]) {
       if (address === undefined || address === '*' || capturedServiceTags.includes(address) || validIpv4(address)) continue;
       const family = address.split('.', 1)[0].toLowerCase();
+      if (address === properties[`${side}AddressPrefix`] && serviceTagFamilies.has(family)
+        && /^[a-z0-9]+(?:\.[a-z0-9]+)?$/i.test(address)) continue;
       if (address.includes(':') || serviceTagFamilies.has(family) || capturedServiceTags.some(tag => lower(tag) === family)) {
         return gap(`The address prefix '${address}' is outside the captured set (IPv4, *, ${capturedServiceTags.join(', ')}).`);
       }
@@ -197,12 +222,14 @@ function ruleError(ruleId, properties) {
 }
 
 function conflictError(rules) {
-  for (let later = 1; later < rules.length; later += 1) {
-    const earlier = rules.slice(0, later).find(rule => rule.properties.priority === rules[later].properties.priority
-      && rule.properties.direction === rules[later].properties.direction);
-    if (earlier) {
+  const seen = new Map();
+  for (const rule of rules) {
+    const key = `${rule.properties.direction}/${rule.properties.priority}`;
+    const earlier = seen.get(key);
+    if (!earlier) seen.set(key, rule);
+    else {
       return fail(400, 'SecurityRuleConflict',
-        `Security rule ${earlier.name} conflicts with rule ${rules[later].name}. Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.`);
+        `Security rule ${earlier.name} conflicts with rule ${rule.name}. Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.`);
     }
   }
   return null;
@@ -211,11 +238,13 @@ function conflictError(rules) {
 // Azure returns the scalar fields first and always includes the four list forms.
 function ruleProperties(input) {
   const pick = key => given(input[key]) ? { [key]: input[key] } : {};
+  const groups = key => Array.isArray(input[key]) && input[key].length
+    ? { [key]: input[key].map(ref => ({ id: ref?.id })) } : pick(key);
   return {
     provisioningState: 'Succeeded',
     ...pick('sourcePortRange'), ...pick('destinationPortRange'), ...pick('sourceAddressPrefix'), ...pick('destinationAddressPrefix'),
     priority: input.priority,
-    ...pick('description'),
+    ...pick('description'), ...groups('sourceApplicationSecurityGroups'), ...groups('destinationApplicationSecurityGroups'),
     // ARM preserves protocol spelling but canonicalizes access and direction before conflict checks.
     protocol: input.protocol,
     access: accessValues.find(value => lower(value) === lower(input.access)),
@@ -227,12 +256,77 @@ function ruleProperties(input) {
 
 const statesByStore = new WeakMap();
 
-/**
- * Network security groups, their security rules and public IP prefixes as ARM metadata.
- * Accepted shapes and errors follow Azure captures; anything else answers 501.
- */
+function groupLists(type, properties) {
+  if (lower(type) === 'microsoft.network/networkinterfaces') {
+    return [properties.applicationSecurityGroups, ...(properties.ipConfigurations ?? []).map(item => item?.properties?.applicationSecurityGroups)];
+  }
+  return (properties.securityRules ?? []).flatMap(({ properties: rule }) => [rule.sourceApplicationSecurityGroups, rule.destinationApplicationSecurityGroups]);
+}
+
+export function applicationGroupError(store, type, id, properties) {
+  for (const list of groupLists(type, properties)) {
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) return gap('Application security groups must be a list.');
+    for (const ref of list) {
+      const error = missingNetworkReference(store, ref?.id, 'applicationSecurityGroups', id);
+      if (error) return error;
+    }
+  }
+  return null;
+}
+
+export function usesApplicationGroup(item, ids) {
+  return groupLists(item.type, item.properties).some(list => Array.isArray(list) && list.some(ref => ids.has(lower(ref?.id))));
+}
+
+const childKey = type => type === tableType ? 'routes' : type === policyType ? definitions : null;
+const invalidDefinition = () => fail(400, 'InvalidRequestFormat', 'Invalid service endpoint policy definition.');
+function definitionError(name, entry) {
+  const fields = entry?.properties;
+  if (entry?.name !== undefined && entry.name !== name) return invalidDefinition();
+  if (typeof name !== 'string' || !namePattern.test(name) || !plain(fields)
+    || Object.keys(entry).some(key => entry[key] !== undefined && ![...echoedKeys, 'properties'].includes(key))
+    || Object.keys(fields).some(key => !['service', 'serviceResources', 'description', 'provisioningState'].includes(key))) return invalidDefinition();
+  const { service, serviceResources, description } = fields;
+  const scope = service === 'Microsoft.Storage' ? storageScope : service === 'Global' ? /^\/services\/Azure[\w.-]+$/ : null;
+  if (!scope || !Array.isArray(serviceResources) || !serviceResources.length
+    || serviceResources.some(value => typeof value !== 'string' || !scope.test(value))
+    || description !== undefined && (typeof description !== 'string' || description.length > 140)) return invalidDefinition();
+  return null;
+}
+
+function routeError(name, body, includeName = false) {
+  if (typeof name !== 'string' || !namePattern.test(name)) return gap('Invalid route name.');
+  if (!plain(body) || !plain(body.properties)) return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+  if (body.name !== undefined && body.name !== name) return gap('Route name differs from the URL.');
+  if (Object.keys(body).some(key => body[key] !== undefined && ![...echoedKeys, 'properties', 'tags'].includes(key))
+    || Object.keys(body.properties).some(key => !['addressPrefix', 'nextHopType', 'nextHopIpAddress', 'hasBgpOverride', 'provisioningState'].includes(key))) {
+    return gap('Unsupported route field.');
+  }
+  if (body.tags !== undefined && (!plain(body.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) return gap('Tags must be an object of strings.');
+  checkTags(tableType + '/routes', body.tags);
+  const { addressPrefix, nextHopType, nextHopIpAddress, hasBgpOverride = false } = body.properties;
+  if (typeof addressPrefix !== 'string' || (!/^[a-z][a-z0-9.]*$/i.test(addressPrefix)
+    && (!addressPrefix.includes('/') || !isIPv4(addressPrefix.split('/')[0]) || !validIpv4(addressPrefix)))) {
+    return fail(400, 'InvalidAddressPrefix', 'A route requires an IPv4 network prefix or service tag.');
+  }
+  if (!['VirtualNetworkGateway', 'VnetLocal', 'Internet', 'VirtualAppliance', 'None'].includes(nextHopType)) {
+    return fail(400, 'InvalidNextHopType', 'Invalid next hop type.');
+  }
+  if (nextHopType === 'VirtualAppliance' && (nextHopIpAddress == null || nextHopIpAddress === '')) {
+    return fail(400, 'MissingNextHopIpAddress', includeName
+      ? `NextHopIpAddress cannot be Null or Empty in route ${name} when NextHopType is VirtualAppliance.`
+      : 'NextHopIpAddress is required when NextHopType is VirtualAppliance.');
+  }
+  if (nextHopType === 'VirtualAppliance' ? typeof nextHopIpAddress !== 'string' || !isIPv4(nextHopIpAddress) : nextHopIpAddress != null) {
+    return fail(400, 'InvalidNextHopIpAddress', 'Invalid next hop IP address.');
+  }
+  if (typeof hasBgpOverride !== 'boolean') return gap('hasBgpOverride must be a boolean.');
+  return null;
+}
+
 export function createNetworkSecurityPlane({ store }) {
-  if (!statesByStore.has(store)) statesByStore.set(store, { operations: new Set() });
+  if (!statesByStore.has(store)) statesByStore.set(store, { operations: new Map() });
   const state = statesByStore.get(store);
   const resourceId = (route, typePath) => `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/Microsoft.Network/${typePath}`;
   const stored = id => store.resources.get(lower(id));
@@ -353,6 +447,8 @@ export function createNetworkSecurityPlane({ store }) {
     const conflict = conflictError(rules);
     if (conflict) return conflict;
     if (validateOnly) return null;
+    const missing = applicationGroupError(store, nsgType, id, { securityRules: rules });
+    if (missing) return missing;
     const { resource, changed } = storeGroup(route, name, { location: existing?.location ?? body.location, tags: body.tags, rules, existing });
     return { status: existing ? 200 : 201, body: groupView(resource, changed ? 'Updating' : 'Succeeded'), operation: true, retryAfter: changed };
   }
@@ -371,6 +467,8 @@ export function createNetworkSecurityPlane({ store }) {
       ?? enumCheck(body, ['properties', 'direction'], body.properties.direction, directionValues, ['Inbound', 'Outbound'], 'SecurityRuleDirection', 'direction')
       ?? ruleError(`${groupId}/securityRules/${name}`, body.properties);
     if (invalid) return invalid;
+    const missing = applicationGroupError(store, nsgType, groupId, { securityRules: [body] });
+    if (missing) return missing;
     const current = group.properties.securityRules.map(rule => ({ name: rule.name, properties: rule.properties }));
     const index = current.findIndex(rule => lower(rule.name) === lower(name));
     const next = { name: index >= 0 ? current[index].name : name, properties: ruleProperties(body.properties) };
@@ -380,6 +478,120 @@ export function createNetworkSecurityPlane({ store }) {
     const { resource, changed } = storeGroup(route, group.name, { location: group.location, tags: group.tags, rules, existing: group });
     const rule = groupView(resource, changed ? 'Updating' : 'Succeeded').properties.securityRules.find(item => item.name === next.name);
     return { status: index >= 0 ? 200 : 201, body: rule, operation: true, retryAfter: changed };
+  }
+
+  function networkSubnets() {
+    const targets = new Map();
+    for (const subnet of store.resources.ofType('Microsoft.Network/virtualNetworks/subnets')) {
+      const refs = [subnet.properties.routeTable, ...(subnet.properties.serviceEndpointPolicies ?? [])];
+      for (const key of new Set(refs.map(ref => lower(ref?.id)))) {
+        if (!key) continue;
+        if (!targets.has(key)) targets.set(key, []);
+        targets.get(key).push(upperNames(subnet.id));
+      }
+    }
+    return targets;
+  }
+
+  const subnetsFor = (id, targets = networkSubnets()) => targets.get(lower(id))?.sort().map(id => ({ id }));
+
+  function networkView(resource, provisioningState = 'Succeeded', subnets) {
+    const { name, id, etag, type, location, tags } = resource;
+    const properties = clone(resource.properties);
+    properties.provisioningState = provisioningState;
+    const key = childKey(type);
+    if (key) {
+      for (const item of properties[key]) item.properties.provisioningState = provisioningState;
+      if (subnets) properties.subnets = subnets;
+    }
+    return { name, id, etag, type, location, ...(resource.globalstack?.tagsOmitted ? {} : { tags }), properties };
+  }
+
+  function networkList(resources) {
+    const targets = childKey(resources[0]?.type) && networkSubnets();
+    return resources.map(item => networkView(item, 'Succeeded', targets && subnetsFor(item.id, targets)));
+  }
+
+  function parentBody({ location, tags, properties, type }, entries) {
+    return { location, tags, properties: { ...properties, [childKey(type)]: entries } };
+  }
+
+  function putNetwork(route, body, validateOnly = false) {
+    const [kind, name, collection, child, ...rest] = route.typePath.split('/');
+    const type = types.find(item => lower(item) === 'microsoft.network/' + lower(kind));
+    const existing = stored(resourceId(route, kind + '/' + name));
+    const key = childKey(type);
+    const path = type.split('/')[1] + '/' + (key && existing ? existing.name : name);
+    const id = resourceId(route, path);
+    let position, replacing;
+    if (collection) {
+      if (!key || lower(collection) !== lower(key) || !child || rest.length) return unsupported(route);
+      const error = key === definitions ? definitionError(child, body) : routeError(child, body, !validateOnly);
+      if (error || validateOnly) return error;
+      if (!existing) return resourceNotFound(type, name, route.resourceGroupName);
+      const entries = existing.properties[key].slice();
+      const index = entries.findIndex(item => lower(item.name) === lower(child));
+      replacing = index >= 0;
+      position = replacing ? index : entries.length;
+      entries[position] = { ...body, name: entries[position]?.name ?? child };
+      body = parentBody(existing, entries);
+    }
+    if (!name) return unsupported(route);
+    const invalid = envelopeError(body, name, existing, route, id, type, ['location', 'tags', 'properties']);
+    if (invalid) return invalid;
+    const invalidHeader = operationError(route, existing?.location ?? body.location, route.apiVersion);
+    if (invalidHeader) return invalidHeader;
+    checkTags(type, body.tags);
+    const p = body.properties ?? {};
+    const allowed = type === policyType ? ['resourceGuid', 'subnets', definitions]
+      : type === tableType ? ['resourceGuid', 'routes', 'subnets', 'disableBgpRoutePropagation'] : [];
+    if (Object.keys(p).some(key => key !== 'provisioningState' && !allowed.includes(key))) return gap('Unsupported network property.');
+    const properties = { provisioningState: 'Succeeded' };
+    if (type === policyType) {
+      const { serviceEndpointPolicyDefinitions: entries = [] } = p;
+      if (!Array.isArray(entries)) return invalidDefinition();
+      const names = new Set();
+      properties.resourceGuid = existing?.properties.resourceGuid ?? guidFor('globalstack:policy:' + lower(id));
+      properties[definitions] = [];
+      for (const entry of entries) {
+        const name = entry?.name;
+        const error = definitionError(name, entry);
+        if (error) return error;
+        if (names.has(lower(name))) return invalidDefinition();
+        names.add(lower(name));
+        const { service, serviceResources, description } = entry.properties;
+        properties[definitions].push({ name, id: id + '/' + definitions + '/' + name, type: type + '/' + definitions,
+          properties: { provisioningState: 'Succeeded', service, serviceResources, ...(description !== undefined && { description }) } });
+      }
+    }
+    if (type === tableType) {
+      const { routes = [], disableBgpRoutePropagation = false } = p;
+      if (!Array.isArray(routes) || typeof disableBgpRoutePropagation !== 'boolean') return gap('Invalid route table properties.');
+      const names = new Set();
+      properties.resourceGuid = existing?.properties.resourceGuid ?? guidFor('globalstack:routeTable:' + lower(id));
+      properties.disableBgpRoutePropagation = disableBgpRoutePropagation;
+      properties.routes = [];
+      for (const item of routes) {
+        const error = routeError(item?.name, item);
+        if (error) return error;
+        if (names.has(lower(item.name))) return fail(400, 'InvalidRequestFormat', 'Duplicate route name.');
+        names.add(lower(item.name));
+        const { addressPrefix, nextHopType, nextHopIpAddress, hasBgpOverride = false } = item.properties;
+        properties.routes.push({ name: item.name, id: id + '/routes/' + item.name, type: tableType + '/routes',
+          ...(item.tags ? { tags: item.tags } : {}), properties: { provisioningState: 'Succeeded', addressPrefix, nextHopType,
+            ...(nextHopIpAddress ? { nextHopIpAddress } : {}), hasBgpOverride } });
+      }
+    }
+    if (validateOnly) return null;
+    const etag = etagFor(id, { properties, tags: body.tags ?? {} });
+    for (const item of properties[key] ?? []) item.etag = etag;
+    const content = p => [p.disableBgpRoutePropagation, p[key]?.map(item => [item.name, item.properties])];
+    const changed = !existing || JSON.stringify(content(existing.properties)) !== JSON.stringify(content(properties));
+    const resource = save(route, path, type, { location: existing?.location ?? body.location, tags: body.tags, properties, etag });
+    const provisioningState = changed ? 'Updating' : 'Succeeded';
+    const view = child ? clone(resource.properties[key][position]) : networkView(resource, provisioningState);
+    if (child) view.properties.provisioningState = provisioningState;
+    return { status: (child ? replacing : existing) ? 200 : 201, operation: true, retryAfter: changed, body: view };
   }
 
   // Public IP prefixes
@@ -453,33 +665,103 @@ export function createNetworkSecurityPlane({ store }) {
     return { status: existing ? 200 : 201, body: prefixView(resource, existing ? 'Succeeded' : 'Updating'), operation: true, retryAfter: !existing };
   }
 
+  function validatePools(top, body) {
+    const pools = body.properties?.backendAddressPools ?? body.backendAddressPools ?? [];
+    const kept = new Set(pools.map(pool => lower(pool?.name)));
+    const removed = new Set((top?.properties.backendAddressPools ?? []).filter(pool => !kept.has(lower(pool.name)))
+      .map(pool => lower(pool.id ?? loadBalancerEntry(top.id, 'backendAddressPools', pool).id)));
+    for (const key of ['loadBalancingRules', 'outboundRules']) {
+      const rules = body.properties?.[key] ?? body[key] ?? [];
+      for (const rule of rules) {
+        const backendAddressPools = rule?.properties?.backendAddressPools ?? [];
+        if (!Array.isArray(backendAddressPools)) return fail(400, 'InvalidRequestFormat', 'Expected a pool collection.');
+        for (const ref of [rule?.properties?.backendAddressPool, ...backendAddressPools]) {
+          if (ref == null) continue;
+          if (typeof ref.id !== 'string') return fail(400, 'InvalidRequestFormat', 'Expected a backend pool ID.');
+          if (removed.has(lower(ref.id))) return fail(400, 'BackendAddressPoolInUse', 'A rule references this backend pool.');
+        }
+      }
+    }
+  }
+
+  function putBalancerChild(route, parent, collection, name, body) {
+    const top = stored(resourceId(route, 'loadBalancers/' + parent));
+    if (!top) return resourceNotFound(balancerType, parent, route.resourceGroupName);
+    const rule = collection === 'loadBalancingRules';
+    if (!plain(body) || !namePattern.test(name) || body.properties !== undefined && !plain(body.properties)) {
+      return fail(400, 'InvalidRequestFormat', rule ? 'Invalid load balancing rule.' : 'Invalid backend pool.');
+    }
+    if (body.name !== undefined && (typeof body.name !== 'string' || lower(body.name) !== lower(name))) {
+      return armError(400, 'MismatchingResourceName', 'The ' + (rule ? 'rule' : 'pool') + ' name must match the request path.');
+    }
+    if (rule) {
+      const error = validateBalancerRules([body], top.properties.probes, top.id)
+        ?? validatePools(undefined, { loadBalancingRules: [body] });
+      if (error) return error;
+    }
+    const pools = (top.properties[collection] ?? []).slice();
+    const index = pools.findIndex(pool => typeof pool?.name === 'string' && lower(pool.name) === lower(name));
+    const current = loadBalancerEntry(top.id, collection, pools[index]);
+    const pool = loadBalancerEntry(top.id, collection, { ...body, name: current?.name ?? name });
+    const changed = !isDeepStrictEqual(current, pool);
+    pools[index < 0 ? pools.length : index] = pool;
+    store.change(top, { properties: { ...top.properties, [collection]: pools } });
+    const view = clone(pool);
+    if (changed) view.properties.provisioningState = 'Updating';
+    return { status: index < 0 ? 201 : 200, operation: true, retryAfter: changed, body: view };
+  }
+
   function owns(resourceType) {
     const type = lower(resourceType);
-    return [nsgType, prefixType].some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
+    return balancerChildren.some(key => type === lower(balancerType + '/' + key)) || types.some(owned => type === lower(owned) || type.startsWith(`${lower(owned)}/`));
   }
-  const unsupported = route => gap(`The route ${route.typePath} is outside the captured network security group and public IP prefix surface.`);
+  const unsupported = route => gap(`The route ${route.typePath} is unsupported.`);
 
   function put({ providerRoute, apiVersion, body }) {
     const route = { ...providerRoute, apiVersion };
     const parts = providerRoute.typePath.split('/');
     const kind = parts.filter((_, index) => index % 2 === 0).map(lower).join('/');
+    if (['routetables', 'applicationsecuritygroups', 'serviceendpointpolicies'].includes(lower(parts[0]))) return putNetwork(route, body);
+    if (lower(parts[0]) === 'loadbalancers' && parts.length === 4) return putBalancerChild(route, parts[1], balancerChild(parts[2]), parts[3], body);
     if (kind === 'networksecuritygroups' && parts.length === 2) return putGroup(route, parts[1], body);
     if (kind === 'networksecuritygroups/securityrules' && parts.length === 4) return putRule(route, parts[1], parts[3], body);
     if (kind === 'publicipprefixes' && parts.length === 2) return putPrefix(route, parts[1], body);
     return unsupported(providerRoute);
   }
 
-  function operationHeaders(req, route, location, apiVersion, { result = false, retryAfter = '1' } = {}) {
+  const operationBase = (req, route, location) => `${req ? facadeOrigin(req) : ''}/subscriptions/${route.subscriptionId}/providers/Microsoft.Network/locations/${lower(location).replace(/\s+/g, '')}`;
+  function operationError(route, location, apiVersion, req) {
+    // Both operation headers have the same variable fields apart from a generated UUID.
+    try { validateHeaderValue('azure-asyncoperation', `${operationBase(req, route, location)}?api-version=${apiVersion}`); }
+    catch { return fail(400, 'InvalidRequestFormat', 'Invalid operation URL.'); }
+  }
+
+  function operationHeaders(req, route, location, apiVersion, { result = false, retryAfter = '1', scope } = {}) {
     const id = store.random.uuid();
-    state.operations.add(id);
-    if (state.operations.size > 1000) state.operations.delete(state.operations.values().next().value);
-    const base = `${facadeOrigin(req)}/subscriptions/${route.subscriptionId}/providers/Microsoft.Network/locations/${lower(location).replace(/\s+/g, '')}`;
+    state.operations.set(id, scope);
+    if (state.operations.size > 1000) state.operations.delete(state.operations.keys().next().value);
+    const base = operationBase(req, route, location);
     return { 'azure-asyncoperation': `${base}/operations/${id}?api-version=${apiVersion}`,
       ...(result ? { location: `${base}/operationResults/${id}?api-version=${apiVersion}` } : {}), ...(retryAfter ? { 'retry-after': retryAfter } : {}) };
   }
 
-  // Azure reports the attached resource that blocks a delete; null when the resource is free.
   function deletionBlock(resource) {
+    if (resource.type === policyType && networkSubnets().has(lower(resource.id))) {
+      return fail(400, 'InUseServiceEndpointPolicyCannotBeDeleted', 'A subnet uses this service endpoint policy.');
+    }
+    if (resource.type === tableType && networkSubnets().has(lower(resource.id))) {
+      return fail(400, 'InUseRouteTableCannotBeDeleted', `Route table ${resource.id} is in use by a subnet.`);
+    }
+    if (resource.type === asgType) {
+      const ids = new Set([lower(resource.id)]);
+      for (const type of [nsgType, 'Microsoft.Network/networkInterfaces']) {
+        for (const item of store.resources.ofType(type)) {
+          if (usesApplicationGroup(item, ids)) {
+            return fail(400, 'InUseApplicationSecurityGroupCannotBeDeleted', `Application security group ${resource.id} is in use by ${item.id}.`);
+          }
+        }
+      }
+    }
     if (lower(resource?.type) === lower(nsgType)) {
       const subnets = subnetsUsing(resource.id);
       if (subnets.length) {
@@ -501,26 +783,92 @@ export function createNetworkSecurityPlane({ store }) {
     const send = result => sendJson(res, result.status, result.body, result.headers ?? {});
     const parts = providerRoute.typePath.split('/');
     const kind = lower(parts[0]);
-    const type = kind === 'publicipprefixes' ? prefixType : nsgType;
+    const type = types.find(item => lower(item) === 'microsoft.network/' + kind);
+    if (kind === 'loadbalancers' && method !== 'GET' && !(parts[3] && ['PUT', 'DELETE'].includes(method))) {
+      return send(armError(501, 'GlobalStackResourceTypeNotEmulated', 'Unsupported backend pool operation.'));
+    }
+    const key = childKey(type);
+    const supportsTags = key || type === asgType;
     const group = providerRoute.resourceGroupName;
     if (!store.getResourceGroup(providerRoute.subscriptionId, group)) {
       return send(armError(404, 'ResourceGroupNotFound', `Resource group '${group}' could not be found.`));
     }
+    let body = method === 'PUT' || method === 'PATCH' ? await readBody(req) : null;
+    const top = parts[1] && stored(resourceId(providerRoute, parts.slice(0, 2).join('/')));
+    const view = supportsTags ? networkView : type === prefixType ? prefixView : groupView;
+    const children = key && lower(parts[2]) === lower(key) && parts.length <= 4;
+    const item = children && top?.properties[key].find(entry => lower(entry.name) === lower(parts[3]));
+    const tagUpdate = method === 'PATCH';
+    if (method === 'PATCH' && (supportsTags || type === prefixType || type === nsgType) && (parts.length === 2 || children && type === tableType && parts.length === 4)) {
+      if (!top) return send(resourceNotFound(type, parts[1], group));
+      if (children && !item) return send(notFound(resourceId(providerRoute, providerRoute.typePath)));
+      if (!children && plain(body)) {
+        if (body.properties !== undefined) {
+          return send(fail(400, 'OnlyTagsSupportedForPatch', 'PATCH request content includes properties property. Only tags property is currently supported.'));
+        }
+        if (body.tags === null) body = { ...body, tags: {} };
+      }
+      if (type === nsgType && (!plain(body?.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) {
+        return send(fail(400, 'InvalidRequestFormat', 'Expected tags with string values.'));
+      }
+      if (!plain(body) || !plain(body.tags) || Object.keys(body).some(key => key !== 'tags')) return send(gap('Only tag updates are supported.'));
+      // Policy sees a group as a read shows it, with its subnets.
+      body = { tags: body.tags, properties: type === nsgType ? groupView(top).properties : (item || top).properties, ...(item ? {} : { location: top.location }) };
+      if (type === prefixType) body.sku = top.sku;
+      method = 'PUT';
+    }
+    const location = top?.location ?? (typeof body?.location === 'string' ? body.location : '');
+    if (method === 'PUT' || method === 'DELETE') {
+      const invalid = operationError(providerRoute, location, apiVersion, req);
+      if (invalid) return send(invalid);
+    }
     if (method === 'PUT') {
-      const result = write(await readBody(req));
+      const subnets = key && parts.length === 2 && subnetsFor(resourceId(providerRoute, providerRoute.typePath));
+      const result = write(body, tagUpdate);
       if (!result.operation) return send({ status: result.status, body: result.body });
-      const location = stored(resourceId(providerRoute, parts.slice(0, 2).join('/'))).location;
+      if (subnets) result.body.properties.subnets = subnets;
       return send({ status: result.status, body: result.body,
         headers: operationHeaders(req, providerRoute, location, apiVersion, { retryAfter: result.retryAfter && (type === prefixType ? '3' : '1') }) });
     }
-    const top = parts[1] && stored(resourceId(providerRoute, parts.slice(0, 2).join('/')));
-    const view = kind === 'publicipprefixes' ? prefixView : groupView;
     if (parts.length === 1 && method === 'GET') {
+      if (supportsTags) return sendJson(res, 200, { value: networkList(store.listResourcesByType(providerRoute)) });
       return sendJson(res, 200, { value: [...store.resources.values()].filter(item => lower(item.type) === lower(type)
         && lower(item.id).startsWith(lower(resourceId(providerRoute, `${parts[0]}/`)))).map(item => view(item)) });
     }
+    if (kind === 'loadbalancers') {
+      const name = parts[3];
+      if (!top) return send(resourceNotFound(balancerType, parts[1], group));
+      const collection = balancerChild(parts[2]);
+      const entries = top.properties[collection] ?? [];
+      if (!name) return sendJson(res, 200, { value: entries });
+      const pool = entries.find(entry => typeof entry?.name === 'string' && lower(entry.name) === lower(name));
+      if (method === 'GET') return pool ? sendJson(res, 200, pool) : send(resourceNotFound(balancerType + '/' + collection, name, group));
+      if (!pool) { res.writeHead(204); return res.end(); }
+      const properties = { ...top.properties, [collection]: entries.filter(entry => entry !== pool) };
+      const error = validatePools(top, { properties });
+      if (error) return send(error);
+      store.change(top, { properties });
+      if (collection === 'loadBalancingRules') onDelete?.({ providerRoute, resourceType: balancerType + '/' + collection, resource: pool });
+      res.writeHead(202, { ...operationHeaders(req, providerRoute, location, apiVersion, { result: true }), 'content-length': 0 });
+      return res.end();
+    }
+    if (children && ['GET', 'DELETE'].includes(method)) {
+      if (!top) return send(resourceNotFound(type, parts[1], group));
+      if (method === 'GET') {
+        if (!parts[3]) return sendJson(res, 200, { value: top.properties[key] });
+        return item ? sendJson(res, 200, item, { etag: item.etag }) : send(notFound(resourceId(providerRoute, providerRoute.typePath)));
+      }
+      if (!parts[3]) return send(unsupported(providerRoute));
+      if (!item && type === policyType) return send(notFound(resourceId(providerRoute, providerRoute.typePath)));
+      if (!item) { res.writeHead(204); return res.end(); }
+      const result = putNetwork({ ...providerRoute, apiVersion, typePath: `${parts[0]}/${top.name}` },
+        parentBody(top, top.properties[key].filter(entry => entry !== item)));
+      if (!result.operation) return send(result);
+      res.writeHead(202, { ...operationHeaders(req, providerRoute, top.location, apiVersion, { result: true }), 'content-length': 0 });
+      return res.end();
+    }
     if (parts.length === 2 && method === 'GET') {
-      return top ? sendJson(res, 200, view(top), { etag: top.etag }) : send(resourceNotFound(type, parts[1], group));
+      return top ? sendJson(res, 200, view(top, 'Succeeded', key && subnetsFor(top.id)), { etag: top.etag }) : send(resourceNotFound(type, parts[1], group));
     }
     if (parts.length === 2 && method === 'DELETE') {
       if (!top) { res.writeHead(204); return res.end(); }
@@ -557,9 +905,13 @@ export function createNetworkSecurityPlane({ store }) {
     return send(unsupported(providerRoute));
   }
 
+  const operationPath = /^\/subscriptions\/[^/]+\/providers\/microsoft\.network\/locations\/[^/]+\/(operations|operationresults)\/([^/]+)$/i;
+  /** The resource whose read permission a poll needs, if its operation names one. */
+  const operationScope = pathname => state.operations.get(operationPath.exec(pathname)?.[2]);
+
   // Operation status for the Azure-AsyncOperation URLs issued above; local writes finish before the response.
   function handleSubscriptionRoute({ res, method, pathname }) {
-    const match = /^\/subscriptions\/[^/]+\/providers\/microsoft\.network\/locations\/[^/]+\/(operations|operationresults)\/([^/]+)$/i.exec(pathname);
+    const match = operationPath.exec(pathname);
     if (!match || method !== 'GET') return false;
     // Captured from Azure on 2026-12-10 for an operation ID it never issued to the caller.
     if (!state.operations.has(match[2])) {
@@ -567,16 +919,19 @@ export function createNetworkSecurityPlane({ store }) {
       return true;
     }
     if (lower(match[1]) === 'operations') sendJson(res, 200, { status: 'Succeeded' });
+    // Recorded from Azure for the deletion of an interface.
+    else if (operationScope(pathname)) sendJson(res, 200, null);
     else { res.writeHead(204); res.end(); }
     return true;
   }
 
   function validateGroup(providerRoute, apiVersion, body) {
     const route = { ...providerRoute, apiVersion };
+    if (!/^networkSecurityGroups\//i.test(route.typePath)) return putNetwork(route, body, true);
     return putGroup(route, route.typePath.split('/')[1], body, true);
   }
 
-  return { owns, put, handle, handleSubscriptionRoute, validateGroup, operationHeaders };
+  return { owns, put, handle, handleSubscriptionRoute, operationScope, networkList, validateGroup, validatePools, operationError, operationHeaders };
 }
 
 /**
@@ -588,6 +943,7 @@ export function missingNetworkReference(store, id, kind, referrerId = null) {
   if (!new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/${kind.replace('/', '/[^/]+/')}/[^/]+$`, 'i').test(String(id ?? ''))) {
     return gap(`The reference '${id}' is not a ${kind} resource ID.`);
   }
+  if (!store) return null;
   const resource = store.resources.get(lower(id));
   if (resource && lower(resource.type) === lower(`Microsoft.Network/${kind}`)) return null;
   return referrerId ? referenceNotFound(id, referrerId) : fail(404, 'NotFound', `Resource ${upperNames(id)} not found.`);
@@ -598,7 +954,8 @@ const referenceNotFound = (id, referrerId) => fail(400, 'InvalidResourceReferenc
   [{ code: 'NotFound', message: `Resource ${upperNames(id)} not found.` }]);
 
 // Group IDs by lower-case target type. The groups of a type that is not listed are not checked.
-const privateLinkGroups = { 'microsoft.storage/storageaccounts': ['blob', 'blob_secondary', 'table', 'table_secondary', 'queue', 'queue_secondary',
+const privateLinkGroups = { 'microsoft.insights/privatelinkscopes': ['azuremonitor'],
+  'microsoft.storage/storageaccounts': ['blob', 'blob_secondary', 'table', 'table_secondary', 'queue', 'queue_secondary',
   'file', 'file_secondary', 'web', 'web_secondary', 'dfs', 'dfs_secondary'] };
 
 /**
@@ -627,13 +984,17 @@ export function missingPrivateLinkReference(store, type, referrerId, { propertie
     const [, namespace, path] = /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/([^/]+)\/([^/]+\/[^/]+(?:\/[^/]+\/[^/]+)*)$/i.exec(id) ?? [];
     if (!namespace) return fail(400, 'InvalidResourceId', `String ${id} is not a valid resource ID.`);
     const target = `${namespace}/${path.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    // These errors name no value, since a deployment can take it from a secure parameter.
+    const isMonitor = lower(target).startsWith('microsoft.insights/privatelinkscopes');
     // A type the emulator does not have cannot be stored, so its absence says nothing.
-    if (capabilityForResourceType(target) && !store.resources.has(lower(id))) return referenceNotFound(id, referrerId);
+    if (capabilityForResourceType(target) && !store.resources.has(lower(id))) {
+      return isMonitor ? fail(400, 'InvalidResourceReference', 'The private link scope of a connection was not found.') : referenceNotFound(id, referrerId);
+    }
     const groups = [groupIds ?? []].flat();
     if (groups.some(group => typeof group !== 'string')) return fail(400, 'InvalidRequestFormat', 'Cannot parse the request.');
     const known = privateLinkGroups[lower(target)];
     const unknown = known && groups.find(group => !known.includes(lower(group)));
-    if (unknown !== undefined) return fail(400, 'BadRequest', `Call to ${target} failed. Error message: The group ID '${unknown}' is not valid. Valid values are: ${known.join(', ')}.`);
+    if (unknown !== undefined) return fail(400, 'BadRequest', `Call to ${target} failed. Error message: The group ID${isMonitor ? '' : ` '${unknown}'`} is not valid. Valid values are: ${known.join(', ')}.`);
   }
   return null;
 }

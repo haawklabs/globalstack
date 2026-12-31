@@ -43,12 +43,13 @@ A state document is one JSON object.
 | `deploymentOperations` | The operations of each deployment. |
 | `searchKeys` | Key generations of Azure AI Search services. |
 | `deletedVaults` | Soft-deleted Key Vaults. |
+| `deletedServices` | Deleted API Management services awaiting purge or recreation. |
 | `resourceTimes` | Optional. Creation and last-write times of resources. |
 | `dataPlanes` | Optional. Contents of the local data planes: `storage`, `keyVault`, `appConfiguration`, `search`, `digitalTwins` and `registry`. |
 
 Each section is a list of `{ "key": "...", "value": { ... } }` entries. The key is the lower-case resource ID the store uses; the value is the stored record.
 
-Records are loaded as written and are not validated again as a request would be. One thing is normalised, in `resources` only: a provider namespace or type name that GlobalStack lists is read in the listed spelling in the record's `type` and `id`, whatever case the file has. IDs inside a record's properties and in other sections are left as written.
+Records are loaded as written and are not validated again as a request would be. One thing is normalised, in `resources` only: a provider namespace or type name that GlobalStack lists is read in the listed spelling in the record's `type` and `id`, whatever case the file has. A deeper field of the wrong type can make requests that read it answer `500`. IDs inside a record's properties and in other sections are left as written.
 
 A stored resource group whose name Azure does not allow stays readable, taggable and deletable; the name is checked only when a group is created. A name that holds a slash, which earlier versions accepted, cannot be named by any request. Such a group is loaded with a warning; rename it in the file, or reset the state.
 
@@ -65,6 +66,8 @@ A resource that was still provisioning when it was saved continues from where it
 
 A [grader snapshot](evaluation/grader-interface.md#snapshots) holds a state document and, beside it, the Azure Policy state and the Azure activity log. It is kept in memory in another encoding and is not a file in this format. The format itself did not change, so earlier export files import as before.
 
+A private DNS network link whose delete is still running is left out of a saved state, as if the delete had finished.
+
 A Key Vault key made through the management API or a template gets its RSA pair on the first request that needs it: reading that key, or an operation with it. Until then the key list and the answer to a delete show it without `n` and `e`, and a state document holds it without a pair, so two instances that load the same document make different pairs. A grader snapshot taken before the first use restores to the same pair every time, until the snapshot is deleted or replaced or the process ends. One snapshot keeps this for 1,000 such keys and answers with a warning when there are more.
 
 With a state directory, a grader reset rewrites `state.json` to what a first start on an empty directory writes, and a snapshot restore rewrites it to the restored state.
@@ -73,7 +76,7 @@ With a state directory, a grader reset rewrites `state.json` to what a first sta
 
 A reader accepts a document whose `version` is equal to or lower than the version it knows. A missing section is read as empty, so a later version may add sections without breaking older documents.
 
-A document with a higher `version` is rejected with `UnsupportedStateVersion` and nothing is loaded. A document that is not valid JSON, has another `format`, or has a malformed section is rejected with `InvalidStateFile`. In both cases the store keeps what it held before.
+A document with a higher `version` is rejected with `UnsupportedStateVersion` and nothing is loaded. A document that is not valid JSON, has another `format`, or has a malformed section, resource or resource group is rejected with `InvalidStateFile`. In both cases the store keeps what it held before.
 
 The version goes up when a change would make an older reader load the document wrongly. Adding an optional field or section does not change it.
 

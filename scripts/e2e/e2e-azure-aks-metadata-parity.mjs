@@ -739,7 +739,7 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('valid cluster create returns async Azure shape', async () => {
+    await record('valid cluster create returns provisioning resource', async () => {
       const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.ContainerService', clusterPath), aksBody({
         tags: { workload: 'robotics-fleet-control' },
         properties: {
@@ -753,7 +753,7 @@ async function runControlPlaneMatrix() {
           },
         },
       }));
-      assert.equal(result.status, 202);
+      assert.equal(result.status, 201);
       assert.ok(result.headers['azure-asyncoperation']);
       asyncOperation = result.headers['azure-asyncoperation'];
       return { status: result.status, asyncOperation };
@@ -886,9 +886,11 @@ async function runControlPlaneMatrix() {
       assert.equal(result.status, 202);
       assert.ok(result.headers.location);
       assert.equal(result.body.properties.servicePrincipalProfile.clientId, 'sp-reset-client');
+      assert.equal(result.body.properties.servicePrincipalProfile.secret, undefined);
       const readback = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerService', clusterPath));
       assert.equal(readback.status, 200);
       assert.equal(readback.body.properties.servicePrincipalProfile.clientId, 'sp-reset-client');
+      assert.equal(readback.body.properties.servicePrincipalProfile.secret, undefined);
       return { status: result.status, clientId: readback.body.properties.servicePrincipalProfile.clientId };
     });
 
@@ -955,7 +957,7 @@ async function runControlPlaneMatrix() {
           },
         }),
       );
-      assert.equal(created.status, 202);
+      assert.equal(created.status, 201);
       const cluster = await waitFor(async () => {
         const current = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.ContainerService', aadClusterPath));
         assert.equal(current.status, 200);
@@ -2083,7 +2085,7 @@ async function runControlPlaneMatrix() {
 
     await record('cluster delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', providerPath(resourceGroup, 'Microsoft.ContainerService', clusterPath));
-      assert.equal(result.status, 200);
+      assert.equal(result.status, 202);
       return { status: result.status };
     });
 

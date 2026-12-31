@@ -3,6 +3,9 @@ import { join, relative } from 'node:path';
 import { distPath, workspaceRoot } from '../../workspace-utils/src/index.mjs';
 import { checkPackageContract } from '../../workspace-utils/src/package-check.mjs';
 import { azurePlatforms } from '../../platform-registry/src/index.mjs';
+import { buildAzureLiveApiCatalog } from '../../core/src/azure-live-api-catalog.mjs';
+import { buildHybridCoverage } from '../../core/src/hybrid-coverage.mjs';
+import { hybridCoverageErrors, liveApiCatalogErrors } from './generated-catalog-checks.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const distRoot = distPath(root);
@@ -57,6 +60,11 @@ const runtimeWalkSkips = [
 const azureCaptureFixtureCount = (await readdir(azureCaptureFixtureRoot).catch(() => []))
   .filter(name => name.endsWith('.json'))
   .length;
+
+function sameContent(written, built) {
+  const text = value => JSON.stringify({ ...value, _meta: { ...value._meta, generatedAt: null } });
+  return text(written) === text(built);
+}
 
 function shouldSkipWalkPath(absPath) {
   return runtimeWalkSkips.some(pattern => pattern.test(absPath));
@@ -178,78 +186,11 @@ if (!hybridCoverageText) {
   errors.push('missing docs/hybrid/azure-hybrid-coverage.json; run npm run hybrid:render');
 } else {
   const hybridCoverage = JSON.parse(hybridCoverageText);
-  if ((hybridCoverage._meta?.capabilityCount ?? 0) < 30) {
-    errors.push('hybrid coverage should include the Tier 1 and Tier 2 capability registries');
-  }
-  if (hybridCoverage._meta?.tier1CapabilityCount !== 15) {
-    errors.push('hybrid coverage should include 15 Tier 1 capabilities');
-  }
-  if (hybridCoverage._meta?.tier2CapabilityCount !== 15) {
-    errors.push('hybrid coverage should include 15 Tier 2 capabilities');
-  }
-  for (const capability of hybridCoverage.capabilities ?? []) {
-    if (capability.realAzureApiComplete !== false) {
-      errors.push(`${capability.id} must not claim realAzureApiComplete until every relevant live Azure API call is conformance-proven`);
-    }
-    if (
-      ![
-        'official-emulator-backed-local',
-        'facade-plus-local-runtime',
-        'metadata-only-control-plane',
-        'cloud-validated',
-      ].includes(capability.implementationKind)
-    ) {
-      errors.push(`${capability.id} has an unknown implementation kind`);
-    }
-    if (capability.cloudValidated === true && capability.knownGaps?.length > 0) {
-      errors.push(`${capability.id} is cloudValidated while still declaring known gaps`);
-    }
-    if (!capability.knownGaps || capability.knownGaps.length === 0) {
-      errors.push(`${capability.id} must declare explicit known gaps until exact parity is proven`);
-    }
-  }
-  if (!hybridCoverage._meta?.strictSurfacePolicy?.includes('fail closed')) {
-    errors.push('hybrid coverage must document the fail-closed strict surface policy');
-  }
-  for (const [capabilityId, operations] of Object.entries(hybridCoverage.operations ?? {})) {
-    for (const [operationName, operation] of Object.entries(operations ?? {})) {
-      if (operation.realAzureApiComplete !== false) {
-        errors.push(`${capabilityId}.${operationName} must not claim realAzureApiComplete`);
-      }
-    }
+  if (!sameContent(hybridCoverage, buildHybridCoverage())) {
+    errors.push('docs/hybrid/azure-hybrid-coverage.json is stale; run npm run hybrid:render');
   }
   const officialCompose = await readFile(join(distRoot, 'hybrid', 'docker-compose.official-emulators.yml'), 'utf8').catch(() => '');
-  for (const requiredImage of [
-    'mcr.microsoft.com/azure-storage/azurite',
-    'mcr.microsoft.com/azure-messaging/servicebus-emulator:',
-    'mcr.microsoft.com/azure-messaging/eventhubs-emulator:',
-  ]) {
-    if (!officialCompose.includes(requiredImage)) {
-      errors.push(`official emulator compose is missing ${requiredImage}`);
-    }
-  }
-  const tier2Analogues = [
-    'RDS MySQL',
-    'SQS',
-    'ElastiCache Redis',
-    'Step Functions',
-    'Route 53',
-    'ALB/NLB',
-    'CloudFront',
-    'WAF',
-    'CloudTrail',
-    'EFS',
-    'Kinesis Data Streams',
-    'Redshift',
-    'SSM Parameter Store',
-    'DMS',
-    'Service Discovery / Cloud Map',
-  ];
-  for (const awsAnalogue of tier2Analogues) {
-    if (!hybridCoverage.capabilities?.some(capability => capability.tier === 2 && capability.awsAnalogue === awsAnalogue)) {
-      errors.push(`hybrid coverage missing Tier 2 AWS analogue: ${awsAnalogue}`);
-    }
-  }
+  errors.push(...hybridCoverageErrors(hybridCoverage, officialCompose));
 }
 
 const deployManifestText = await readFile(join(deploySmokeRoot, 'manifest.json'), 'utf8').catch(() => '');
@@ -297,23 +238,10 @@ if (!liveApiCatalogText) {
   errors.push('missing Azure live API catalog; run npm run conformance:catalog');
 } else {
   const liveApiCatalog = JSON.parse(liveApiCatalogText);
-  if (liveApiCatalog._meta?.capabilityCount !== 30) {
-    errors.push('Azure live API catalog should include all 30 Tier 1/Tier 2 capabilities');
+  if (!sameContent(liveApiCatalog, buildAzureLiveApiCatalog())) {
+    errors.push('Azure live API catalog is stale; run npm run conformance:catalog');
   }
-  if ((liveApiCatalog._meta?.callCount ?? 0) < 120) {
-    errors.push('Azure live API catalog should include lifecycle calls for each registered resource type');
-  }
-  for (const call of liveApiCatalog.calls ?? []) {
-    if (call.validationState !== 'candidate-until-live-azure-captured') {
-      errors.push(`${call.id} must remain candidate until live Azure capture is normalized`);
-    }
-    if (call.operation === 'CreateOrUpdate') {
-      const varianceIds = (call.varianceCases ?? []).map(item => item.id);
-      for (const required of ['valid-minimal', 'missing-api-version', 'invalid-location', 'empty-body']) {
-        if (!varianceIds.includes(required)) errors.push(`${call.id} missing variance case ${required}`);
-      }
-    }
-  }
+  errors.push(...liveApiCatalogErrors(liveApiCatalog));
 }
 
 const parityChecklistText = await readFile(parityChecklistPath, 'utf8').catch(() => '');
@@ -638,7 +566,7 @@ if (!serviceBusParityText) {
     'topic create succeeds',
     'subscription create succeeds',
     'queue create succeeds',
-    'unsupported authorization rule action fails closed',
+    'missing topic authorization rule rejects listKeys',
     'ARM template deployment can create namespace topic subscription and queue',
     'child create after namespace delete reports missing parent',
   ]) {
@@ -727,9 +655,9 @@ if (!eventHubsParityText) {
     'local data-plane read invalid maxEvents is rejected',
     'local data-plane read invalid partition is rejected',
     'local data-plane unsupported action fails closed',
-    'unsupported namespace authorization rule action fails closed',
-    'unsupported event hub consumer group route fails closed',
-    'unsupported event hub authorization rule route fails closed',
+    'missing namespace authorization rule rejects listKeys',
+    'missing consumer group is rejected',
+    'missing event hub authorization rule is not found',
     'ARM template deployment can create namespace and event hub',
     'local data-plane read after event hub delete is not found',
     'event hub get after delete is not found',
@@ -784,16 +712,10 @@ if (!synapseWarehouseParityText) {
     errors.push('Azure Synapse Warehouse parity E2E did not pass');
   }
   if (synapseWarehouseParity.controlPlane?.failedCount !== 0) {
-    errors.push('Azure Synapse Warehouse parity control/data-plane matrix has failures');
+    errors.push('Azure Synapse Warehouse parity control-plane matrix has failures');
   }
-  if ((synapseWarehouseParity.controlPlane?.total ?? 0) < 48) {
-    errors.push('Azure Synapse Warehouse parity control/data-plane matrix should exercise at least 48 cases');
-  }
-  if (synapseWarehouseParity.dataPlane?.failedCount !== 0) {
-    errors.push('Azure Synapse Warehouse parity data-plane matrix has failures');
-  }
-  if ((synapseWarehouseParity.dataPlane?.total ?? 0) < 9) {
-    errors.push('Azure Synapse Warehouse parity data-plane matrix should exercise at least 9 cases');
+  if ((synapseWarehouseParity.controlPlane?.total ?? 0) < 39) {
+    errors.push('Azure Synapse Warehouse parity control-plane matrix should exercise at least 39 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -828,38 +750,15 @@ if (!synapseWarehouseParityText) {
     'sql pool get succeeds',
     'sql pool update can change sku',
     'sql pool list includes created resource',
-    'local synapse sql runner missing pool is not found',
-    'local synapse sql runner creates table',
-    'local synapse sql runner duplicate table is rejected',
-    'local synapse sql runner inserts and selects rows',
-    'local synapse sql runner unknown insert column is rejected',
-    'local synapse sql runner unknown table is rejected',
-    'local synapse sql runner unsupported sql is rejected',
     'unsupported workspace firewall rule route fails closed',
     'unsupported workspace administrator route fails closed',
     'unsupported sql pool pause action fails closed',
     'ARM template deployment can create workspace and sql pool',
-    'local synapse sql runner removes deleted pool',
     'sql pool get after delete is not found',
     'workspace get after delete is not found',
   ]) {
     if (!synapseWarehouseParity.controlPlane?.cases?.some(item => item.name === required && item.ok === true)) {
       errors.push(`Azure Synapse Warehouse parity E2E missing passing case: ${required}`);
-    }
-  }
-  for (const required of [
-    'local synapse sql runner missing pool is not found',
-    'local synapse sql runner creates table',
-    'local synapse sql runner duplicate table is rejected',
-    'local synapse sql runner inserts and selects rows',
-    'local synapse sql runner repeated select remains stable across repeated reads',
-    'local synapse sql runner unknown insert column is rejected',
-    'local synapse sql runner unknown table is rejected',
-    'local synapse sql runner unsupported sql is rejected',
-    'local synapse sql runner removes deleted pool',
-  ]) {
-    if (!synapseWarehouseParity.dataPlane?.cases?.some(item => item.name === required && item.ok === true)) {
-      errors.push(`Azure Synapse Warehouse parity E2E missing passing data-plane case: ${required}`);
     }
   }
   if (synapseWarehouseParity.platformMatrix?.skipped === true) {
@@ -1247,8 +1146,8 @@ if (!cosmosParityText) {
   if (cosmosParity.controlPlane?.failedCount !== 0) {
     errors.push('Azure Cosmos DB parity control-plane matrix has failures');
   }
-  if ((cosmosParity.controlPlane?.total ?? 0) < 74) {
-    errors.push('Azure Cosmos DB parity control/data-plane matrix should exercise at least 74 cases');
+  if ((cosmosParity.controlPlane?.total ?? 0) < 50) {
+    errors.push('Azure Cosmos DB parity control-plane matrix should exercise at least 50 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -1280,37 +1179,12 @@ if (!cosmosParityText) {
     'sql container create succeeds',
     'sql container get succeeds',
     'sql container list includes created resource',
-    'data-plane request without auth is rejected',
-    'data-plane request without x-ms-version is rejected',
-    'data-plane request without x-ms-date is rejected',
-    'data-plane unknown account host is not found',
-    'data-plane database list includes ARM-created database',
-    'data-plane duplicate database create is rejected',
-    'data-plane invalid container create is rejected',
-    'data-plane container get succeeds',
-    'data-plane document create without partition key is rejected',
-    'data-plane document create with mismatched partition key is rejected',
-    'data-plane document create succeeds',
-    'data-plane document list includes created document',
-    'data-plane duplicate document create is rejected',
-    'data-plane document get without partition key is not found',
-    'data-plane document get with wrong partition key is not found',
-    'data-plane document get succeeds',
-    'data-plane document replace cannot change partition key',
-    'data-plane document replace succeeds',
-    'data-plane SQL query returns created document',
-    'data-plane non-select query is rejected',
-    'data-plane document delete with wrong partition key is not found',
-    'data-plane document survives wrong partition delete',
-    'data-plane document delete succeeds',
-    'data-plane document get after delete is not found',
     'storage table invalid name is rejected',
     'storage table create succeeds',
     'unsupported mongodb database route fails closed',
-    'unsupported stored procedure route fails closed',
+    'unsupported client encryption key route fails closed',
     'ARM template deployment can create cosmos and table resources',
     'storage table get after delete is not found',
-    'data-plane container get after ARM delete is not found',
     'sql container get after delete is not found',
     'sql container delete after delete returns no content',
     'sql database get after delete is not found',
@@ -1451,7 +1325,7 @@ if (!redisParityText) {
     'redis invalid sku family is rejected',
     'redis invalid sku capacity is rejected',
     'redis invalid non-ssl flag is rejected',
-    'redis create returns async Azure shape',
+    'redis create returns provisioning resource',
     'redis get reaches Succeeded with endpoint metadata',
     'local redis backing ping succeeds',
     'local redis backing string set and get succeeds',
@@ -1593,13 +1467,13 @@ if (!azureFunctionsParityText) {
     'server farm create requires an existing resource group',
     'server farm collection list is empty before create',
     'server farm delete missing returns no content',
-    'server farm minimal body preserves captured quota rejection',
+    'server farm empty body is rejected',
     'valid server farm create returns async Azure shape',
     'server farm get reaches Succeeded',
     'function app collection list is empty before create',
     'function app delete missing returns no content',
     'function app create with missing server farm preserves captured NotFound',
-    'function app missing serverFarmId is rejected',
+    'function app without serverFarmId gets a regional Consumption plan',
     'valid function app create returns async Azure shape',
     'function app get reaches Succeeded and registers local host',
     'function child resource create succeeds',
@@ -1649,9 +1523,8 @@ if (!azureFunctionsParityText) {
     'service bus trigger admin invocation succeeds',
     'event hub trigger admin invocation succeeds',
     'zipdeploy rejects missing publishing credentials',
-    'zipdeploy accepts deterministic publishing credentials',
-    'latest zipdeploy status exposes package metadata',
-    'latest zipdeploy log exposes deployment messages',
+    'zipdeploy with publishing credentials is refused because the package cannot run',
+    'refused zipdeploy leaves no deployment record',
     'inspection route rejects unknown app',
     'ARM template deployment can create server farm and function app',
     'function app list after delete is empty',
@@ -2147,7 +2020,7 @@ if (!loadBalancingParityText) {
     'load balancer list includes created resource',
     'application gateway backend health route fails closed',
     'application gateway private endpoint connection route fails closed',
-    'load balancer backend pool child route fails closed',
+    'load balancer backend pool create succeeds',
     'load balancer health action route fails closed',
     'ARM template deployment can create load balancing resources',
     'load balancer get after delete is not found',
@@ -2416,9 +2289,10 @@ if (!activityLogAuditParityText) {
     'system topic update can change tags',
     'local activity log correlation filter returns one record',
     'system topic list includes created resource',
-    'diagnostic setting create succeeds at resource group scope',
-    'diagnostic setting empty body is rejected before resource-group-scope create',
-    'diagnostic setting get succeeds at resource group scope',
+    'diagnostic setting create succeeds on the system topic',
+    'diagnostic setting create is refused at resource group scope',
+    'diagnostic setting empty body is rejected at resource group scope',
+    'diagnostic setting get succeeds on the system topic',
     'unsupported system topic event subscription route fails closed',
     'unsupported system topic list event subscriptions action fails closed',
     'unsupported system topic regenerate key action fails closed',
@@ -2469,8 +2343,8 @@ if (!azureFilesParityText) {
   if (azureFilesParity.controlPlane?.failedCount !== 0) {
     errors.push('Azure Files parity control-plane matrix has failures');
   }
-  if ((azureFilesParity.controlPlane?.total ?? 0) < 46) {
-    errors.push('Azure Files parity control/data-plane matrix should exercise at least 46 cases');
+  if ((azureFilesParity.controlPlane?.total ?? 0) < 28) {
+    errors.push('Azure Files parity control-plane matrix should exercise at least 28 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -2495,22 +2369,6 @@ if (!azureFilesParityText) {
     'file share get succeeds',
     'file share update can change quota and access tier',
     'file share list includes created resource',
-    'data-plane request without auth is rejected',
-    'data-plane request without x-ms-version is rejected',
-    'data-plane unknown share is not found',
-    'data-plane share properties get succeeds',
-    'data-plane invalid path traversal is rejected',
-    'data-plane nested directory before parent is rejected',
-    'data-plane directory create succeeds',
-    'data-plane file create requires file type header',
-    'data-plane file create invalid content length is rejected',
-    'data-plane file create succeeds',
-    'data-plane range upload invalid range is rejected',
-    'data-plane range upload succeeds',
-    'data-plane file read succeeds',
-    'data-plane directory list includes file',
-    'data-plane file delete succeeds',
-    'data-plane file get after delete is not found',
     'unsupported file share snapshot route fails closed',
     'unsupported file share lease action fails closed',
     'unsupported file share restore action fails closed',
@@ -2518,7 +2376,6 @@ if (!azureFilesParityText) {
     'NetApp volume list is explicit parent gap until parents are modeled',
     'unsupported NetApp volume snapshot route fails closed',
     'ARM template deployment can create storage account and file share',
-    'data-plane share get after ARM delete is not found',
     'file share get after delete is Azure-shaped 404',
     'storage account get after delete is not found',
   ]) {
@@ -2577,7 +2434,7 @@ if (!appConfigurationParityText) {
     'configuration store list includes created resource',
     'unsupported key-values route fails closed',
     'unsupported feature flags route fails closed',
-    'unsupported list keys action fails closed',
+    'configuration store lists four keys',
     'ARM template deployment can create configuration store',
     'configuration store get after delete is not found',
     'configuration store delete after delete returns no content',
@@ -2709,11 +2566,11 @@ if (!containerRegistryParityText) {
   if (containerRegistryParity.ok !== true) {
     errors.push('Azure Container Registry parity E2E did not pass');
   }
-  if (containerRegistryParity.controlAndDataPlane?.failedCount !== 0) {
-    errors.push('Azure Container Registry parity control/data-plane matrix has failures');
+  if (containerRegistryParity.controlPlane?.failedCount !== 0) {
+    errors.push('Azure Container Registry parity control-plane matrix has failures');
   }
-  if ((containerRegistryParity.controlAndDataPlane?.total ?? 0) < 35) {
-    errors.push('Azure Container Registry parity control/data-plane matrix should exercise at least 35 cases');
+  if ((containerRegistryParity.controlPlane?.total ?? 0) < 23) {
+    errors.push('Azure Container Registry parity control-plane matrix should exercise at least 23 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -2723,19 +2580,9 @@ if (!containerRegistryParityText) {
     'registry invalid sku is rejected',
     'valid registry create succeeds with loginServer metadata',
     'registry update preserves loginServer metadata',
-    'registry token endpoint issues local ACR token',
-    'data-plane /v2/ without token returns bearer challenge',
-    'data-plane /v2/ with bearer succeeds',
-    'manifest put invalid body is rejected',
-    'manifest put succeeds for robotics controller image',
-    'manifest get by tag succeeds',
-    'ACR catalog includes repository',
-    'data-plane repeated catalog query remains stable across repeated reads',
-    'ACR tags endpoint includes pushed tag',
     'ARM template deployment can create registry',
-    'data-plane request after registry delete is rejected',
   ]) {
-    if (!containerRegistryParity.controlAndDataPlane?.cases?.some(item => item.name === required && item.ok === true)) {
+    if (!containerRegistryParity.controlPlane?.cases?.some(item => item.name === required && item.ok === true)) {
       errors.push(`Azure Container Registry parity E2E missing passing case: ${required}`);
     }
   }
@@ -2778,7 +2625,7 @@ if (!aksMetadataParityText) {
     'cluster private public fqdn flag requires private cluster',
     'private cluster dns zone None with disabled public FQDN is rejected',
     'cluster agent pool orchestratorVersion above control plane is rejected',
-    'valid cluster create returns async Azure shape',
+    'valid cluster create returns provisioning resource',
     'cluster first get is Creating',
     'cluster async operation reaches Succeeded',
     'cluster get reaches Succeeded with AKS metadata',

@@ -64,10 +64,10 @@ async def prepare_run(client: GraderClient, fixture: Fixture, send: Callable[...
     anything is not as the task needs it: the run is then an infrastructure failure and is not scored.
     """
     await reset_instance(client)
-    answer = None
-    for request in seed(fixture):
-        answer = await send(request["method"], request["path"], request["body"])
-    _check_seed_error(answer)
+    requests = seed(fixture)
+    for request in requests:
+        await send(request["method"], request["path"], request["body"])
+    _check_seed_error(await send("GET", requests[-1]["path"], None))
     await client.save_snapshot(SNAPSHOT)
     await restore_for_task(client, SNAPSHOT, {"resources"})
     resources = await client.resources()

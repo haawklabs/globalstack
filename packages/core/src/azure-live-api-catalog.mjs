@@ -15,6 +15,9 @@ export const defaultApiVersions = {
   'Microsoft.Cdn/profiles/endpoints': '2024-02-01',
   'Microsoft.Cdn/profiles/securityPolicies': '2024-02-01',
   'Microsoft.ContainerRegistry/registries': '2023-07-01',
+  'Microsoft.ContainerRegistry/registries/replications': '2023-07-01',
+  'Microsoft.ContainerRegistry/registries/webhooks': '2023-07-01',
+  'Microsoft.ContainerRegistry/registries/scopeMaps': '2023-07-01',
   'Microsoft.ContainerService/managedClusters': '2024-02-01',
   'Microsoft.DataMigration/services': '2022-03-30-preview',
   'Microsoft.DataMigration/services/projects': '2022-03-30-preview',
@@ -24,8 +27,12 @@ export const defaultApiVersions = {
   'Microsoft.DBforPostgreSQL/flexibleServers/databases': '2023-06-01-preview',
   'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules': '2024-08-01',
   'Microsoft.DocumentDB/databaseAccounts': '2024-05-15',
+  'Microsoft.DocumentDB/databaseAccounts/tables': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases': '2024-05-15',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers': '2024-05-15',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures': '2024-05-15',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions': '2024-05-15',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers': '2024-05-15',
   'Microsoft.EventGrid/eventSubscriptions': '2022-06-15',
   'Microsoft.EventGrid/systemTopics': '2022-06-15',
   'Microsoft.EventGrid/topics': '2022-06-15',
@@ -35,6 +42,8 @@ export const defaultApiVersions = {
   'Microsoft.Insights/activityLogAlerts': '2020-10-01',
   'Microsoft.Insights/diagnosticSettings': '2021-05-01-preview',
   'Microsoft.Insights/metricAlerts': '2018-03-01',
+  'Microsoft.Insights/privateLinkScopes': '2021-07-01-preview',
+  'Microsoft.Insights/privateLinkScopes/scopedResources': '2021-07-01-preview',
   'Microsoft.KeyVault/vaults': '2023-07-01',
   'Microsoft.KeyVault/vaults/keys': '2023-07-01',
   'Microsoft.KeyVault/vaults/secrets': '2023-07-01',
@@ -70,10 +79,12 @@ export const defaultApiVersions = {
   'Microsoft.Network/privateDnsZones/virtualNetworkLinks': '2020-06-01',
   'Microsoft.Network/privateEndpoints': '2023-09-01',
   'Microsoft.Network/virtualNetworks': '2023-09-01',
+  'Microsoft.Network/virtualNetworkGateways': '2023-09-01',
   'Microsoft.OperationalInsights/workspaces': '2022-10-01',
   'Microsoft.ServiceBus/namespaces': '2021-11-01',
   'Microsoft.ServiceBus/namespaces/queues': '2021-11-01',
   'Microsoft.ServiceBus/namespaces/topics': '2021-11-01',
+  'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules': '2021-11-01',
   'Microsoft.Search/searchServices': '2023-11-01',
   'Microsoft.Storage/storageAccounts': '2023-01-01',
   'Microsoft.Storage/storageAccounts/blobServices/containers': '2023-01-01',
@@ -131,6 +142,9 @@ function baseCollectionUrl(resourceType) {
 }
 
 function bodyFor(resourceType) {
+  if (resourceType === 'Microsoft.ContainerRegistry/registries/replications') return { location: 'eastus', properties: {} };
+  if (resourceType === 'Microsoft.ContainerRegistry/registries/webhooks') return { location: 'westus2', properties: { serviceUri: 'https://example.com/hook', actions: ['push'] } };
+  if (resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') return { properties: { actions: ['repositories/releases/content/read'] } };
   const lower = resourceType.toLowerCase();
   if (lower === 'microsoft.managedidentity/userassignedidentities') return { location: '{location}', properties: {} };
   if (lower === 'microsoft.authorization/roleassignments') {
@@ -225,6 +239,9 @@ function bodyFor(resourceType) {
       },
     };
   }
+  if (lower === 'microsoft.servicebus/namespaces/topics/subscriptions/rules') {
+    return { properties: { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } } };
+  }
   if (lower.includes('microsoft.servicebus/namespaces')) return { location: '{location}', sku: { name: 'Standard', tier: 'Standard' }, properties: {} };
   if (lower === 'microsoft.eventgrid/topics') {
     return {
@@ -241,8 +258,13 @@ function bodyFor(resourceType) {
   if (lower.includes('microsoft.dbformysql/flexibleservers')) return { location: '{location}', sku: { name: 'Standard_B1ms', tier: 'Burstable' }, properties: { administratorLogin: 'globalstack', administratorLoginPassword: 'Globalstack1!', version: '8.0.21' } };
   if (lower.includes('microsoft.dbforpostgresql/flexibleservers/databases')) return { properties: { charset: 'UTF8', collation: 'en_US.utf8' } };
   if (lower.includes('microsoft.dbforpostgresql/flexibleservers')) return { location: '{location}', sku: { name: 'Standard_B1ms', tier: 'Burstable' }, properties: { administratorLogin: 'globalstack', administratorLoginPassword: 'Globalstack1!', version: '16' } };
+  if (resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/')) {
+    const child = resourceType.split('/').at(-1);
+    const trigger = child === 'triggers' ? { triggerType: 'Pre', triggerOperation: 'All' } : {};
+    return { properties: { resource: { id: `{${child}Name}`, body: 'function readSettings() {}', ...trigger }, options: {} } };
+  }
   if (lower.includes('microsoft.documentdb/databaseaccounts/sqldatabases/containers')) return { properties: { resource: { id: '{containersName}', partitionKey: { paths: ['/pk'], kind: 'Hash' } }, options: { throughput: 400 } } };
-  if (lower.includes('microsoft.documentdb/databaseaccounts/sqldatabases')) return { properties: { resource: { id: '{sqlDatabasesName}' }, options: { throughput: 400 } } };
+  if (lower === 'microsoft.documentdb/databaseaccounts/tables' || lower === 'microsoft.documentdb/databaseaccounts/sqldatabases') return { properties: { resource: { id: `{${resourceType.split('/').at(-1)}Name}` }, options: { throughput: 400 } } };
   if (lower.includes('microsoft.documentdb/databaseaccounts')) return { location: '{location}', kind: 'GlobalDocumentDB', properties: { databaseAccountOfferType: 'Standard', locations: [{ locationName: '{location}', failoverPriority: 0, isZoneRedundant: false }], consistencyPolicy: { defaultConsistencyLevel: 'Session' } } };
   if (lower === 'microsoft.cache/redis') {
     return {
@@ -429,6 +451,12 @@ function bodyFor(resourceType) {
   }
   if (lower.includes('webapplicationfirewallpolicies')) return { location: '{location}', properties: { policySettings: { state: 'Enabled', mode: 'Prevention' }, managedRules: { managedRuleSets: [{ ruleSetType: 'OWASP', ruleSetVersion: '3.2' }] } } };
   if (lower.includes('microsoft.appconfiguration/configurationstores')) return { location: '{location}', sku: { name: 'free' }, properties: { disableLocalAuth: false } };
+  if (lower === 'microsoft.insights/privatelinkscopes') {
+    return { location: 'global', properties: { accessModeSettings: { ingestionAccessMode: 'Open', queryAccessMode: 'PrivateOnly' } } };
+  }
+  if (lower === 'microsoft.insights/privatelinkscopes/scopedresources') {
+    return { properties: { linkedResourceId: baseResourceUrl('Microsoft.OperationalInsights/workspaces') } };
+  }
   if (lower.includes('microsoft.operationalinsights/workspaces')) return { location: '{location}', properties: { retentionInDays: 30 }, sku: { name: 'PerGB2018' } };
   if (lower.includes('microsoft.web/serverfarms')) return { location: '{location}', sku: { name: 'Y1', tier: 'Dynamic' }, properties: {} };
   if (lower.includes('microsoft.web/sites')) return { location: '{location}', kind: 'functionapp', properties: { serverFarmId: '{serverFarmId}', httpsOnly: true } };
@@ -1229,17 +1257,17 @@ function serviceSpecificVarianceCases(resourceType, createBody) {
     );
   }
 
-  if (lower === 'microsoft.documentdb/databaseaccounts/sqldatabases') {
+  if (lower === 'microsoft.documentdb/databaseaccounts/tables' || lower === 'microsoft.documentdb/databaseaccounts/sqldatabases') {
     cases.push(
       realAzureVariance(
         'mismatched-resource-id',
-        'Create/update with properties.resource.id that does not match the SQL database resource name.',
+        `Create/update with properties.resource.id that does not match the ${lower.endsWith('/tables') ? 'table' : 'SQL database'} resource name.`,
         {
           properties: {
             ...(createBody.properties ?? {}),
             resource: {
               ...(createBody.properties?.resource ?? {}),
-              id: 'wrong-sql-database-id',
+              id: lower.endsWith('/tables') ? 'wrong-table-id' : 'wrong-sql-database-id',
             },
           },
         },
@@ -1742,6 +1770,11 @@ function varianceCases(resourceType, createBody) {
     });
   }
   cases.push(...serviceSpecificVarianceCases(resourceType, createBody));
+  const rule = resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  if (rule || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || resourceType.startsWith('Microsoft.ContainerRegistry/registries/')
+    || resourceType === 'Microsoft.Insights/privateLinkScopes' || resourceType === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+    for (const variant of cases) delete variant.expectedAzure;
+  }
   return cases;
 }
 

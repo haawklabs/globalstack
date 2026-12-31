@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { keyHash } from './local-keys.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 const kindParts = kind => lower(kind).split(',').map(part => part.trim()).filter(Boolean);
@@ -90,5 +90,5 @@ export function connectionStringVariable(name, type) {
 export function appServicePublishingCredentials(resource) {
   const [site, slot] = String(resource?.name ?? '').split('/');
   return { publishingUserName: `$${slot ? `${site}__${slot}` : site}`,
-    publishingPassword: createHash('sha256').update(`globalstack:app-service:publishing:${lower(resource?.id)}`).digest('base64url').slice(0, 40) };
+    publishingPassword: keyHash().update(`globalstack:app-service:publishing:${lower(resource?.id)}`).digest('base64url').slice(0, 40) };
 }

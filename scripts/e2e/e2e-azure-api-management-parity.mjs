@@ -722,6 +722,16 @@ async function runControlPlaneAndGatewayMatrix() {
         return { status: result.status, errorCode: errorCode(result) };
       });
 
+      await record('deleted service lookup and purge', async () => {
+        const path = `/subscriptions/${subscriptionId}/providers/Microsoft.ApiManagement/locations/eastus/deletedServices/${serviceName}?api-version=2023-05-01-preview`;
+        const result = await httpJson(armPort, 'GET', path);
+        assert.equal(result.status, 200);
+        assert.equal(result.body.name, serviceName);
+        assert.equal((await httpJson(armPort, 'DELETE', path)).status, 202);
+        assert.equal((await httpJson(armPort, 'GET', path)).status, 404);
+        return { status: result.status };
+      });
+
       await record('gateway after service delete is rejected', async () => {
         const result = await httpDataPlaneJson(routerPort, 'GET', '/ingest/documents', undefined, { host: gatewayHost });
         assert.equal(result.status, 404);

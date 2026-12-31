@@ -4,13 +4,17 @@ set -eu
 
 expect() {
   wanted="$1"; shift
-  got="$("$@" --only-show-errors -o tsv | tr -d '\r')"
+  got="$("$@" --only-show-errors -o tsv)" || { echo "FAIL: $1 $2 $3 exited with an error" >&2; exit 1; }
+  got="$(printf '%s' "$got" | tr -d '\r')"
   if [ "$got" != "$wanted" ]; then echo "FAIL: $1 $2 $3 returned an unexpected value" >&2; exit 1; fi
   echo "ok: $1 $2 $3"
 }
 
 rg=gsc-az-rg
 az config set core.collect_telemetry=false --only-show-errors
+version="$(az version --query '"azure-cli"' -o tsv)"
+[ -n "$version" ] || { echo "FAIL: no Azure CLI version" >&2; exit 1; }
+echo "version: azure-cli $version"
 az login --service-principal -u "$AZURE_CLIENT_ID" -p "$AZURE_CLIENT_SECRET" --tenant "$AZURE_TENANT_ID" --only-show-errors -o none
 expect AzureCloud az cloud show --query name
 expect "GlobalStack Local Subscription" az account show --query name

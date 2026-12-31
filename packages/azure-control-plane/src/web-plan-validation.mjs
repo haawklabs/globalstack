@@ -3,27 +3,37 @@ import { appServiceError, envelopedError } from './provider-validation-support.m
 const webAppTiers = [[/^F1$/, 'Free'], [/^B[1-3]$/, 'Basic'], [/^S[1-3]$/, 'Standard'], [/^P[1-3]v2$/, 'PremiumV2'],
   [/^P[0-3]v3$/, 'PremiumV3'], [/^P[1-5]mv3$/, 'PremiumMV3'], [/^P[0-5]m?v4$/, 'PremiumV4']];
 
-// Single-instance dedicated plans for web apps: Linux (reserved true; kind linux, app,linux or omitted) runs workers, and an explicit
-// Windows plan (kind app or windows) is stored as a record for Windows web app records.
-function webAppPlan(body) {
+const workerCount = (value, limit) => Number.isInteger(value) && value >= 1 && value <= limit;
+
+function planReadField(key, p, name) {
+  return key === 'name' && p.name === name
+    || ['numberOfWorkers', 'currentNumberOfWorkers'].includes(key) && p[key] === 1;
+}
+
+// Dedicated Linux plans run workers. Windows plans store metadata only.
+function webAppPlan(body, name) {
   const sku = body.sku ?? {}, p = body.properties ?? {};
   // Azure reads SKU names and tiers without regard to case; the Azure CLI sends them in upper case.
   const tier = webAppTiers.find(([pattern]) => new RegExp(pattern.source, 'i').test(String(sku.name ?? '')))?.[1];
   const given = sku.tier === undefined ? undefined : String(sku.tier).toLowerCase();
   if (!tier || (given !== undefined && given !== tier.toLowerCase() && !(tier === 'PremiumV3' && given === 'premium0v3'))) return false;
-  const kind = String(body.kind ?? '').toLowerCase();
+  const defaultWindows = p.reserved === false || (p.reserved === undefined && tier !== 'Free');
+  const kind = body.kind === undefined && defaultWindows ? 'app' : String(body.kind ?? '').toLowerCase();
   const platform = p.reserved === true && ['', 'linux', 'app,linux'].includes(kind) ? 'linux'
     : [undefined, false].includes(p.reserved) && ['app', 'windows'].includes(kind) ? 'windows' : null;
-  return Boolean(platform) && [undefined, 1].includes(sku.capacity)
+  return Boolean(platform) && (sku.capacity === undefined || workerCount(sku.capacity, tier === 'Free' ? 1 : 30))
     && [undefined, false].includes(p.zoneRedundant) && [undefined, false].includes(p.perSiteScaling)
+    && [undefined, false].includes(p.elasticScaleEnabled) && [undefined, false].includes(p.hyperV)
     && (p.maximumElasticWorkerCount === undefined || Number.isInteger(p.maximumElasticWorkerCount) && p.maximumElasticWorkerCount >= 1)
-    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount'].includes(key));
+    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount', 'elasticScaleEnabled', 'hyperV'].includes(key)
+      || tier !== 'Free' && key === 'provisioningState' && ['Creating', 'Ready', 'Succeeded'].includes(p[key])
+      || sku.name === 'P0v3' && planReadField(key, p, name));
 }
 
 // Plan metadata support does not provide compute, scaling, quota or network isolation.
-export function validateWebPlan(body) {
+export function validateWebPlan(body, name) {
   const sku = body.sku ?? {};
-  if (typeof sku.name === 'string' && !/^(F1|D1|B[1-3]|S[1-3]|P[1-3]|P[0-5]m?v[234]|EP[1-3]|I[1-6](m?v2)?|Y1|FC1|WS[1-3])$/i.test(sku.name)) {
+  if (sku.name != null && typeof sku.name !== 'string' || typeof sku.name === 'string' && !/^(F1|D1|B[1-3]|S[1-3]|P[1-3]|P[0-5]m?v[234]|EP[1-3]|I[1-6](m?v2)?|Y1|FC1|WS[1-3])$/i.test(sku.name)) {
     const result = appServiceError(400, 'BadRequest', 'The parameter SKU.Name has an invalid value.');
     result.body.Details.push({ ErrorEntity: { MessageTemplate: 'The parameter {0} has an invalid value.',
       Parameters: ['SKU.Name'], Code: 'BadRequest', Message: result.body.Message } });
@@ -34,17 +44,27 @@ export function validateWebPlan(body) {
     return envelopedError(501, 'GlobalStackUnsupportedAsyncElasticScaling',
       'Asynchronous scaling with elastic scaling is unsupported. Azure rejected this combination in a captured deployment; its direct provider error contract has not been verified.');
   }
-  if (webAppPlan(body)) return null;
-  const supported = (sku.name === 'P0v3' && ['PremiumV3', 'Premium0V3'].includes(sku.tier) && body.kind === 'linux'
-      || sku.name === 'EP1' && sku.tier === 'ElasticPremium' && body.kind === 'elastic')
-    && p.reserved === true && sku.capacity === 1
+  if (webAppPlan(body, name)) return null;
+  const elastic = sku.tier === 'ElasticPremium' && (p.reserved === true
+    ? body.kind === 'elastic' && sku.name === 'EP1'
+    : [undefined, false].includes(p.reserved) && ['EP1', 'EP2', 'EP3'].includes(sku.name)
+      && (body.kind === 'elastic' || body.kind === 'app' && p.name === name || body.kind === undefined && body.reserved === undefined));
+  const supported = (elastic || p.reserved === true && sku.name === 'P0v3' && ['PremiumV3', 'Premium0V3'].includes(sku.tier) && body.kind === 'linux')
+    && (elastic ? workerCount(sku.capacity, 20) : sku.capacity === 1)
     && [undefined, false].includes(p.zoneRedundant) && [undefined, false].includes(p.perSiteScaling)
-    && [undefined, 1].includes(p.maximumElasticWorkerCount)
-    && [undefined, sku.name === 'EP1'].includes(p.elasticScaleEnabled)
+    && (p.maximumElasticWorkerCount === undefined || workerCount(p.maximumElasticWorkerCount, elastic ? 100 : 1))
+    && [undefined, elastic].includes(p.elasticScaleEnabled)
     && (p.asyncScalingEnabled === undefined || typeof p.asyncScalingEnabled === 'boolean')
-    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount', 'elasticScaleEnabled', 'asyncScalingEnabled'].includes(key));
+    && Object.keys(p).every(key => ['reserved', 'zoneRedundant', 'perSiteScaling', 'maximumElasticWorkerCount', 'elasticScaleEnabled', 'asyncScalingEnabled'].includes(key)
+      || elastic && (planReadField(key, p, name)
+        || key === 'provisioningState' && ['Creating', 'Ready', 'Succeeded'].includes(p[key])));
+  // A plan can be written back as it was read, with these fields in their own types.
+  if (elastic && (body.reserved != null && typeof body.reserved !== 'boolean'
+    || ['family', 'size'].some(key => sku[key] != null && typeof sku[key] !== 'string'))) {
+    return envelopedError(400, 'BadRequest', 'The plan has a field of the wrong type.');
+  }
   if (!supported) return envelopedError(501, 'GlobalStackUnsupportedAppServicePlan',
-    'Supported local plan metadata is Y1 Dynamic, or single-instance Linux P0v3/EP1 without zones or per-site scaling. Other configurations are not implemented.');
+    'This plan configuration is unsupported locally. Zones and per site scaling are unavailable.');
   return null;
 }
 

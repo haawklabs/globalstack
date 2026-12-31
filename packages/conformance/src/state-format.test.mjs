@@ -135,6 +135,24 @@ test('an entry whose value is not an object is rejected before anything is resto
   assert.equal((await call('GET', account, undefined, '2023-05-01')).status, 200);
 });
 
+test('a record without the fields that listings read is refused and the live state stays', async t => {
+  const { store, call } = await seeded(t);
+  const valid = serializeState(store);
+  for (const [section, field, values] of [['resources', 'type', [7, null, undefined]], ['resources', 'id', [7, undefined]], ['resources', 'name', [7, undefined]],
+    ['resources', 'properties', ['text', null, [], undefined]], ['resourceGroups', 'id', [7]], ['resourceGroups', 'name', [undefined]]]) {
+    for (const value of values) {
+      const document = structuredClone(valid);
+      document[section][0].value[field] = value;
+      const refused = await call('PUT', '/_globalstack/state', document);
+      assert.deepEqual([refused.status, refused.body.error?.code], [400, 'InvalidStateFile'], `${section} ${field} ${value}`);
+      assert.ok(refused.body.error.message.includes(`section '${section}' has an invalid entry '${valid[section][0].key}'`), refused.body.error.message);
+      assert.throws(() => restoreState(store, document), StateFormatError);
+    }
+  }
+  assert.deepEqual(serializeState(store, { savedAt: valid.savedAt }), valid);
+  assert.equal((await call('GET', `${group}/resources`, undefined, '2021-04-01')).status, 200);
+});
+
 test('a document exported by the state endpoint is accepted and imports again', async t => {
   const { store, call } = await seeded(t);
   const exported = await call('GET', '/_globalstack/state');
@@ -150,7 +168,7 @@ test('a document exported by the state endpoint is accepted and imports again', 
 test('a held resource restored from a document still ends its hold, for the grader as for a read', () => {
   const source = new ResourceStore({ clock: fixedClock(1000) });
   const route = { subscriptionId: source.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/heldaccount01' };
-  source.putResourceGroup({ subscriptionId: route.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  source.putResourceGroup(route.subscriptionId, 'held', { location: 'eastus' });
   source.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
   source.holdProvisioning(route, { state: 'Creating', until: 5000 });
   const saved = JSON.parse(JSON.stringify(serializeState(source)));
@@ -185,7 +203,7 @@ test('a failed hold read after its time and before it was ended is restored like
     const store = new ResourceStore({ clock });
     const group = { subscriptionId: store.subscriptionId, resourceGroupName: 'held' };
     const routes = [{ ...group, providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/latefailed01' }, { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/late-failed' }];
-    store.putResourceGroup({ ...group, body: { location: 'eastus' } });
+    store.putResourceGroup(group.subscriptionId, 'held', { location: 'eastus' });
     for (const route of routes) {
       const type = `${route.providerNamespace}/${route.typePath.split('/')[0]}`;
       store.putResource({ ...route, body: { location: 'eastus' }, capability: capabilityForResourceType(type) });
@@ -213,7 +231,7 @@ test('a restored failed hold ends Failed with its error, and an ended hold is no
   const group = { subscriptionId: source.subscriptionId, resourceGroupName: 'held' };
   const account = { ...group, providerNamespace: 'Microsoft.Storage', typePath: 'storageAccounts/failedaccount01' };
   const site = { ...group, providerNamespace: 'Microsoft.Web', typePath: 'sites/stopped-site' };
-  source.putResourceGroup({ ...group, body: { location: 'eastus' } });
+  source.putResourceGroup(group.subscriptionId, 'held', { location: 'eastus' });
   source.putResource({ ...account, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Storage/storageAccounts') });
   source.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
   source.holdProvisioning(account, { state: 'Creating', until: 5000, terminalStatus: 'Failed', error: failure });
@@ -251,7 +269,7 @@ test('provisioning that was ended is not ended again by a sweep or another poll,
   const clock = fixedClock(1000);
   const store = new ResourceStore({ clock });
   const site = { subscriptionId: store.subscriptionId, resourceGroupName: 'held', providerNamespace: 'Microsoft.Web', typePath: 'sites/started-later' };
-  store.putResourceGroup({ subscriptionId: site.subscriptionId, resourceGroupName: 'held', body: { location: 'eastus' } });
+  store.putResourceGroup(site.subscriptionId, 'held', { location: 'eastus' });
   store.putResource({ ...site, body: { location: 'eastus' }, capability: capabilityForResourceType('Microsoft.Web/sites') });
   store.holdProvisioning(site, { state: 'Creating', until: 2000, terminalStatus: 'Failed', error: failure });
   clock.advance(1000);

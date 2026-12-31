@@ -163,14 +163,6 @@ function frontDoorProfileName(typePath) {
   return cdnTypeParts(typePath)[1] ?? null;
 }
 
-function frontDoorEndpointName(typePath) {
-  return cdnTypeParts(typePath)[3] ?? null;
-}
-
-function frontDoorOriginGroupName(typePath) {
-  return cdnTypeParts(typePath)[3] ?? null;
-}
-
 function resourceIdMatches(a, b) {
   return String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
 }
@@ -265,8 +257,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     ? createNativeFunctionsLifecycle({ router: functionsRouter, provision: nativeFunctionsProvisioner }) : null;
   // A plain-HTTP listener cannot serve httpsOnly apps unless redirects are turned off with GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0.
   const appServiceRouter = createAppServiceRouter({ store, authorize: createFunctionAppAuthorizer({ store, trusts: functionsTokenTrusts }),
-    enforceHttpsOnly: process.env.GLOBALSTACK_APP_SERVICE_HTTPS_ONLY !== '0', ...appServiceOptions,
-    onDeployment: resourceId => { const resource = store.resources.get(String(resourceId).toLowerCase()); if (resource) appServiceLifecycle?.sync(resource); } });
+    enforceHttpsOnly: process.env.GLOBALSTACK_APP_SERVICE_HTTPS_ONLY !== '0', ...appServiceOptions });
   const appServiceLifecycle = appServiceProvisioner ? createAppServiceLifecycle({ router: appServiceRouter, provision: appServiceProvisioner }) : null;
   functionsRouter.hostDelegate = appServiceRouter;
   storageEventDelivery.functionsRouter = functionsRouter;
@@ -276,7 +267,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   storageEventDelivery.eventHubsRouter = eventHubsRouter;
   const iotHubRouter = createIotHubRouter({ eventHubsRouter, storageRouter });
   const serviceDiscoveryRegistry = createServiceDiscoveryRegistry();
-  const dnsRegistry = createDnsRegistry();
+  const dnsRegistry = createDnsRegistry({ beforeRead: () => store.settleHeldProvisioning() });
   const networkModel = createNetworkModel();
   const metricStore = createMetricStore();
   const logAnalyticsStore = createLogAnalyticsStore();
@@ -716,7 +707,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
   }
 
-  function syncResource({ store: resourceStore, providerRoute, resourceType, resource }) {
+  function syncResource({ store: resourceStore, providerRoute, resourceType, resource, recoveredVault }) {
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'write' });
     messaging?.sync({ providerRoute, resource });
 
@@ -725,6 +716,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         accountName: resource.name,
         accountKey: registeredStorageAccountKey(resourceStore, providerRoute),
         allowSharedKeyAccess: resource.properties?.allowSharedKeyAccess,
+        allowBlobPublicAccess: resource.properties?.allowBlobPublicAccess,
         resourceId: resource.id,
       });
       return;
@@ -739,7 +731,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
       const accountName = providerRoute.typePath.split('/')[1];
       const containerName = providerRoute.typePath.split('/').at(-1);
-      storageRouter.registerContainer({ accountName, containerName });
+      storageRouter.registerContainer({ accountName, containerName, publicAccess: resource.properties?.publicAccess ?? 'None' });
       return;
     }
 
@@ -759,6 +751,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
     if (resourceType === 'Microsoft.AppConfiguration/configurationStores') {
       appConfigurationRouter.registerStore({
+        id: resource.id,
         storeName: resource.name,
         endpoint: resource.properties?.endpoint,
       });
@@ -833,6 +826,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
     if (resourceType === 'Microsoft.DigitalTwins/digitalTwinsInstances') {
       digitalTwinsRouter.registerInstance({
+        id: resource.id,
         instanceName: resource.name,
         hostName: resource.properties?.hostName,
       });
@@ -842,6 +836,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     if (resourceType === 'Microsoft.Devices/IotHubs') {
       iotHubRouter.registerHub({
         hubName: resource.name,
+        policies: () => resourceStore.listServiceKeys(resource).value,
         hostName: resource.properties?.hostName,
         properties: resource.properties,
       });
@@ -1032,6 +1027,11 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults') {
+      if (recoveredVault) {
+        // In-flight requests must still see a different vault after recovery.
+        store.onceKept(() => keyVaultRouter.vaults.set(resource.name.toLowerCase(), { ...recoveredVault }));
+        return;
+      }
       keyVaultRouter.registerVault({
         vaultName: resource.name,
         vaultUri: resource.properties?.vaultUri,
@@ -1057,15 +1057,16 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
 
     if (resourceType === 'Microsoft.KeyVault/vaults/keys') {
       const [, vaultName, , keyName] = providerRoute.typePath.split('/');
-      keyVaultRouter.createKey({
-        vaultName,
-        keyName,
-        kty: resource.properties?.kty ?? 'RSA',
-        keyOps: resource.properties?.keyOps ?? ['encrypt', 'decrypt'],
-        keySize: resource.properties?.keySize ?? 2048,
-        tags: resource.tags ?? {},
-        emitHook: false,
-      });
+      const vault = keyVaultRouter.vaults.get(vaultName.toLowerCase());
+      const name = keyName.toLowerCase();
+      const existing = vault?.keys.get(name);
+      const kty = resource.properties?.kty ?? 'RSA', keySize = resource.properties?.keySize ?? 2048;
+      const keyOps = resource.properties?.keyOps ?? ['encrypt', 'decrypt'], tags = resource.tags ?? {};
+      if (existing && existing.kty === kty && existing.keySize === keySize && !vault.certificates.has(name)) {
+        Object.assign(existing, { keyOps, tags });
+      } else {
+        keyVaultRouter.createKey({ vaultName, keyName, kty, keyOps, keySize, tags, emitHook: false });
+      }
       return;
     }
 
@@ -1154,11 +1155,11 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
-    if (resourceType === 'Microsoft.Network/loadBalancers') {
+    if (resourceType === 'Microsoft.Network/loadBalancers' || resourceType === 'Microsoft.Network/loadBalancers/loadBalancingRules') {
       reconcileLoadBalancer({
         subscriptionId: providerRoute.subscriptionId,
         resourceGroupName: providerRoute.resourceGroupName,
-        loadBalancerName: leafResourceName(resource.name),
+        loadBalancerName: resourceType === 'Microsoft.Network/loadBalancers' ? leafResourceName(resource.name) : providerRoute.typePath.split('/')[1],
       });
       return;
     }
@@ -1463,19 +1464,22 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults') {
-      keyVaultRouter.unregisterVault(resource?.name ?? providerRoute.typePath.split('/')[1]);
+      const name = (resource?.name ?? providerRoute.typePath.split('/')[1]).toLowerCase();
+      const recovery = store.vaultRecovery.get(store.deletedVaults.get(name));
+      if (recovery) recovery.vault = keyVaultRouter.vaults.get(name);
+      keyVaultRouter.unregisterVault(name);
       return;
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults/secrets') {
       const [, vaultName, , secretName] = providerRoute.typePath.split('/');
-      keyVaultRouter.removeSecret({ vaultName, secretName });
+      if (!store.deletedVaults.has(vaultName.toLowerCase())) keyVaultRouter.removeSecret({ vaultName, secretName });
       return;
     }
 
     if (resourceType === 'Microsoft.KeyVault/vaults/keys') {
       const [, vaultName, , keyName] = providerRoute.typePath.split('/');
-      keyVaultRouter.removeKey({ vaultName, keyName });
+      if (!store.deletedVaults.has(vaultName.toLowerCase())) keyVaultRouter.removeKey({ vaultName, keyName });
       return;
     }
 
@@ -1566,6 +1570,11 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         const publicIpState = publicIpDetails(publicIp);
         if (publicIpState.hostName) edgeRouter.unregisterEndpoint(publicIpState.hostName);
       }
+      return;
+    }
+
+    if (resourceType === 'Microsoft.Network/loadBalancers/loadBalancingRules') {
+      reconcileLoadBalancer({ ...providerRoute, loadBalancerName: providerRoute.typePath.split('/')[1] });
       return;
     }
 

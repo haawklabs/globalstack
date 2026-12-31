@@ -7,10 +7,24 @@ function builtinRoles() {
   if (!catalog) {
     const base = JSON.parse(readFileSync(new URL('./data/builtin-role-definitions.json', import.meta.url), 'utf8'));
     const updates = JSON.parse(readFileSync(new URL('./data/builtin-role-updates.json', import.meta.url), 'utf8'));
-    const byId = new Map([...base, ...updates].map(role => [role.id, role]));
-    catalog = Array.from(byId.values());
+    catalog = new Map([...base, ...updates].map(role => [role.id, role]));
   }
   return catalog;
+}
+
+export function isBuiltinRole(guid) {
+  return builtinRoles().has(guid);
+}
+
+export function customRoleAtScope(store, id, scope) {
+  if (!scope) return null;
+  const key = id.toLowerCase(), target = scope.toLowerCase();
+  const role = store?.resources.get(key);
+  if (role?.type !== 'Microsoft.Authorization/roleDefinitions' || key.split('/')[2] !== target.split('/')[2]) return null;
+  return role.properties.assignableScopes?.some(value => {
+    const root = value.toLowerCase();
+    return target === root || target.startsWith(root + '/');
+  }) ? role : null;
 }
 
 // The stable API projects four action lists. Keep the preview conditions in the catalog.
@@ -36,7 +50,7 @@ const definition = (role, subscriptionId, apiVersion) => ({
 
 /** The built-in role definition with this GUID, or null. */
 export function builtinRoleDefinition(guid, subscriptionId, apiVersion) {
-  const role = builtinRoles().find(item => item.id === String(guid).toLowerCase());
+  const role = builtinRoles().get(String(guid).toLowerCase());
   return role ? definition(role, subscriptionId, apiVersion) : null;
 }
 
@@ -45,7 +59,7 @@ export function builtinRoleDefinition(guid, subscriptionId, apiVersion) {
  * Returns null for a $filter this list does not implement.
  */
 export function listRoleDefinitions({ subscriptionId, apiVersion, filter = null, custom = [] }) {
-  const all = () => [...builtinRoles().map(role => definition(role, subscriptionId, apiVersion)), ...custom];
+  const all = () => Array.from(builtinRoles().values(), role => definition(role, subscriptionId, apiVersion)).concat(custom);
   const text = String(filter ?? '').trim();
   if (!text || /^atScope(AndBelow)?\(\)$/i.test(text)) return all();
   const byName = /^roleName\s+eq\s+'((?:[^']|'')*)'$/i.exec(text);

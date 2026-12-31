@@ -15,10 +15,11 @@ function get(port, host, path) {
   });
 }
 
-test('App Configuration router matches the request host without regard to case', async t => {
+test('App Configuration keeps values across store updates and matches hosts regardless of case', async t => {
   const router = new AppConfigurationRouter();
-  router.registerStore({ storeName: 'DemoAppCfg' });
+  router.registerStore({ storeName: 'DemoAppCfg', id: 'store' });
   router.upsertKeyValue({ storeName: 'DemoAppCfg', key: 'color', value: 'blue' });
+  router.registerStore({ storeName: 'DemoAppCfg', id: 'store' });
   const server = createServer(router.handler());
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));

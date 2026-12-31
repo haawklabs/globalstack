@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -30,9 +31,9 @@ async function fixture(t, { provisioningFault } = {}) {
   if (provisioningFault) server.prependListener('request', request => { request.provisioningFault = provisioningFault; });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
-  async function call(method, path, body) {
+  async function call(method, path, body, version = null) {
     const type = path.includes('/providers/') ? path.split('/providers/').at(-1) : 'Microsoft.Resources';
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${versionOf(type)}`, { method,
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}?api-version=${version ?? versionOf(type)}`, { method,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
@@ -58,6 +59,16 @@ async function fixture(t, { provisioningFault } = {}) {
     return { record, operations, states: Object.fromEntries(operations.map(each => [each.targetResource.resourceName, each.provisioningState])) };
   }
   return { store, call, put, deploy, failing };
+}
+
+/** The first read that does not show the resource as being deleted. */
+async function afterDelete(call, path) {
+  for (const end = Date.now() + 10_000; ;) {
+    const answer = await call('GET', path);
+    if (answer.body.properties?.provisioningState !== 'Deleting') return answer;
+    assert.ok(Date.now() < end, `${path} is still being deleted: ${JSON.stringify(answer)}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
 }
 
 /** The private storage template of the recording, with or without its defects. */
@@ -102,7 +113,7 @@ test('the recorded deployments leave the operations and errors that Azure left',
 
   // Not recorded: the same template after the link was deleted.
   assert.ok((await call('DELETE', link)).status < 300);
-  assert.equal((await call('GET', link)).status, 404);
+  assert.equal((await afterDelete(call, link)).status, 404);
   assert.equal((await deploy(recordedTemplate('10.20.2.0/24', own.id))).body.properties.provisioningState, 'Succeeded');
   assert.equal((await call('GET', link)).body.properties.virtualNetwork.id, own.id);
 });
@@ -117,8 +128,7 @@ test('a link keeps its network, and everything else about it can change', async 
   const before = (await call('GET', link)).body;
 
   const direct = await call('PUT', link, linkBody(ids.two, { tags: { changed: 'yes' } }));
-  assert.equal(direct.status, 409);
-  assert.deepEqual(direct.body.error, { code: 'BadRequest', message: 'Virtual network associated with the link cannot be changed.' });
+  assert.equal(direct.status, 202);
   const { states } = await failing([resource('Microsoft.Network/privateDnsZones/virtualNetworkLinks', 'steps.example/net', linkBody(ids.two)), good('beside')]);
   assert.deepEqual(states, { 'steps.example/net': 'Failed', beside: 'Succeeded' });
   assert.deepEqual((await call('GET', link)).body, before);
@@ -422,7 +432,7 @@ test('a private DNS zone is deleted after its links, or with its resource group'
   assert.deepEqual([(await call('GET', zone)).status, (await call('GET', link)).status], [200, 200]);
   for (const path of [link, zone]) {
     assert.ok((await call('DELETE', path)).status < 300, path);
-    assert.equal((await call('GET', path)).status, 404, path);
+    assert.equal((await afterDelete(call, path)).status, 404, path);
   }
   await linkAgain();
   assert.ok((await call('DELETE', group)).status < 300);
@@ -568,4 +578,24 @@ test('an existing resource holds back the steps that come after a nested deploym
     module: nested('module', [good('inside')], ['known']), late, ...readers('after'), afterModule: good('after-module', ['module']), free: good('free') });
   assert.deepEqual(states, { 'before-symbol': 'Succeeded', 'before-id': 'Succeeded', 'before-chain': 'Succeeded', inside: 'Succeeded', target: 'Failed', 'after-module': 'Succeeded', free: 'Succeeded' });
   for (const name of ['after-symbol', 'after-id', 'after-chain']) assert.equal((await call('GET', identity(name))).status, 404, name);
+});
+
+test('an error quotes only the value of its own field', async t => {
+  const { call } = await fixture(t);
+  const secret = randomUUID(), site = `${group}/providers/Microsoft.Web/sites/quoted`;
+  const properties = { siteConfig: { appSettings: [{ name: 'a', value: 'b', tags: secret }] }, tags: secret };
+  const refused = await call('PUT', site, { location: 'eastus', properties, tags: [] }, '2023-12-01');
+  assert.deepEqual([refused.status, refused.body.error.code, refused.body.error.message], [400, 'InvalidRequestContent', 'The tags property must be an object.']);
+  const quoted = await call('PUT', site, { location: 'eastus', properties, tags: 'mine' }, '2023-12-01');
+  assert.match(quoted.body.error.message, /Error converting value "mine" to type/);
+  assert.equal(JSON.stringify([refused.body, quoted.body]).includes(secret), false);
+  const vault = { properties: { tags: secret }, tags: 'mine', location: 'eastus' }, text = JSON.stringify(vault);
+  const placed = await call('PUT', `${group}/providers/Microsoft.KeyVault/vaults/quoted`, vault, '2023-07-01');
+  assert.ok(placed.body.error.message.endsWith(`Path 'tags', line 1, position ${text.indexOf('"mine"') + 6}.'.`), placed.body.error.message);
+  for (const [path, version, name, body] of [['Microsoft.Authorization/locks/quoted', '2020-05-01', 'level', {}],
+    ['Microsoft.Logic/workflows/quoted', '2019-05-01', 'state', { definition: { triggers: {}, actions: {}, contentVersion: '1.0.0.0' } }], ['Microsoft.EventGrid/topics/quoted', '2022-06-15', 'inputSchema', {}]]) {
+    const wrong = await call('PUT', `${group}/providers/${path}`, { location: 'eastus', tags: { [name]: secret }, properties: { ...body, [name]: 'mine' } }, version);
+    assert.match(wrong.body.error.message, /Error converting value "mine" to type/, name);
+    assert.equal(JSON.stringify(wrong.body).includes(secret), false, name);
+  }
 });

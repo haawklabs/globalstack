@@ -82,11 +82,13 @@ Every stored resource group, resource and deployment, sorted by ID. Optional fil
 }
 ```
 
+A resource that was stored with an `identity`, a `plan` or `zones` also has those fields, after `properties`. Other resources do not have the key.
+
 To read the list in pieces, send `limit` (a number of resources), `maxBytes` (a size of JSON), or both. A page always holds at least one resource, so one resource larger than `maxBytes` still arrives, alone. `count` is the size of the whole filtered list. When `nextAfter` is not `null`, send it as `after` for the next page. It names the last resource of the page; when that resource is no longer in the list the answer is `409 ListChanged`, and the list is read again from the start.
 
 Each page is read from live state at the time it is asked for. Only a stopped agent with no provisioning still pending gives pages that are one list. Otherwise a resource created, deleted, renamed or changed between two reads can be missed, returned although it is gone, or seen in a state it never had together with the others, and two resources that finish provisioning at the same moment can be reported in different states on different pages. An equal `count` on every page does not rule this out.
 
-To avoid reading a state that is too large for you, send `refuseAbove`. When the stored resources hold more values and characters than that number, whatever the filters, the answer is `413 StateTooLarge` with the `chainId` and no resources. Counted are `id`, `type`, `name`, `location`, `kind`, `sku`, `tags` and `properties` of each resource: one for each value, which is each object, array, string, number, boolean, null and absent field at any depth, and one more for each UTF-16 code unit of each string and each property name inside them. The subnets a virtual network lists and the private endpoint connections a resource lists are counted there too. The [bodies of deployment steps](#deployment-step-bodies) are not counted; they add at most 32 MiB. The emulator stops counting at the number and does not write the state out: with 205 MB and 512 MB stored, the answer came within 0.03 seconds.
+To avoid reading a state that is too large for you, send `refuseAbove`. When the stored resources hold more values and characters than that number, whatever the filters, the answer is `413 StateTooLarge` with the `chainId` and no resources. Counted are `id`, `type`, `name`, `location`, `kind`, `sku`, `tags` and `properties` of each resource, and `identity`, `plan` and `zones` where it has them: one for each value, which is each object, array, string, number, boolean and null at any depth and each of the eight fields that a resource lacks, and one more for each UTF-16 code unit of each string and each property name inside them. The subnets a virtual network lists and the private endpoint connections a resource lists are counted there too. The [bodies of deployment steps](#deployment-step-bodies) are not counted; they add at most 32 MiB. The emulator stops counting at the number and does not write the state out: with 205 MB and 512 MB stored, the answer came within 0.03 seconds.
 
 A resource is never split across pages. A reader with a size limit of its own can send the same request again for each piece of the answer. A page of the [frozen list](#read-the-frozen-copies) can also be read with a `Range` header. The live list can change between two requests, so join pieces only when each was cut from an answer with the same hash. The [Inspect](inspect.md) client reads through the emulator container this way.
 
@@ -234,7 +236,7 @@ Request and response bodies, headers and `Authorization` values are not recorded
 
 ```json
 {
-  "version": "0.1.8",
+  "version": "0.1.10",
   "startedAt": "2026-12-11T11:56:21.626Z",
   "lifecycle": "open",
   "seal": null,
@@ -437,7 +439,7 @@ Saves the current state. `201` for a new name, `200` when it replaced a snapshot
 
 A snapshot holds:
 
-- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, resource times, and the contents of Blob, Queue and Table Storage, Key Vault, App Configuration, committed registry objects, Search indexes and documents, and Digital Twins graphs,
+- everything a [state document](../state.md) holds: resource groups, resources, deployments and their operations, soft-deleted vaults, deleted API Management services, resource times, and the contents of Blob, Queue and Table Storage, Key Vault, App Configuration, committed registry objects, Search indexes and documents, and Digital Twins graphs,
 - Azure Policy definitions, initiatives, assignments, exemptions and policy events,
 - the Azure activity log,
 - the private runtime sections supported by this process.
@@ -446,14 +448,14 @@ A restore receipt lists supported runtime sections in `captured`. Require
 every section a task depends on, an empty warnings list and a complete
 restore. Unavailable sections appear in `notCaptured`. Supported sections
 may include `log-analytics-tables`, `application-insights`, `metric-history`,
-`event-grid-history` and `deployment-recovery`. These records stay in the
+`event-grid-history`, `activity-log` and `deployment-recovery`. These records stay in the
 grader process and can contain sensitive application data. They do not
 survive a restart. Restore preserves timestamps without rewinding the clock.
 Reading event history does not redeliver events or resume pending actions.
 
 **A snapshot does not hold everything a reset clears.** `notCaptured` lists what it leaves out, in this response and in the restore response. After a restore these areas are in their just-started state, not in the state they had when the snapshot was saved:
 
-- Entra directory objects created through Microsoft Graph, issued tokens and signing keys,
+- Entra directory objects created through Microsoft Graph, issued tokens and signing keys. With [role checks](role-checks.md) on, the directory objects are kept,
 - any unavailable runtime sections listed in the receipt,
 - Databricks workspace contents,
 - run history of Logic Apps workflows, Data Factory pipelines and migrations,
@@ -469,6 +471,8 @@ Reading event history does not redeliver events or resume pending actions.
 If a task depends on one of these, prepare it after each restore instead of before the snapshot.
 
 When the instance already holds `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` snapshots, saving under a new name is answered `409` with code `SnapshotLimitReached` and changes nothing. Delete a snapshot, or save under a name that exists. There is no size limit on a snapshot, so the memory snapshots take is the limit times the size of the state.
+
+A snapshot that holds a malformed resource is not restored: the answer is `409` with code `InvalidSnapshot`, and nothing changes.
 
 ### `GET /grader/v1/snapshots`
 
@@ -582,7 +586,7 @@ With the grader interface enabled:
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-Two more things change: an error thrown [while an HTTP request is handled](#when-a-request-handler-fails) ends that request and not the process, with a `500` only when the answer had not started. An error in background work still ends the process. `GLOBALSTACK_OUTBOUND` also defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
+One more thing changes: `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
 ## Deployment advice
 
@@ -598,22 +602,22 @@ Two more things change: an error thrown [while an HTTP request is handled](#when
 
 ## When a request handler fails
 
-A defect of the emulator can make the handler of a request throw an error. With the grader interface on, an error that the handler throws, or that the promise it returns is rejected with, ends that request and not the emulator:
+A defect of the emulator can make the handler of a request throw an error. An error that the handler throws, or that the promise it returns is rejected with, ends that request and not the emulator. With the grader interface on:
 
-- Only when the answer had not started is the request answered `500`, with the code `InternalError`. When it had started, the client keeps the status it was sent and the connection is closed before the answer is complete. When the client is gone, there is no answer.
+- Only when the answer had not started is the request answered `500`, with the code `InternalError`, by Blob, Queue and Table Storage in their own error format. When it had started, the client keeps the status it was sent and the connection is closed before the answer is complete. When the client is gone, there is no answer.
 - The completion has `handlerFailed: true`. Its `status` is `500`, the status of the answer that had started, or `0`.
 - `activity.handlerFailed` in the summary goes up by one.
 - One line on stderr names the chain and the arrival: `[globalstack] handler failed {"chainId":"...","seq":41,"listener":"search","message":"...","stack":"...","at":"..."}`. `message` and `stack` are cut at 1,024 and 4,096 characters, are `null` when the thrown value cannot be read, and can hold text the agent sent.
 
 A handler can also fail after its request is already recorded, because it had finished the answer or the client had left. The client can have a complete answer with a success status then. The completion stays as it was written, and a marker with the operation `GlobalStack/grader/handlerFailed` and the `seq` of the arrival in `arrival` is added to the chain. The marker is left out when the chain is already sealed or a full log has no room for it; the summary and stderr show the failure in every case. A failure in a handler that a reset or a restore left behind is only on stderr, with the chain ID from before.
 
-An error that a handler catches itself and answers with a `500` of its own is not counted.
+An error that a handler catches itself and answers with a `500` of its own is not counted, apart from failures in the Storage handlers.
 
 A handler failure does not make a run `invalid`: score the run as usual. The count is in the summary; the scorer of the Inspect integration does not report it yet. Look at a passed run with a count above `0` before relying on it, because the failed handler may have stored a part of its write.
 
 The exception is a stored part that the grader cannot serialise, such as a Key Vault secret whose tags are nested 8,000 deep. The resource list, a snapshot and the seal then fail, and the run ends as an infrastructure failure. The request shape limit, a separate change, refuses that input.
 
-Any other error still ends the process, as described next: one thrown in a timer, an event listener or background work, also when a request started it, and one in a WebSocket upgrade or a `CONNECT`. IoT Hub MQTT, AMQP over TLS and the Docker-backed gateways (Azure SQL, PostgreSQL and Service Bus) are not HTTP requests and are not covered either. Without the grader interface a failing handler ends the process as well.
+Any other error still ends the process, as described next: one thrown in a timer, an event listener or background work, also when a request started it, and one in a WebSocket upgrade or a `CONNECT`. IoT Hub MQTT, AMQP over TLS and the Docker-backed gateways (Azure SQL, PostgreSQL and Service Bus) are not HTTP requests and are not covered either. Without the grader interface a failing handler is answered in the same way, and the line on stderr has no `chainId` and `seq`.
 
 ## When the emulator crashes
 

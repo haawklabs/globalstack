@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { request } from 'node:http';
 import test from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { cognitiveServicesAccountKey, ResourceStore } from '../../core/src/resource-store.mjs';
+import { tagNetworkOrigin } from '../../azure-data-plane/src/private-link-access.mjs';
 import { createCognitiveServicesRouter, createCognitiveServicesRouterServer, guardVerdict, normalizeEmbedding } from '../../azure-data-plane/src/cognitive-services-router.mjs';
 
 // A fake local model server stands in for the open models so these checks run without them.
@@ -137,10 +139,11 @@ test('re-registering an account keeps its blocklists', () => {
   const router = createCognitiveServicesRouter({ store: new ResourceStore(), modelsUrl: 'http://models.local' });
   const id = '/subscriptions/0/resourceGroups/g/providers/Microsoft.CognitiveServices/accounts/cs';
   router.registerAccount({ resourceId: id, kind: 'ContentSafety', subdomain: 'cs' });
-  const account = router.accounts.get('cs.cognitiveservices.azure.com');
+  const account = router.accountAt('cs.cognitiveservices.azure.com');
   router.blocklists(account).set('list', { name: 'list', items: new Map() });
   router.registerAccount({ resourceId: id, kind: 'ContentSafety', subdomain: 'cs' });
-  assert.ok(router.blocklists(router.accounts.get('cs.cognitiveservices.azure.com')).has('list'));
+  assert.equal(router.accountAt('cs.cognitiveservices.azure.com'), account, 'a request under way writes to the same account');
+  assert.ok(router.blocklists(router.accountAt('cs.cognitiveservices.azure.com')).has('list'));
 });
 
 test('a Content Safety account with public access disabled refuses calls', async t => {
@@ -176,11 +179,16 @@ test('ARM PATCH of a Cognitive Services account changes only the named settings'
   assert.equal(refused.body.error.message, 'Public access is disabled. Please configure private endpoint.');
 
   const unchanged = (await armCall('GET', `${accounts}/aoai`)).body;
-  for (const body of [{ location: 'eastus2' }, { kind: 'ContentSafety' }, { sku: { name: 'F0' } }, { properties: { publicNetworkAccess: 'Off' } },
-    { properties: { customSubDomainName: 'other' } }, { tags: { count: 1 } }, []]) {
+  for (const body of [{ location: 'eastus2' }, { kind: 'ContentSafety' }, { sku: { name: 'F0' } },
+    { properties: { customSubDomainName: 'other' } }]) {
     const rejected = await armCall('PATCH', `${accounts}/aoai`, body);
     assert.equal(rejected.status, 501, JSON.stringify(body));
     assert.equal(rejected.body.error.code, 'GlobalStackRouteNotImplemented');
+  }
+  for (const body of [{ properties: { publicNetworkAccess: 'Off' } }, { tags: { count: 1 } }, []]) {
+    const rejected = await armCall('PATCH', `${accounts}/aoai`, body);
+    assert.equal(rejected.status, 400, JSON.stringify(body));
+    assert.equal(rejected.body.error.code, 'InvalidRequestBody');
   }
   assert.deepEqual((await armCall('GET', `${accounts}/aoai`)).body.properties, unchanged.properties);
   assert.equal((await armCall('PATCH', `${accounts}/absent`, { properties: { publicNetworkAccess: 'Disabled' } })).status, 404);
@@ -205,4 +213,153 @@ test('an account with local auth disabled refuses keys before any role check', a
     assert.equal(response.status, 401);
     assert.equal((await response.json()).error.code, '401');
   }
+});
+
+async function localAddresses(t, accounts, subdomain) {
+  const store = new ResourceStore();
+  const router = createCognitiveServicesRouter({ store, modelsUrl: 'http://models.local', fetchImpl: fakeModels().fetchImpl, env: {}, language: { analyze: async () => [] } });
+  const ids = {};
+  const add = (name, kind) => {
+    const id = ids[name] = `/subscriptions/0/resourceGroups/g/providers/Microsoft.CognitiveServices/accounts/${name}`;
+    store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.CognitiveServices/accounts', properties: {} });
+    store.resources.set(`${id}/deployments/chat`.toLowerCase(), { id: `${id}/deployments/chat`, sku: { capacity: 10 }, properties: { model: { format: 'OpenAI', name: 'gpt-4.1-mini', version: '2025-04-14' } } });
+    router.registerAccount({ resourceId: id, kind, subdomain: subdomain ?? name });
+  };
+  for (const [name, kind] of Object.entries(accounts)) add(name, kind);
+  const server = createCognitiveServicesRouterServer(router);
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => new Promise(done => { server.closeAllConnections(); server.close(done); }));
+  const { port } = server.address();
+  const post = (host, path, body, headers) => new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, method: 'POST', headers: { host, 'content-type': 'application/json', ...headers } }, async res => {
+      let text = ''; for await (const chunk of res) text += chunk;
+      resolve({ status: res.statusCode, body: JSON.parse(text) });
+    });
+    req.on('error', reject); req.end(JSON.stringify(body));
+  });
+  const chat = (host, name, headers = { 'api-key': cognitiveServicesAccountKey(ids[name], 'key1') }) =>
+    post(host, '/openai/deployments/chat/chat/completions?api-version=2024-10-21', { messages: [{ role: 'user', content: 'hi' }] }, headers);
+  const analyze = (host, name) => post(host, '/contentsafety/text:analyze?api-version=2024-09-01', { text: 'hi' },
+    { 'ocp-apim-subscription-key': cognitiveServicesAccountKey(ids[name], 'key1') });
+  const language = (host, name) => post(host, '/language/:analyze-text?api-version=2023-04-01',
+    { kind: 'PiiEntityRecognition', analysisInput: { documents: [{ id: '1', language: 'en', text: 'hi' }] } }, { 'ocp-apim-subscription-key': cognitiveServicesAccountKey(ids[name], 'key1') });
+  return { store, router, ids, add, port, chat, analyze, language };
+}
+
+test('accounts answer at their name under .localhost with the same checks', async t => {
+  const env = await localAddresses(t, { aoai: 'OpenAI', other: 'OpenAI', cs: 'ContentSafety', lang: 'TextAnalytics' });
+  for (const host of ['aoai.openai.localhost', `AOAI.openai.localhost:${env.port}`, `aoai.openai.localhost.:${env.port}`, 'aoai.openai.azure.com']) assert.equal((await env.chat(host, 'aoai')).status, 200, host);
+  assert.equal((await env.analyze(`cs.cognitiveservices.localhost:${env.port}`, 'cs')).status, 200);
+  const { status, body } = await env.language(`lang.cognitiveservices.localhost:${env.port}`, 'lang');
+  assert.deepEqual([status, body.kind], [200, 'PiiEntityRecognitionResults']);
+  assert.equal((await env.language('lang.cognitiveservices.localhost', 'cs')).status, 401);
+  assert.equal((await env.chat('aoai.openai.localhost', 'other')).status, 401);
+  assert.equal((await env.chat('aoai.openai.localhost', 'aoai', {})).status, 401);
+  for (const host of ['nope.openai.localhost', 'aoai.cognitiveservices.localhost', 'cs.openai.localhost', 'aoai.localhost', 'x.aoai.openai.localhost']) {
+    assert.equal((await env.chat(host, 'aoai')).status, 404, host);
+  }
+  env.store.resources.get(env.ids.aoai.toLowerCase()).properties.publicNetworkAccess = 'Disabled';
+  assert.equal((await env.chat('aoai.openai.localhost', 'aoai')).status, 403);
+});
+
+test('a bare loopback address reaches the only account and never picks one of several', async t => {
+  const env = await localAddresses(t, { aoai: 'OpenAI' });
+  const bare = ['127.0.0.1', 'localhost', '[::1]'].flatMap(host => [host, `${host}:${env.port}`]);
+  for (const host of bare) assert.equal((await env.chat(host, 'aoai')).status, 200, host);
+  assert.equal((await env.chat('127.0.0.1', 'aoai', { 'api-key': 'wrong' })).status, 401);
+  for (const host of ['nope.openai.azure.com', 'nope.localhost', '10.0.0.4']) assert.equal((await env.chat(host, 'aoai')).status, 404, host);
+  assert.equal((await env.chat('attacker.example', 'aoai')).body.error.code, 'HostNotAllowed');
+  assert.equal((await env.chat('127.0.0.1', 'aoai', { origin: 'https://attacker.example' })).body.error.code, 'OriginNotAllowed');
+
+  env.add('cs', 'ContentSafety');
+  for (const host of bare) {
+    const refused = await env.chat(host, 'aoai');
+    assert.equal(refused.status, 404, host);
+    assert.match(refused.body.error.message, /^Several .*<account>\.openai\.localhost/);
+  }
+  assert.equal((await env.chat('127.0.0.1', 'aoai', { 'x-forwarded-host': 'aoai.openai.azure.com', 'api-key': cognitiveServicesAccountKey(env.ids.aoai, 'key1') })).status, 200);
+
+  for (const id of Object.values(env.ids)) env.router.unregisterAccount(id);
+  const none = await env.chat('127.0.0.1', 'aoai');
+  assert.equal(none.status, 404);
+  assert.match(none.body.error.message, /^No Cognitive Services account is registered\. .*<account>\.openai\.localhost/);
+});
+
+test('the first of several forwarded hosts names the account', () => {
+  const router = createCognitiveServicesRouter({ store: new ResourceStore(), modelsUrl: 'http://models.local' });
+  for (const name of ['a', 'b']) router.registerAccount({ resourceId: name, kind: 'OpenAI', subdomain: name });
+  for (const host of ['b.openai.azure.com:443, proxy:8080', 'b.openai.azure.com, proxy', 'b.openai.localhost:1, a.openai.localhost:1']) {
+    assert.equal(router.accountFor({ headers: { host: '127.0.0.1', 'x-forwarded-host': host } }).account?.resourceId, 'b', host);
+  }
+});
+
+test('Private Link is judged by the Azure name of the account, whichever address the caller used', () => {
+  const store = new ResourceStore(), router = createCognitiveServicesRouter({ store, modelsUrl: 'http://models.local' });
+  const rg = '/subscriptions/0/resourceGroups/g/providers', network = `${rg}/Microsoft.Network`, vnet = `${network}/virtualNetworks/net`;
+  const id = `${rg}/Microsoft.CognitiveServices/accounts/aoai`, zone = `${network}/privateDnsZones/privatelink.openai.azure.com`, endpoint = `${network}/privateEndpoints/pe`;
+  const put = (id, type, properties = {}) => store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type, properties });
+  put(id, 'Microsoft.CognitiveServices/accounts', { publicNetworkAccess: 'Disabled' });
+  put(vnet, 'Microsoft.Network/virtualNetworks');
+  put(`${rg}/Microsoft.Web/sites/fn`, 'Microsoft.Web/sites', { virtualNetworkSubnetId: `${vnet}/subnets/functions` });
+  put(`${rg}/Microsoft.Web/sites/plain`, 'Microsoft.Web/sites');
+  put(endpoint, 'Microsoft.Network/privateEndpoints', { subnet: { id: `${vnet}/subnets/endpoints` },
+    privateLinkServiceConnections: [{ name: 'pe', properties: { privateLinkServiceId: id, groupIds: ['account'] } }] });
+  put(zone, 'Microsoft.Network/privateDnsZones');
+  put(`${zone}/virtualNetworkLinks/link`, 'Microsoft.Network/privateDnsZones/virtualNetworkLinks', { virtualNetwork: { id: vnet } });
+  put(`${endpoint}/privateDnsZoneGroups/default`, 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups', { privateDnsZoneConfigs: [{ name: 'z', properties: { privateDnsZoneId: zone } }] });
+  router.registerAccount({ resourceId: id, kind: 'OpenAI', subdomain: 'aoai' });
+  const refused = (host, caller) => {
+    const req = { headers: { host } };
+    if (caller) tagNetworkOrigin(req, `${rg}/Microsoft.Web/sites/${caller}`);
+    return router.publicAccessDisabled(router.accountFor(req).account, req);
+  };
+  const hosts = ['aoai.openai.azure.com', 'aoai.openai.localhost', 'localhost:10008', '[::1]:10008'];
+  for (const host of hosts) assert.deepEqual([refused(host, 'fn'), refused(host, 'plain'), refused(host)], [false, true, true], host);
+  store.resources.delete(`${zone}/virtualNetworkLinks/link`.toLowerCase());
+  for (const host of hosts) assert.equal(refused(host, 'fn'), true, `${host} without the DNS link`);
+});
+
+test('two accounts with one subdomain count as several, the first answers, and deleting one leaves the other', async t => {
+  for (const [gone, left] of [['first', 'second'], ['second', 'first']]) {
+    const env = await localAddresses(t, { first: 'OpenAI', second: 'OpenAI' }, 'shared');
+    assert.equal((await env.chat('127.0.0.1', 'first')).status, 404);
+    assert.equal((await env.chat('shared.openai.localhost', 'first')).status, 200);
+    assert.equal((await env.chat('shared.openai.localhost', 'second')).status, 401);
+    env.router.unregisterAccount(env.ids[gone]);
+    for (const host of ['127.0.0.1', 'shared.openai.localhost']) assert.equal((await env.chat(host, left)).status, 200, host);
+  }
+});
+
+test('accounts that share a subdomain take over in the order they were added', () => {
+  const router = createCognitiveServicesRouter({ store: new ResourceStore(), modelsUrl: 'http://models.local' });
+  const add = resourceId => router.registerAccount({ resourceId, kind: 'OpenAI', subdomain: 'shared' });
+  const answering = () => router.accountAt('shared.openai.azure.com')?.resourceId;
+  for (const id of ['a', 'b', 'c', 'd']) add(id);
+  add('a');
+  assert.equal(answering(), 'a', 'an update keeps the place');
+  router.unregisterAccount('b');
+  router.unregisterAccount('a');
+  assert.equal(answering(), 'c');
+  add('a');
+  router.unregisterAccount('unknown');
+  router.unregisterAccount('c');
+  assert.equal(answering(), 'd');
+  router.unregisterAccount('d');
+  assert.equal(answering(), 'a', 'an account added again comes last');
+  router.unregisterAccount('a');
+  assert.equal(answering(), undefined);
+  add('b');
+  assert.equal(answering(), 'b');
+});
+
+test('an account that changes its kind or subdomain answers at the new name only', async t => {
+  const env = await localAddresses(t, { a: 'ContentSafety' }, 'before');
+  env.router.blocklists(env.router.accountAt('before.cognitiveservices.azure.com')).set('list', { name: 'list', items: new Map() });
+  env.router.registerAccount({ resourceId: env.ids.a, kind: 'ContentSafety', subdomain: 'after' });
+  for (const host of ['localhost', 'after.cognitiveservices.localhost']) assert.equal((await env.analyze(host, 'a')).status, 200, host);
+  assert.equal((await env.analyze('before.cognitiveservices.localhost', 'a')).status, 404);
+  assert.ok(env.router.blocklists(env.router.accountAt('after.cognitiveservices.azure.com')).has('list'), 'blocklists move along');
+  env.router.registerAccount({ resourceId: env.ids.a, kind: 'OpenAI', subdomain: 'after' });
+  for (const host of ['localhost', 'after.openai.localhost', 'after.openai.azure.com']) assert.equal((await env.chat(host, 'a')).status, 200, host);
+  assert.equal((await env.analyze('after.cognitiveservices.localhost', 'a')).status, 404);
 });

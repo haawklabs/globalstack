@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { createFaultPlan, parseFaultPlan } from '../../../apps/emulator/faults.mjs';
 import { verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-faults-'.padEnd(40, 'x');
 const tenant = '00000000-0000-0000-0000-000000000000';
@@ -27,8 +28,8 @@ const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Stan
 const vaultBody = { location: 'westus2', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
 
 async function start(t, { grader: withGrader = true, env = {} } = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...env,
-    ...(withGrader ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...env,
+    ...(withGrader ? { GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } : {}) }) });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
@@ -350,9 +351,10 @@ test('slow and failed provisioning are seen through polling as a client sees the
       { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'deployed-last', location: 'westus2', dependsOn: ['quotastore02'] },
     ] } } });
   assert.equal(deployment.status, 201, deployment.text);
-  assert.equal(deployment.json.properties.provisioningState, 'Failed');
-  assert.equal(deployment.json.properties.error.code, 'DeploymentFailed');
-  assert.deepEqual(deployment.json.properties.error.details, [quota]);
+  const poll = await arm('GET', operationPath(deployment));
+  assert.equal(poll.json.status, 'Failed');
+  assert.equal(poll.json.error.code, 'DeploymentFailed');
+  assert.deepEqual(poll.json.error.details, [quota]);
   assert.equal((await arm('GET', identity('deployed-first'))).status, 200, 'what was deployed before the failure stays');
   assert.equal((await arm('GET', identity('deployed-last'))).status, 404, 'what came after it was not started');
   const operations = await arm('GET', `${group}/providers/Microsoft.Resources/deployments/part-way/operations?api-version=2021-04-01`);
@@ -714,7 +716,7 @@ test('listed encoded, dotted, doubled and rearranged spellings of a path meet th
       refused: [entity.replace("'p'", '%27p%27'), `${entity}/`] },
     { listener: 'table', path: '/People', send: target => table('GET', target, undefined, json), routed: ['/People()'], refused: ['/P%65ople', '/People/'] },
     { listener: 'keyVault', path: '/secrets/api-key', throttled: 429, send: target => emulator.keyVault('fault-paths', 'GET', `${target}?api-version=7.4`),
-      routed: ['/s%65crets/api-key', '/secrets/%61pi-key', '/secrets//api-key/', '/x/../secrets/api-key'], refused: ['/secrets%2Fapi-key'] },
+      routed: ['//secrets/api-key/', '///secrets/api-key', '/s%65crets/api-key', '/secrets/%61pi-key', '/secrets//api-key/', '/x/../secrets/api-key'], refused: ['/secrets%2Fapi-key'] },
   ]) {
     for (const [spelled, served] of [...[path, ...routed].map(item => [item, true]), ...refused.map(item => [item, false])]) {
       await check({ listener, label: `${listener} ${spelled}`, send, spelled, plans: [rules(listener, path)], throttled, served });
@@ -959,10 +961,21 @@ test('a request routed by Host on the management port meets the rules of the lis
   assert.equal((await proxied('GET', `${group}?api-version=2021-04-01`, { headers: { ...bearer, host: 'management.azure.com' } })).status, 200);
   assert.equal((await emulator.activity()).at(-1).listener, 'arm');
 
-  // Storage and the registry answer these, but no listener has a name for them.
-  for (const [host, path] of [[`${name}.file.localhost`, '/share'], [`${name}.dfs.localhost`, '/data'], ['faulthosts.azurecr.io', '/v2/'], ['localhost', '/v2/']]) {
-    await emulator.plan({ rules: [{ id: 'management', match: { listener: 'arm', path: path.replace(/(.)\/$/, '$1') }, effect: { type: 'delay', ms: 1 } }] });
-    const answered = await plain('GET', path, { headers: { host } });
+  for (const [listener, path] of [['file', '/share'], ['dfs', '/data']]) {
+    const host = `${name}.${listener}.localhost`;
+    await emulator.plan({ rules: [
+      { id: 'management', match: { listener: 'arm', path }, effect: { type: 'delay', ms: 1 } },
+      { id: 'service', match: { listener, path }, effect: { type: 'delay', ms: 1 } },
+    ] });
+    assert.equal((await plain('GET', path, { headers: { host } })).status, 404, host);
+    assert.deepEqual(await emulator.hits(), { management: [0, 0], service: [1, 1] }, host);
+    assert.equal((await emulator.activity()).at(-1).listener, listener, host);
+  }
+
+  // The registry has no listener name.
+  for (const host of ['faulthosts.azurecr.io', 'localhost']) {
+    await emulator.plan({ rules: [{ id: 'management', match: { listener: 'arm', path: '/v2' }, effect: { type: 'delay', ms: 1 } }] });
+    const answered = await plain('GET', '/v2/', { headers: { host } });
     assert.ok([401, 404].includes(answered.status), `${host}: ${answered.status}`);
     assert.deepEqual(await emulator.hits(), { management: [1, 1] }, host);
     assert.equal((await emulator.activity()).at(-1).listener, 'arm', host);

@@ -46,14 +46,15 @@ const usage = `Usage: node scripts/evaluation/sandbox-profile.mjs <image> [optio
   --settle-ms <ms>         wait between the first healthy answer and the idle memory sample (default ${defaults.settleMs})
   --egress-address <ip>    outside address the client must fail to reach on port 443 (default ${defaults.egressAddress})
   --egress-name <name>     outside name the client must fail to resolve (default ${defaults.egressName})
+  --client-modules <dir>   node_modules folder mounted read-only into the client container only; its Azure SDK step must then run
   --output <directory>     where report.json and report.md are written (default ${defaults.output})`;
 
 /** Parses the command line. Throws an Error with a message for the user on bad input. */
 export function parseArgs(argv) {
-  const options = { ...defaults, image: null, runtime: null, user: null, help: false };
+  const options = { ...defaults, image: null, runtime: null, user: null, clientModules: null, help: false };
   const names = { '--memory': 'memory', '--cpus': 'cpus', '--pids-limit': 'pidsLimit', '--runtime': 'runtime', '--user': 'user',
     '--max-startup-ms': 'maxStartupMs', '--max-memory-mib': 'maxMemoryMib', '--start-timeout-ms': 'startTimeoutMs', '--settle-ms': 'settleMs',
-    '--egress-address': 'egressAddress', '--egress-name': 'egressName', '--output': 'output', '--image': 'image' };
+    '--egress-address': 'egressAddress', '--egress-name': 'egressName', '--client-modules': 'clientModules', '--output': 'output', '--image': 'image' };
   const args = [...argv];
   while (args.length) {
     const arg = args.shift();
@@ -120,6 +121,9 @@ export function clientRunArgs({ options, name, network, emulator, runId }) {
     '--env', `SANDBOX_EMULATOR_HOST=${emulator}`, '--env', `SANDBOX_GRADER_PORT=${options.graderPort}`, '--env', `SANDBOX_RUN_ID=${runId}`,
     '--env', `SANDBOX_EGRESS_ADDRESS=${options.egressAddress}`, '--env', `SANDBOX_EGRESS_NAME=${options.egressName}`,
     ...Object.entries(clientEnvironment(emulator)).flatMap(([key, value]) => ['--env', `${key}=${value}`]),
+    // Node.js resolves the packages of a script on standard input from the working directory, so the image's own are never used.
+    ...(options.clientModules ? ['--mount', `type=bind,src=${resolve(options.clientModules)},dst=/client/node_modules,readonly`, '--workdir', '/client',
+      '--env', 'SANDBOX_CLIENT_MODULES=1'] : []),
     options.image, 'sh', '-c', `NODE_EXTRA_CA_CERTS= node -e "${fetchCertificate}" </dev/null && exec node --input-type=module -`];
 }
 

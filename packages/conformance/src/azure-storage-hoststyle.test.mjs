@@ -219,7 +219,7 @@ test('blob server accepts service SAS reads on host-style package paths', async 
       startTime: '2024-01-01T00:00:00Z',
       expiryTime: '2099-01-01T00:00:00Z',
       canonicalizedResource: `/blob/${accountName}/deployments/functionapp.zip`,
-      protocols: 'https',
+      protocols: 'https,http',
       version: '2024-11-04',
       resource: 'b',
       cacheControl: '',
@@ -234,9 +234,13 @@ test('blob server accepts service SAS reads on host-style package paths', async 
         sasFields.startTime,
         sasFields.expiryTime,
         sasFields.canonicalizedResource,
+        '', // identifier
+        '', // address
         sasFields.protocols,
         sasFields.version,
         sasFields.resource,
+        '', // snapshot
+        '', // encryption scope
         sasFields.cacheControl,
         sasFields.contentDisposition,
         sasFields.contentEncoding,
@@ -262,6 +266,7 @@ test('blob server accepts service SAS reads on host-style package paths', async 
     });
     assert.equal(head.status, 200);
     assert.equal(head.headers['x-ms-blob-type'], 'BlockBlob');
+    assert.equal(head.headers['content-type'], 'application/zip');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

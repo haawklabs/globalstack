@@ -139,9 +139,33 @@ test('a refused write leaves the group index in use, and finished operations are
   store.holdProvisioning(held, { state: 'Updating', until: Infinity, terminalStatus: 'Succeeded' });
   store.registerAsyncOperation('failed', { providerRoute: route, result: { deferredProvisioningError: { code: 'Refused', message: 'm' } } });
   store.registerAsyncOperation('running', { providerRoute: held });
+  store.asyncOperations[Symbol.iterator] = () => assert.fail('Eviction scanned the operation registry');
   for (let index = 0; index < 1100; index += 1) store.registerAsyncOperation(`o${index}`, { providerRoute: route });
-  assert.equal(store.asyncOperations.size, 1000);
+  assert.equal(store.asyncOperations.size, 1001);
   assert.deepEqual(['o1099', 'failed', 'running'].map(id => store.asyncOperationStatus(id)?.status), ['Succeeded', 'Failed', 'InProgress']);
+
+  // Meeting one that runs again and again does not make room for more, and many that ran at once make room when they end.
+  const more = (count, providerRoute) => { for (let index = 0; index < count; index += 1) store.registerAsyncOperation(`m${added += 1}`, { providerRoute }); };
+  let added = 0;
+  more(20_000, route);
+  assert.equal(store.asyncOperations.size, 1001);
+  more(3000, held);
+  assert.ok(store.asyncOperations.size > 3000);
+  store.holdProvisioning(held, { state: 'Updating', until: 0, terminalStatus: 'Succeeded' });
+  more(3000, route);
+  assert.equal(store.asyncOperations.size, 1001);
+  store.holdProvisioning(held, { state: 'Updating', until: Infinity, terminalStatus: 'Succeeded' });
+
+  // The bound of failed operations holds for running ones too, and still holds after the state is replaced.
+  const fail = (id, providerRoute) => store.registerAsyncOperation(id, { providerRoute, result: { deferredProvisioningError: { code: 'Refused', message: 'm' } } });
+  for (let index = 0; index < 10_100; index += 1) fail(`f${index}`, held);
+  assert.equal(store.asyncOperations.size, 11_000);
+  assert.deepEqual(['failed', 'f99', 'f100'].map(id => store.asyncOperationStatus(id)?.status), [undefined, undefined, 'InProgress']);
+  const { order } = store.operationQueues.Failed;
+  restoreState(store, serializeState(store));
+  assert.notEqual(store.operationQueues.Failed.order, order, 'an old iterator keeps the IDs of before in memory');
+  for (let index = 0; index < 1100; index += 1) store.registerAsyncOperation(`r${index}`, { providerRoute: route });
+  assert.deepEqual([store.asyncOperations.size, store.asyncOperationStatus('r99'), store.asyncOperationStatus('r100').status], [1000, null, 'Succeeded']);
 });
 
 test('the setting is a positive whole number', () => {
@@ -199,6 +223,30 @@ test('the log names nothing for a write that was taken back, and what the steps 
   assert.deepEqual([status, [...written].sort(), removed], [413, [deploymentPath('partly'), account('fits')].sort(), []]);
 });
 
+test('a deployment whose template does not fit keeps its output and operations', async t => {
+  const { arm, ok } = await emulator(t, { GLOBALSTACK_STORED_RECORD_BYTES: String(64 * kib) });
+  const id = deploymentPath('large');
+  const body = deployment({ type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name: 'nsg', location: 'eastus', properties: {} });
+  const value = 'x'.repeat(30_000);
+  body.properties.template.outputs = { note: { type: 'string', value } };
+  const result = await arm('PUT', id, groups, body);
+  assert.equal(result.status, 201);
+  assert.equal(result.json.properties.provisioningState, 'Succeeded');
+  assert.equal((await ok('GET', id, groups)).json.properties.outputs.note.value, value);
+  assert.deepEqual((await ok('GET', id + '/operations', groups)).json.value.map(op => op.properties.provisioningState), ['Succeeded', 'Succeeded']);
+  assert.equal((await arm('POST', id + '/exportTemplate', groups)).status, 404);
+});
+
+test('the template of a replacement fits once the old operations are gone', async t => {
+  const { ok } = await emulator(t, { GLOBALSTACK_STORED_RECORD_BYTES: '75000' });
+  const id = deploymentPath('again');
+  const group = name => ({ type: 'Microsoft.Network/networkSecurityGroups', apiVersion: '2023-09-01', name, location: 'eastus', properties: {} });
+  await ok('PUT', id, groups, deployment(group('a'), group('b'), group('c')));
+  const template = { resources: [], metadata: { description: 'x'.repeat(22_000) } };
+  await ok('PUT', id, groups, { properties: { template } });
+  assert.deepEqual((await ok('POST', id + '/exportTemplate', groups)).json, { template });
+});
+
 test('a deployment that does not fit fails at its step and leaves a record', async t => {
   const { arm, ok, grader } = await emulator(t, { GLOBALSTACK_STORED_RECORD_BYTES: String(64 * kib) });
   const failed = await arm('PUT', deploymentPath('large'), groups, deployment(accountResource('fits', kib), accountResource('large', 70 * kib)));
@@ -209,6 +257,7 @@ test('a deployment that does not fit fails at its step and leaves a record', asy
   const record = (await ok('GET', deploymentPath('large'), groups)).json;
   assert.equal(record.properties.provisioningState, 'Failed');
   assert.deepEqual((await ok('GET', `${deploymentPath('large')}/operations`, groups)).json.value.map(({ properties }) => properties.provisioningState), ['Succeeded', 'Failed']);
+  assert.equal((await arm('POST', deploymentPath('large') + '/exportTemplate', groups)).status, 404);
   assert.equal((await grader('/activity')).json.entries.find(entry => entry.status === 413).limit, 'storedRecords');
 
   // The steps fit, and the record with its outputs does not.
@@ -278,13 +327,18 @@ test('a tag merge matches names without regard to case', async t => {
   const change = async (operation, tags) => (await ok('PATCH', scope, groups, { operation, properties: { tags } })).json.properties.tags;
   const others = Object.fromEntries(Array.from({ length: 49 }, (_, index) => [`t${index}`, 'v']));
   await ok('PUT', group, groups, { location: 'eastus', tags: { ...others, Environment: 'a' } });
-  assert.deepEqual(await change('Merge', { environment: 'b' }), { ...others, environment: 'b' });
+  assert.deepEqual(await change('Merge', { environment: 'b' }), { ...others, Environment: 'b' });
+  const { t48, ...fewer } = others;
+  await change('Replace', { ...fewer, Owner: 'a', owner: 'b' });
+  assert.deepEqual(await change('Merge', { t0: 'v' }), { ...fewer, Owner: 'a', owner: 'b' });
+  assert.deepEqual(await change('Merge', { Owner: 'c', extra: 'x' }), { ...fewer, Owner: 'c', extra: 'x' });
 });
 
 test('tags have the limits of Azure, with and without the grader', async t => {
   const tags = (count, name = 1, value = 1) => Object.fromEntries(Array.from({ length: count }, (_, index) => [String(index).padEnd(name, 'n'), 'v'.repeat(value)]));
   checkTags('Microsoft.Network/virtualNetworks', tags(50, 512, 256));
   checkTags('Microsoft.Storage/storageAccounts', tags(50, 128, 256));
+  assert.throws(() => checkTags('Microsoft.Storage/storageAccounts', tags(1, 129)), /Following tag name '0n{127}'/);
   for (const settings of [{}, { GLOBALSTACK_GRADER_PORT: 'off' }]) {
     const { arm, ok } = await emulator(t, settings), scope = `${group}/providers/Microsoft.Resources/tags/default`;
     const code = async (...request) => { const answer = await arm(...request); assert.equal(answer.status, 400, answer.text); return answer.json.error.code; };
@@ -295,8 +349,10 @@ test('tags have the limits of Azure, with and without the grader', async t => {
     assert.equal(await code('PUT', account('one'), storage, accountBody(1, tags(1, 1, 257))), 'InvalidTagValueLength');
     // A merge is held to the limits as a whole.
     assert.equal(await code('PATCH', scope, groups, { operation: 'Merge', properties: { tags: { more: 'x' } } }), 'TooManyTags');
+    assert.equal(await code('PATCH', scope, groups, { operation: 'Merge', properties: { tags: tags(150_000) } }), 'TooManyTags');
     assert.equal(Object.keys((await ok('GET', scope, groups)).json.properties.tags).length, 50);
     const failed = await arm('PUT', deploymentPath('tags'), groups, deployment(accountResource('tagged', 1, tags(51))));
-    assert.deepEqual([failed.status, failed.json.properties.provisioningState, failed.json.properties.error.details[0].code], [201, 'Failed', 'TooManyTags']);
+    const saved = (await ok('GET', deploymentPath('tags'), groups)).json.properties;
+    assert.deepEqual([failed.status, saved.provisioningState, saved.error.details[0].code], [201, 'Failed', 'TooManyTags']);
   }
 });

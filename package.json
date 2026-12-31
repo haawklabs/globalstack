@@ -1,7 +1,7 @@
 {
   "name": "globalstack-azure",
-  "version": "0.1.8",
-  "description": "Local Azure management and data-plane emulator for development and CI, with conformance tooling and IaC platform runners.",
+  "version": "0.1.10",
+  "description": "An open source local cloud emulator, starting with Azure. It runs on your machine and is built for testing infrastructure code and evaluating AI agents, with role checks, fault injection and built-in grading.",
   "keywords": [
     "azure",
     "emulator",
@@ -74,6 +74,7 @@
     "e2e:storage-hardening": "node scripts/e2e/e2e-azure-storage-hardening.mjs",
     "e2e:storage-normalizer": "node scripts/e2e/e2e-azure-storage-normalizer.mjs",
     "e2e:storage-parity": "node scripts/e2e/e2e-azure-storage-parity.mjs",
+    "e2e:app-service-zip": "node scripts/e2e/app-service-zip.mjs",
     "e2e:service-bus": "node scripts/e2e/e2e-azure-service-bus-emulator.mjs",
     "e2e:service-bus-parity": "node scripts/e2e/e2e-azure-service-bus-parity.mjs",
     "e2e:event-hubs-parity": "node scripts/e2e/e2e-azure-event-hubs-parity.mjs",
@@ -122,10 +123,10 @@
     "start": "node scripts/runtime/start-local.mjs",
     "demo": "node scripts/runtime/local-demo.mjs",
     "ci:local": "npm run check:local && npm run test:services:local && npm run test:gcp:unit && npm run test:repository && npm run check:fixture-identities && npm run check:published-content && npm run demo && npm run test:scenarios && npm run test:scenario-components",
-    "test:scenario-components": "node --test $(git ls-files 'experiments/production-scenarios/*.test.mjs' 'experiments/production-scenarios/**/*.test.mjs')",
+    "test:scenario-components": "node --test $(git ls-files 'experiments/production-scenarios/*.test.mjs' 'experiments/production-scenarios/**/*.test.mjs' ':(exclude)experiments/production-scenarios/regression/regression.test.mjs')",
     "test": "npm run test:local",
     "test:local": "node scripts/runtime/test-local.mjs",
-    "check:local": "npm run workspace:build && npm run docs:nav && npm run test:local",
+    "check:local": "npm run workspace:build && npm run test:local",
     "test:docker": "node scripts/runtime/test-local.mjs --docker",
     "test:repository": "node --test scripts/repository/*.test.mjs",
     "check:fixture-identities": "node scripts/repository/check-fixture-identities.mjs",
@@ -137,9 +138,8 @@
     "test:scenarios": "node --test experiments/production-scenarios/regression/regression.test.mjs"
   },
   "dependencies": {
-    "@azure/service-bus": "^7.10.0",
     "dockerode": "^5.0.1",
-    "fast-xml-parser": "5.12.1",
+    "fast-xml-parser": "5.12.2",
     "jose": "6.3.1",
     "mysql2": "^3.26.1",
     "pg": "^8.23.1",
@@ -150,6 +150,7 @@
   "license": "Apache-2.0",
   "author": "The GlobalStack Authors",
   "devDependencies": {
+    "@azure/service-bus": "^7.10.0",
     "spdx-expression-parse": "5.0.0",
     "ws": "8.23.4"
   },

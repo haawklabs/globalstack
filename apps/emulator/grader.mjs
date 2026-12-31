@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { endFailedRequest, reportHandlerFailure } from '../../packages/core/src/handler-failure.mjs';
 import { withHostAllowlist } from '../../packages/core/src/host-allowlist.mjs';
 import { armRequestAction, armRequestPath, armTarget } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { propertiesWithStepBodies } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
@@ -410,6 +411,9 @@ const matching = ({ subscription = null, resourceGroup = null, type = null } = {
   && (resourceGroup === null || lower(resourceGroupOf(item.id)) === lower(resourceGroup))
   && (type === null || lower(item.type) === lower(type));
 
+// Fields that few resources have. They are listed only for those.
+const storedOnly = ['identity', 'plan', 'zones'];
+
 // Every stored ARM resource, resource group and deployment, sorted by ID. `read` makes the item a grader sees, one at a
 // time: with the bodies of their steps, all deployments together can take far more memory than one page of them.
 function storedItems(store, filters) {
@@ -421,7 +425,8 @@ function storedItems(store, filters) {
     // How far an agent polled a resource does not change what is graded.
     const item = linked({ ...store.settledResource(record, now) });
     return { id: item.id, type: item.type ?? null, name: item.name ?? null, location: item.location ?? null, kind: item.kind ?? null, sku: item.sku ?? null,
-      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {} };
+      tags: item.tags ?? {}, provisioningState: item.properties?.provisioningState ?? null, properties: item.properties ?? {},
+      ...Object.fromEntries(storedOnly.flatMap(key => (item[key] == null ? [] : [[key, item[key]]]))) };
   };
   return [...[...store.resourceGroups.values(), ...store.resources.values()].map(record => ({ record, read: () => read(record) })),
     ...[...store.deployments.values()].map(record => ({ record, read: () => ({ ...read(record), properties: propertiesWithStepBodies(store, record) }) }))]
@@ -449,8 +454,9 @@ export function largerThan(store, limit) {
   };
   for (const collection of [store.resourceGroups, store.resources, store.deployments]) {
     for (const record of collection.values()) {
-      const { id, type, name, location, kind, sku, tags, properties } = linked({ ...record });
+      const { id, type, name, location, kind, sku, tags, properties, ...rest } = linked({ ...record });
       for (const value of [id, type, name, location, kind, sku, tags, properties]) if (!add(value)) return true;
+      for (const key of storedOnly) if (rest[key] != null && !add(rest[key])) return true;
       while (open.length > 0) {
         const value = open.pop();
         if (Array.isArray(value)) {
@@ -458,7 +464,8 @@ export function largerThan(store, limit) {
           for (const item of value) if (!add(item)) return true;
         } else {
           for (const key in value) {
-            if (!Object.hasOwn(value, key)) continue;
+            // JSON leaves out a key without a value.
+            if (!Object.hasOwn(value, key) || value[key] === undefined) continue;
             left -= key.length;
             if (left < 0 || !add(value[key])) return true;
           }
@@ -537,7 +544,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     }
     return waiting;
   }
-  const listenerNames = endpointDefinitions.map(definition => definition.name);
+  const listenerNames = endpointDefinitions.map(definition => definition.name).concat('file', 'dfs');
   const startedAt = new Date().toISOString();
   const digest = secret => createHash('sha256').update(secret).digest();
   const expected = digest(settings.token);
@@ -635,14 +642,6 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) }).end(body);
   }
 
-  // One line of JSON, so that text an agent put into an error message cannot pass for a line of its own.
-  // Anything can be thrown, so reading it may throw too; the rest of the line is written all the same.
-  function reportHandlerFailure(chainId, seq, listener, error) {
-    const text = (read, length) => { try { return String(read()).slice(0, length); } catch { return null; } };
-    const record = { chainId, seq, listener, message: text(() => error?.message ?? error, 1024), stack: text(() => error?.stack ?? '', 4096), at: new Date().toISOString() };
-    console.error(`[globalstack] handler failed ${JSON.stringify(record)}`);
-  }
-
   /**
    * Records every request the HTTP server answers and withholds the routes agents must not reach. `hostedListener` names
    * the listener whose handler answers a request that this server hands on by its Host, or null.
@@ -676,7 +675,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       const listener = hostedListener(req) ?? name;
       let faults = null, pathname = null, settled = false, handlerFailed = false;
       // The same parsing as the handlers, so a dotted path cannot slip past the guard, the fault plan or the log.
-      try { pathname = new URL(listener === 'arm' ? armTarget(url) : url, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
+      const target = listener === 'keyVault' ? url.replace(/^\/+/, '/') : url;
+      try { pathname = new URL(listener === 'arm' ? armTarget(url) : target, 'http://localhost').pathname; } catch { /* the handler answers a malformed target */ }
       // The path the handler acts on. A path the management API refuses stays as sent: a service it hosts may still answer it.
       let acted = pathname;
       if (listener === 'arm') { try { acted = armRequestPath(url).pathname; } catch { /* the management API answers 400 */ } }
@@ -705,22 +705,18 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       const end = res.end;
       res.end = function recordedEnd(...args) { const result = end.apply(this, args); settle(); return result; };
       waiting.add(settle);
-      const failed = error => {
+      // Also called by a handler that answers its own failure, before it answers.
+      const noteFailure = req.handlerFailed = error => {
         handlerFailed = true;
-        request.running = false;
         if (flight === flights) log.handlerFailure(arrival, settled);
-        reportHandlerFailure(chainId, arrival, listener, error);
+        reportHandlerFailure({ chainId, seq: arrival, listener }, error);
+      };
+      const failed = error => {
+        request.running = false;
+        noteFailure(error);
         // The answer was finished, or the client left, before the failure.
         if (settled) return;
-        try {
-          if (res.headersSent || res.destroyed || req.socket.destroyed) req.socket.destroy();
-          else {
-            // What the handler had prepared, such as a reason phrase or a content encoding, does not describe this answer.
-            res.statusMessage = '';
-            for (const name of res.getHeaderNames()) res.removeHeader(name);
-            deny(res, 500, 'InternalError', 'The request could not be completed.');
-          }
-        } catch { req.socket.destroy(); }
+        endFailedRequest(req, res, () => deny(res, 500, 'InternalError', 'The request could not be completed.'));
         settle();
       };
       const finished = () => {
@@ -831,6 +827,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
         if (!Number.isInteger(after) || after < 0) return fail(400, 'InvalidParameter', 'after must be a sequence number.');
         if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return fail(400, 'InvalidParameter', 'limit must be from 1 to 10000.');
         if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > activityPageBytes) return fail(400, 'InvalidParameter', `maxBytes must be from 1 to ${activityPageBytes}.`);
+        // Records a deletion that nobody asked about since its time passed.
+        if (!frozen) store().settleHeldProvisioning?.();
         return send(200, (frozen ? sealed : log).page({ after, limit, maxBytes }));
       }
       if (route === 'summary') {
@@ -929,6 +927,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
           if (snapshot) warnings = [...snapshot.warnings, ...warnings];
         }
         catch (error) {
+          if (error.code === 'InvalidStateFile') return fail(409, 'InvalidSnapshot', `The snapshot cannot be restored, and nothing was changed. ${error.message}`);
           console.error(`[globalstack] grader: ${restore ? 'restore' : 'reset'} failed: ${error.message}`);
           return fail(500, 'ResetFailed', `The ${restore ? 'restore' : 'reset'} did not finish: ${error.message}. Agent-facing listeners can be closed. Send a reset again, or restart the emulator.`);
         }

@@ -104,7 +104,7 @@ streamed without decompression. Unavailable workers return 502;
 timeouts return 504. These failures never fall back to the metadata simulation.
 SCM package deployment and individual function key management return 501 for
 bound sites because those native management paths are not implemented. Host key
-listing can use the native management API as described below. Unbound sites retain the existing metadata simulation.
+listing can use the native management API as described below. Unbound sites retain the existing metadata simulation, but refuse SCM package deployment too.
 
 This binding does not provide automatic container provisioning, package
 installation, app-setting synchronization, Azure managed identity, scaling,
@@ -264,8 +264,9 @@ bytes per connection lifetime. A client must reconnect after reaching that last
 limit. Timed-out sends are unconfirmed because a backend might commit after losing
 its acknowledgement. They must not be reported as definitely absent or accepted.
 
-`isolated-service-bus-backend.mjs` starts digest-pinned Microsoft broker and SQL
-containers on a unique internal Docker network. Its host-side client uses the
+The test helper `packages/conformance/src/support/isolated-service-bus-backend.mjs`
+starts digest-pinned Microsoft broker and SQL containers on a unique internal
+Docker network. It is not part of the npm package or the container image. Its host-side client uses the
 private bridge address on Linux. No broker ports or SAS credential are exposed to
 worker containers. Cleanup targets only those two containers and their network.
 This backend's default queue message lifetime is one hour, shorter than Azure's

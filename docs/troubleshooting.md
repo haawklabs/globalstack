@@ -109,23 +109,25 @@ Loopback names, IP addresses and Azure service hostnames need no entry. A browse
 | Response | Cause |
 |---|---|
 | `401 InvalidAuthenticationInfo` with a bearer token | The storage listeners do not accept `globalstack-local-token`. Sign the request with Shared Key and an account key from `listKeys`. |
-| `403 AuthenticationFailed` | The Shared Key signature does not match. Check that the signed resource path starts with `/<account>` and that you used a key of this account. Start the emulator with `DEBUG=1` to log details of the mismatch. |
-| `501 NotImplemented`, "Container SAS authorization is not implemented" | The request had no `Authorization` header. |
+| `403 AuthenticationFailed` | The Shared Key signature does not match, or the SAS is expired or malformed; `AuthenticationErrorDetail` says which. For Shared Key, check that the signed resource path starts with `/<account>` and that you used a key of this account. Start the emulator with `DEBUG=1` to log details of the mismatch. |
+| `401 NoAuthenticationInformation` | The request had no `Authorization` header and no `sig`, and the container is not public, or the account has `allowBlobPublicAccess: false`. |
+| `400 AccountRequiresHttps` | The SAS has `spr=https` and the request came over HTTP. Use the HTTPS listener, or sign with `spr=https,http`. |
+| `501 NotImplemented` with a SAS | The SAS uses something that is not supported. The message names it. See [Endpoints](endpoints.md#public-containers-and-shared-access-signatures). |
 
 ## `501 GlobalStackResourceTypeNotEmulated`
 
-The template or request uses a resource type GlobalStack does not emulate. It refuses instead of pretending. Check [Services](services/README.md) and [service scope](SERVICE-SCOPE.md) for the supported types. For a deployment, the failing type is in the error message; remove that resource or put it behind a condition for local runs.
+The template or request uses a resource type GlobalStack does not emulate. It refuses instead of pretending. Check [Services](services/README.md) and [service scope](SERVICE-SCOPE.md) for the supported types. For a deployment, the failing type is in the error message; remove that resource or put it behind a condition for local runs. A direct request under a resource group, or a template, with an unknown provider namespace outside `Microsoft.` answers `404 InvalidResourceNamespace`.
 
 ## Terraform or OpenTofu: provider errors
 
-- **`azurerm` resources fail.** Only the AzAPI provider is supported. Rewrite the resources as `azapi_resource`.
+- **`azurerm` resources fail.** Check the HTTPS listener, `ARM_METADATA_HOSTNAME` and certificate trust against the [Terraform setup](iac/terraform.md#azurerm). Terraform works with both providers. OpenTofu has been tested with AzAPI. OpenTofu with `azurerm` remains untested.
 - **TLS or "https required" errors on the host.** AzAPI needs an HTTPS management endpoint. Use the runner, which provides a TLS proxy. See [Terraform](iac/terraform.md).
 - **Undeclared variable error in the runner.** Declare `subscription_id`, `location`, `resource_group_name` and `storage_account_name` in `lib/variables.tf`.
 - **`fmt -check` fails in the `build` stage.** Run `terraform fmt` or `tofu fmt` on your files.
 
 ## Azure CLI asks you to log in
 
-Commands other than `az rest` are not supported. With `az rest`, pass the token yourself and add `--skip-authorization-header`. See [Azure CLI](iac/azure-cli.md).
+For ordinary commands, start GlobalStack with `--tls`. Run `eval "$(npx globalstack env --tool az)"` in the shell where you use the [Azure CLI](iac/azure-cli.md). This registers the local cloud and signs you in. For `az rest` without login, pass the local token and `--skip-authorization-header`.
 
 ## Runner prints tool versions and exits without deploying
 

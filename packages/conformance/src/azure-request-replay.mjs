@@ -46,8 +46,8 @@ function errorCode(body) {
 
 export const maskIds = text => text == null ? null : String(text).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|<subscription-id>|<tenant-id>/gi, '<id>').trim();
 
-const withTestSecrets = value => Array.isArray(value) ? value.map(withTestSecrets) : value && typeof value === 'object'
-  ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, /password/i.test(key) && item === '<redacted>' ? 'Synthetic-test-0nly' : withTestSecrets(item)]))
+const withPlaceholders = value => Array.isArray(value) ? value.map(withPlaceholders) : value && typeof value === 'object'
+  ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, /password/i.test(key) && item === '<redacted>' ? 'Synthetic-test-0nly' : withPlaceholders(item)]))
   : value;
 
 export async function replayRequest(expectation, context = contexts.get(expectation.id) ?? 'default', providerCatalog = null, postgresRegions = null) {
@@ -107,7 +107,7 @@ export async function replayRequest(expectation, context = contexts.get(expectat
   // Rebuild the parents the capture seeded; redacted seed passwords become a synthetic test value.
   for (const step of expectation.setup ?? []) {
     const stepPath = localPath(step.path);
-    const created = await send(step.method, stepPath, withTestSecrets(interpolate(step.body, expectation.location)));
+    const created = await send(step.method, stepPath, withPlaceholders(interpolate(step.body, expectation.location)));
     assert.ok(created.status >= 200 && created.status < 300, 'parent setup');
     for (let attempt = 0; created.status === 202 && attempt < 10; attempt += 1) {
       const read = await send('GET', stepPath);
@@ -123,6 +123,7 @@ export async function replayRequest(expectation, context = contexts.get(expectat
     `/subscriptions/${localSubscriptionId}/resourceGroups/${rg}/providers/Microsoft.Web/serverfarms/plan-${site[1]}`) : raw;
   const payload = body == null ? null : JSON.parse(JSON.stringify(interpolate(JSON.parse(resolved), expectation.location))
     .replaceAll('{subscriptionId}', localSubscriptionId)
+    .replaceAll('{loadBalancersName}', path.split('?')[0].split('/').at(-1))
     .replaceAll('{resourceGroupName}', rg ?? 'rg-local'));
 
   // A redacted password otherwise shifts the reported JSON column. The capture

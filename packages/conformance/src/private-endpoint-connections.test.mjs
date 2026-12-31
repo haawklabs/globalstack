@@ -20,7 +20,7 @@ const issuer = 'https://login.example.test/tenant/v2.0';
 const space = (...subnets) => ({ location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] },
   subnets: subnets.map(([name, addressPrefix]) => ({ name, properties: { addressPrefix } })) } });
 const workload = ['workload', '10.0.0.0/24'];
-const versions = [[/Microsoft\.Authorization/, '2022-04-01'], [/resourceGroups\/[^/]+$/, '2022-09-01'], [/deployments/, '2022-09-01'], [/Microsoft\.Storage/, '2023-01-01'], [/KeyVault/, '2023-07-01'], [/./, '2023-09-01']];
+const versions = [[/Microsoft\.Authorization/, '2022-04-01'], [/resourceGroups\/[^/]+$/, '2022-09-01'], [/deployments/, '2022-09-01'], [/Microsoft\.Storage/, '2023-01-01'], [/KeyVault/, '2023-07-01'], [/virtualNetworks\/[^/]+$/, '2023-11-01'], [/./, '2023-09-01']];
 
 const body = (list, target = account, groupId = 'blob', state = null) => ({ location: 'eastus', properties: { subnet: { id: subnet },
   [list]: [{ name: 'c', properties: { privateLinkServiceId: target, groupIds: [groupId], ...(state ? { privateLinkServiceConnectionState: state } : {}) } }] } });
@@ -116,6 +116,21 @@ test('a write keeps the state that the connection has', async t => {
   assert.deepEqual(stateOf(await done('GET', endpoint), manual), [pending]);
 });
 
+test('connections keep the order of their endpoints when an endpoint changes its target', () => {
+  const store = new ResourceStore();
+  const [a, b] = ['a', 'b'].map(name => `${group}/providers/Microsoft.Storage/storageAccounts/${name}`);
+  const connect = (name, target) => {
+    const id = `${group}/providers/Microsoft.Network/privateEndpoints/${name}`;
+    store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.Network/privateEndpoints', properties: {
+      privateLinkServiceConnections: [{ name: 'c', properties: { privateLinkServiceId: target } }] } });
+    return id;
+  };
+  const one = connect('one', a), two = connect('two', b);
+  connect('one', b);
+  const { properties } = store.linked()({ id: b, name: 'b', type: 'Microsoft.Storage/storageAccounts', properties: {} });
+  assert.deepEqual(properties.privateEndpointConnections.map(each => each.properties.privateEndpoint.id), [one, two]);
+});
+
 test('other targets list their connections too', async t => {
   const { store, done } = await fixture(t);
   await done('PUT', vault, { location: 'eastus', properties: { tenantId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } });
@@ -146,7 +161,7 @@ test('an automatic connection needs the permission to approve on the target', as
   const definition = `/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleDefinitions`, custom = `${definition}/${randomUUID()}`;
   // A custom role and its assignment, as a restored state could hold them. The management API takes only roles that read.
   store.resources.set(custom.toLowerCase(), { id: custom, name: custom.split('/').at(-1), type: 'Microsoft.Authorization/roleDefinitions',
-    properties: { permissions: [{ actions: ['Microsoft.Network/privateEndpoints/write', 'Microsoft.Resources/deployments/write'] }] } });
+    properties: { assignableScopes: [group], permissions: [{ actions: ['Microsoft.Network/privateEndpoints/write', 'Microsoft.Resources/deployments/write'] }] } });
   const given = `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
   store.resources.set(given.toLowerCase(), { id: given, type: 'Microsoft.Authorization/roleAssignments',
     properties: { scope: group, principalId: principal, roleDefinitionId: custom } });
@@ -175,7 +190,8 @@ test('an automatic connection needs the permission to approve on the target', as
   const target = `${group}/providers/Microsoft.Resources/deployments/pe`, other = account.replace('connectedacct', 'otheracct');
   await done('PUT', other, { location: 'eastus', sku: { name: 'Standard_LRS' }, kind: 'StorageV2' });
   const failed = await call('PUT', target, deployment([{ type: 'Microsoft.Network/privateEndpoints', apiVersion: '2023-09-01', name: 'pe', ...body(automatic, other) }]), token);
-  assert.match(JSON.stringify(failed.body), /LinkedAuthorizationFailed/);
+  assert.equal(failed.body.properties.provisioningState, 'Accepted');
+  assert.match(JSON.stringify((await done('GET', target)).properties.error), /LinkedAuthorizationFailed/);
   assert.deepEqual(listed(await done('GET', account)), [[endpoint, 'Approved']]);
 });
 
@@ -197,7 +213,7 @@ test('a virtual network lists the subnets created on their own, and no subnet ha
   assert.equal(Object.hasOwn(exported(store, vnet).properties, 'subnets'), false);
   const { type, location, properties: { addressSpace } } = await done('GET', vnet);
   await done('PUT', `${group}/providers/Microsoft.Resources/deployments/again`,
-    deployment([{ type, apiVersion: '2023-09-01', name: 'net', location, properties: { addressSpace } }]));
+    deployment([{ type, apiVersion: '2023-11-01', name: 'net', location, properties: { addressSpace } }]));
   await done('PUT', vnet, { location: 'eastus', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } } });
   for (const answer of await read()) assert.deepEqual(names(answer), ['workload', 'endpoints']);
   await done('DELETE', `${vnet}/subnets/workload`);
@@ -278,5 +294,64 @@ test('the limits on size count the lists that are made for an answer', async t =
     assert.ok(listed < store.records.used, `${name}: ${listed} bytes in a list, ${store.records.used} counted as stored`);
     // The answer has quotes and separators, which are not counted.
     assert.ok(added < 1.4 * counted, `${name}: ${added} characters, ${counted} counted`);
+  }
+});
+
+test('a Standard gateway can acquire and release a public address', async t => {
+  const { call, done, ready } = await fixture(t);
+  const gateway = network('natGateways/empty'), id = network('publicIPAddresses/out');
+  const body = { location: 'northeurope', properties: { idleTimeoutInMinutes: 4 }, sku: { name: 'Standard' }, tags: {} };
+  await done('PUT', id, { ...body, properties: { publicIPAllocationMethod: 'Static' } });
+  await ready(id);
+  for (const publicIpAddresses of [undefined, [{ id }], undefined]) {
+    await done('PUT', gateway, { ...body, properties: { ...body.properties, publicIpAddresses } });
+    await ready(gateway);
+    if (publicIpAddresses) assert.equal((await call('PUT', gateway, { ...body, zones: [1] })).status, 400);
+    const { properties } = await done('GET', gateway);
+    assert.equal(properties.idleTimeoutInMinutes, 4);
+    assert.deepEqual(properties.publicIpAddresses ?? [], publicIpAddresses ?? []);
+  }
+});
+
+test('a Standard NAT gateway checks and releases each public IP', async t => {
+  const { call, done, ready } = await fixture(t);
+  const gateway = network('natGateways/nat'), other = network('natGateways/other');
+  const [a, b] = ['a', 'b'].map(name => network(`publicIPAddresses/${name}`));
+  const standard = { location: 'eastus', sku: { name: 'Standard' } };
+  const nat = (...ids) => ({ ...standard, properties: { publicIpAddresses: ids.map(id => ({ id })) } });
+  for (const id of [a, b]) {
+    await done('PUT', id, { ...standard, properties: { publicIPAllocationMethod: 'Static' } });
+    await ready(id);
+  }
+  await done('PUT', gateway, nat(a, b));
+  await ready(gateway);
+  for (const id of [a, b]) assert.equal((await done('GET', id)).properties.natGateway.id, gateway);
+  for (const scope of [group, `/subscriptions/${subscriptionId}`]) {
+    const { value } = await done('GET', `${scope}/providers/Microsoft.Network/publicIPAddresses`);
+    assert.deepEqual(value.map(ip => ip.properties.natGateway.id), [gateway, gateway]);
+  }
+  assert.equal((await call('DELETE', b)).status, 501);
+  assert.equal((await done('PUT', b, await done('GET', b))).properties.natGateway.id, gateway);
+  await ready(b);
+  const missing = await call('PUT', gateway, nat(a, network('publicIPAddresses/missing')));
+  assert.deepEqual([missing.status, missing.body.error.code], [404, 'NotFound']);
+  assert.deepEqual((await done('GET', gateway)).properties.publicIpAddresses, [{ id: a }, { id: b }]);
+  await done('PUT', gateway, nat(a));
+  await ready(gateway);
+  assert.deepEqual((await done('GET', gateway)).properties.publicIpAddresses, [{ id: a }]);
+  assert.equal((await done('GET', b)).properties.natGateway, undefined);
+  const detached = await done('PUT', b, { ...standard, properties: { publicIPAllocationMethod: 'Static' } });
+  assert.equal(detached.properties.natGateway, undefined);
+  await ready(b);
+  const read = await done('GET', gateway);
+  await done('PUT', gateway, { ...read, properties: { ...read.properties, resourceGuid: 'sent', subnets: [], publicIpAddressesV6: [] } });
+  await ready(gateway);
+  assert.deepEqual(await done('GET', gateway), read);
+  assert.equal((await call('PUT', gateway, { ...read, properties: { ...read.properties, publicIpAddressesV6: [{ id: b }] } })).status, 501);
+  await done('PUT', other, nat(b));
+  await ready(other);
+  for (const second of [a, b]) {
+    const refused = await call('PUT', gateway, nat(a, second));
+    assert.deepEqual([refused.status, refused.body.error.code], [501, 'GlobalStackNatConfigurationNotSupported']);
   }
 });

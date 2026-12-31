@@ -2,6 +2,8 @@
 
 This pack is the local acceptance suite for Key Vault vaults, secrets, and keys before the capability moves closer to Azure parity. It does not replace live Azure capture for complete RBAC, access policies, private endpoints, firewall behavior, managed HSM, certificate surfaces, purge-protection policy parity, every cryptographic algorithm, key import/export constraints, audit logs, throttling, or every management-plane parameter.
 
+Updating a registered vault directly or through a template preserves secrets, certificates, deleted secrets, deleted certificates and keys. A new vault starts empty.
+
 ## What It Tests
 
 Run:
@@ -39,7 +41,7 @@ The Key Vault matrix covers these deployment states:
 - ARM secret resources require `properties.value`, and ARM key resources require `properties.kty` plus valid key options.
 - ARM child delete for keys and secrets preserves captured `405 DeleteNotSupported`; data-plane delete is tested separately.
 - The local data plane requires bearer auth and `api-version=7.4` or `7.5`.
-- Local data-plane secrets support set, latest get, explicit version get, version list, invalid value/content type/tags/attributes rejection, disabled-secret `SecretDisabled`, delete, deleted-secret get/list/recover/purge, and post-delete/post-purge `SecretNotFound`.
+- Local data-plane secrets support set, metadata updates on the current or a named version, informational `exp` and `nbf` dates in whole seconds since 1970, latest get, explicit version get, version list, invalid value/content type/tags/attributes rejection, disabled-secret `SecretDisabled`, delete, deleted-secret get/list/recover/purge, and post-delete/post-purge `SecretNotFound`.
 - Local data-plane RSA keys support create, get, list, `key_ops` enforcement, encrypt, decrypt, sign, verify, wrapKey, unwrapKey, bad ciphertext rejection, mismatched signature rejection, delete, and post-delete `KeyNotFound`.
 - Unsupported local secret collection actions fail closed instead of returning success for routes outside the implemented deleted-secret lifecycle.
 - An ARM-template deployment can create the vault, one secret, and one key together through the GlobalStack ARM deployment endpoint.

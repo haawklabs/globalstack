@@ -7,7 +7,7 @@ import { createKeyVaultRouter } from '../../azure-data-plane/src/key-vault-route
 import { isLoopbackVaultHost, keyVaultEndpointSuffixFor, localVaultUri, vaultFromHost } from '../../core/src/key-vault-endpoints.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 
-// Response bodies asserted here were captured from Azure on 2026-12-09.
+// The 2026-12-09 captures exclude the repeated slash test.
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const tenantId = '00000000-0000-0000-0000-000000000000';
 const objectId = '22222222-2222-2222-2222-222222222222';
@@ -84,6 +84,8 @@ test('a vault host on the management port serves secrets with identifiers on the
   const read = await call('GET', '/secrets/db-password?api-version=7.4', { host, headers: { 'x-forwarded-proto': 'https' } });
   assert.equal(read.body.id, set.body.id);
   assert.equal(read.body.value, 'first');
+  const proxied = await call('GET', '/secrets/db-password?api-version=7.4', { host, headers: { 'x-forwarded-proto': 'https, http' } });
+  assert.equal(proxied.body.id, set.body.id);
   const overHttp = await call('GET', '/secrets/db-password?api-version=7.4', { host });
   assert.ok(overHttp.body.id.startsWith(`http://${host}/secrets/db-password/`), overHttp.body.id);
   const removed = await call('DELETE', '/secrets/db-password?api-version=7.4', { host, headers: { 'x-forwarded-proto': 'https' } });
@@ -282,4 +284,15 @@ test('stable role reads omit preview conditions without mutating the catalog', a
   }
   const preview = await call('GET', `${path}/${id}?api-version=2022-05-01-preview`);
   assert.ok(preview.body.properties.permissions.some(p => p.condition && p.conditionVersion));
+});
+
+test('a vault URL ending in a slash supports secret writes and latest reads', async t => {
+  const { call, port } = await fixture(t);
+  const host = `${vaultName}.vault.localhost:${port}`;
+  const set = await call('PUT', '//secrets/name?api-version=7.4', { host, body: { value: 'first' } });
+  assert.equal(set.status, 200);
+  const read = await call('GET', '//secrets/name/?api-version=7.4', { host });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.id, set.body.id);
+  assert.equal(read.body.value, 'first');
 });

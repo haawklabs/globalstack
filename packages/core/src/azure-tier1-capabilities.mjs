@@ -87,28 +87,12 @@ export const officialEmulatorOptions = [
     notes: 'Not an Azure emulator. Used behind an Azure Cache for Redis control-plane facade.',
   },
   {
-    id: 'local-file-share',
-    label: 'Local File Share',
-    covers: ['azure-files-data-plane'],
-    image: null,
-    ports: [],
-    notes: 'Not an Azure emulator. Used for Azure Files metadata and POSIX-like local file persistence only.',
-  },
-  {
-    id: 'local-analytics-store',
-    label: 'Local Analytics Store',
-    covers: ['synapse-redshift-analogue-data-plane'],
-    image: null,
-    ports: [],
-    notes: 'Not an Azure emulator. Used for lightweight warehouse metadata and future DuckDB/PostgreSQL-backed query smoke tests.',
-  },
-  {
     id: 'local-oci-registry',
     label: 'Local OCI Registry',
     covers: ['container-registry-data-plane'],
     image: 'registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373',
     ports: ['5000:5000'],
-    notes: 'Not an Azure emulator. Used behind an Azure Container Registry metadata facade.',
+    notes: 'Not an Azure emulator. The hybrid Compose file can run it beside GlobalStack for comparison.',
   },
 ];
 
@@ -134,6 +118,10 @@ export const tier1Capabilities = [
       'BlobContainers.Get',
       'BlobContainers.Delete',
       'BlobDataPlane.PutGetDeleteLocal',
+      'BlobDataPlane.AnonymousReadLocal',
+      'BlobDataPlane.SharedAccessSignatureLocal',
+      'StorageAccounts.ListAccountSas',
+      'StorageAccounts.ListServiceSas',
       'StorageTables.CreateLocal',
       'StorageTables.EntitiesCrudLocal',
     ],
@@ -141,9 +129,11 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['SAS edge cases', 'RBAC-denied writes', 'immutability policy validation', 'lifecycle policy defaults'],
     knownGaps: [
+      'GET accountMigrations/default reports the current SKU or null if omitted, with no migration status. The provider accepts 200 for migration reads and deleted workspace lists and 204 for account purge. No capture confirms these response bodies.',
       "The default process serves Blob REST from GlobalStack's own storage router. Azurite is not used; the hybrid Compose file can run it beside GlobalStack for comparison.",
       'No full Azure Storage RBAC parity in MVP.',
-      'No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.',
+      'Anonymous reads of blobs and containers follow publicAccess of the container and allowBlobPublicAccess of the account. The Blob service accepts service SAS for a blob or a container and account SAS, signed with key1. Refused: user delegation SAS, stored access policies, encryption scopes, snapshots, versions and directories. The create permission alone cannot replace a blob, and a container SAS gives only listing on the container itself. Queue, Table and File do not accept SAS.',
+      'Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. File share quotas support 1 to 102400 GiB regardless of `largeFileSharesState`. Container immutability policies are management records only. Deleting an existing policy requires `If-Match`. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.',
       'Azurite covers data-plane behavior only; GlobalStack models ARM resources around it.',
     ],
   },
@@ -174,9 +164,6 @@ export const tier1Capabilities = [
       'Functions.SyncTriggersLocal',
       'Functions.ListSyncTriggerStatusLocal',
       'Functions.AdminInvokeLocal',
-      'Functions.ZipDeployLocal',
-      'Functions.DeploymentsGetLocal',
-      'Functions.DeploymentLogLocal',
       'Host.ListKeysLocal',
       'Host.StatusLocal',
       'DurableOrchestrations.StartLocal',
@@ -211,6 +198,7 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['deployment package errors', 'trigger sync failures', 'managed identity token failures'],
     knownGaps: [
       "The default process routes HTTP triggers itself and runs function code only when a worker is configured; without one it answers 501. Azure Functions Core Tools is not started.",
+      'Zip packages are not run: SCM zipdeploy is refused (501, or 503 for a container app whose worker is not running) and records no deployment. Use a container image with Docker workloads, or bind a Functions host you run with GLOBALSTACK_FUNCTIONS_WORKERS_FILE.',
       'With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 the default process runs a Function App whose linuxFxVersion is DOCKER|<image> as a container, from an image already in the local Docker store (nothing is pulled). Host storage must be identity-based (AzureWebJobsStorage__accountName with AzureWebJobsStorage__credential=managedidentity) on a deployed account. The worker has no network beyond its host storage, identity-based storage connections (<prefix>__accountName, __blobServiceUri, __serviceUri or __queueServiceUri) and app settings that hold the blob endpoint of a deployed storage account in its subscription; Key Vault, Service Bus, databases and other Azure hosts are not reachable from it in the default process. Without the variable such an app answers 503 NativeFunctionsWorkerNotProvisioned.',
       'A native worker\'s Functions host fires its own timer, queue and blob (polling source) triggers and writes queue and blob output bindings against the emulated storage. Event Grid triggers are delivered by GlobalStack to the host\'s Event Grid webhook from storage system topics and custom topics (EventGridEvent schema, no retries for custom topics). Service Bus, Event Hubs and Cosmos DB triggers, blob triggers with source EventGrid, and storage bindings on connection strings or on accounts outside the app\'s subscription do not run; each is reported on the emulator\'s error output when the app starts. GlobalStack writes no Storage Analytics logs, so blob triggers find new blobs by container scans. A blob trigger also needs Storage Account Contributor, Contributor or Owner on host storage for the app\'s identity, because the host turns on Blob service write logging there and no data role may do that.',
       'With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a Linux web app with linuxFxVersion DOCKER|<image> runs from a local image and answers on the Functions port. It gets no managed identity endpoint and no network to Azure hosts in the default process.',
@@ -226,14 +214,15 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'API Gateway',
     azureEquivalent: 'Azure API Management',
-    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apis', 'Microsoft.ApiManagement/service/apis/operations',
+    resourceTypes: ['Microsoft.ApiManagement/service', 'Microsoft.ApiManagement/service/apiVersionSets', 'Microsoft.ApiManagement/service/apis', 'Microsoft.ApiManagement/service/apis/operations',
       'Microsoft.ApiManagement/service/apis/policies', 'Microsoft.ApiManagement/service/policies'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-http-router'],
     implementedOperations: [
       'ApiManagementService.CreateOrUpdate',
-      'ApiManagementService.Get',
+      'ApiManagementService.Get', 'DeletedServices.Get', 'DeletedServices.Purge',
       'ApiManagementService.List',
+      'ApiManagementService.Update',
       'ApiManagementService.Delete',
       'Apis.CreateOrUpdate',
       'Apis.Get',
@@ -251,7 +240,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['policy validation', 'product/subscription failures', 'custom domain and certificate errors'],
     knownGaps: [
-      'MVP supports route/backend metadata and simple local proxying only.',
+      'The local proxy supports basic routes and backend metadata. Deleted service records support lookup and purge. Recreating the service clears the record.',
       'No complete APIM policy engine, developer portal, product, subscription, or transform parity.',
     ],
   },
@@ -260,7 +249,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'IAM/STS',
     azureEquivalent: 'Microsoft Entra ID, Azure RBAC, Managed Identity',
-    resourceTypes: ['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Authorization/roleDefinitions'],
+    resourceTypes: ['Microsoft.ManagedIdentity/userAssignedIdentities', 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials', 'Microsoft.Authorization/roleAssignments', 'Microsoft.Authorization/roleDefinitions'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-local-token-service'],
     implementedOperations: [
@@ -283,9 +272,9 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['RBAC deny matrix', 'managed identity token resource validation', 'role definition validation'],
     knownGaps: [
-      'MVP uses permissive local tokens and records authorization decisions.',
+      'MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.',
       'No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.',
-      'ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.',
+      'ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.',
     ],
   },
   {
@@ -333,6 +322,7 @@ export const tier1Capabilities = [
       'FlexibleServers.Create',
       'FlexibleServers.Get',
       'FlexibleServers.List',
+      'FlexibleServers.Update',
       'FlexibleServers.Delete',
       'Databases.Create',
       'Databases.Get',
@@ -360,8 +350,12 @@ export const tier1Capabilities = [
     azureEquivalent: 'Cosmos DB for NoSQL / Table Storage',
     resourceTypes: [
       'Microsoft.DocumentDB/databaseAccounts',
+      'Microsoft.DocumentDB/databaseAccounts/tables',
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
       'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
+      'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
+      'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions',
+      'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers',
       'Microsoft.Storage/storageAccounts/tableServices/tables',
     ],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
@@ -369,9 +363,10 @@ export const tier1Capabilities = [
     comparisonEmulators: ['cosmos-db-emulator'],
     implementedOperations: [
       'DatabaseAccounts.CreateOrUpdate',
-      'DatabaseAccounts.Get',
+      'DatabaseAccounts.Get', 'DatabaseAccountNames.Head',
       'DatabaseAccounts.List',
       'DatabaseAccounts.Delete',
+      'Tables.CreateOrUpdate', 'Tables.Get', 'Tables.List', 'Tables.Delete', 'Tables.GetThroughput', 'Tables.UpdateThroughput',
       'SqlDatabases.CreateOrUpdate',
       'SqlDatabases.Get',
       'SqlDatabases.List',
@@ -380,6 +375,9 @@ export const tier1Capabilities = [
       'SqlContainers.Get',
       'SqlContainers.List',
       'SqlContainers.Delete',
+      'SqlStoredProcedures.CreateOrUpdate', 'SqlStoredProcedures.Get', 'SqlStoredProcedures.List', 'SqlStoredProcedures.Delete',
+      'SqlUserDefinedFunctions.CreateOrUpdate', 'SqlUserDefinedFunctions.Get', 'SqlUserDefinedFunctions.List', 'SqlUserDefinedFunctions.Delete',
+      'SqlTriggers.CreateOrUpdate', 'SqlTriggers.Get', 'SqlTriggers.List', 'SqlTriggers.Delete',
       'Tables.Create',
       'StorageTables.EntitiesCrudLocal',
       'CosmosRoutes.RejectUnsupportedRoutes',
@@ -390,6 +388,8 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['partition key validation', 'index policy defaults', 'consistency behavior'],
     knownGaps: [
       "The Cosmos endpoint is GlobalStack's own code on PostgreSQL and starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. Microsoft's Cosmos DB emulator is not used.",
+      'Cosmos DB tables and throughput are management records only on EnableTable accounts. There is no Cosmos DB Table data plane and table writes leave NoSQL databases unchanged.',
+      'SQL stored procedures, user defined functions and triggers are management records only. Scripts are never parsed or run. The data plane cannot list or execute them.',
       'No exact DynamoDB equivalence.',
       'Cosmos consistency, indexing, throughput, and partition behavior are only subset-mode in MVP.',
     ],
@@ -399,7 +399,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'SNS',
     azureEquivalent: 'Service Bus topics / Event Grid topics',
-    resourceTypes: ['Microsoft.ServiceBus/namespaces', 'Microsoft.ServiceBus/namespaces/topics', 'Microsoft.ServiceBus/namespaces/topics/subscriptions'],
+    resourceTypes: ['Microsoft.ServiceBus/namespaces', 'Microsoft.ServiceBus/namespaces/topics', 'Microsoft.ServiceBus/namespaces/topics/subscriptions', 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.ServiceBus/namespaces/topics/authorizationRules'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-amqp-gateway', 'globalstack-event-router'],
     comparisonEmulators: ['service-bus-emulator'],
@@ -416,13 +416,14 @@ export const tier1Capabilities = [
       'Subscriptions.Get',
       'Subscriptions.List',
       'Subscriptions.Delete',
+      'Rules.CreateOrUpdate', 'Rules.Get', 'Rules.List', 'Rules.Delete',
       'Messages.PublishLocal',
     ],
     contractTested: false,
     cloudValidated: false,
     realAzureCaptureRequired: ['topic filter behavior', 'dead-letter failures', 'delivery retry windows'],
     knownGaps: [
-      "With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Service Bus emulator, with a SQL Server container, for each namespace and loads the deployed queues, topics, subscriptions and rules into it. Without both variables a namespace is a management record with keys and no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios.",
+      "With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Service Bus emulator, with a SQL Server container, for each namespace and loads the deployed queues, topics, subscriptions and rules into it. Subscription rules are management records. The external emulator handles delivery. Without both variables a namespace is a management record with keys and no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios.",
       "The Service Bus emulator sets the limits: at most 3 namespaces at once, 50 queues and topics per namespace, 50 subscriptions per topic, lock duration at most 5 minutes, message time to live at most 1 hour, and no partitioned entities. The emulator's own administration endpoint is not exposed; entities are managed through the management API. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections and discards its messages.",
       'Event Grid fanout needs GlobalStack routing.',
       'No full topic filter, retry, DLQ, or push delivery parity in MVP.',
@@ -462,22 +463,32 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'ECR',
     azureEquivalent: 'Azure Container Registry',
-    resourceTypes: ['Microsoft.ContainerRegistry/registries'],
+    resourceTypes: ['Microsoft.ContainerRegistry/registries', 'Microsoft.ContainerRegistry/registries/scopeMaps',
+      'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['local-oci-registry'],
+    backingEngines: ['globalstack-registry-router'],
+    comparisonEmulators: ['local-oci-registry'],
     implementedOperations: [
       'Registries.CreateOrUpdate',
       'Registries.Get',
       'Registries.ListByResourceGroup',
       'Registries.Delete',
-      'Oci.ManifestPutGetDeleteLocal',
-      'Acr.CatalogAndTagsLocal',
+      'ScopeMaps.CreateOrUpdate', 'ScopeMaps.Get', 'ScopeMaps.List', 'ScopeMaps.Update', 'ScopeMaps.Delete',
+      'Webhooks.CreateOrUpdate', 'Webhooks.Get', 'Webhooks.List', 'Webhooks.Update', 'Webhooks.Delete',
+      'Webhooks.Ping', 'Webhooks.GetCallbackConfig', 'Webhooks.ListEvents',
+      'Replications.CreateOrUpdate', 'Replications.Get', 'Replications.List', 'Replications.Update', 'Replications.Delete',
+      'Oci.BlobUploadDownloadLocal',
+      'Oci.ManifestPutGetLocal',
+      'Oci.TagsListLocal',
     ],
     contractTested: false,
     cloudValidated: false,
     realAzureCaptureRequired: ['repository auth errors', 'webhook defaults', 'geo-replication validation'],
     knownGaps: [
-      'No ACR Tasks, content trust, geo-replication, webhooks, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.',
+      'Premium network rules are stored but do not restrict access to the local registry.',
+      'Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.',
+      'Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.',
+      'The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials.',
     ],
   },
   {
@@ -485,7 +496,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'EKS',
     azureEquivalent: 'Azure Kubernetes Service',
-    resourceTypes: ['Microsoft.ContainerService/managedClusters', 'Microsoft.ContainerService/managedClusters/agentPools'],
+    resourceTypes: ['Microsoft.ContainerService/managedClusters', 'Microsoft.ContainerService/managedClusters/maintenanceConfigurations', 'Microsoft.ContainerService/managedClusters/agentPools'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-aks-runtime', 'rancher-k3s-cluster'],
     implementedOperations: [
@@ -539,7 +550,7 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'CloudWatch Logs',
     azureEquivalent: 'Log Analytics / Application Insights / Azure Monitor Logs',
-    resourceTypes: ['Microsoft.OperationalInsights/workspaces', 'Microsoft.Insights/components', 'Microsoft.Insights/diagnosticSettings'],
+    resourceTypes: ['Microsoft.OperationalInsights/workspaces', 'Microsoft.OperationalInsights/workspaces/savedSearches', 'Microsoft.Insights/components', 'Microsoft.Insights/diagnosticSettings'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['globalstack-log-store'],
     implementedOperations: [
@@ -562,6 +573,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['KQL error shape', 'diagnostic settings validation', 'retention policy defaults'],
     knownGaps: [
+      'Deleted workspaces are not retained. The 2025-07-01 subscription list returns { "value": [] }.',
       'No full KQL, retention, diagnostic setting side effects, or Azure Monitor resource label parity in MVP.',
     ],
   },
@@ -570,10 +582,13 @@ export const tier1Capabilities = [
     tier: 1,
     awsAnalogue: 'CloudWatch Metrics/Alarms',
     azureEquivalent: 'Azure Monitor metrics and alerts',
-    resourceTypes: ['Microsoft.Insights/metricAlerts', 'Microsoft.Insights/actionGroups', 'Microsoft.Insights/activityLogAlerts'],
+    resourceTypes: ['Microsoft.Insights/metricAlerts', 'Microsoft.Insights/actionGroups', 'Microsoft.Insights/activityLogAlerts',
+      'Microsoft.Insights/privateLinkScopes', 'Microsoft.Insights/privateLinkScopes/scopedResources'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-metric-store'],
     implementedOperations: [
+      'PrivateLinkScopes.CreateOrUpdate', 'PrivateLinkScopes.Get', 'PrivateLinkScopes.List', 'PrivateLinkScopes.Delete',
+      'ScopedResources.CreateOrUpdate', 'ScopedResources.Get', 'ScopedResources.List', 'ScopedResources.Delete',
       'MetricAlerts.CreateOrUpdate',
       'MetricAlerts.Get',
       'MetricAlerts.List',
@@ -594,6 +609,7 @@ export const tier1Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['alert evaluator semantics', 'dimension validation', 'action group failures'],
     knownGaps: [
+      'Monitor private link scopes do not enforce data-plane isolation.',
       'No production alert evaluator, aggregation engine, action execution, or scheduled query rule parity in MVP.',
     ],
   },
@@ -604,6 +620,7 @@ export const tier1Capabilities = [
     azureEquivalent: 'Virtual Network / Private Endpoint / Private DNS',
     resourceTypes: [
       'Microsoft.Network/virtualNetworks',
+      'Microsoft.Network/virtualNetworkGateways',
       'Microsoft.Network/virtualNetworks/virtualNetworkPeerings',
       'Microsoft.Network/privateEndpoints',
       'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
@@ -616,6 +633,11 @@ export const tier1Capabilities = [
       'VirtualNetworks.Get',
       'VirtualNetworks.List',
       'VirtualNetworks.Delete',
+      'VirtualNetworkGateways.CreateOrUpdate',
+      'VirtualNetworkGateways.Get',
+      'VirtualNetworkGateways.UpdateTags',
+      'VirtualNetworkGateways.List',
+      'VirtualNetworkGateways.Delete',
       'VirtualNetworkPeerings.CreateOrUpdate',
       'VirtualNetworkPeerings.Get',
       'VirtualNetworkPeerings.List',
@@ -643,7 +665,7 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['CIDR validation', 'private endpoint state transitions', 'route/NSG conflicts'],
     knownGaps: [
       'GlobalStack models bounded private endpoint DNS zone-group behavior, not full Azure private networking.',
-      'No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.',
+      'Virtual network gateways store VPN and ExpressRoute metadata only. No tunnels are built. Local network gateways and connections are unsupported. No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.',
     ],
   },
 ];
@@ -664,7 +686,7 @@ export const tier2Capabilities = [
     knownGaps: [
       'Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.',
       'Requires an operator-enabled native platform and a provisioner-bound source socket.',
-      'No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.',
+      'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.',
       'Subnet route tables and network security groups are explicitly rejected by SQL admission.',
     ],
   },
@@ -673,13 +695,14 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'RDS MySQL',
     azureEquivalent: 'Azure Database for MySQL Flexible Server',
-    resourceTypes: ['Microsoft.DBforMySQL/flexibleServers', 'Microsoft.DBforMySQL/flexibleServers/databases'],
+    resourceTypes: ['Microsoft.DBforMySQL/flexibleServers', 'Microsoft.DBforMySQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/databases'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-mysql'],
     implementedOperations: [
       'FlexibleServers.Create',
       'FlexibleServers.Get',
       'FlexibleServers.List',
+      'FlexibleServers.Update',
       'FlexibleServers.Delete',
       'Databases.Create',
       'Databases.Get',
@@ -700,7 +723,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'SQS',
     azureEquivalent: 'Azure Queue Storage / Service Bus queues',
-    resourceTypes: ['Microsoft.Storage/storageAccounts/queueServices/queues', 'Microsoft.ServiceBus/namespaces/queues'],
+    resourceTypes: ['Microsoft.Storage/storageAccounts/queueServices/queues', 'Microsoft.ServiceBus/namespaces/queues', 'Microsoft.ServiceBus/namespaces/queues/authorizationRules'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['globalstack-storage-router'],
     comparisonEmulators: ['azurite', 'service-bus-emulator'],
@@ -727,13 +750,14 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'ElastiCache Redis',
     azureEquivalent: 'Azure Cache for Redis',
-    resourceTypes: ['Microsoft.Cache/redis', 'Microsoft.Cache/redisEnterprise'],
+    resourceTypes: ['Microsoft.Cache/redis', 'Microsoft.Cache/redis/firewallRules', 'Microsoft.Cache/redisEnterprise'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['local-redis'],
     implementedOperations: [
-      'Redis.CreateOrUpdate',
+      'Redis.CreateOrUpdate', 'Redis.Update',
       'Redis.Get',
       'Redis.List',
+      'Redis.ListKeys',
       'Redis.Delete',
       'RedisRoutes.RejectUnsupportedRoutes',
       'Redis.SetLocal',
@@ -997,12 +1021,14 @@ export const tier2Capabilities = [
       'SystemTopics.Delete',
       'SystemTopicRoutes.RejectUnsupportedRoutes',
       'Events.ListLocal',
+      'ActivityLog.List',
       'DiagnosticSettings.ActivityLogFanoutLocal',
     ],
     contractTested: false,
     cloudValidated: false,
     realAzureCaptureRequired: ['activity log schema', 'diagnostic setting fanout failures', 'retention behavior'],
     knownGaps: [
+      'The subscription activity log lists management writes, deletions and actions from memory, without request or response bodies, events for the resources of a template deployment, or completion events of asynchronous operations.',
       'MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.',
       'No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP.',
     ],
@@ -1014,7 +1040,7 @@ export const tier2Capabilities = [
     azureEquivalent: 'Azure Files / Azure NetApp Files',
     resourceTypes: ['Microsoft.Storage/storageAccounts/fileServices/shares', 'Microsoft.NetApp/netAppAccounts/capacityPools/volumes'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['local-file-share'],
+    backingEngines: [],
     implementedOperations: [
       'FileShares.Create',
       'FileShares.Get',
@@ -1023,14 +1049,13 @@ export const tier2Capabilities = [
       'FileShares.Delete',
       'FileShareRoutes.RejectUnsupportedRoutes',
       'NetAppVolumes.RejectUntilParentsModeled',
-      'Files.PutLocal',
-      'Files.GetLocal',
     ],
     contractTested: false,
     cloudValidated: false,
     realAzureCaptureRequired: ['SMB/NFS auth behavior', 'quota validation', 'snapshot/backup behavior'],
     knownGaps: [
       'Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.',
+      'File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.',
       'No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP.',
     ],
   },
@@ -1039,7 +1064,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'Kinesis Data Streams',
     azureEquivalent: 'Azure Event Hubs',
-    resourceTypes: ['Microsoft.EventHub/namespaces', 'Microsoft.EventHub/namespaces/eventhubs', 'Microsoft.EventHub/namespaces/eventhubs/consumergroups',
+    resourceTypes: ['Microsoft.EventHub/namespaces', 'Microsoft.EventHub/namespaces/authorizationRules', 'Microsoft.EventHub/namespaces/eventhubs', 'Microsoft.EventHub/namespaces/eventhubs/consumergroups', 'Microsoft.EventHub/namespaces/eventhubs/authorizationRules',
       'Microsoft.EventHub/namespaces/networkRuleSets'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
     backingEngines: ['globalstack-event-hubs-router'],
@@ -1053,6 +1078,8 @@ export const tier2Capabilities = [
       'EventHubs.Get',
       'EventHubs.List',
       'EventHubs.Delete',
+      'EventHubs.AuthorizationRules.CreateOrUpdate', 'EventHubs.AuthorizationRules.Get', 'EventHubs.AuthorizationRules.List',
+      'EventHubs.AuthorizationRules.Delete', 'EventHubs.AuthorizationRules.ListKeys',
       'EventHubRoutes.RejectUnsupportedRoutes',
       'Events.PublishLocal',
       'Events.ReadLocal',
@@ -1063,6 +1090,7 @@ export const tier2Capabilities = [
     knownGaps: [
       "With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Event Hubs emulator, with an Azurite container, for each namespace and serves AMQP and Kafka from it. Without both variables the AMQP and Kafka protocols are not served and only GlobalStack's own REST router answers.",
       "The Event Hubs emulator sets the limits: at most 3 namespaces at once, 10 event hubs per namespace, 32 partitions and 20 consumer groups per event hub. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections. Events sent over AMQP or Kafka are not visible to the REST router, IoT Hub routing or Event Grid delivery, and the reverse.",
+      'The local Event Hubs and Service Bus brokers do not check namespace, event hub, queue or topic authorization rules or their keys.',
       'Event Hubs is the closest Azure equivalent for Kinesis streams.',
       'No exact shard model, enhanced fan-out, retention, throughput unit, or checkpoint store parity in MVP.',
     ],
@@ -1074,7 +1102,7 @@ export const tier2Capabilities = [
     azureEquivalent: 'Azure Synapse Analytics dedicated SQL pool',
     resourceTypes: ['Microsoft.Synapse/workspaces', 'Microsoft.Synapse/workspaces/sqlPools'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE],
-    backingEngines: ['local-analytics-store'],
+    backingEngines: [],
     implementedOperations: [
       'Workspaces.CreateOrUpdate',
       'Workspaces.Get',
@@ -1085,13 +1113,12 @@ export const tier2Capabilities = [
       'SqlPools.List',
       'SqlPools.Delete',
       'SynapseRoutes.RejectUnsupportedRoutes',
-      'Queries.RunLocal',
     ],
     contractTested: false,
     cloudValidated: false,
     realAzureCaptureRequired: ['SQL pool SKU validation', 'workspace managed resource group behavior', 'query error shape'],
     knownGaps: [
-      'MVP stores Synapse metadata and may run simple local analytical queries only.',
+      'Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.',
       'No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP.',
     ],
   },
@@ -1105,9 +1132,10 @@ export const tier2Capabilities = [
     backingEngines: ['globalstack-app-configuration-router', 'globalstack-secret-store'],
     comparisonEmulators: ['app-configuration-emulator'],
     implementedOperations: [
-      'ConfigurationStores.CreateOrUpdate',
-      'ConfigurationStores.Get',
+      'ConfigurationStores.CreateOrUpdate', 'ConfigurationStores.Update',
+      'ConfigurationStores.Get', 'DeletedConfigurationStores.Get',
       'ConfigurationStores.List',
+      'ConfigurationStores.ListKeys', 'Replicas.List',
       'ConfigurationStores.Delete',
       'ConfigurationStoreRoutes.RejectUnsupportedRoutes',
       'KeyValues.SetLocal',
@@ -1117,7 +1145,7 @@ export const tier2Capabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['feature flag schema', 'label filtering', 'Key Vault reference errors'],
     knownGaps: [
-      "The default process serves App Configuration REST from GlobalStack's own router. Microsoft's emulator is not used.",
+      "The local router serves App Configuration REST. Stores support PATCH and return an empty replica list. Deleted stores are not retained.",
       'App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.',
       'No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.',
     ],
@@ -1163,7 +1191,7 @@ export const tier2Capabilities = [
     tier: 2,
     awsAnalogue: 'Service Discovery / Cloud Map',
     azureEquivalent: 'Azure Private DNS / Container Apps service discovery',
-    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
+    resourceTypes: ['Microsoft.Network/privateDnsZones', 'Microsoft.App/managedEnvironments', 'Microsoft.App/managedEnvironments/daprComponents', 'Microsoft.App/managedEnvironments/storages', 'Microsoft.App/containerApps', 'Microsoft.App/containerApps/authConfigs', 'Microsoft.App/jobs'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-service-registry', 'globalstack-dns-registry'],
     implementedOperations: [
@@ -1209,15 +1237,26 @@ export const extendedCapabilities = [
     tier: null,
     awsAnalogue: 'RDS for SQL Server / Aurora Serverless',
     azureEquivalent: 'Azure SQL Database',
-    resourceTypes: ['Microsoft.Sql/servers', 'Microsoft.Sql/servers/databases', 'Microsoft.Sql/servers/firewallRules',
-      'Microsoft.Sql/servers/administrators', 'Microsoft.Sql/servers/azureADOnlyAuthentications'],
+    resourceTypes: ['Microsoft.Sql/servers', 'Microsoft.Sql/servers/databases', 'Microsoft.Sql/servers/elasticPools', 'Microsoft.Sql/servers/firewallRules',
+      'Microsoft.Sql/servers/virtualNetworkRules',
+      'Microsoft.Sql/servers/administrators', 'Microsoft.Sql/servers/azureADOnlyAuthentications', 'Microsoft.Sql/servers/connectionPolicies', 'Microsoft.Sql/servers/sqlVulnerabilityAssessments',
+      'Microsoft.Sql/servers/auditingSettings', 'Microsoft.Sql/servers/extendedAuditingSettings',
+      'Microsoft.Sql/servers/databases/auditingSettings', 'Microsoft.Sql/servers/databases/extendedAuditingSettings'],
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['local-sql-server'],
     implementedOperations: [
       'Servers.CreateOrUpdate', 'Servers.Get', 'Servers.Delete',
-      'Databases.CreateOrUpdate', 'Databases.Get', 'Databases.Delete',
+      'Databases.CreateOrUpdate', 'Databases.Update', 'Databases.Get', 'Databases.Delete',
+      'ElasticPools.CreateOrUpdate', 'ElasticPools.Get', 'ElasticPools.List', 'ElasticPools.Delete',
       'FirewallRules.CreateOrUpdate', 'FirewallRules.Get', 'FirewallRules.Delete',
+      'VirtualNetworkRules.CreateOrUpdate', 'VirtualNetworkRules.Get', 'VirtualNetworkRules.ListByServer', 'VirtualNetworkRules.Delete',
       'ServerAzureADAdministrators.CreateOrUpdate', 'ServerAzureADOnlyAuthentications.CreateOrUpdate',
+      'SqlVulnerabilityAssessments.Get', 'SqlVulnerabilityAssessments.CreateOrUpdate', 'SqlVulnerabilityAssessments.Delete',
+      'ServerBlobAuditingPolicies.Get', 'ServerBlobAuditingPolicies.CreateOrUpdate', 'ServerBlobAuditingPolicies.ListByServer',
+      'DatabaseBlobAuditingPolicies.Get', 'DatabaseBlobAuditingPolicies.CreateOrUpdate', 'DatabaseBlobAuditingPolicies.ListByDatabase',
+      'ExtendedServerBlobAuditingPolicies.Get', 'ExtendedServerBlobAuditingPolicies.CreateOrUpdate', 'ExtendedServerBlobAuditingPolicies.ListByServer',
+      'ExtendedDatabaseBlobAuditingPolicies.Get', 'ExtendedDatabaseBlobAuditingPolicies.CreateOrUpdate', 'ExtendedDatabaseBlobAuditingPolicies.ListByDatabase',
+      'ConnectionPolicies.Get', 'ConnectionPolicies.CreateOrUpdate',
       'Tds.EntraAccessTokenLogin',
     ],
     contractTested: false,
@@ -1225,6 +1264,9 @@ export const extendedCapabilities = [
     realAzureCaptureRequired: ['TDS login error states', 'serverless auto-pause and resume', 'ARM validation errors'],
     knownGaps: [
       'The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.',
+      'Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan. Database PATCH accepts tags, SKU and properties. Database encryption, backup retention, geo backup and security alert settings are stored without local effects.',
+      'Virtual network rules check the subnet only on write. They do not affect local SQL connections. The gateway still checks firewall rules.',
+      'Server and database auditingSettings and extendedAuditingSettings are stored separately. No events are audited or written to storage. The storage account need not exist.',
       'Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.',
       'CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.',
     ],
@@ -1239,8 +1281,10 @@ export const extendedCapabilities = [
     backingEngines: ['globalstack-iot-hub-device-runtime'],
     implementedOperations: [
       'IotHubs.CreateOrUpdate',
+      'IotHubs.CheckNameAvailability',
       'IotHubs.Get',
       'IotHubs.List',
+      'IotHubs.ListKeys',
       'IotHubs.Delete',
       'IotHubs.DeviceIdentitiesCrudLocal',
       'IotHubs.DeviceTwinsGetPatchLocal',
@@ -1259,7 +1303,7 @@ export const extendedCapabilities = [
     realAzureCaptureRequired: ['consumer groups', 'routes', 'endpoints', 'jobs', 'MQTT CONNACK codes and disconnect behavior', 'direct method error envelopes', 'C2D feedback batches', 'AMQP protocol behavior'],
     knownGaps: [
       'Local runtime covers service REST identity registry, device twin, SELECT * query, HTTP and MQTT 3.1.1 telemetry, MQTT over WebSockets, twin GET, reported patches and desired notifications over MQTT, direct methods, C2D queues with HTTP and MQTT receive, feedback, and message routing.',
-      'Devices authenticate only with device symmetric key SAS tokens or hub policies carrying keys in the resource; X.509 authentication, module identities and IoT Edge are not emulated.',
+      'Devices authenticate only with device symmetric key SAS tokens or hub policies with DeviceConnect rights. X.509 authentication, module identities and IoT Edge are not emulated.',
       'C2D messages are sent through a local REST call (POST /devices/{id}/messages/devicebound) and feedback is read over HTTP; the service AMQP send and feedback links are not emulated.',
       'Routing evaluates DeviceMessages routes with a subset of the query language (comparisons, logic, arithmetic, common type and string functions, $body for JSON with UTF encodings, $twin) and enrichments; twin change, lifecycle and connection state sources are not routed.',
       'Event Hubs and Storage endpoints deliver into the local Event Hubs router and Storage emulation; blobs are JSON lines rewritten per time window regardless of the Avro encoding setting. Service Bus queue and topic endpoints and Cosmos DB endpoints are recorded as explicit gaps.',
@@ -1338,17 +1382,23 @@ export const extendedCapabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['quota and capacity errors', 'content filter results', 'rate limit headers', 'api-version rejection bodies', 'validation error wording'],
     knownGaps: [
+      'Deleted accounts are not retained and cannot be listed or restored. Purge does nothing and returns 409 if the account still exists in the group.',
+      'A customSubDomainName that belongs to another account is refused with 409 Conflict. The code and message are local, not captured from Azure. An account created without one reports its name as the subdomain and is not refused.',
       'Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model unless proxy mode forwards it to a real Azure OpenAI deployment.',
+      'The management API reports only the Azure endpoint of an account. The .localhost names and the bare loopback address of the local listener are GlobalStack additions.',
       'Local embeddings support at most 768 dimensions; Azure text-embedding-3-small supports up to 1536.',
       'Generated text equals Azure output only in proxy mode (GLOBALSTACK_OPENAI_PROXY_ENDPOINT) or when replaying a cassette recorded through it (GLOBALSTACK_OPENAI_CASSETTE_DIR). On the local backend, text and safety verdicts come from local models and do not match Azure wording or scores.',
       'Token usage uses the cl100k_base and o200k_base pre-tokenizer patterns with a per-piece estimate instead of the BPE merge tables: exact for ordinary English words, punctuation and numbers, approximate for long words, non-Latin text and tool definitions. Proxy and replay return Azure-counted usage.',
-      'Rate limits count requests and tokens over a sliding 60-second window per deployment (capacity x 1,000 TPM, x 6 RPM); Azure also enforces RPM over 1 to 10 second sub-windows.',
+      'Rate limits count requests and tokens over a sliding 60-second window per deployment (capacity x 1,000 TPM, x 6 RPM). Azure also enforces RPM over 1 to 10 second sub-windows, and its ratio of RPM to TPM varies by model. Generated tokens count when the answer is known, and in proxy mode a stream without usage counts only the text it shows. The unit and exact meaning of the x-ratelimit-reset headers are not documented by Microsoft; whole seconds until the window is empty are an assumption.',
       'The api-version matrix lists documented versions up to 2025-04-01-preview; newer versions are rejected unless named in GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS.',
       'Locally, the content filter checks the last user message and blocks at medium severity (or a custom RAI policy threshold); the safety model reports only medium or safe, never low or high.',
       'Responses API calls on the local backend return no content filter annotations and are not blocked by the content filter.',
       'Observed 2026-11-18: Azure rated a direct threat Violence severity 0 and did not flag a plain instruction-override user prompt; the local classifiers flagged both. Both flagged an injected document.',
       'Chat content_filter_results come from the local safety model; jailbreak and protected-material fields are always reported as not detected.',
-      'Chat completions on the local backend return one choice; n greater than 1 needs proxy or replay mode.',
+      'On the local backend, chat log probabilities come from the local model and are refused with GlobalStackLocalModelLimit when the model server returns none. The Responses API refuses them.',
+      'On the local backend, n greater than 1 makes n separate calls to the local model, at most 4 at a time, and parallel_tool_calls false keeps only the first call the model makes, in the Responses API the first of a declared function.',
+      'On the local backend, parameters that would change the answer but that a local model cannot apply are refused with GlobalStackLocalModelLimit, for example logit_bias, reasoning_effort, functions and data_sources in chat, and background, include, reasoning and truncation auto in the Responses API.',
+      'Scripted answers (GLOBALSTACK_OPENAI_SCRIPT) come from a rules file, not from a model: no content filter runs, n must be 1, and embeddings are hash vectors that carry no meaning. Rate limits do not apply in replay.',
     ],
   },
   {
@@ -1479,9 +1529,10 @@ export const extendedCapabilities = [
       'Start commands follow appCommandLine, then WEBSITE_STARTUP, then Oryx-like detection; Oryx edge cases such as PM2, virtual environment creation and framework-specific defaults are not reproduced.',
       'Deployed content is mounted read-only at /home/site/wwwroot; /home is not persistent or shared, and WEBSITES_ENABLE_APP_SERVICE_STORAGE has no effect.',
       'Kudu supports zipdeploy and OneDeploy zip and jar packages with publishing basic auth or the local bearer token; war, static and other OneDeploy types, incremental deployment, build automation (SCM_DO_BUILD_DURING_DEPLOYMENT), the ARM deploymentStatus API, run-from-package and FTP are not implemented. ZIP64 packages are rejected.',
+      'A zip or jar deployment to a running web app succeeds only when its worker starts. A custom container answers 400, because it runs its image. Other web apps answer 501 for a runtime that does not run locally or without GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1. A web app that could run but is stopped stores the package, reports the deployment as complete and runs it on the next start. When the new version does not start, the deployment fails with the reason in its log and GlobalStack starts the previous version again if it can; the app does not answer in between. A synchronous request waits up to 4 minutes.',
       'Deployment history and content are kept in memory and lost when the emulator restarts.',
-      'Slot swap moves content and non-sticky settings in one step; swap with preview, auto swap and the warm-up phase are not emulated, and long slot hostnames are not truncated as Azure does.',
-      'The plan is single-instance metadata: scale out, autoscale, Always On idle unloading and per-plan density are not emulated; every running site gets its own container.',
+      'Slot swap moves content and non-sticky settings in one step, and answers 409 while a deployment to one of the slots is in progress; swap with preview, auto swap and the warm-up phase are not emulated, and long slot hostnames are not truncated as Azure does.',
+      'Dedicated plans store capacity from 1 to 30. Each running site keeps one local worker in its own container. Autoscale, Always On idle unloading and plan density are not emulated.',
       'httpsOnly redirects plain-HTTP requests; the local listener is plain HTTP, so set GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0 or front it with TLS. Custom domains, certificates and client certificates are not emulated.',
       'Easy Auth reuses the Functions authsettingsV2 model: the Entra provider in bearer-token mode only. Login redirects, token store and other providers answer 501.',
       'App settings whose names are not valid Linux variable names are not passed to the container.',
@@ -1516,7 +1567,7 @@ export const extendedCapabilities = [
       'Data-plane policy modes (Microsoft.KeyVault.Data, Microsoft.Kubernetes.Data and others) are accepted but never evaluated; denyAction, manual, mutate and addToNetworkGroup effects are accepted and not enforced.',
       'Indexed mode is approximated as every resource whose request carries a location, excluding resource groups.',
       'Compliance is computed from the current resources when policy states are queried; there is no scan schedule, history, policy events or remediation task resource. deployIfNotExists runs on the first request after the resource finishes provisioning, without Azure\'s further delay of several minutes.',
-      'Policy role assignments are not checked: deployIfNotExists deployments run with emulator authority regardless of roleDefinitionIds.',
+      'With role checks off, deployIfNotExists deployments run with the authority of the emulator. With GLOBALSTACK_ROLE_CHECKS=true they have only the roles assigned to the identity of the policy assignment. The roleDefinitionIds of a definition are never compared with those roles.',
     ],
   },
   {
@@ -1596,6 +1647,7 @@ export const extendedCapabilities = [
     primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
     backingEngines: ['globalstack-data-factory-runtime'],
     implementedOperations: [
+      'ManagedVirtualNetworks.ListByFactory',
       'Factories.CreateOrUpdate', 'Factories.Get', 'Factories.ListByResourceGroup', 'Factories.Delete',
       'LinkedServices.CreateOrUpdate', 'LinkedServices.Get', 'LinkedServices.ListByFactory', 'LinkedServices.Delete',
       'Datasets.CreateOrUpdate', 'Datasets.Get', 'Datasets.ListByFactory', 'Datasets.Delete',
@@ -1610,7 +1662,7 @@ export const extendedCapabilities = [
     knownGaps: [
       'Pipelines run in a local engine supporting Copy, Lookup, GetMetadata, ForEach, If Condition, Switch, Until, Wait, Set Variable, Append Variable, Filter, Execute Pipeline, Web and Fail activities; other activity types are rejected.',
       'No Mapping Data Flows, wrangling data flows, Spark, Databricks, HDInsight, stored procedure, script, Azure Function or custom activities.',
-      'Only the managed AutoResolve integration runtime is emulated; self-hosted, Azure-SSIS and managed virtual network runtimes are rejected.',
+      'Only the managed AutoResolve integration runtime is emulated. Self-hosted, Azure-SSIS and managed virtual network runtimes are rejected. The managed virtual network list is empty and creation is unsupported.',
       'Connectors are limited to Azure Blob Storage, Azure Data Lake Storage Gen2 (through the local Blob router), Azure SQL Database, Azure Database for PostgreSQL, HTTP and Azure Key Vault secret references.',
       'DelimitedText, Json and Binary are read and written; Parquet, ORC and Avro datasets are stored as metadata only and fail at run time. Compressed files are not supported.',
       'Azure SQL and PostgreSQL copy and lookup need a configured relational client; the emulator does not wire one by default.',
@@ -1640,11 +1692,31 @@ export const extendedCapabilities = [
       'subscription-scoped listing', 'API versions other than 2023-09-01'],
     knownGaps: [
       'Network security groups model Azure-shaped metadata only: rules are stored, validated and read back, but no traffic is filtered and effective security rules are not computed.',
-      'Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.',
-      'Address prefixes are limited to IPv4 addresses and CIDR blocks, * and the Internet, VirtualNetwork and AzureLoadBalancer service tags.',
-      'Application security groups, flushConnection, PATCH, single default rule reads, network interface association and flow logs are not implemented.',
+      'The recorded security rule cases use API version 2023-09-01 in westus2. Application security group references have no recorded rule responses.',
+      'Address prefixes support IPv4 addresses, CIDR blocks, *, Internet, VirtualNetwork and AzureLoadBalancer. Single prefixes also accept known service tag families with one optional alphanumeric region suffix (for example, Storage.NorthEurope). The emulator stores tags as sent without resolving addresses or filtering traffic.',
+      'Rules can reference application security groups. PATCH replaces group tags only. The emulator does not support flushConnection, single default rule reads, network interface association or flow logs.',
       'Read-only fields echoed from a GET response are ignored on PUT, as Azure does; the body etag is not a precondition.',
       'A subnet may reference a security group in the same subscription and location, alone or together with a NAT gateway; SQL egress admission still rejects a subnet that has a security group.',
+    ],
+  },
+  {
+    id: 'route-tables',
+    tier: null,
+    awsAnalogue: 'VPC route tables and security groups',
+    azureEquivalent: 'Route Tables, Application Security Groups and Service Endpoint Policies',
+    resourceTypes: ['Microsoft.Network/routeTables', 'Microsoft.Network/routeTables/routes', 'Microsoft.Network/applicationSecurityGroups', 'Microsoft.Network/serviceEndpointPolicies',
+      'Microsoft.Network/serviceEndpointPolicies/serviceEndpointPolicyDefinitions'],
+    primaryModes: [supportLevels.GLOBALSTACK_FACADE, supportLevels.REAL_AZURE_CAPTURE_REQUIRED],
+    backingEngines: [],
+    implementedOperations: ['RouteTables', 'Routes', 'ApplicationSecurityGroups', 'ServiceEndpointPolicies', 'ServiceEndpointPolicyDefinitions'].flatMap(type =>
+      ['CreateOrUpdate', 'Get', 'List', ...(type === 'ServiceEndpointPolicyDefinitions' ? [] : ['UpdateTags']), 'Delete'].map(operation => type + '.' + operation)),
+    contractTested: false,
+    cloudValidated: false,
+    realAzureCaptureRequired: ['updates', 'tag changes', 'reference errors', 'deletion conflicts', 'subscription lists'],
+    knownGaps: [
+      'Routes are stored and validated, not applied to traffic. Effective routes are unavailable.',
+      'Service endpoint policies record subnet associations and accept definitions inline or as child resources. Policies do not allow or block storage traffic.',
+      'Routes accept IPv4 network prefixes. Application security group references are metadata only.',
     ],
   },
   {
@@ -1662,11 +1734,11 @@ export const extendedCapabilities = [
       'prefix lengths 28 to 30 success bodies', 'NAT gateways with both addresses and prefixes', 'PATCH tag updates', 'API versions other than 2023-09-01'],
     knownGaps: [
       'Public IP prefixes model Azure-shaped metadata only: ipPrefix is a deterministic local range and provides no internet reachability.',
-      'Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.',
-      'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted; IPv6, zones, the Global tier, ipTags, custom IP prefixes, extended locations and PATCH are rejected.',
+      'PATCH tag updates are supported locally. Other requests outside the westus2 captures for API version 2023-09-01 return 501 GlobalStackNetworkShapeNotCaptured.',
+      'Only Standard regional IPv4 prefixes of length 28 to 31 are accepted. PATCH replaces tags only. IPv6, zones, the Global tier, ipTags, custom IP prefixes and extended locations are rejected.',
       'Public IP addresses cannot be allocated from a prefix.',
       'Read-only fields echoed from a GET response (ipPrefix, natGateway, resourceGuid, provisioningState, etag) are ignored on PUT, as Azure does.',
-      'A NAT gateway may reference exactly one prefix and no public IP addresses, as metadata only; SQL egress admission still requires a single static public IP address.',
+      'A Standard NAT gateway can store up to 16 distinct static public IPv4 addresses or one public IP prefix. SQL egress requires exactly one address.',
     ],
   },
   {
@@ -1689,7 +1761,7 @@ export const extendedCapabilities = [
       'container exec and attach', 'API versions other than 2023-05-01'],
     knownGaps: [
       'Responses, defaults and validation errors follow Azure captures taken in westus2 with API version 2023-05-01. A property outside those captures, or one that is not implemented, is rejected with 501 GlobalStackContainerGroupShapeNotSupported naming the property; Azure ignores unknown property names instead.',
-      'A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. More containers, init containers, volumes, probes, subnets, diagnostics, zones, GPUs and other skus answer 501.',
+      'A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. Empty lists for init containers, volumes and zones are accepted. Additional containers, populated lists for those features, probes, subnets, diagnostics, GPUs and other SKUs return 501.',
       'Without GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a group is a record only: provisioningState is Succeeded, the instance view state stays Pending (Stopped after stop) and names the reason under globalstack.runtime, and the logs action answers 501.',
       'With Docker workloads enabled the container runs on its own Docker network with the requested CPU and memory limits and restart policy. State, exit code, start and finish times and logs come from Docker.',
       'The image is pulled by the local Docker daemon with its own credentials. imageRegistryCredentials are validated and stored without the password but are not used, and an image that does not exist fails after the PUT is accepted, as provisioningState Failed, instead of 400 InaccessibleImage.',
@@ -1708,6 +1780,7 @@ export function capabilityById(id) {
 
 // Child types kept as plain records under a registered parent. Anything else under a parent is an explicit gap.
 const storedChildResourceTypeNames = [
+  'Microsoft.Network/loadBalancers/backendAddressPools', 'Microsoft.Network/loadBalancers/loadBalancingRules',
   'Microsoft.ApiManagement/service/apis/diagnostics', 'Microsoft.ApiManagement/service/backends', 'Microsoft.ApiManagement/service/loggers',
   'Microsoft.ApiManagement/service/apis/operations/policies', 'Microsoft.ApiManagement/service/caches', 'Microsoft.ApiManagement/service/diagnostics',
   'Microsoft.ApiManagement/service/products/policies', 'Microsoft.Cache/redisEnterprise/databases',
@@ -1716,6 +1789,8 @@ const storedChildResourceTypeNames = [
   'Microsoft.CognitiveServices/accounts/deployments', 'Microsoft.DBforPostgreSQL/flexibleServers/administrators',
   'Microsoft.Network/networkSecurityGroups/defaultSecurityRules', 'Microsoft.Network/virtualNetworks/subnets',
   'Microsoft.ServiceBus/namespaces/AuthorizationRules', 'Microsoft.Storage/storageAccounts/blobServices', 'Microsoft.Storage/storageAccounts/fileServices',
+  'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies',
+  'Microsoft.Storage/storageAccounts/managementPolicies',
   'Microsoft.Storage/storageAccounts/queueServices', 'Microsoft.Storage/storageAccounts/tableServices',
   'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config',
 ];
@@ -1724,9 +1799,11 @@ export const storedChildResourceTypes = new Set(storedChildResourceTypeNames.map
 // Types a handler serves that are neither a capability's own type nor a stored child: read-only views, sub-resources kept
 // inside their parent, and the Resource Manager's own types. Listed so that every type the server reads has one spelling.
 const handledResourceTypeNames = [
+  'Microsoft.Insights/privateLinkScopes/privateLinkResources', 'Microsoft.Insights/privateLinkScopes/privateEndpointConnections',
+  'Microsoft.ApiManagement/deletedServices',
   'Microsoft.Authorization/locks', 'Microsoft.CognitiveServices/accounts/models', 'Microsoft.CognitiveServices/accounts/raiPolicies',
   'Microsoft.CognitiveServices/accounts/usages', 'Microsoft.Compute/virtualMachineScaleSets/virtualMachines', 'Microsoft.Compute/virtualMachines/extensions',
-  'Microsoft.ContainerRegistry/registries/replications', 'Microsoft.ContainerRegistry/registries/webhooks',
+  'Microsoft.DocumentDB/databaseAccounts/tables/throughputSettings',
   'Microsoft.ContainerService/managedClusters/upgradeProfiles', 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/throughputSettings',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/throughputSettings', 'Microsoft.Insights/metricAlerts/status', 'Microsoft.Insights/metrics',
   'Microsoft.KeyVault/deletedVaults', 'Microsoft.KeyVault/vaults/accessPolicies', 'Microsoft.Logic/workflows/runs', 'Microsoft.Logic/workflows/runs/actions',
@@ -1741,15 +1818,19 @@ const handledResourceTypeNames = [
 export const resourceTypeNames = Object.freeze([...new Set([
   ...supportedCapabilities.flatMap(capability => capability.resourceTypes), ...storedChildResourceTypeNames, ...handledResourceTypeNames])]);
 
+// The first capability that lists a type wins, so the entries go in from last to first.
+const capabilityByType = new Map(supportedCapabilities
+  .flatMap(capability => capability.resourceTypes.map(resourceType => [resourceType.toLowerCase(), capability])).reverse());
+const longestType = Math.max(...[...capabilityByType.keys()].map(type => type.length));
+
+/** The capability of a type, or of its nearest listed parent type. */
 export function capabilityForResourceType(type) {
   const normalized = String(type ?? '').toLowerCase();
-  const matches = supportedCapabilities.flatMap(capability =>
-    capability.resourceTypes
-      .filter(resourceType => normalized === resourceType.toLowerCase() || normalized.startsWith(`${resourceType.toLowerCase()}/`))
-      .map(resourceType => ({ capability, resourceType }))
-  );
-  matches.sort((a, b) => b.resourceType.length - a.resourceType.length);
-  return matches[0]?.capability ?? null;
+  for (let end = normalized.length; end > 0; end = normalized.lastIndexOf('/', Math.min(end - 1, longestType))) {
+    const capability = end <= longestType && capabilityByType.get(normalized.slice(0, end));
+    if (capability) return capability;
+  }
+  return null;
 }
 
 export function officialEmulatorById(id) {

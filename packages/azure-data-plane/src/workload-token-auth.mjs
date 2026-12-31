@@ -4,7 +4,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const lower = value => String(value ?? '').toLowerCase();
 
 // Trust is operator configuration. A token cannot supply its own key location.
-export function createWorkloadClaimsVerifier({ trusts = [], audiences }) {
+export function createWorkloadClaimsVerifier({ trusts = [], audiences, audienceCase = true }) {
   if (!Array.isArray(audiences) || !audiences.length || !audiences.every(value => typeof value === 'string' && value)) {
     throw new Error('Explicit token audiences are required.');
   }
@@ -35,15 +35,18 @@ export function createWorkloadClaimsVerifier({ trusts = [], audiences }) {
       if (!trust.subscriptions.has(lower(subscription)) || tenantId !== undefined && lower(tenantId) !== trust.tenantId) continue;
       try {
         const { payload, protectedHeader } = await jwtVerify(match[1], trust.keys, {
-          algorithms: ['RS256'], issuer: trust.issuer, audience: audiences,
+          algorithms: ['RS256'], issuer: trust.issuer, ...(audienceCase ? { audience: audiences } : {}),
           requiredClaims: ['exp', 'nbf', 'iat', 'oid', 'tid'], clockTolerance: 0,
         });
         if (protectedHeader.jku || protectedHeader.jwk || protectedHeader.x5u || typeof protectedHeader.kid !== 'string'
+          || (!audienceCase && ![payload.aud].flat().some(given => audiences.some(value => lower(value) === lower(given))))
           || !uuid.test(payload.oid) || lower(payload.tid) !== trust.tenantId
           || ![payload.exp, payload.nbf, payload.iat].every(Number.isSafeInteger)
           || payload.iat > Math.floor(Date.now() / 1000) || payload.exp <= payload.iat || payload.exp <= payload.nbf) continue;
         principal = Object.freeze({ principal: lower(payload.oid), tenant: lower(payload.tid),
-          client: payload.azp ?? payload.appid, delegated: payload.scp !== undefined,
+          client: payload.azp ?? payload.appid, delegated: payload.scp !== undefined, signedInUser: typeof payload.scp === 'string' && payload.idtyp !== 'app',
+          displayName: typeof payload.name === 'string' ? payload.name : null,
+          userPrincipalName: [payload.preferred_username, payload.upn].find(value => typeof value === 'string') ?? null,
           applicationType: payload.idtyp, configurationIssuer: trust.configurationIssuer });
         break;
       } catch { /* Invalid or untrusted tokens never reach role evaluation. */ }

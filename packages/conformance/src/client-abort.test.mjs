@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { crashExitCode } from '../../../apps/emulator/crash.mjs';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const run = promisify(execFile);
 const fixture = fileURLToPath(new URL('./support/request-guard-fixture.mjs', import.meta.url));
@@ -15,28 +15,28 @@ const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import
 const token = 'client-abort-'.padEnd(40, 'x');
 
 // Each mode is a handler in the fixture; the client always leaves in the middle of its request body.
-const outcome = mode => run(process.execPath, [fixture, mode]).then(({ stdout }) => ({ code: 0, stdout }), error => ({ code: error.code, stderr: error.stderr }));
+const outcome = mode => run(process.execPath, [fixture, mode]).then(({ stdout, stderr }) => ({ code: 0, stdout, stderr }), error => ({ code: error.code, stderr: error.stderr }));
 
 test('a client that leaves in the middle of its body does not end the process', async () => {
-  for (const mode of ['abort', 'events', 'queued']) assert.deepEqual(await outcome(mode), { code: 0, stdout: 'alive\n' }, mode);
+  for (const mode of ['abort', 'events', 'queued']) assert.deepEqual(await outcome(mode), { code: 0, stdout: 'alive\n', stderr: '' }, mode);
 });
 
-test('every other failure of a handler still ends the process with the crash record', async () => {
+test('every other failure of a handler is reported and does not end the process', async () => {
   for (const [mode, message] of [['defect', 'Cannot read properties of null'], ['thrown', 'sync defect'],
     // The same code and message on another error object, as a backend reset has: not the client's doing.
     ['lookalike', '"message":"aborted"'],
     // The handler or the emulator ended the exchange itself.
     ['selfDestroyed', 'Premature close'], ['endedHere', '"message":"aborted"']]) {
     const result = await outcome(mode);
-    assert.equal(result.code, crashExitCode, `${mode}: ${JSON.stringify(result)}`);
-    assert.match(result.stderr, /^\[globalstack\] crash \{/m, mode);
+    assert.deepEqual([result.code, result.stdout], [0, 'alive\n'], `${mode}: ${JSON.stringify(result)}`);
+    assert.match(result.stderr, /^\[globalstack\] handler failed \{/m, mode);
     assert.ok(result.stderr.includes(message), `${mode}: ${result.stderr.slice(0, 300)}`);
   }
 });
 
 test('the emulator survives bodies cut short and a reset during an upload, and records them without a status', { timeout: 120000 }, async t => {
   const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }) });
   let stderr = '';
   child.stdout.resume();
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000); });

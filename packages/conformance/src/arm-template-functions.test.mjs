@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -112,4 +113,54 @@ test('listKeys returns the result of the provider listKeys route', () => {
   const rule = `${namespace.id}/AuthorizationRules/RootManageSharedAccessKey`;
   assert.deepEqual(evaluate(`listKeys('${rule}', '2022-10-01-preview')`), store.listServiceBusNamespaceKeys(namespaceRoute, 'RootManageSharedAccessKey'));
   assert.equal(evaluate(`listKeys('${rule}', '2022-10-01-preview').primaryConnectionString`).startsWith('Endpoint=sb://sblistkeys01.servicebus.windows.net/;'), true);
+});
+
+test('messaging rule listKeys matches the template result at each scope', async () => {
+  const store = new ResourceStore(), send = createReplayTransport({ store }), location = 'northeurope';
+  const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/providers';
+  await send('PUT', group + '?api-version=2022-09-01', { location });
+  for (const [provider, entity] of [['EventHub', ''], ['ServiceBus', '/queues/orders'], ['ServiceBus', '/topics/orders']]) {
+    const namespace = group + '/providers/Microsoft.' + provider + '/namespaces/access01';
+    const parent = namespace + entity, rules = parent + '/authorizationRules', rule = rules + '/report-consumer';
+    const call = (method, path, body) => send(method, path + '?api-version=2024-01-01', body);
+    const put = rights => call('PUT', rule, { properties: { rights } });
+    await call('PUT', namespace, { location, sku: { name: 'Standard', tier: 'Standard' } });
+    if (entity) {
+      for (let read = 0; read < 5; read++) {
+        if ((await call('GET', namespace)).body.properties.provisioningState === 'Succeeded') break;
+      }
+      assert.equal((await call('PUT', parent, { properties: {} })).status, 200);
+    } else {
+      const root = rules + '/RootManageSharedAccessKey', id = root.toLowerCase();
+      assert.deepEqual((await call('GET', root)).body.properties.rights, ['Listen', 'Manage', 'Send']);
+      const keys = (await call('POST', root + '/listKeys')).body;
+      assert.equal(keys.keyName, 'RootManageSharedAccessKey');
+      assert.deepEqual(evaluate(`listKeys('${root}', '2024-01-01')`), keys);
+      store.resources.delete(id); // Older namespaces had no stored root rule.
+      assert.deepEqual((await call('POST', root + '/listKeys')).body, keys);
+      assert.equal((await call('DELETE', root)).status, 204);
+      assert.equal((await call('POST', root + '/listKeys')).status, 404);
+      await call('PUT', root, { properties: { rights: ['Listen', 'Manage', 'Send'] } });
+      assert.deepEqual((await call('POST', root + '/listKeys')).body, keys);
+      assert.equal((await call('DELETE', root)).status, 200);
+      assert.equal((await call('POST', root + '/listKeys')).status, 404);
+    }
+    assert.equal((await put(['Listen'])).status, 200);
+    assert.equal((await put(['Manage'])).status, 400);
+    assert.deepEqual((await call('GET', rule)).body.properties.rights, ['Listen']);
+    assert.ok((await call('GET', rules)).body.value.some(item => item.name === 'report-consumer'));
+    const keys = (await call('POST', rule + '/listKeys')).body;
+    assert.ok(keys.primaryKey);
+    assert.deepEqual(evaluate(`listKeys('${rule}', '2024-01-01')`), keys);
+    if (entity) {
+      assert.match(keys.primaryConnectionString, /;EntityPath=orders$/);
+      assert.notEqual(keys.primaryKey, evaluate(`listKeys('${namespace}/AuthorizationRules/report-consumer', '2024-01-01').primaryKey`));
+    }
+    await call('DELETE', rule);
+    assert.equal((await call('GET', rule)).status, 404);
+    await put(['Send']);
+    await call('DELETE', parent);
+    assert.equal((await call('POST', rule + '/listKeys')).status, 404);
+    assert.equal((await put(['Listen'])).status, 404);
+  }
 });

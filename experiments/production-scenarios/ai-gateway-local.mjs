@@ -43,6 +43,11 @@ try {
     const started = Date.now();
     const response = await arm('PUT', `${base}/providers/Microsoft.Resources/deployments/${name}-${++deployments.count}`, { properties: { mode: 'Incremental', template: await template(name),
       parameters: Object.fromEntries(Object.entries(parameters).map(([key, value]) => [key, { value }])) } }, '2024-03-01');
+    if (response.body?.properties?.provisioningState === 'Accepted') {
+      const saved = await arm('GET', response.body.id, undefined, '2024-03-01');
+      assert.equal(saved.status, 200, `Deployment GET returned ${saved.status}`);
+      response.body = saved.body;
+    }
     await env.runtime.containerAppRouter.lifecycle.settle();
     return { status: response.status, state: response.body?.properties?.provisioningState ?? (response.status < 300 ? 'Succeeded' : 'Failed'), error: response.body?.error ?? response.body?.properties?.error,
       outputs: Object.fromEntries(Object.entries(response.body?.properties?.outputs ?? {}).map(([key, value]) => [key, value.value])), ms: Date.now() - started };

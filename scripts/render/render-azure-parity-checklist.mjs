@@ -2,13 +2,13 @@ import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { allCapabilities } from '../../packages/core/src/azure-tier1-capabilities.mjs';
+import { buildAzureLiveApiCatalog } from '../../packages/core/src/azure-live-api-catalog.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'docs', 'conformance');
 const outJsonPath = join(outRoot, 'azure-parity-checklist.json');
 const outMdPath = join(outRoot, 'azure-parity-checklist.md');
-const liveCatalogPath = join(outRoot, 'azure-live-api-catalog.json');
 const providerSurfacePath = join(outRoot, 'azure-provider-surface-inventory.json');
 const packageJsonPath = join(root, 'package.json');
 const capturesRoot = join(root, 'fixtures', 'azure-captures');
@@ -61,10 +61,6 @@ const dataPlaneEvidenceByCapability = new Map([
   ['azure-functions', {
     script: 'e2e:azure-functions-parity',
     scope: 'local HTTP-trigger routing, function-key rejection, and post-delete route rejection',
-  }],
-  ['container-registry', {
-    script: 'e2e:container-registry-parity',
-    scope: 'local ACR/Docker Registry bearer challenge, token, catalog, tag, manifest, and post-delete rejection smoke',
   }],
   ['event-grid', {
     script: 'e2e:event-grid-parity',
@@ -547,7 +543,7 @@ const [
   storageHardeningResult,
   storageNormalizerResult,
 ] = await Promise.all([
-  loadJson(liveCatalogPath, { calls: [] }),
+  buildAzureLiveApiCatalog(),
   loadJson(providerSurfacePath, null),
   loadJson(packageJsonPath, { scripts: {} }),
   loadJson(storageDataPlaneExpectationsPath, { expectations: [] }),
@@ -787,7 +783,7 @@ const services = allCapabilities.map(capability => {
             'Keep unmodeled data-plane routes fail-closed until captured or explicitly scoped out.',
           ]
           : [
-            hasOfficialEmulator ? `Official/local backing option declared: ${capability.backingEngines.join(', ')}` : 'No durable local data-plane evidence is recorded yet.',
+            hasOfficialEmulator ? `Official/local backing option declared: ${capability.backingEngines.join(', ')}` : 'No data-plane evidence from a parity pack is recorded in this checklist.',
             'Inventory and capture service-specific data-plane APIs, or explicitly mark no data-plane scope for this capability.',
           ],
     }),

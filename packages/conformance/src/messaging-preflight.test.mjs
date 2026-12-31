@@ -53,3 +53,17 @@ test('messaging preflight rejects malformed locations and Template-level reserve
     assert.equal(check(type, { identity: { type: 8 } }, 'Template').body.error.code, 'CannotSetResourceIdentity');
   }
 });
+
+test('Service Bus rule preflight defers the filter type until PUT', () => {
+  const resourceType = 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  const name = 'orders01/events/red/copy';
+  const filterType = `[reference(resourceId('${resourceType}', 'orders01', 'events', 'red', 'source'), '2024-01-01').filterType]`;
+  const properties = { filterType, sqlFilter: { sqlExpression: '1=1' } };
+  assert.equal(check(resourceType, { name, properties }).status, 200);
+  const put = { method: 'PUT', resourceType, body: { properties: { ...properties, filterType: 'SqlFilter' } } };
+  assert.equal(capturedProviderValidation(put).status, 400);
+  const providerRoute = { typePath: 'namespaces/orders01/topics/events/subscriptions/red/rules/copy' };
+  assert.equal(capturedProviderValidation({ ...put, providerRoute }), null);
+  put.body.properties.filterType = 'Other';
+  assert.equal(capturedProviderValidation({ ...put, providerRoute }).status, 400);
+});

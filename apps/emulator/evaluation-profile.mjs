@@ -32,6 +32,8 @@ export const evaluationProfiles = {
       'Microsoft.Network/virtualNetworks/subnets': managed,
       'Microsoft.Network/privateEndpoints': managed,
       'Microsoft.Network/privateEndpoints/privateDnsZoneGroups': managed,
+      'Microsoft.Network/privateDnsOperationResults': ['read'],
+      'Microsoft.Network/privateDnsOperationStatuses': ['read'],
       'Microsoft.Network/privateDnsZones': managed,
       'Microsoft.Network/privateDnsZones/virtualNetworkLinks': managed,
       'Microsoft.Network/privateDnsZones/SOA': ['read'],

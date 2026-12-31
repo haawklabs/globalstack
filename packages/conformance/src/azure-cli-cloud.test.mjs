@@ -19,12 +19,10 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
-const ports = ['ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH',
-  'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'ENTRA', 'GRAPH', 'STATIC_WEB_APPS', 'IOTHUB', 'IMDS', 'DATABRICKS'];
 
 async function start(t, extra = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, GLOBALSTACK_IOTHUB_MQTT_PORT: 'off',
-    ...Object.fromEntries(ports.map(name => [`GLOBALSTACK_${name}_PORT`, '0'])), ...extra } });
+  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME,
+    ...startEnvironment({ 'random-ports': true }, {}), GLOBALSTACK_IOTHUB_MQTT_PORT: 'off', ...extra } });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
@@ -36,9 +34,9 @@ async function start(t, extra = {}) {
 }
 
 // node:https keeps the Host header as given and takes the certificate to trust.
-const secure = ({ port, ca, method = 'GET', path, host = `localhost:${port}`, body }) => new Promise((resolve, reject) => {
+const secure = ({ port, ca, method = 'GET', path, host = `localhost:${port}`, body, token = 'globalstack-local-token' }) => new Promise((resolve, reject) => {
   const request = https.request({ host: '127.0.0.1', port, method, path, ca, servername: host.split(':')[0],
-    headers: { host, authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' } }, response => {
+    headers: { host, authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, response => {
     let text = '';
     response.on('data', chunk => { text += chunk; });
     response.on('end', () => resolve({ status: response.statusCode, body: text ? JSON.parse(text) : null }));
@@ -109,6 +107,23 @@ test('the HTTPS listener serves the management API, the routes Azure CLI sign-in
   assert.deepEqual((await secure({ port, ca, path: '/tenants?api-version=2022-12-01' })).body,
     { value: [{ id: `/tenants/${subscriptionId}`, tenantId: subscriptionId, tenantCategory: 'Home' }] });
 
+  assert.equal(metadata.body.microsoftGraphResourceId, metadata.body.resourceManager);
+  const principals = '/v1.0/servicePrincipals';
+  const appId = '11111111-1111-1111-1111-111111111111';
+  const token = (await secure({ port, ca, method: 'POST', path: '/common/oauth2/token',
+    body: { client_id: appId, client_secret: 'globalstack', grant_type: 'client_credentials' } })).body.access_token;
+  const { oid: id } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+  const lookup = (filter, bearer = token) => secure({ port, ca, token: bearer, path: `${principals}?$filter=${encodeURIComponent(filter)}` });
+  assert.equal((await lookup(`appId eq '${appId}'`, 'invalid')).status, 401);
+  const principal = { id, appId, displayName: 'GlobalStack local identity', servicePrincipalNames: [appId] };
+  assert.deepEqual((await lookup(`servicePrincipalNames/any(c:c eq '${appId}')`)).body.value, [principal]);
+  assert.deepEqual((await lookup(`appId eq '${appId}'`)).body.value, [principal]);
+  assert.deepEqual((await secure({ port, ca, path: `${principals}/${id}` })).body, principal);
+  for (const any of ['(x:x', ' ( c : c']) assert.deepEqual((await lookup(`servicePrincipalNames/any${any} eq '${appId}' )`)).body.value, [principal]);
+  for (const any of ['x:y', 'c:C']) assert.equal((await lookup(`servicePrincipalNames/any(${any} eq '${appId}')`)).status, 501);
+  for (const name of ['missing', "O''Brien"]) assert.deepEqual((await lookup(`servicePrincipalNames/any(c:c eq '${name}')`)).body.value, []);
+  assert.equal((await lookup("displayName eq 'other'")).status, 501);
+
   const base = `/subscriptions/${subscriptionId}`;
   const check = name => secure({ port, ca, method: 'POST', path: `${base}/providers/Microsoft.Storage/checkNameAvailability?api-version=2023-05-01`,
     body: { name, type: 'Microsoft.Storage/storageAccounts' } });
@@ -142,6 +157,27 @@ test('the HTTPS listener serves the management API, the routes Azure CLI sign-in
   const named = await list(`$filter=${encodeURIComponent("resourceType eq 'Microsoft.KeyVault/vaults' and name eq 'kv-cli-cloud01'")}`);
   assert.deepEqual(named.body.value.map(item => item.id.split('/')[4]), ['cli-two']);
   assert.equal('createdTime' in named.body.value[0], false);
+  const filtered = filter => list(`$filter=${encodeURIComponent(filter)}`);
+  const storage = "(resourceType eq 'Microsoft.Storage/storageAccounts' or resourceType eq 'Microsoft.ClassicStorage/storageAccounts')";
+  assert.deepEqual((await filtered("name eq 'a and b'")).body, { value: [] });
+  for (const filter of ["name eq 'a and b'", storage]) {
+    const path = `${base}/resourceGroups/cli-one/resources?$filter=${encodeURIComponent(filter)}&api-version=2024-11-01`;
+    assert.equal((await secure({ port, ca, path })).status, 501, filter);
+  }
+  assert.deepEqual((await filtered(`${storage} and (resourceType eq 'a' or resourceType eq 'b')`)).body, { value: [] });
+  assert.deepEqual((await filtered(storage)).body.value.map(item => item.name), ['clicloud01']);
+  assert.deepEqual((await filtered(`name eq 'x' and ${storage}`)).body, { value: [] });
+  assert.deepEqual((await filtered(`name eq 'clicloud01' and ${storage}`)).body.value.map(item => item.name), ['clicloud01']);
+  const types = "(resourceType eq 'a and (b or c)' or resourceType eq 'Microsoft.KeyVault/vaults' or resourceType eq 'Microsoft.Storage%2FstorageAccounts')";
+  assert.deepEqual((await filtered(`${storage} and ${types}`)).body.value.map(item => item.name), ['clicloud01']);
+  assert.deepEqual((await filtered(`${types} and resourceGroup eq 'cli-two'`)).body.value.map(item => item.name), ['kv-cli-cloud01']);
+  assert.deepEqual((await filtered(`name eq 'clicloud01' and ${storage} and resourceGroup eq 'cli-two'`)).body, { value: [] });
+  const before = (await list('')).body;
+  for (const filter of [storage.slice(1, -1), "(resourceType eq 'a' or name eq 'b')", "(resourceType eq 'a')",
+    `(${storage})`, `resourceType eq 'a' and ${storage}`, `${storage} and resourceType eq 'a'`]) {
+    assert.equal((await filtered(filter)).status, 501, filter);
+  }
+  assert.deepEqual((await list('')).body, before);
   assert.equal((await list(`$filter=${encodeURIComponent("location eq 'eastus'")}`)).status, 501);
   assert.equal((await list('$expand=zones')).status, 501);
 
@@ -226,9 +262,26 @@ test('tags of a resource group and a resource are read, replaced, merged and del
   assert.deepEqual((await call('GET', scope)).body, { id: `${base}/resourceGroups/tag-rg/providers/Microsoft.Resources/tags/default`, name: 'default',
     type: 'Microsoft.Resources/tags', properties: { tags: { purpose: 'test' } } });
   assert.deepEqual((await call('PUT', scope, { properties: { tags: { env: 'dev' } } })).body.properties.tags, { env: 'dev' });
-  assert.deepEqual((await call('PATCH', scope, { operation: 'Merge', properties: { tags: { team: 'a' } } })).body.properties.tags, { env: 'dev', team: 'a' });
-  assert.deepEqual((await call('PATCH', scope, { operation: 'Delete', properties: { tags: { env: '' } } })).body.properties.tags, { team: 'a' });
-  assert.deepEqual((await call('GET', `${base}/resourcegroups/tag-rg?api-version=2022-09-01`)).body.tags, { team: 'a' });
+  const patch = async (operation, tags, expected) => {
+    const { status, body } = await call('PATCH', scope, { operation, properties: { tags } });
+    assert.equal(status, 200);
+    assert.deepEqual(body.properties.tags, expected);
+  };
+  await patch('Merge', { team: 'a' }, { env: 'dev', team: 'a' });
+  await patch('Delete', { ENV: null }, { team: 'a' });
+  for (const team of ['dev', 'A', '']) await patch('Delete', { team }, { team: 'a' });
+  await patch('Merge', { Team: 'b' }, { team: 'b' });
+  for (const [method, operation] of [['PATCH', 'Replace'], ['PATCH', 'Merge'], ['PUT', 'Delete']]) {
+    assert.equal((await call(method, scope, { operation, properties: { tags: { team: null } } })).status, 400);
+    assert.deepEqual((await call('GET', scope)).body.properties.tags, { team: 'b' });
+  }
+  for (const [operation, tags] of [[['Delete'], { team: null }], [{ toString: 0 }, null], [{ toString: 0 }, {}]]) {
+    assert.equal((await call('PATCH', scope, { operation, properties: { tags } })).status, 400);
+    assert.deepEqual((await call('GET', scope)).body.properties.tags, { team: 'b' });
+  }
+  await patch('Merge', { blank: '' }, { team: 'b', blank: '' });
+  await patch('Delete', { BLANK: '', TEAM: 'B' }, { team: 'b' });
+  assert.deepEqual((await call('GET', `${base}/resourcegroups/tag-rg?api-version=2022-09-01`)).body.tags, { team: 'b' });
   assert.equal((await call('PATCH', scope, { operation: 'Shuffle', properties: { tags: {} } })).status, 400);
   assert.equal((await call('PUT', scope, { properties: { tags: { n: 1 } } })).status, 400);
   assert.equal((await call('DELETE', scope)).status, 200);
@@ -262,6 +315,13 @@ test('the Azure CLI gets local storage and vault endpoints, default network rule
   assert.deepEqual((await call('GET', `${base}/providers/Microsoft.KeyVault/deletedManagedHSMs?api-version=2026-02-01`)).body, { value: [] });
   const regions = (await call('GET', `${base}/providers/Microsoft.Web/geoRegions?api-version=2025-05-01&sku=Dynamic`)).body.value;
   assert.deepEqual(regions.find(region => region.name === 'East US').properties.displayName, 'East US');
+  const listed = (await call('GET', `${base}/locations?api-version=2022-12-01`)).body.value;
+  const physical = listed.filter(({ metadata }) => metadata.regionType === 'Physical');
+  assert.deepEqual(regions.map(region => region.name), physical.map(region => region.displayName));
+  const app = (await call('GET', `${base}/providers/Microsoft.App?api-version=2022-09-01`)).body;
+  const { locations } = app.resourceTypes.find(({ resourceType }) => resourceType === 'managedEnvironments');
+  assert.deepEqual(locations, regions.map(region => region.name));
+  assert.ok(locations.includes('North Europe'));
   for (const [catalog, names] of [['webAppStacks', ['dotnet', 'node', 'python', 'php', 'java', 'javacontainers']], ['functionAppStacks', ['dotnet', 'node', 'python', 'go', 'rust', 'java', 'powershell', 'custom']]]) {
     assert.deepEqual((await call('GET', `/providers/Microsoft.Web/${catalog}?api-version=2025-05-01`)).body.value.map(stack => stack.name), names);
   }
@@ -597,4 +657,13 @@ test('a deployment keeps its tags, lists the resources it created, and appears i
   const listed = (await call('GET', `${deployments}?api-version=2021-04-01`)).body.value;
   assert.deepEqual(listed.map(deployment => [deployment.name, deployment.tags, deployment.properties.outputResources]),
     [['env-1', { 'azd-env-name': 'env' }, [{ id: `${base}/resourceGroups/rg-tagged` }]]]);
+  assert.deepEqual(listed[0].properties.providers, [{ namespace: 'Microsoft.Resources', resourceTypes: [{ resourceType: 'resourceGroups' }] }]);
+  const rule = { type: 'Microsoft.Authorization/policyDefinitions', apiVersion: '2023-04-01', name: 'sample',
+    properties: { mode: 'All', policyRule: { if: { field: 'location', equals: 'nowhere' }, then: { effect: 'deny' } } } };
+  const governed = await call('PUT', `${deployments}/rules?api-version=2021-04-01`, { location: 'eastus', properties: { mode: 'Incremental', template: { ...template, resources: [rule] } } });
+  assert.deepEqual(governed.body.properties.providers, [{ namespace: 'Microsoft.Authorization', resourceTypes: [{ resourceType: 'policyDefinitions' }] }], governed.text);
+  const network = '/providers/Microsoft.Network/networkSecurityGroups', id = `${base}/resourceGroups/rg-tagged/providers/Microsoft.Resources/deployments/two`;
+  const resources = ['a', 'b'].map(name => ({ type: network.slice(11), apiVersion: '2023-09-01', name, location: 'eastus', properties: {} }));
+  const wrote = await call('PUT', `${id}?api-version=2021-04-01`, { properties: { mode: 'Incremental', template: { ...template, resources } } });
+  assert.deepEqual(wrote.body.properties.providers, [{ namespace: 'Microsoft.Network', resourceTypes: [{ resourceType: 'networkSecurityGroups' }] }]);
 });

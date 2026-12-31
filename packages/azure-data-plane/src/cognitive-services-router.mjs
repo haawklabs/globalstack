@@ -1,12 +1,13 @@
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { hostnameFromHeader, isLoopbackName, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { cognitiveModel } from '../../core/src/cognitive-models.mjs';
 import { cognitiveServicesAccountKey } from '../../core/src/resource-store.mjs';
-import { OpenAiError, ResponsesEngine, malformedBody, missingParameter, validateResponsesRequest, writeResponseStream } from './openai-responses.mjs';
-import { DeploymentRateLimiter, apiVersionProblem, filterPolicy, filterResults, isFiltered, promptFilteredError, rateLimitedBody,
-  severitiesFor, validateChat, validateEmbeddings } from './openai-contract.mjs';
-import { CapturedResponse, OpenAiCassette, OpenAiProxy, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv } from './openai-backends.mjs';
+import { OpenAiError, ResponsesEngine, localResponsesProblem, malformedBody, missingParameter, validateChatFormat, validateResponsesRequest, writeResponseStream } from './openai-responses.mjs';
+import { DeploymentRateLimiter, apiVersionProblem, filterPolicy, filterResults, hasTextPayload, isFiltered, localChatProblem, localModelLimit, promptFilteredError, rateLimitedBody,
+  severitiesFor, validateChat, validateEmbeddings, localChoice } from './openai-contract.mjs';
+import { CapturedResponse, OpenAiCassette, OpenAiProxy, OpenAiScript, ScriptedStatus, answerTooLarge, cassetteConfigFromEnv, cassetteKey, maxAnswerBytes, proxyConfigFromEnv, scriptFromEnv } from './openai-backends.mjs';
 import { countTokens } from './openai-tokens.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 import { createLanguagePiiRouter, languageAccountKinds } from './language-pii.mjs';
@@ -52,8 +53,9 @@ const publicAccessDisabled = { error: { code: '403', message: 'Public access is 
 const requestSuffix = () => ` | Request Id: ${randomUUID()}, Timestamp: ${new Date().toISOString().slice(0, 19)}Z.`;
 
 function send(res, status, body, headers = {}) {
-  const payload = body === undefined ? '' : JSON.stringify(body);
-  const common = { 'content-length': Buffer.byteLength(payload), 'apim-request-id': randomUUID(), 'x-request-id': randomBytes(8).toString('hex'), ...headers };
+  const payload = body === undefined ? '' : JSON.stringify(body), length = Buffer.byteLength(payload);
+  if (length > maxAnswerBytes) throw answerTooLarge();
+  const common = { 'content-length': length, 'apim-request-id': randomUUID(), 'x-request-id': randomBytes(8).toString('hex'), ...headers };
   if (!payload) { res.writeHead(status, common); res.end(); return; }
   res.writeHead(status, { ...common, 'content-type': 'application/json' });
   res.end(payload);
@@ -71,6 +73,26 @@ export function normalizeEmbedding(vector, dimensions) {
   return norm ? kept.map(value => value / norm) : kept;
 }
 
+/** The numbers of an embedding, which a model server may send as base64 of little-endian float32 values. */
+export function embeddingNumbers(embedding) {
+  let numbers = embedding;
+  if (typeof embedding === 'string') {
+    const bytes = Buffer.from(embedding, 'base64');
+    // Buffer skips what is not base64, so the text must be exactly what these bytes encode to, padding included.
+    numbers = bytes.length % 4 || bytes.toString('base64') !== embedding ? null : Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readFloatLE(index * 4));
+  }
+  if (!Array.isArray(numbers) || !numbers.length || !numbers.every(Number.isFinite)) {
+    throw Object.assign(new Error('The local model server returned an embedding that is neither finite numbers nor base64 of finite float32 values'), { status: 502 });
+  }
+  return numbers;
+}
+
+function base64Embedding(vector) {
+  const bytes = Buffer.alloc(vector.length * 4);
+  vector.forEach((value, index) => bytes.writeFloatLE(value, index * 4));
+  return bytes.toString('base64');
+}
+
 export function guardVerdict(text) {
   const [verdict, codes = ''] = String(text ?? '').trim().split(/\s*\n\s*/);
   if (lower(verdict) === 'safe') return { unsafe: false, categories: [] };
@@ -81,38 +103,106 @@ export function guardVerdict(text) {
 // Chat completion event stream in Azure's framing: a prompt-filter frame, a role frame, content frames carrying
 // content-filter results, a finish frame, an optional usage frame (stream_options.include_usage) and [DONE].
 // The completion is generated and filtered first, then streamed.
-function writeChatStream(res, completion, { includeUsage }, headers) {
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...headers });
-  const frame = value => res.write(`data: ${JSON.stringify(value)}\n\n`);
+function* chatFrames(completion, includeUsage) {
+  const frame = value => `data: ${JSON.stringify(value)}\n\n`;
   const base = { created: completion.created, id: completion.id, model: completion.model, object: 'chat.completion.chunk', system_fingerprint: completion.system_fingerprint,
     ...(includeUsage ? { usage: null } : {}) };
   const chunk = (choice, delta, extra = {}) => frame({ choices: [{ content_filter_results: {}, delta, finish_reason: null, index: choice.index ?? 0, logprobs: null, ...extra }], ...base });
-  frame({ choices: [], created: 0, id: '', model: '', object: '', prompt_filter_results: completion.prompt_filter_results });
+  yield frame({ choices: [], created: 0, id: '', model: '', object: '', prompt_filter_results: completion.prompt_filter_results });
   for (const choice of completion.choices) {
-    chunk(choice, { content: '', refusal: null, role: 'assistant' });
+    yield chunk(choice, { content: '', refusal: null, role: 'assistant' });
     const filtered = choice.finish_reason === 'content_filter';
     if (!filtered) {
-      for (const part of choice.message?.content?.match(/\S+\s*|\s+/g) ?? []) chunk(choice, { content: part }, { content_filter_results: choice.content_filter_results });
-      (choice.message?.tool_calls ?? []).forEach((call, index) => chunk(choice, { tool_calls: [{ index, id: call.id, type: 'function', function: call.function }] }));
+      for (const kind of ['content', 'refusal']) {
+        const text = choice.message?.[kind] ?? '', entries = choice.logprobs?.[kind];
+        const perToken = entries?.map(entry => entry.token).join('') === text;
+        const parts = perToken ? entries.map(entry => [entry.token, [entry]]) : entries?.length ? [[text, entries]] : (text.match(/\S+\s*|\s+/g) ?? []).map(part => [part]);
+        for (const [part, logprobs] of parts) {
+          yield chunk(choice, { [kind]: part }, { content_filter_results: choice.content_filter_results, ...(logprobs ? { logprobs: { content: null, refusal: null, [kind]: logprobs } } : {}) });
+        }
+      }
+      for (const [index, call] of (choice.message?.tool_calls ?? []).entries()) {
+        yield chunk(choice, { tool_calls: [{ index, id: call.id, ...(call.type === 'custom' ? { type: 'custom', custom: call.custom } : { type: 'function', function: call.function }) }] });
+      }
     }
-    chunk(choice, {}, { finish_reason: choice.finish_reason ?? 'stop', ...(filtered ? { content_filter_results: choice.content_filter_results } : {}) });
+    yield chunk(choice, {}, { finish_reason: choice.finish_reason ?? 'stop', ...(filtered ? { content_filter_results: choice.content_filter_results } : {}) });
   }
-  if (includeUsage) frame({ choices: [], ...base, usage: completion.usage });
-  res.end('data: [DONE]\n\n');
+  if (includeUsage) yield frame({ choices: [], ...base, usage: completion.usage });
+}
+
+export async function writeChatStream(res, completion, { includeUsage }, headers) {
+  // The frames are built twice and never kept: once to find what cannot be sent while an error is still possible, once to send.
+  const end = 'data: [DONE]\n\n';
+  let size = Buffer.byteLength(end);
+  for (const frame of chatFrames(completion, includeUsage)) {
+    size += Buffer.byteLength(frame);
+    if (size > maxAnswerBytes) throw answerTooLarge();
+  }
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...headers });
+  for (const frame of chatFrames(completion, includeUsage)) {
+    if (res.destroyed) return;
+    if (res.write(frame) === false) {
+      await new Promise(done => {
+        const go = () => { res.off('drain', go); res.off('close', go); done(); };
+        res.on('drain', go); res.on('close', go);
+      });
+    }
+  }
+  res.end(end);
+}
+
+// Runs `run(index)` for each index with at most `limit` at a time; the first failure starts no further calls.
+async function mapLimited(count, limit, run) {
+  const results = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, count) }, async () => {
+    while (next < count) {
+      const index = next++;
+      try { results[index] = await run(index); } catch (error) { next = count; throw error; }
+    }
+  }));
+  return results;
+}
+
+// The log probabilities of a local choice in the chat completions shape; throws when the model server left them out.
+function chatLogprobs(choice, topLogprobs) {
+  const complete = entry => typeof entry?.token === 'string' && Number.isFinite(entry.logprob)
+    && (entry.bytes == null || Array.isArray(entry.bytes) && entry.bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255));
+  const fields = ({ token, logprob, bytes }) => ({ token, logprob, bytes: bytes ?? null });
+  const alternatives = entry => entry.top_logprobs == null ? !topLogprobs
+    : Array.isArray(entry.top_logprobs) && entry.top_logprobs.every(complete) && (!topLogprobs || entry.top_logprobs.length > 0);
+  const listed = kind => {
+    const entries = choice.logprobs?.[kind];
+    // Tokens without a text have not passed the content filter.
+    if (!choice.message[kind]) return null;
+    if (!Array.isArray(entries) || !entries.length || !entries.every(entry => complete(entry) && alternatives(entry))) return undefined;
+    return entries.map(entry => ({ ...fields(entry), top_logprobs: (entry.top_logprobs ?? []).map(fields) }));
+  };
+  const content = listed('content'), refusal = listed('refusal');
+  if (content === undefined || refusal === undefined || !content && !refusal) {
+    const { status, body } = localModelLimit("The local model server returned no log probabilities. Leave out 'logprobs' and 'top_logprobs', or use proxy mode.", 'logprobs');
+    throw new OpenAiError(status, body.error.message, body.error);
+  }
+  return { content, refusal };
 }
 
 const chatId = () => `chatcmpl-${randomBytes(22).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 29).padEnd(29, '0')}`;
+const localProblems = { 'chat/completions': localChatProblem, responses: localResponsesProblem };
 const operationNames = { embeddings: 'Embeddings_Create', 'chat/completions': 'ChatCompletions_Create', responses: 'Responses_Create' };
 
 export class CognitiveServicesRouter {
   constructor({ store, modelsUrl, trusts = [], fetchImpl = fetch, timeoutMs = 120000, language = {}, env = process.env,
-    proxy = proxyConfigFromEnv(env), proxyFetch = fetch, cassette = cassetteConfigFromEnv(env),
+    proxy = proxyConfigFromEnv(env), proxyFetch = fetch, cassette = cassetteConfigFromEnv(env), script = scriptFromEnv(env),
     extraApiVersions = String(env.GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS ?? '').split(',').map(item => item.trim()).filter(Boolean), now } = {}) {
     this.language = createLanguagePiiRouter(language);
     this.store = store; this.modelsUrl = modelsUrl; this.fetch = fetchImpl; this.timeoutMs = timeoutMs;
+    // Each host has a linked list of the accounts that ask for its subdomain. The first one answers there.
     this.accounts = new Map();
+    this.registered = new Map();
     this.proxy = proxy ? new OpenAiProxy(proxy, { fetchImpl: proxyFetch, env, timeoutMs }) : null;
-    this.cassette = cassette ? new OpenAiCassette(cassette) : null;
+    if (script && (proxy || cassette?.mode === 'record')) throw new Error('GLOBALSTACK_OPENAI_SCRIPT is part of replay. It cannot be used with an OpenAI proxy endpoint or with GLOBALSTACK_OPENAI_CASSETTE_MODE=record.');
+    this.script = script ? new OpenAiScript(script) : null;
+    this.cassette = cassette || script ? new OpenAiCassette(cassette ?? { mode: 'replay' }) : null;
     this.extraApiVersions = extraApiVersions;
     this.limiter = new DeploymentRateLimiter(now ? { now } : {});
     this.responses = new ResponsesEngine({ local: (path, body) => this.local(path, body) });
@@ -121,14 +211,40 @@ export class CognitiveServicesRouter {
 
   registerAccount({ resourceId, kind, subdomain }) {
     const host = lower(kind) === 'openai' ? `${lower(subdomain)}.openai.azure.com` : `${lower(subdomain)}.cognitiveservices.azure.com`;
-    // Updating an account keeps its data-plane state (Content Safety blocklists), as Azure does.
-    const previous = this.accounts.get(host);
-    const kept = previous && lower(previous.resourceId) === lower(resourceId) ? { blocklists: previous.blocklists, responses: previous.responses } : {};
-    this.accounts.set(host, { resourceId, kind: lower(kind), subdomain: lower(subdomain), ...kept });
+    const id = lower(resourceId), earlier = this.registered.get(id);
+    // Updating an account keeps its data-plane state (Content Safety blocklists), as Azure does. It stays the same object for requests under way.
+    const account = Object.assign(earlier?.account ?? {}, { resourceId, host, kind: lower(kind), subdomain: lower(subdomain) });
+    if (earlier?.host === host) return;
+    this.unregisterAccount(resourceId);
+    const list = this.accounts.get(host) ?? {}, entry = { host, account, previous: list.last };
+    this.registered.set(id, entry);
+    if (list.last) list.last.next = entry; else list.first = entry;
+    list.last = entry;
+    this.accounts.set(host, list);
   }
 
   unregisterAccount(resourceId) {
-    for (const [host, account] of this.accounts) if (lower(account.resourceId) === lower(resourceId)) this.accounts.delete(host);
+    const entry = this.registered.get(lower(resourceId));
+    if (!entry) return;
+    const { host, previous, next } = entry, list = this.accounts.get(host);
+    this.registered.delete(lower(resourceId));
+    if (previous) previous.next = next; else list.first = next;
+    if (next) next.previous = previous; else list.last = previous;
+    if (!list.first) this.accounts.delete(host);
+  }
+
+  accountAt(host) { return this.accounts.get(host)?.first.account; }
+
+  /** The account a request addresses: { account }, or { message } for the 404 when there is none. */
+  accountFor(req) {
+    const host = hostnameFromHeader(String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0]);
+    const account = this.accountAt(host) ?? this.accountAt(host.replace(/\.localhost$/, '.azure.com'));
+    if (account) return { account };
+    if (host !== 'localhost' && !(isIP(host) && isLoopbackName(host))) return { message: 'No Cognitive Services account is registered for this host.' };
+    if (this.registered.size === 1) return { account: this.registered.values().next().value.account };
+    const forms = '<account>.openai.localhost (Azure OpenAI) or <account>.cognitiveservices.localhost (other kinds), with the port of this listener';
+    return { message: this.registered.size ? `Several Cognitive Services accounts are registered and this address does not name one. Use ${forms}.`
+      : `No Cognitive Services account is registered. Create one through the management API, then use this address or ${forms}.` };
   }
 
   localAuthDisabled(req, account) {
@@ -173,7 +289,7 @@ export class CognitiveServicesRouter {
     return { resource, model: cognitiveModel(resource.properties?.model) };
   }
 
-  // Validates a request for its operation; returns { error } or { tokens } (the rate-limit estimate).
+  // Validates a request for its operation; returns { error } or { tokens } (of the prompt).
   validateOperation(route, deployment, body) {
     const { model } = deployment;
     const unsupported = name => ({ error: { status: 400, body: { error: { code: 'OperationNotSupported', message: `The ${name} operation does not work with the specified model.` } } } });
@@ -185,11 +301,12 @@ export class CognitiveServicesRouter {
     if (model?.capability !== 'chat') return unsupported(route.operation === 'responses' ? 'responses' : 'chatCompletion');
     if (route.operation === 'chat/completions') {
       const checked = validateChat(body, model);
-      return checked.error ? checked : { tokens: checked.promptTokens + (checked.maxTokens ?? 0), promptTokens: checked.promptTokens };
+      if (!checked.error) validateChatFormat(body.response_format);
+      return checked;
     }
-    const { maxOutput } = validateResponsesRequest(body);
+    validateResponsesRequest(body);
     const input = typeof body.input === 'string' ? body.input : JSON.stringify(body.input ?? '');
-    return { tokens: countTokens(`${body.instructions ?? ''}${input}`, model.encoding) + (maxOutput ?? 0) };
+    return { tokens: countTokens(`${body.instructions ?? ''}${input}`, model.encoding) };
   }
 
   async embeddings(res, account, deployment, body, checked) {
@@ -201,7 +318,10 @@ export class CognitiveServicesRouter {
       return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: `The local embedding model returns at most ${model.localMaxDimensions} dimensions. Request 'dimensions' <= ${model.localMaxDimensions}.` } });
     }
     const local = await this.local('/v1/embeddings', { model: model.localModel, input: inputs });
-    const data = local.data.map((item, index) => ({ object: 'embedding', index, embedding: normalizeEmbedding(item.embedding, dimensions) }));
+    const data = local.data.map((item, index) => {
+      const vector = normalizeEmbedding(embeddingNumbers(item.embedding), dimensions);
+      return { object: 'embedding', index, embedding: body.encoding_format === 'base64' ? base64Embedding(vector) : vector };
+    });
     send(res, 200, { object: 'list', data, model: deployment.resource.properties.model.name, usage: { prompt_tokens: checked.tokens, total_tokens: checked.tokens } },
       { 'x-globalstack-local-model': model.localModel });
   }
@@ -213,10 +333,10 @@ export class CognitiveServicesRouter {
 
   async chat(res, account, deployment, body, checked) {
     const { model } = deployment;
-    if ((body.n ?? 1) !== 1) return send(res, 400, { error: { code: 'GlobalStackLocalModelLimit', message: 'The local model returns one choice; n must be 1 unless proxy or replay mode is on.' } });
-    const allowed = ['messages', 'tools', 'tool_choice', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'seed', 'response_format'];
-    const request = Object.fromEntries(Object.entries(body).filter(([key]) => allowed.includes(key)));
-    if (request.max_completion_tokens !== undefined && request.max_tokens === undefined) request.max_tokens = request.max_completion_tokens;
+    const allowed = ['messages', 'tools', 'tool_choice', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'seed', 'response_format',
+      'logprobs', 'top_logprobs', 'frequency_penalty', 'presence_penalty', 'parallel_tool_calls'];
+    const request = Object.fromEntries(Object.entries(body).filter(([key, value]) => allowed.includes(key) && value !== null));
+    if (request.max_completion_tokens !== undefined) request.max_tokens = request.max_completion_tokens;
     delete request.max_completion_tokens;
     const policy = filterPolicy(this.raiPolicy(account, deployment));
     const headers = { 'x-globalstack-local-model': model.localModel, 'x-globalstack-content-filter-model': 'llama-guard3:1b' };
@@ -224,22 +344,35 @@ export class CognitiveServicesRouter {
     const lastUser = [...request.messages].reverse().find(message => message.role === 'user');
     const promptFilter = await this.contentFilter(typeof lastUser?.content === 'string' ? lastUser.content : '', true, policy);
     if (isFiltered(promptFilter)) { const blocked = promptFilteredError(promptFilter); return send(res, blocked.status, blocked.body, headers); }
-    const local = await this.local('/v1/chat/completions', { ...request, model: model.localModel, stream: false });
     const { name: azureName, version } = deployment.resource.properties.model;
-    const choices = [];
-    let completionTokens = 0;
-    for (const [index, choice] of (local.choices ?? []).entries()) {
-      const message = choice.message ?? {};
-      const results = await this.contentFilter(message.content ?? '', false, policy);
-      completionTokens += countTokens(message.content ?? '', model.encoding)
-        + (message.tool_calls ?? []).reduce((sum, call) => sum + countTokens(`${call.function?.name ?? ''}${call.function?.arguments ?? ''}`, model.encoding), 0);
-      const filtered = isFiltered(results);
-      choices.push({ content_filter_results: results, finish_reason: filtered ? 'content_filter' : choice.finish_reason ?? 'stop', index: choice.index ?? index, logprobs: null,
-        message: filtered ? { refusal: null, role: 'assistant' } : { content: message.content ?? null, refusal: null, role: 'assistant', ...(message.tool_calls ? { tool_calls: message.tool_calls } : {}) } });
-    }
-    const promptTokens = checked.promptTokens;
+    let completionTokens = 0, fingerprint = null, size = 0;
+    // Seeds count up, or down when counting up would pass the largest exact integer.
+    const step = request.seed > Number.MAX_SAFE_INTEGER - ((body.n ?? 1) - 1) ? -1 : 1;
+    const choices = await mapLimited(body.n ?? 1, 4, async index => {
+      const local = await this.local('/v1/chat/completions', { ...request, ...(request.seed !== undefined ? { seed: request.seed + step * index } : {}), model: model.localModel, stream: false });
+      const choice = localChoice(local), { message } = choice;
+      if (message.tool_calls?.some(call => !hasTextPayload(call))) throw Object.assign(new Error('The local model server returned a tool call without arguments'), { status: 502 });
+      // The model server may ignore parallel_tool_calls, so the limit of one call is kept here.
+      const toolCalls = body.parallel_tool_calls === false && !this.scripting ? message.tool_calls?.slice(0, 1) : message.tool_calls;
+      const texts = [message.content, message.refusal].filter(Boolean);
+      const generated = texts.reduce((sum, text) => sum + countTokens(text, model.encoding), 0)
+        + (toolCalls ?? []).reduce((sum, call) => sum + countTokens(call.type === 'custom' ? `${call.custom.name}${call.custom.input ?? ''}` : `${call.function.name}${call.function.arguments ?? ''}`, model.encoding), 0);
+      completionTokens += generated;
+      checked.count?.(generated);
+      const logprobs = body.logprobs === true && choice.finish_reason !== 'content_filter' ? chatLogprobs(choice, body.top_logprobs) : null;
+      const results = await this.contentFilter(texts.join('\n'), false, policy);
+      // Every chunk of a stream repeats it.
+      if (index === 0 && typeof local.system_fingerprint === 'string' && local.system_fingerprint.length <= 128) fingerprint = local.system_fingerprint;
+      const filtered = isFiltered(results) || choice.finish_reason === 'content_filter';
+      const built = { content_filter_results: results, finish_reason: filtered ? 'content_filter' : choice.finish_reason ?? 'stop', index, logprobs: filtered ? null : logprobs,
+        message: filtered ? { refusal: null, role: 'assistant' } : { content: message.content ?? null, refusal: message.refusal ?? null, role: 'assistant', ...(toolCalls ? { tool_calls: toolCalls } : {}) } };
+      size += Buffer.byteLength(JSON.stringify(built));
+      if (size > maxAnswerBytes) throw answerTooLarge();
+      return built;
+    });
+    const promptTokens = checked.tokens;
     const completion = { choices, created: Math.floor(Date.now() / 1000), id: chatId(), model: `${azureName}-${version}`, object: 'chat.completion',
-      prompt_filter_results: [{ prompt_index: 0, content_filter_results: promptFilter }], system_fingerprint: local.system_fingerprint ?? null,
+      prompt_filter_results: [{ prompt_index: 0, content_filter_results: promptFilter }], system_fingerprint: fingerprint,
       usage: { completion_tokens: completionTokens, completion_tokens_details: { accepted_prediction_tokens: 0, audio_tokens: 0, reasoning_tokens: 0, rejected_prediction_tokens: 0 },
         prompt_tokens: promptTokens, prompt_tokens_details: { audio_tokens: 0, cached_tokens: 0 }, total_tokens: promptTokens + completionTokens } };
     if (body.stream === true) return writeChatStream(res, completion, { includeUsage: body.stream_options?.include_usage === true }, headers);
@@ -290,10 +423,9 @@ export class CognitiveServicesRouter {
   }
 
   async handle(req, res) {
-    const host = lower(String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(':')[0]);
-    const account = this.accounts.get(host);
-    if (!account) return send(res, 404, { error: { code: 'ResourceNotFound', message: 'No Cognitive Services account is registered for this host.' } });
-    const url = new URL(req.url, `https://${host}`);
+    const { account, message } = this.accountFor(req);
+    if (!account) return send(res, 404, { error: { code: 'ResourceNotFound', message } });
+    const url = new URL(req.url, 'https://localhost');
     if (languageAccountKinds.has(account.kind) && url.pathname.startsWith('/language/')) return this.language.handle(req, res, account, url, this);
     // Azure answers a key on a disableLocalAuth account like an invalid key (401 captured 2026-11-20).
     if (this.localAuthDisabled(req, account)) return send(res, 401, accessDenied);
@@ -356,6 +488,10 @@ export class CognitiveServicesRouter {
     const secrets = () => [req.headers['api-key'], /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1], ...(this.proxy?.secrets() ?? [])].filter(Boolean);
     try {
       if (route.responseId) {
+        if (this.script && this.responses.stored(account).has(route.responseId)) {
+          res.setHeader('x-globalstack-backend', 'script');
+          return this.localResponseItem(res, req, account, route);
+        }
         if (!proxy && !this.cassette) return this.localResponseItem(res, req, account, route);
         const backend = proxy ? target => this.proxy.forward(target, proxy, { method: req.method, url }) : target => this.localResponseItem(target, req, account, route);
         return await this.dispatch(res, { method: req.method, operation: 'responses', responseId: route.responseId, inputItems: route.inputItems }, backend, secrets);
@@ -370,16 +506,32 @@ export class CognitiveServicesRouter {
       if (!deployment) return send(res, 404, deploymentNotFound);
       const checked = this.validateOperation(route, deployment, body);
       if (checked.error) return send(res, checked.error.status, checked.error.body);
-      const admitted = this.limiter.take(deployment.resource.id.toLowerCase(), Number(deployment.resource.sku?.capacity ?? 0), checked.tokens);
+      const request = { method: 'POST', operation: route.operation, deployment: name, body };
+      const rule = this.script?.match(request);
+      // Refused here, a request uses no quota, takes no scripted answer and replaces no recording.
+      const problem = rule || !proxy && this.cassette?.mode !== 'replay' ? localProblems[route.operation]?.(body, Boolean(rule)) : null;
+      if (problem) return send(res, problem.status, problem.body);
+      const admitted = this.cassette?.mode === 'replay' ? { ok: true }
+        : this.limiter.take(deployment.resource.id.toLowerCase(), Number(deployment.resource.sku?.capacity ?? 0), checked.tokens);
       if (!admitted.ok) {
         const resource = this.store.resources.get(lower(account.resourceId));
         return send(res, 429, rateLimitedBody({ operation: operationNames[route.operation], apiVersion: apiVersion ?? 'v1', reason: admitted.reason,
           retryAfter: admitted.retryAfter, tier: `${resource?.kind ?? 'OpenAI'} ${resource?.sku?.name ?? 'S0'}` }), admitted.headers);
       }
-      for (const [header, value] of Object.entries(admitted.headers)) res.setHeader(header, value);
-      const backend = proxy ? target => this.proxy.forward(target, proxy, { method: 'POST', url, body, deployment: name })
+      if (admitted.count) {
+        checked.count = admitted.count;
+        // The limits are those of the moment the answer starts, whatever it is and however long it took.
+        const writeHead = res.writeHead;
+        res.writeHead = function withLimits(...args) {
+          for (const [header, value] of Object.entries(admitted.count(0))) this.setHeader(header, value);
+          return writeHead.apply(this, args);
+        };
+      }
+      const backend = proxy ? target => this.proxy.forward(target, proxy, { method: 'POST', url, body, deployment: name,
+        ...(route.operation === 'embeddings' ? {} : { encoding: deployment.model.encoding, count: checked.count }) })
         : target => this.localOperation(target, route, account, deployment, body, checked);
-      return await this.dispatch(res, { method: 'POST', operation: route.operation, deployment: name, body }, backend, secrets);
+      if (rule) return await this.scripted(res, rule, route, account, deployment, body, checked);
+      return await this.dispatch(res, request, backend, secrets);
     } catch (error) {
       if (error instanceof OpenAiError) return fail(error);
       return send(res, error.status ?? 502, { error: { code: 'GlobalStackLocalModelError', message: error.message } });
@@ -390,20 +542,38 @@ export class CognitiveServicesRouter {
   async dispatch(res, request, backend, secrets) {
     if (!this.cassette) return backend(res);
     const key = cassetteKey(request);
-    if (this.cassette.mode === 'replay') return this.cassette.replay(res, await this.cassette.load(key), key);
+    if (this.cassette.mode === 'replay') return this.cassette.replay(res, await this.cassette.next(key), key);
     const captured = new CapturedResponse();
     try { await backend(captured); } catch (error) {
       if (!(error instanceof OpenAiError)) throw error;
       captured.writeHead(error.status, { 'content-type': 'application/json' }).end(JSON.stringify(error.body()));
     }
-    if (captured.statusCode < 500 && captured.statusCode !== 429) await this.cassette.save(key, request, captured, secrets());
+    if (captured.statusCode < 500 && captured.statusCode !== 429 && !captured.ownRefusal) await this.cassette.save(key, request, captured, secrets());
     captured.flush(res);
+  }
+
+  // Runs the local operation with the script in place of the models, so ids, usage and streaming are built the same way.
+  async scripted(res, rule, route, account, deployment, body, checked) {
+    const { model } = deployment, captured = new CapturedResponse(), request = { rule, taken: false };
+    const router = Object.assign(Object.create(this), { scripting: true, responses: this.script.responses(request),
+      local: (path, localBody) => this.script.local(request, path, localBody, body.dimensions ?? model.azureMaxDimensions),
+      contentFilter: (text, prompt, policy) => this.contentFilter('', prompt, policy) });
+    try {
+      await router.localOperation(captured, route, account, { ...deployment, model: { ...model, localMaxDimensions: model.azureMaxDimensions } }, body, checked);
+    } catch (error) {
+      if (!(error instanceof ScriptedStatus)) throw error;
+      send(captured, error.status, { error: { code: String(error.status), message: error.message } }, error.headers);
+    }
+    delete captured.headers['x-globalstack-local-model'];
+    delete captured.headers['x-globalstack-content-filter-model'];
+    captured.flush(res, request.taken ? { 'x-globalstack-backend': 'script' } : {});
   }
 
   async localOperation(res, route, account, deployment, body, checked) {
     if (route.operation === 'embeddings') return this.embeddings(res, account, deployment, body, checked);
     if (route.operation === 'chat/completions') return this.chat(res, account, deployment, body, checked);
-    const response = await this.responses.create(account, deployment, body);
+    const response = await this.responses.create(account, deployment, body, inputTokens => checked.count?.(0, inputTokens));
+    checked.count?.(response.usage.output_tokens);
     const headers = { 'x-globalstack-local-model': deployment.model.localModel };
     return body.stream === true ? writeResponseStream(res, response, headers) : send(res, 200, response, headers);
   }
@@ -419,8 +589,7 @@ export class CognitiveServicesRouter {
   // True when the account refuses this request: public network access is disabled and the caller has no Private Link path.
   publicAccessDisabled(account, req) {
     if (String(this.store.resources.get(lower(account.resourceId))?.properties?.publicNetworkAccess ?? '').toLowerCase() !== 'disabled') return false;
-    return !privateLinkPath(this.store, { callerResourceId: networkOriginOf(req), targetResourceId: account.resourceId, groupId: 'account',
-      hostname: lower(String(req?.headers?.['x-forwarded-host'] ?? req?.headers?.host ?? '').split(':')[0]) }).private;
+    return !privateLinkPath(this.store, { callerResourceId: networkOriginOf(req), targetResourceId: account.resourceId, groupId: 'account', hostname: account.host }).private;
   }
 
   blocklists(account) {
@@ -472,7 +641,7 @@ export function createLocalEmbedder(modelsUrl, { fetchImpl = fetch, timeoutMs = 
     const response = await fetchImpl(`${modelsUrl.replace(/\/$/, '')}/v1/embeddings`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'nomic-embed-text', input: texts }), signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error(`Local embedding model returned ${response.status}`);
-    return (await response.json()).data.map(item => item.embedding);
+    return (await response.json()).data.map(item => embeddingNumbers(item.embedding));
   };
 }
 export function createCognitiveServicesRouterServer(router) { return createServer(withHostAllowlist(router.handler())); }

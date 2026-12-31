@@ -3,6 +3,8 @@ import { request } from 'node:http';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { createReplayTransport } from './arm-replay-transport.mjs';
+import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createAppInsightsServer, localConnectionString } from '../../azure-data-plane/src/app-insights-router.mjs';
 import { createAppInsightsStore, parseDuration } from '../../azure-data-plane/src/app-insights-store.mjs';
@@ -146,7 +148,7 @@ test('components expose a connection string for the local ingestion endpoint and
   const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg';
   assert.ok([200, 201].includes((await put(`${group}?api-version=2021-04-01`, { location: 'eastus' })).status));
   const created = await put(`${group}/providers/Microsoft.Insights/components/agent?api-version=2020-02-02`, { location: 'eastus', kind: 'web', properties: { Application_Type: 'web' } });
-  assert.ok([200, 201].includes(created.status), JSON.stringify(created.body));
+  assert.equal(created.status, 200, JSON.stringify(created.body));
   assert.match(created.body.properties.ConnectionString, /IngestionEndpoint=http:\/\/127\.0\.0\.1:10011\/;/);
   const result = runtime.appInsightsStore.track([{ ...envelope('EventData', { name: 'ping' }), iKey: created.body.properties.InstrumentationKey }]);
   assert.equal(result.status, 200);
@@ -179,4 +181,60 @@ test('private snapshot preserves linked telemetry and workspace aliases without 
     assert.deepEqual(target.queryApp({ appId, query: 'traces | project message' }).body.tables[0].rows, [['next']]);
   }
   assert.throws(() => create('changed').restoreSnapshot(snapshot), /component/);
+});
+
+test('component billing features retain omitted fields until deletion', async t => {
+  const store = new ResourceStore();
+  store.putResourceGroup(store.subscriptionId, 'rg', { location: 'eastus' });
+  const call = createReplayTransport({ store });
+  const component = componentId + '?api-version=2020-02-02';
+  const billing = componentId + '/currentbillingfeatures?api-version=2015-05-01';
+  const create = () => call('PUT', component, { location: 'eastus', kind: 'web', properties: { Application_Type: 'web' } });
+  const defaults = { CurrentBillingFeatures: ['Basic'], DataVolumeCap: {
+    Cap: 100, StopSendNotificationWhenHitThreshold: false, StopSendNotificationWhenHitCap: false } };
+  assert.equal((await create()).status, 200);
+  const first = await call('GET', billing);
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, defaults);
+  const update = await call('PUT', billing, { DataVolumeCap: { Cap: 100, StopSendNotificationWhenHitCap: false } });
+  assert.equal(update.status, 200);
+  assert.deepEqual(update.body, defaults);
+  const unsupported = componentId + '/currentbillingfeatures?api-version=bogus';
+  for (const method of ['GET', 'PUT']) {
+    const rejected = await call(method, unsupported, method === 'PUT' ? { DataVolumeCap: { Cap: 17 } } : undefined);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.error.code, 'NoRegisteredProviderFound');
+  }
+  assert.deepEqual((await call('GET', billing)).body, defaults);
+  await call('PUT', billing, { DataVolumeCap: { WarningThreshold: 80 } });
+  const deployment = `/subscriptions/${store.subscriptionId}/resourceGroups/rg/providers/Microsoft.Resources/deployments/billing?api-version=2025-04-01`;
+  const value = `[reference('${componentId}', '2020-02-02', 'Full').globalstack.billingFeatures]`;
+  const result = await call('PUT', deployment, { properties: { mode: 'Incremental',
+    template: { resources: [], outputs: { billing: { type: 'object', value } } } } });
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error.code, 'InvalidTemplate');
+  assert.equal((await call('PUT', billing, { DataVolumeCap: { Cap: 20, WarningThreshold: 101 } })).status, 400);
+  assert.equal((await call('PUT', billing, { DataVolumeCap: { Extra: true } })).status, 501);
+  const previous = process.env.GLOBALSTACK_ARM_DIAGNOSTICS;
+  t.after(() => {
+    if (previous === undefined) delete process.env.GLOBALSTACK_ARM_DIAGNOSTICS;
+    else process.env.GLOBALSTACK_ARM_DIAGNOSTICS = previous;
+  });
+  process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
+  const updated = await create();
+  assert.equal(updated.status, 200);
+  assert.doesNotMatch(JSON.stringify(updated.body), /DataVolumeCap/);
+  const read = await call('GET', component);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.globalstack.billingFeatures, undefined);
+  restoreState(store, JSON.stringify(serializeState(store)));
+  assert.deepEqual((await call('GET', billing)).body, { ...defaults, DataVolumeCap: { ...defaults.DataVolumeCap, WarningThreshold: 80 } });
+  await call('DELETE', component);
+  for (const method of ['GET', 'PUT']) {
+    const missing = await call(method, billing);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.error.code, 'ResourceNotFound');
+  }
+  await create();
+  assert.deepEqual((await call('GET', billing)).body, defaults);
 });

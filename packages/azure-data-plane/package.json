@@ -1,6 +1,6 @@
 {
   "name": "@globalstack/azure-data-plane",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "files": [
@@ -18,10 +18,12 @@
   },
   "license": "Apache-2.0",
   "dependencies": {
-    "@azure/service-bus": "7.10.0",
     "jose": "6.3.1",
     "pg": "8.23.1",
     "rhea": "3.0.5",
     "undici": "7.30.5"
+  },
+  "devDependencies": {
+    "@azure/service-bus": "7.10.0"
   }
 }

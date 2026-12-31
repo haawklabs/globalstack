@@ -36,7 +36,7 @@ test('network interfaces allocate subnet addresses and validate references', asy
   const missingSubnet = await put('bad', { subnet: { id: `${subnetId}x` } });
   assert.equal(missingSubnet.status, 400);
   assert.equal(errorCode(missingSubnet), 'InvalidResourceReference');
-  assert.equal(errorCode(await put('bad', { subnet: { id: subnetId }, privateIPAllocationMethod: 'Static', privateIPAddress: '10.0.0.40' })), 'PrivateIPAddressInUse');
+  assert.equal(errorCode(await put('bad', { subnet: { id: subnetId }, privateIPAllocationMethod: 'Static', privateIPAddress: '10.0.0.40' })), 'PrivateIPAddressIsAllocated');
   assert.equal(errorCode(await put('bad', { subnet: { id: subnetId }, privateIPAllocationMethod: 'Static', privateIPAddress: '10.1.0.9' })), 'PrivateIPAddressNotInSubnet');
   assert.equal(errorCode(await f.call('PUT', nicPath('bad'), { location: 'westus2', properties: {} }, '2023-09-01')), 'InvalidRequestFormat');
 
@@ -48,7 +48,7 @@ test('network interfaces allocate subnet addresses and validate references', asy
 test('a Linux VM is created with an implicit OS disk, attached NIC and a provisioning transition', async t => {
   const f = await computeFixture(t);
   await f.nic('nic1');
-  const created = await f.call('PUT', f.vm('vm1'), vmBody({ extra: { userData: 'aGVsbG8=' } }));
+  const created = await f.call('PUT', f.vm('vm1'), vmBody({ extra: { userData: 'aGVsbG8=', additionalCapabilities: {} } }));
   assert.equal(created.status, 201);
   assert.ok(created.headers.get('azure-asyncoperation'));
   assert.equal(created.body.properties.provisioningState, 'Creating');
@@ -60,6 +60,7 @@ test('a Linux VM is created with an implicit OS disk, attached NIC and a provisi
   assert.equal((await f.call('GET', created.headers.get('azure-asyncoperation'))).body.status, 'Succeeded');
   const read = await f.ok('GET', `${f.vm('vm1')}?$expand=userData`);
   assert.equal(read.body.properties.provisioningState, 'Succeeded');
+  assert.ok(!('additionalCapabilities' in read.body.properties));
   assert.equal(read.body.properties.userData, 'aGVsbG8=');
 
   const osDisk = await f.ok('GET', read.body.properties.storageProfile.osDisk.managedDisk.id);
@@ -171,11 +172,12 @@ test('managed disks attach and detach through the VM model', async t => {
   await f.nic('nic1');
   await f.nic('nic2');
   const empty = await f.call('PUT', f.disk('data1'), { location: 'westus2', sku: { name: 'Premium_LRS' }, properties: { creationData: { createOption: 'Empty' }, diskSizeGB: 64 } });
-  assert.equal(empty.status, 201);
+  assert.equal(empty.status, 200);
   assert.equal(empty.body.properties.diskState, 'Unattached');
   assert.equal(empty.body.properties.tier, 'P6');
   assert.equal(empty.body.sku.tier, 'Premium');
   assert.equal(errorCode(await f.call('PUT', f.disk('nosize'), { location: 'westus2', properties: { creationData: { createOption: 'Empty' } } })), 'InvalidParameter');
+  assert.equal((await f.call('GET', f.disk('nosize'))).status, 404);
   assert.equal((await f.call('PUT', f.disk('copy'), { location: 'westus2', properties: { creationData: { createOption: 'Copy', sourceResourceId: f.disk('data1') }, diskSizeGB: 4 } })).status, 501);
 
   await f.ok('PUT', f.vm('vm1'), vmBody({ dataDisks: [{ lun: 0, createOption: 'Attach', managedDisk: { id: f.disk('data1') } },
@@ -217,7 +219,16 @@ test('managed disks attach and detach through the VM model', async t => {
 
 test('scale sets scale out and in, list instances and run instance actions', async t => {
   const f = await computeFixture(t);
-  const created = await f.call('PUT', f.vmss('web'), scaleSetBody({ capacity: 3 }));
+  const body = scaleSetBody({ capacity: 3 });
+  body.properties.additionalCapabilities = {};
+  body.properties.virtualMachineProfile.additionalCapabilities = {};
+  const created = await f.call('PUT', f.vmss('web'), body);
+  const read = (await f.ok('GET', f.vmss('web'))).body.properties;
+  assert.ok(!('additionalCapabilities' in read));
+  assert.ok(!('additionalCapabilities' in read.virtualMachineProfile));
+  const upgrade = await f.call('GET', `${f.vmss('web')}/rollingUpgrades/latest`);
+  assert.equal(upgrade.status, 404);
+  assert.equal(errorCode(upgrade), 'ResourceNotFound');
   assert.equal(created.status, 201);
   assert.equal(created.body.sku.capacity, 3);
   assert.equal(created.body.properties.orchestrationMode, 'Uniform');

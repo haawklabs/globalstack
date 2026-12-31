@@ -24,7 +24,7 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
     router: { nativeWorkers }, provision,
     accepts: resource => lower(resource.type) === 'microsoft.app/containerapps',
     configuration: resource => ({ identity: resource.identity, template: resource.properties?.template,
-      configuration: resource.properties?.configuration, managedEnvironmentId: resource.properties?.managedEnvironmentId,
+      configuration: resource.properties?.configuration, managedEnvironmentId: resource.properties?.managedEnvironmentId ?? resource.properties?.environmentId,
       workloadProfileName: resource.properties?.workloadProfileName }),
     bind: values => new Map(values.map(value => {
       assert.match(value.appResourceId, pattern);
@@ -36,7 +36,10 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
     sync(resource) {
       assert.match(resource.id, pattern);
       apps.set(lower(resource.id), structuredClone(resource));
-      lifecycle?.sync(resource);
+      const secrets = store?.appSecrets?.get(lower(resource.id));
+      const properties = resource.properties;
+      lifecycle?.sync(secrets ? { ...resource, properties: { ...properties,
+        configuration: { ...properties.configuration, secrets } } } : resource);
     },
     remove(resource) { apps.delete(lower(resource.id)); lifecycle?.remove(resource); },
     async dispose() { apps.clear(); await lifecycle?.dispose(); },

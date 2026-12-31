@@ -20,12 +20,15 @@ These pages are also published at [docs.haawklabs.com/globalstack](https://docs.
 | Grade what an AI agent did against the emulator | [Grader interface](evaluation/grader-interface.md) |
 | See who is trusted in an agent evaluation and what a result means | [Threat model for agent evaluation](evaluation/threat-model.md) |
 | Serve only what one evaluation workload needs and refuse the rest | [Evaluation profiles](evaluation/evaluation-profiles.md) |
+| Give an agent an identity with limited roles | [Role checks and limited identities](evaluation/role-checks.md) |
 | Make the emulator throttle, fail or provision slowly, from a seed, without the agent seeing the switch | [Fault injection](evaluation/fault-injection.md) |
 | Run the container without egress, as non-root and read-only, and see its measured startup time and memory | [Sandbox profile](evaluation/sandbox-profile.md) |
 | Use unmodified Azure clients from another container on a network without egress | [Clients in another container](evaluation/container-networking.md) |
 | See which real clients were run from a second container, with versions | [Verified clients in a second container](evaluation/second-container-clients.md) |
 | Run Terraform azurerm without network access, from a provider mirror | [Terraform without network access](iac/terraform-offline.md) |
 | Use the emulator as the cloud of an Inspect task, with a scorer that reads the grader | [Inspect](evaluation/inspect.md) |
+| Run a promptfoo or Azure AI evaluation SDK suite in CI, with local or scripted answers | [Inference evaluation](evaluation/inference-evaluation.md) |
+| See the recorded results of the private storage task and what they do not show | [Results](evaluation/private-storage-results.md) |
 | Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
 
 Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Azure PowerShell](iac/azure-powershell.md), [azd](iac/azd.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).
@@ -60,7 +63,7 @@ Contributor workflow and local checks are described in `CONTRIBUTING.md` and `DE
 | Harden Azure API Management coverage | `docs/coverage/api-management-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | API Management captures, parity pack, local gateway router, and real Azure capture backlog |
 | Harden Azure Functions coverage | `docs/coverage/azure-functions-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | Azure Functions captures, parity pack, local HTTP-trigger router, and real Azure capture backlog |
 | Harden Azure Key Vault coverage | `docs/coverage/key-vault-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | Key Vault captures, parity pack, local secret/key data-plane router, and real Azure capture backlog |
-| Harden Azure Container Registry coverage | `docs/coverage/container-registry-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | Container Registry captures, parity pack, local ACR/Docker Registry router, and real Azure capture backlog |
+| Harden Azure Container Registry coverage | `docs/coverage/container-registry-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | Container Registry captures, parity pack, local image transfers, and real Azure capture backlog |
 | Harden Azure Kubernetes Service coverage | `docs/coverage/aks-metadata-parity-pack.md` | `docs/coverage/aks-real-azure-differential.md`, `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | AKS captures, metadata parity pack, kubeconfig action metadata, and guarded real Azure differential backlog |
 | Change emulator behavior | `CONFORMANCE-MODEL.md` | `ARCHITECTURE.md`, `../CONTRIBUTING.md` | Capture fixtures and replay tests |
 | Add or update provider validation | `CONFORMANCE-MODEL.md` | `docs/conformance/provider-validation-implementation-checklist.md` | `fixtures/azure-captures/` |

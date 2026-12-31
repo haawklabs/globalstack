@@ -5,15 +5,16 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from '../../packages/conformance/src/support/fixed-ports.mjs';
 
 async function worker(t) {
   const token = randomBytes(32).toString('hex');
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const server = fileURLToPath(new URL('../../apps/emulator/server.mjs', import.meta.url));
-  const child = fork(server, [], { silent: true, env: {
+  const child = fork(server, [], { silent: true, env: await fixedPorts({
     PATH: process.env.PATH, ...ports, GLOBALSTACK_HOST: '127.0.0.1', GLOBALSTACK_OUTBOUND: 'deny',
     GLOBALSTACK_AZURE_PROXY: 'strict', GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token,
-  } });
+  }) });
   child.stdout.resume();
   child.stderr.resume();
   const exit = once(child, 'exit');

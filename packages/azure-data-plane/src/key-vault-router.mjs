@@ -9,7 +9,8 @@ import {
   verify as cryptoVerify,
 } from 'node:crypto';
 import { createServer } from 'node:http';
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { vaultRetentionDays } from '../../core/src/resource-store.mjs';
+import { forwardedProtocol, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { isLoopbackVaultHost, vaultFromHost } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
 import { promisify } from 'node:util';
@@ -150,6 +151,14 @@ function bufferToBase64Url(value) {
   return Buffer.from(value).toString('base64url');
 }
 
+function secretAttributes({ enabled = true, exp, nbf } = {}) {
+  return { enabled, ...(exp !== undefined && { exp }), ...(nbf !== undefined && { nbf }) };
+}
+
+function validSecretDates(attributes = {}) {
+  return [attributes.exp, attributes.nbf].every(date => date === undefined || (Number.isInteger(date) && date >= 0));
+}
+
 function isObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -191,6 +200,7 @@ export class KeyVaultRouter {
   constructor({ onSecretSet, onSecretDelete, onKeyCreate, onKeyDelete, store, tokenTrusts = [] } = {}) {
     if (!Array.isArray(tokenTrusts)) throw new Error('Key Vault token trusts must be an array.');
     this.workloadAuthorization = tokenTrusts.length ? keyVaultTokenAuthorizer({ store, trusts: tokenTrusts }) : null;
+    this.store = store;
     this.vaults = new Map();
     this.onSecretSet = onSecretSet ?? null;
     this.onSecretDelete = onSecretDelete ?? null;
@@ -202,17 +212,17 @@ export class KeyVaultRouter {
 
   registerVault({ vaultName, vaultUri, subscriptionId = null, resourceGroupName = null }) {
     const name = String(vaultName);
-    this.vaults.set(name.toLowerCase(), {
-      vaultName: name,
-      vaultUri: vaultUri ?? `https://${name}.vault.azure.net/`,
-      subscriptionId,
-      resourceGroupName,
+    const key = name.toLowerCase();
+    const vault = this.vaults.get(key) ?? {
       secrets: new Map(),
       deletedSecrets: new Map(),
       certificates: new Map(),
       deletedCertificates: new Map(),
       keys: new Map(),
-    });
+    };
+    // In-flight requests check the vault's identity after reading the body.
+    Object.assign(vault, { vaultName: name, vaultUri: vaultUri ?? `https://${name}.vault.azure.net/`, subscriptionId, resourceGroupName });
+    this.vaults.set(key, vault);
   }
 
   unregisterVault(vaultName) {
@@ -255,9 +265,7 @@ export class KeyVaultRouter {
         value,
         contentType: contentType ?? null,
         tags,
-        attributes: {
-          enabled: record.attributes.enabled,
-        },
+        attributes: secretAttributes(record.attributes),
       });
     }
   }
@@ -326,16 +334,24 @@ export class KeyVaultRouter {
     }
   }
 
+  *snapshotVaults() {
+    yield* this.vaults.values();
+    for (const record of this.store?.deletedVaults.values() ?? []) {
+      const vault = this.store.vaultRecovery.get(record)?.vault;
+      if (vault) yield vault;
+    }
+  }
+
   /** The pair slots, by key ID, of the keys that have no pair yet. A snapshot keeps them so that each restore gives a key the same pair. */
   pendingPairs(onWarning = () => {}) {
-    const pending = [...this.vaults.values()].flatMap(({ keys }) => [...keys.values()]).filter(key => !key.privateKey);
+    const pending = [...this.snapshotVaults()].flatMap(({ keys }) => [...keys.values()]).filter(key => !key.privateKey);
     if (pending.length > maxSnapshotPairs) onWarning(`${pending.length - maxSnapshotPairs} Key Vault keys without an RSA pair get a different pair at each restore; a snapshot keeps the pairs of ${maxSnapshotPairs}.`);
     return new Map(pending.slice(0, maxSnapshotPairs).map(key => [key.kid, this.pairSlot(key)]));
   }
 
   /** Gives the restored keys the pair slots their snapshot kept. */
   restorePendingPairs(slots) {
-    for (const { keys } of this.vaults.values()) {
+    for (const { keys } of this.snapshotVaults()) {
       for (const key of keys.values()) if (!key.privateKey && slots.has(key.kid)) this.keyMaterial.set(key, slots.get(key.kid));
     }
   }
@@ -355,7 +371,8 @@ export class KeyVaultRouter {
 
   handler() {
     return refuseComplexJson(async (req, res) => {
-      const url = new URL(req.url, 'http://localhost');
+      // A leading double slash would make the first path segment the host.
+      const url = new URL(req.url.replace(/^\/+/, '/'), 'http://localhost');
       const method = req.method.toUpperCase();
 
       if (method === 'GET' && url.pathname.startsWith('/_globalstack/key-vault/vaults/')) {
@@ -385,7 +402,7 @@ export class KeyVaultRouter {
       // The proxy maps Azure names to loopback for routing only. The TLS socket
       // records the original CONNECT destination independently of request headers.
       if (isLoopbackVaultHost(req.headers.host) && req.socket?.globalstackProxyHost !== `${vaultName}.vault.azure.net`) {
-        const scheme = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted ? 'https' : 'http';
+        const scheme = forwardedProtocol(req.headers) ?? (req.socket?.encrypted ? 'https' : 'http');
         res.vaultOrigins = { stored: vault.vaultUri.replace(/\/$/, ''), local: `${scheme}://${req.headers.host}` };
       }
       const authError = this.workloadAuthorization
@@ -397,17 +414,22 @@ export class KeyVaultRouter {
       catch { return sendError(res, 400, 'BadParameter', 'Invalid encoded path.'); }
       const [collection, name, action] = parts;
 
+      const vaultId = `/subscriptions/${vault.subscriptionId}/resourceGroups/${vault.resourceGroupName}/providers/Microsoft.KeyVault/vaults/${vault.vaultName}`;
+      const properties = this.store?.resources.get(vaultId.toLowerCase())?.properties;
+      const expireSecret = () => this.store?.expireDeleted(vault.deletedSecrets, name?.toLowerCase());
+      if (name || collection === 'deletedsecrets') expireSecret();
       if (collection === 'certificates' || collection === 'deletedcertificates') {
         return certificateRoute({
           vault, parts, method,
           current: () => this.vaults.get(vaultName.toLowerCase()) === vault,
-          read: () => readKeyVaultSecretBody(req, { maxBytes: 262144 }),
+          read: () => readKeyVaultSecretBody(req, { maxBytes: 262144 }).finally(expireSecret),
           send: (status, data) => sendJson(res, status, data),
           error: (status, code, message) => sendError(res, status, code, message),
         });
       }
-      const managed = name && (vault.certificates.has(name.toLowerCase()) || vault.deletedCertificates.has(name.toLowerCase()));
-      if (managed && ((collection === 'secrets' && method !== 'GET') ||
+      const managed = () => name && (vault.certificates.has(name.toLowerCase()) || vault.deletedCertificates.has(name.toLowerCase()));
+      const changed = () => this.vaults.get(vaultName.toLowerCase()) !== vault || managed();
+      if (managed() && ((collection === 'secrets' && method !== 'GET') ||
           (collection === 'keys' && (method === 'DELETE' || action === 'create')))) {
         return sendError(res, 409, 'Conflict', 'Manage the linked key or secret through its certificate.');
       }
@@ -444,6 +466,9 @@ export class KeyVaultRouter {
         }
 
         if (method === 'POST' && action === 'recover') {
+          if (vault.secrets.has(name.toLowerCase()) || managed()) {
+            return sendError(res, 409, 'Conflict', 'The secret name is already in use.');
+          }
           vault.deletedSecrets.delete(name.toLowerCase());
           vault.secrets.set(name.toLowerCase(), deleted.secret);
           if (this.onSecretSet) {
@@ -456,9 +481,7 @@ export class KeyVaultRouter {
               value: deleted.secret.value,
               contentType: deleted.secret.contentType,
               tags: deleted.secret.tags ?? {},
-              attributes: {
-                enabled: deleted.secret.attributes?.enabled ?? true,
-              },
+              attributes: secretAttributes(deleted.secret.attributes),
             });
           }
           return sendJson(res, 200, {
@@ -474,6 +497,9 @@ export class KeyVaultRouter {
         }
 
         if (method === 'DELETE' && !action) {
+          if (properties?.enablePurgeProtection === true) {
+            return sendError(res, 403, 'Forbidden', 'Purge is not allowed when purge protection is enabled.');
+          }
           vault.deletedSecrets.delete(name.toLowerCase());
           return sendJson(res, 204);
         }
@@ -516,16 +542,18 @@ export class KeyVaultRouter {
           if (Object.hasOwn(body, 'attributes') && !isObject(body.attributes)) {
             return sendError(res, 400, 'BadParameter', 'Secret attributes must be an object when provided.');
           }
+          if (!validSecretDates(body.attributes)) {
+            return sendError(res, 400, 'BadParameter', 'Secret exp and nbf must be nonnegative whole seconds.');
+          }
           if (Object.hasOwn(body?.attributes ?? {}, 'enabled') && typeof body.attributes.enabled !== 'boolean') {
             return sendError(res, 400, 'BadParameter', 'Secret attributes.enabled must be a boolean when provided.');
           }
           if (this.workloadAuthorization) {
             const currentAuth = await this.workloadAuthorization({ req, url, vault });
             if (currentAuth) return sendError(res, currentAuth.status, currentAuth.code, currentAuth.message);
-            if (this.vaults.get(vaultName.toLowerCase()) !== vault) {
-              return sendError(res, 409, 'Conflict', 'The vault changed while the request body was being read.');
-            }
           }
+          if (changed()) return sendError(res, 409, 'Conflict', 'The vault or secret changed during the request.');
+          expireSecret();
           if (vault.deletedSecrets.has(name.toLowerCase())) {
             return sendError(res, 409, 'Conflict', 'Recover or purge the deleted secret before reusing its name.');
           }
@@ -535,9 +563,7 @@ export class KeyVaultRouter {
             value: body.value,
             contentType: body.contentType,
             tags: body.tags ?? {},
-            attributes: {
-              ...(body.attributes?.enabled !== undefined ? { enabled: body.attributes.enabled } : {}),
-            },
+            attributes: secretAttributes(body.attributes),
           });
           const secret = vault.secrets.get(name.toLowerCase());
           return sendJson(res, 200, {
@@ -549,27 +575,29 @@ export class KeyVaultRouter {
           });
         }
 
-        if (method === 'PATCH' && parts.length === 3 && /^[a-f0-9]{32}$/i.test(action)) {
+        if (method === 'PATCH' && (parts.length === 2 || (parts.length === 3 && /^[a-f0-9]{32}$/i.test(action)))) {
           const input = await readKeyVaultSecretBody(req);
           if (input.error) return sendError(res, input.error.status, input.error.code, input.error.message, { connection: 'close' });
           const body = input.body;
           if (!isObject(body) || Object.keys(body).some(key => !['tags', 'contentType', 'attributes'].includes(key))
             || ('tags' in body && (!isObject(body.tags) || Object.values(body.tags).some(v => typeof v !== 'string')))
             || ('contentType' in body && typeof body.contentType !== 'string')
-            || ('attributes' in body && (!isObject(body.attributes) || Object.keys(body.attributes).some(k => k !== 'enabled')
-              || typeof body.attributes.enabled !== 'boolean'))) {
-            return sendError(res, 400, 'BadParameter', 'Expected secret tags, content type or enabled state.');
+            || ('attributes' in body && (!isObject(body.attributes) || !Object.keys(body.attributes).length
+              || Object.keys(body.attributes).some(k => !['enabled', 'exp', 'nbf'].includes(k))
+              || ('enabled' in body.attributes && typeof body.attributes.enabled !== 'boolean')
+              || !validSecretDates(body.attributes)))) {
+            return sendError(res, 400, 'BadParameter', 'Expected secret tags, content type or valid secret attributes.');
           }
           if (this.workloadAuthorization) {
             const denied = await this.workloadAuthorization({ req, url, vault });
             if (denied) return sendError(res, denied.status, denied.code, denied.message);
           }
           const key = name.toLowerCase();
-          if (this.vaults.get(vaultName.toLowerCase()) !== vault || vault.certificates.has(key) || vault.deletedCertificates.has(key)) {
+          if (changed()) {
             return sendError(res, 409, 'Conflict', 'The vault or secret changed during the request.');
           }
           const current = vault.secrets.get(key);
-          const version = current?.versions.get(action.toLowerCase());
+          const version = current?.versions.get(action?.toLowerCase() ?? current.version);
           if (!version) return sendError(res, 404, 'SecretNotFound', 'The secret version does not exist.');
           const metadata = {
             id: version.id,
@@ -584,7 +612,7 @@ export class KeyVaultRouter {
               subscriptionId: vault.subscriptionId, resourceGroupName: vault.resourceGroupName,
               vaultName: vault.vaultName, vaultUri: vault.vaultUri, secretName: current.name,
               value: current.value, tags: current.tags, contentType: current.contentType,
-              attributes: { enabled: current.attributes.enabled },
+              attributes: secretAttributes(current.attributes),
             });
           }
           return sendJson(res, 200, metadata);
@@ -617,12 +645,17 @@ export class KeyVaultRouter {
           });
         }
         if (method === 'DELETE') {
-          const deletedDate = Math.floor(Date.now() / 1000);
+          const now = this.store?.clock.now() ?? Date.now();
+          const deletedDate = Math.floor(now / 1000);
+          // An ARM write can reuse the name of a deleted secret.
+          if (properties?.enablePurgeProtection === true && vault.deletedSecrets.has(name.toLowerCase())) {
+            return sendError(res, 409, 'Conflict', 'A deleted secret with the same name is still protected from purge.');
+          }
           vault.secrets.delete(name.toLowerCase());
           const deletedRecord = {
             recoveryId: `${vault.vaultUri.replace(/\/$/, '')}/deletedsecrets/${name}`,
             deletedDate,
-            scheduledPurgeDate: deletedDate + 7776000,
+            scheduledPurgeDate: deletedDate + vaultRetentionDays(properties) * 86400,
             id: secret.id,
             attributes: secret.attributes,
             tags: secret.tags,
@@ -681,6 +714,7 @@ export class KeyVaultRouter {
           if (body.key_size !== undefined && !rsaKeySizes.includes(body.key_size)) {
             return sendError(res, 400, 'BadParameter', 'RSA key_size must be 2048, 3072 or 4096 when provided.');
           }
+          if (changed()) return sendError(res, 409, 'Conflict', 'The vault or key changed during the request.');
           this.createKey({
             vaultName: vault.vaultName,
             keyName: name,
@@ -698,7 +732,7 @@ export class KeyVaultRouter {
           });
         }
 
-        const versioned = method === 'GET' && action && managed;
+        const versioned = method === 'GET' && action && managed();
         const key = versioned ? vault.certificates.get(name.toLowerCase())?.versions.get(action)?.key : vault.keys.get(name.toLowerCase());
         if (!key) return sendError(res, 404, 'KeyNotFound', `A key with name '${name}' was not found.`);
 

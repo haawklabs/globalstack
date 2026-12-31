@@ -5,8 +5,8 @@
   "type": "module",
   "main": "functions.mjs",
   "dependencies": {
-    "@azure/functions": "4.17.0",
-    "durable-functions": "3.6.0"
+    "@azure/functions": "4.17.1",
+    "durable-functions": "3.7.0"
   },
   "overrides": {
     "durable-functions": {

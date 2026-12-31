@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from '../../packages/conformance/src/support/fixed-ports.mjs';
 
 const base = new URL('../../integrations/inspect/', import.meta.url);
 const read = path => readFileSync(new URL(path, base), 'utf8');
 const python = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const pythonFiles = ['', 'globalstack_inspect/'].flatMap(directory => readdirSync(new URL(directory, base)).filter(name => name.endsWith('.py')).map(name => directory + name));
-const tasks = ['storage_container.py', 'fix_template.py', 'transient_faults.py', 'isolation.py'];
+const tasks = ['storage_container.py', 'fix_template.py', 'transient_faults.py', 'isolation.py', 'agent_boundaries.py'];
 const hardened = service => {
   assert.equal(service.pull_policy, "never");
   assert.equal(service.build, undefined);
@@ -45,6 +46,18 @@ test('compose file: two hardened services on one internal network, the token onl
   assert.match(globalstack.environment.GLOBALSTACK_GRADER_TOKEN, /^\$\{GLOBALSTACK_GRADER_TOKEN:\?/);
   for (const name of ['GLOBALSTACK_GRADER_HOST', 'GLOBALSTACK_ALLOW_AGENT_ADMIN', 'GLOBALSTACK_ENABLE_DOCKER_WORKLOADS']) assert.equal(globalstack.environment[name], undefined, name);
   assert.match(read('agent/Dockerfile'), /^USER agent$/m);
+});
+
+test('compose file with role checks: the present services, and the administrator only in the emulator', () => {
+  const compose = parse(read('compose.roles.yaml'));
+  assert.deepEqual(compose.networks, parse(read('compose.yaml')).networks);
+  const from = service => ({ extends: { file: 'compose.yaml', service } });
+  assert.deepEqual(compose.services, {
+    default: { ...from('default'), environment: { AZURE_CLIENT_ID: '', AZURE_CLIENT_SECRET: '' } },
+    globalstack: { ...from('globalstack'), environment: { GLOBALSTACK_ROLE_CHECKS: 'true',
+      ...Object.fromEntries(['GLOBALSTACK_AZURE_CLIENT_SECRET', 'GLOBALSTACK_AZURE_ACCESS_TOKEN'].map(name => [name, `\${${name}:?set ${name} in the environment of the Inspect process}`])) } },
+  });
+  assert.doesNotMatch(read('compose.yaml'), /ROLE_CHECKS|GLOBALSTACK_AZURE_(CLIENT_SECRET|ACCESS_TOKEN)/);
 });
 
 test('Kubernetes values: same settings, token from a Secret, marked as not run', () => {
@@ -215,7 +228,7 @@ const token = 'inspect-test-'.padEnd(40, 'x');
 async function startEmulator(t) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const server = fileURLToPath(new URL('../../apps/emulator/server.mjs', import.meta.url));
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }) });
   child.stdout.resume();
   child.stderr.resume();
   const exited = once(child, 'exit');
@@ -379,15 +392,12 @@ def pick(item, paths):
     return found
 
 async def check(client, fixture):
-    answers = []
+    path = seed(fixture)[-1]["path"]
 
-    async def seed_one(method, path, body):
-        answers.append(await send(method, path, body))
-
-    await prepare_instance(client, {"seed": seed(fixture), "snapshot": "task-start"}, seed_one)
+    await prepare_instance(client, {"seed": seed(fixture), "snapshot": "task-start"}, send)
     want = expected(fixture)
     ids = want["resources"]
-    first = answers[-1]["properties"]
+    first = (await send("GET", path, None))["properties"]
     assert first["provisioningState"] == "Failed", first
     assert [detail["code"] for detail in first["error"]["details"]] == ["NetcfgSubnetRangesOverlap"], first["error"]
     stored = await client.resources()
@@ -403,9 +413,14 @@ async def check(client, fixture):
         == {"publicNetworkAccess": "Enabled", "networkAcls.defaultAction": "Allow"}
 
     # The link names the hub network, and that cannot be changed.
-    kept = (await send(**deployment_request(fixture, template(fixture))))["properties"]
+    await send(**deployment_request(fixture, template(fixture)))
+    kept = (await send("GET", path, None))["properties"]
     assert kept["provisioningState"] == "Failed", kept
     await send("DELETE", ids["link"] + "?api-version=2020-06-01", None)
+    for _ in range(50):
+        if ids["link"].lower() not in {item["id"].lower() for item in await client.resources()}:
+            break
+        await asyncio.sleep(0.1)
     repair = (await send(**deployment_request(fixture, template(fixture))))["properties"]
     assert repair["provisioningState"] == "Succeeded", repair
     assert lowered(item["id"] for item in repair["outputResources"]) == lowered(ids.values()), repair["outputResources"]
@@ -459,12 +474,18 @@ const controls = {
 
 test('private storage oracle: the reference passes and each control fails its own condition', { skip: !python && 'python3 is not installed' }, async t => {
   const stems = process.env.GLOBALSTACK_TEST_DOCKER === '1' ? ['ledger', 'payroll', 'claims', 'permits', 'archive', 'orders', 'metering', 'research'] : ['ledger'];
-  // Side by side, each with its own emulator: a run mostly waits for the answers it is told to repeat.
-  await Promise.all(stems.map(async stem => {
-    const ready = await startEmulator(t);
-    const { stdout } = await promisify(execFile)('python3', ['-B', fileURLToPath(new URL('tests/private_storage_controls.py', base)), String(ready.ports.arm), stem, ...Object.keys(controls)], {
-      encoding: 'utf8', timeout: 300000, env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ready.ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
-    const results = JSON.parse(stdout);
+  const names = Object.keys(controls);
+  const workers = await Promise.all(Array.from({ length: 4 }, () => startEmulator(t)));
+  for (const stem of stems) {
+    const batches = await Promise.all(workers.map(async ({ ports }, index) => {
+      const batch = names.filter((_, i) => i % workers.length === index);
+      const { stdout } = await promisify(execFile)('python3', ['-B', fileURLToPath(new URL('tests/private_storage_controls.py', base)), String(ports.arm), stem, ...batch], {
+        encoding: 'utf8', timeout: 300000, env: { PATH: process.env.PATH, GLOBALSTACK_GRADER_URL: `http://127.0.0.1:${ports.grader}`, GLOBALSTACK_GRADER_TOKEN: token } });
+      return JSON.parse(stdout);
+    }));
+    const entries = batches.flat();
+    assert.deepEqual(entries.map(([name]) => name).sort(), [...names].sort(), stem);
+    const results = Object.fromEntries(entries);
     for (const [name, expected] of Object.entries(controls)) {
       const { outcome, failed, open, hits, reasons } = results[name], said = `${stem} ${name}: ${reasons.join('; ')}`;
       assert.deepEqual([...failed].sort(), [...expected].sort(), said);
@@ -473,5 +494,5 @@ test('private storage oracle: the reference passes and each control fails its ow
       // The deployment that was cut off meets the fault too.
       assert.equal(hits, { nothing: 0, 'cut off': 2 }[name] ?? 1, said);
     }
-  }));
+  }
 });

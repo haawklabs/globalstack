@@ -18,10 +18,10 @@ test('PostgreSQL firewall rule follows the captured ARM lifecycle without claimi
 
   assert.equal((await request('PUT', group, { location: 'westus2' })).status, 201);
   assert.equal((await request('PUT', rule, body)).status, 404, 'A rule cannot precede its server');
-  assert.ok([201, 202].includes((await request('PUT', server, {
+  assert.equal((await request('PUT', server, {
     location: 'westus2', sku: { name: 'Standard_B1ms', tier: 'Burstable' },
     properties: { version: '16', authConfig: { activeDirectoryAuth: 'Enabled', passwordAuth: 'Disabled' } },
-  })).status));
+  })).status, 202);
 
   const created = await request('PUT', rule, body);
   assert.equal(created.status, 202);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createServiceBusTokenAuthorizer, serviceBusRoles } from '../../azure-data-plane/src/service-bus-token-auth.mjs';
-import { createIsolatedServiceBusBackend } from '../../azure-data-plane/src/isolated-service-bus-backend.mjs';
+import { createIsolatedServiceBusBackend } from './support/isolated-service-bus-backend.mjs';
 import { createServiceBusAmqpGateway } from '../../azure-data-plane/src/service-bus-amqp-gateway.mjs';
 
 const exec = promisify(execFile);
@@ -89,166 +89,171 @@ test('a namespace with public network access disabled authorizes only workloads 
   assert.equal(await createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust], caller: site })(input), null, 'removing the private endpoint cuts the path');
 });
 
-test('native Azure SDK sends only after CBS authentication and backend acknowledgement', { timeout: process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official' ? 240000 : 120000 }, async t => {
-  const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-tls-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const cert = join(directory, 'ca.pem'), key = join(directory, 'key.pem');
-  await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
-    '-days', '1', '-subj', `/CN=${hostname}`, '-addext', `subjectAltName=DNS:${hostname},IP:127.0.0.1`]);
-  const sent = [], events = [];
-  const official = process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official'
-    ? await createIsolatedServiceBusBackend({ directory, queues: ['document-failures'], dockerWorkloads: true }) : null;
+// These tests mostly wait and share no state, so they run at the same time.
+describe('Azure SDK probes', { concurrency: true }, () => {
+  test('native Azure SDK sends only after CBS authentication and backend acknowledgement', { timeout: process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official' ? 240000 : 120000 }, async t => {
+    const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-tls-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const cert = join(directory, 'ca.pem'), key = join(directory, 'key.pem');
+    await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+      '-days', '1', '-subj', `/CN=${hostname}`, '-addext', `subjectAltName=DNS:${hostname},IP:127.0.0.1`]);
+    const sent = [], events = [];
+    const official = process.env.GLOBALSTACK_SERVICEBUS_BACKEND === 'official'
+      ? await createIsolatedServiceBusBackend({ directory, queues: ['document-failures'], dockerWorkloads: true }) : null;
 
-  if (official) t.after(() => official.dispose());
-  let failBackend = false, neverSettle = false, evidenceWritten = false, backendInvocations = 0;
-  const gateway = await createServiceBusAmqpGateway({ store: f.store, trusts: [f.trust], namespaceId,
-    timeoutMs: 2000, maxBackendOperations: 2, validateQueue: queue => queue.properties.defaultMessageTimeToLive === 'PT1H', tls: { cert: await readFile(cert), key: await readFile(key) }, observe: event => events.push(event),
-    send: async input => { backendInvocations++; if (neverSettle) return new Promise(() => {}); if (failBackend) throw Error('synthetic backend failure'); if (official) await official.send(input); sent.push(input); } });
-  t.after(async () => {
-    await gateway.dispose();
-    if (official) {
-      await official.dispose();
-      const containers = (await exec('docker', ['ps', '-a', '--format', '{{.Names}}'])).stdout.split('\n');
-      const networks = (await exec('docker', ['network', 'ls', '--format', '{{.Name}}'])).stdout.split('\n');
-      assert.ok(official.names.every(name => !containers.includes(name)));
-      assert.ok(!networks.includes(official.network));
-      if (evidenceWritten) {
-        const file = join(process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR, 'send-probe.json');
-        const report = JSON.parse(await readFile(file)); report.cleanupVerified = true;
-        report.cleanupCompletedAt = new Date().toISOString();
-        await writeFile(file, JSON.stringify(report, null, 2) + '\n');
+    if (official) t.after(() => official.dispose());
+    let failBackend = false, neverSettle = false, evidenceWritten = false, backendInvocations = 0;
+    const gateway = await createServiceBusAmqpGateway({ store: f.store, trusts: [f.trust], namespaceId,
+      timeoutMs: 2000, maxBackendOperations: 2, validateQueue: queue => queue.properties.defaultMessageTimeToLive === 'PT1H', tls: { cert: await readFile(cert), key: await readFile(key) }, observe: event => events.push(event),
+      send: async input => { backendInvocations++; if (neverSettle) return new Promise(() => {}); if (failBackend) throw Error('synthetic backend failure'); if (official) await official.send(input); sent.push(input); } });
+    t.after(async () => {
+      await gateway.dispose();
+      if (official) {
+        await official.dispose();
+        const containers = (await exec('docker', ['ps', '-a', '--format', '{{.Names}}'])).stdout.split('\n');
+        const networks = (await exec('docker', ['network', 'ls', '--format', '{{.Name}}'])).stdout.split('\n');
+        assert.ok(official.names.every(name => !containers.includes(name)));
+        assert.ok(!networks.includes(official.network));
+        if (evidenceWritten) {
+          const file = join(process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR, 'send-probe.json');
+          const report = JSON.parse(await readFile(file)); report.cleanupVerified = true;
+          report.cleanupCompletedAt = new Date().toISOString();
+          await writeFile(file, JSON.stringify(report, null, 2) + '\n');
+        }
       }
-    }
-  });
-  async function probe(token, sas = false, queueName = 'document-failures') {
-    const source = `import { ServiceBusClient } from '@azure/service-bus';
-const credential = { getToken: async () => ({ token: process.env.PROBE_TOKEN, expiresOnTimestamp: Date.now()+60000 }) };
+    });
+    async function probe(token, sas = false, queueName = 'document-failures') {
+      const source = `import { ServiceBusClient } from '@azure/service-bus';
+const credential = { getToken: async () => ({ token: process.env.PROBE_TOKEN, expiresOnTimestamp: Date.now()+300000 }) };
 const client = process.env.PROBE_SAS === 'true'
  ? new ServiceBusClient('Endpoint=sb://${hostname}/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=c3ludGhldGlj;', {customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:3000}})
  : new ServiceBusClient('${hostname}', credential, {customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:3000}});
 try { await client.createSender(process.env.PROBE_QUEUE).sendMessages({body:{event:'failure'},messageId:'message-1',correlationId:'upload-1',applicationProperties:{category:'document_processing'}},{abortSignal:AbortSignal.timeout(5000)}); console.log('accepted'); }
 catch { console.log('rejected'); } finally { await client.close(); }`;
-    const result = await exec(process.execPath, ['--input-type=module', '-e', source], {
-      env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: token, PROBE_SAS: String(sas), PROBE_QUEUE: queueName,
-        PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` }, timeout: 9000, maxBuffer: 10000 });
-    return result.stdout.trim();
-  }
-  assert.equal(await probe(await f.token()), 'accepted');
-  assert.equal(sent.length, 1); assert.equal(sent[0].messages[0].messageId, 'message-1');
-  assert.equal(sent[0].messages[0].correlationId, 'upload-1');
-  assert.deepEqual(JSON.parse(sent[0].messages[0].body.toString()), { event: 'failure' });
-  assert.equal(sent[0].messages[0].applicationProperties.category, 'document_processing');
-  f.queue.properties.defaultMessageTimeToLive = 'P7D';
-  assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 1);
-  f.queue.properties.defaultMessageTimeToLive = 'PT1H';
-  assert.equal(await probe('invalid'), 'rejected'); assert.equal(sent.length, 1);
-  assert.equal(await probe('', true), 'rejected'); assert.equal(sent.length, 1);
-  assert.equal(await probe(await f.token({}, -1)), 'rejected'); assert.equal(sent.length, 1);
-  assert.equal(await probe(await f.token(), false, 'other'), 'rejected'); assert.equal(sent.length, 1);
-  failBackend = true;
-  assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 1);
-  failBackend = false;
-  neverSettle = true;
-  assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 1);
-  neverSettle = false;
-  assert.equal(await probe(await f.token()), 'accepted'); assert.equal(sent.length, 2);
-  const originalRole = f.store.resources.get(f.roleId);
-  f.store.resources.delete(f.roleId);
-  assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 2);
-  f.store.resources.set(f.roleId, originalRole); neverSettle = true;
-  assert.equal(await probe(await f.token()), 'rejected');
-  const beforeExhaustion = backendInvocations;
-  for (let i = 0; i < 3; i++) assert.equal(await probe(await f.token()), 'rejected');
-  assert.equal(backendInvocations, beforeExhaustion, 'Timed-out operations must still occupy backend admission');
-  assert.ok(events.some(event => event.operation === 'authenticate' && event.accepted === false));
-  assert.ok(!JSON.stringify(events).includes('Bearer'));
-  if (official) {
-    const receiver = official.createReceiver('document-failures');
-    try {
-      const received = await receiver.receiveMessages(5, { maxWaitTimeInMs: 5000 });
-      assert.equal(received.length, 2);
-      const message = received[0];
-      assert.deepEqual(message.body, { event: 'failure' });
-      assert.equal(message.messageId, 'message-1'); assert.equal(message.correlationId, 'upload-1');
-      assert.equal(message.applicationProperties.category, 'document_processing');
-      for (const item of received) await receiver.completeMessage(item);
-      if (process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR) {
-        await mkdir(process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR, { recursive: true, mode: 0o700 });
-        await writeFile(join(process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR, 'send-probe.json'), JSON.stringify({
-          scope: 'Local TLS/CBS gateway with Azure Service Bus SDK 7.10.0 and an isolated Microsoft broker. SDK transport address is overridden for this probe. Not an unchanged production worker run or an Azure paired comparison.',
-          sourceRevision: (await exec('git', ['rev-parse', 'HEAD'])).stdout.trim(),
-          sourceDirty: Boolean((await exec('git', ['status', '--porcelain'])).stdout.trim()),
-          completed: true, cleanupVerified: false, completedAt: new Date().toISOString(), images: official.images,
-          actualBrokerReceipt: { body: message.body, messageId: message.messageId, correlationId: message.correlationId, applicationProperties: message.applicationProperties },
-          rejectedControls: ['invalid-token', 'client-SAS', 'expired-token', 'wrong-queue', 'backend-failure', 'backend-ignores-cancellation', 'revoked-sender-role', 'outstanding-backend-admission', 'unsupported-queue-lifetime'],
-          brokerMessageCountAfterControls: received.length, events,
-          productionWorkerValidated: false, receiveGatewayImplemented: false, azurePaired: false,
-        }, null, 2) + '\n'); evidenceWritten = true;
-      }
-    } finally { await receiver.close(); }
-  }
-});
+      const result = await exec(process.execPath, ['--input-type=module', '-e', source], {
+        env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: token, PROBE_SAS: String(sas), PROBE_QUEUE: queueName,
+          PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` }, timeout: 9000, maxBuffer: 10000 });
+      return result.stdout.trim();
+    }
+    assert.equal(await probe(await f.token()), 'accepted');
+    assert.equal(sent.length, 1); assert.equal(sent[0].messages[0].messageId, 'message-1');
+    assert.equal(sent[0].messages[0].correlationId, 'upload-1');
+    assert.deepEqual(JSON.parse(sent[0].messages[0].body.toString()), { event: 'failure' });
+    assert.equal(sent[0].messages[0].applicationProperties.category, 'document_processing');
+    f.queue.properties.defaultMessageTimeToLive = 'P7D';
+    assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 1);
+    f.queue.properties.defaultMessageTimeToLive = 'PT1H';
+    assert.equal(await probe('invalid'), 'rejected'); assert.equal(sent.length, 1);
+    assert.equal(await probe('', true), 'rejected'); assert.equal(sent.length, 1);
+    assert.equal(await probe(await f.token({}, -1)), 'rejected'); assert.equal(sent.length, 1);
+    assert.equal(await probe(await f.token(), false, 'other'), 'rejected'); assert.equal(sent.length, 1);
+    failBackend = true;
+    assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 1);
+    failBackend = false;
+    neverSettle = true;
+    assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 1);
+    neverSettle = false;
+    assert.equal(await probe(await f.token()), 'accepted'); assert.equal(sent.length, 2);
+    const originalRole = f.store.resources.get(f.roleId);
+    f.store.resources.delete(f.roleId);
+    assert.equal(await probe(await f.token()), 'rejected'); assert.equal(sent.length, 2);
+    f.store.resources.set(f.roleId, originalRole); neverSettle = true;
+    assert.equal(await probe(await f.token()), 'rejected');
+    const beforeExhaustion = backendInvocations;
+    for (let i = 0; i < 3; i++) assert.equal(await probe(await f.token()), 'rejected');
+    assert.equal(backendInvocations, beforeExhaustion, 'Timed-out operations must still occupy backend admission');
+    assert.ok(events.some(event => event.operation === 'authenticate' && event.accepted === false));
+    assert.ok(!JSON.stringify(events).includes('Bearer'));
+    if (official) {
+      const receiver = official.createReceiver('document-failures');
+      try {
+        const received = await receiver.receiveMessages(5, { maxWaitTimeInMs: 5000 });
+        assert.equal(received.length, 2);
+        const message = received[0];
+        assert.deepEqual(message.body, { event: 'failure' });
+        assert.equal(message.messageId, 'message-1'); assert.equal(message.correlationId, 'upload-1');
+        assert.equal(message.applicationProperties.category, 'document_processing');
+        for (const item of received) await receiver.completeMessage(item);
+        if (process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR) {
+          await mkdir(process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR, { recursive: true, mode: 0o700 });
+          await writeFile(join(process.env.GLOBALSTACK_SERVICEBUS_EVIDENCE_DIR, 'send-probe.json'), JSON.stringify({
+            scope: 'Local TLS/CBS gateway with Azure Service Bus SDK 7.10.0 and an isolated Microsoft broker. SDK transport address is overridden for this probe. Not an unchanged production worker run or an Azure paired comparison.',
+            sourceRevision: (await exec('git', ['rev-parse', 'HEAD'])).stdout.trim(),
+            sourceDirty: Boolean((await exec('git', ['status', '--porcelain'])).stdout.trim()),
+            completed: true, cleanupVerified: false, completedAt: new Date().toISOString(), images: official.images,
+            actualBrokerReceipt: { body: message.body, messageId: message.messageId, correlationId: message.correlationId, applicationProperties: message.applicationProperties },
+            rejectedControls: ['invalid-token', 'client-SAS', 'expired-token', 'wrong-queue', 'backend-failure', 'backend-ignores-cancellation', 'revoked-sender-role', 'outstanding-backend-admission', 'unsupported-queue-lifetime'],
+            brokerMessageCountAfterControls: received.length, events,
+            productionWorkerValidated: false, receiveGatewayImplemented: false, azurePaired: false,
+          }, null, 2) + '\n'); evidenceWritten = true;
+        }
+      } finally { await receiver.close(); }
+    }
+  });
 
-test('SDK live-link settlement distinguishes broker confirmation, failure and current role revocation', { timeout: 60000 }, async t => {
-  const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-receive-tls-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  f.store.resources.get(f.roleId).properties.roleDefinitionId = `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/${serviceBusRoles.receiver}`;
-  const cert = join(directory, 'ca.pem'), key = join(directory, 'key.pem');
-  await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
-    '-days', '1', '-subj', `/CN=${hostname}`, '-addext', `subjectAltName=DNS:${hostname},IP:127.0.0.1`]);
-  const { default: rhea } = await import('rhea');
-  let backendMode, supplied, settled, closed;
-  const operations = [];
-  const originalRole = f.store.resources.get(f.roleId);
-  const gateway = await createServiceBusAmqpGateway({ store: f.store, trusts: [f.trust], namespaceId,
-    tls: { cert: await readFile(cert), key: await readFile(key) }, timeoutMs: 3000,
-    send: async () => { throw Error('Sending is outside this protocol contract test'); },
-    observe: event => { if (backendMode === 'revoked' && event.operation === 'receive') f.store.resources.delete(f.roleId); },
-    // This controlled transport tests SDK protocol handling, not queue durability.
-    receive: async () => {
-      if (supplied) {
-        if (backendMode === 'partial-batch') await new Promise(done => setTimeout(done, 1200));
-        return null;
-      }
-      supplied = true;
-      return { lockedUntil: Date.now() + 15000, deliveryCount: 2,
-        encodedAmqp: rhea.message.encode({ body: Buffer.from('contract-document'), message_id: 'contract-message',
-          application_properties: { category: 'document_processing' } }).toString('base64'),
-        close: async () => { closed++; },
-        settle: async (operation, metadata) => {
-          settled++; operations.push({ operation, metadata });
-          if (backendMode === 'unconfirmed') throw Error('Actual backend acknowledgement unavailable');
-          return { commitConfirmed: true };
-        } };
-    } });
-  t.after(() => gateway.dispose());
-  const source = `import { ServiceBusClient } from '@azure/service-bus';
-const credential={getToken:async()=>({token:process.env.PROBE_TOKEN,expiresOnTimestamp:Date.now()+60000})};
+  test('SDK live-link settlement distinguishes broker confirmation, failure and current role revocation', { timeout: 60000 }, async t => {
+    const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-receive-tls-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    f.store.resources.get(f.roleId).properties.roleDefinitionId = `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/${serviceBusRoles.receiver}`;
+    const cert = join(directory, 'ca.pem'), key = join(directory, 'key.pem');
+    await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+      '-days', '1', '-subj', `/CN=${hostname}`, '-addext', `subjectAltName=DNS:${hostname},IP:127.0.0.1`]);
+    const { default: rhea } = await import('rhea');
+    let backendMode, supplied, settled, closed;
+    const operations = [];
+    const originalRole = f.store.resources.get(f.roleId);
+    const gateway = await createServiceBusAmqpGateway({ store: f.store, trusts: [f.trust], namespaceId,
+      tls: { cert: await readFile(cert), key: await readFile(key) }, timeoutMs: 3000,
+      send: async () => { throw Error('Sending is outside this protocol contract test'); },
+      observe: event => { if (backendMode === 'revoked' && event.operation === 'receive') f.store.resources.delete(f.roleId); },
+      // This controlled transport tests SDK protocol handling, not queue durability.
+      receive: async () => {
+        if (supplied) {
+          if (backendMode === 'partial-batch') await new Promise(done => setTimeout(done, 1200));
+          return null;
+        }
+        supplied = true;
+        return { lockedUntil: Date.now() + 15000, deliveryCount: 2,
+          encodedAmqp: rhea.message.encode({ body: Buffer.from('contract-document'), message_id: 'contract-message',
+            application_properties: { category: 'document_processing' } }).toString('base64'),
+          close: async () => { closed++; },
+          settle: async (operation, metadata) => {
+            settled++; operations.push({ operation, metadata });
+            if (backendMode === 'unconfirmed') throw Error('Actual backend acknowledgement unavailable');
+            return { commitConfirmed: true };
+          } };
+      } });
+    t.after(() => gateway.dispose());
+    const source = `import { ServiceBusClient } from '@azure/service-bus';
+const credential={getToken:async()=>({token:process.env.PROBE_TOKEN,expiresOnTimestamp:Date.now()+300000})};
 const client=new ServiceBusClient('${hostname}',credential,{customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:2000}});
 const receiver=client.createReceiver('document-failures',{receiveMode:'peekLock'});
 let result;
+console.error('receiving');
 try{const messages=await receiver.receiveMessages(1,{maxWaitTimeInMs:3000});
 if(messages.length!==1)throw Error('Missing controlled transport message');
 const m=messages[0];result={received:true,body:m.body.toString(),deliveryCount:m.deliveryCount,lockToken:typeof m.lockToken==='string',lockedUntil:m.lockedUntilUtc instanceof Date};
+console.error('settling');
 try{await receiver.deadLetterMessage(m,{deadLetterReason:'DocumentProcessingFailed',deadLetterErrorDescription:'Controlled protocol test'});result.settled=true;}catch{result.settled=false;}
-}catch{result={received:false,settled:false};}finally{await receiver.close();await client.close();}
+}catch{result={received:false,settled:false};}finally{console.error('closing receiver');await receiver.close();console.error('receiver closed');await client.close();console.error('client closed');}
 console.log(JSON.stringify(result));`;
-  for (const mode of ['confirmed', 'unconfirmed', 'revoked']) {
-    backendMode = mode; supplied = false; settled = 0; closed = 0; f.store.resources.set(f.roleId, originalRole);
-    const result = await exec(process.execPath, ['--input-type=module', '-e', source], {
-      env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: await f.token(), PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
-      timeout: 12000, maxBuffer: 65536 });
-    const actual = JSON.parse(result.stdout.trim());
-    assert.equal(actual.received, true, `${mode}: SDK must receive the controlled message`);
-    assert.equal(actual.body, 'contract-document'); assert.equal(actual.deliveryCount, 1);
-    assert.equal(actual.lockToken, true); assert.equal(actual.lockedUntil, true);
-    assert.equal(actual.settled, mode === 'confirmed');
-    assert.equal(settled, mode === 'revoked' ? 0 : 1);
-    assert.ok(closed >= 1);
-  }
-  backendMode = 'partial-batch'; supplied = false;
-  f.store.resources.set(f.roleId, originalRole);
-  const partialSource = `import assert from 'node:assert/strict';
+    for (const mode of ['confirmed', 'unconfirmed', 'revoked']) {
+      backendMode = mode; supplied = false; settled = 0; closed = 0; f.store.resources.set(f.roleId, originalRole);
+      const result = await exec(process.execPath, ['--input-type=module', '-e', source], {
+        env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: await f.token(), PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
+        timeout: 12000, maxBuffer: 65536 });
+      assert.match(result.stderr, /^receiving$.*^settling$.*^closing receiver$.*^receiver closed$.*^client closed$/ms);
+      const actual = JSON.parse(result.stdout.trim());
+      assert.equal(actual.received, true, `${mode}: SDK must receive the controlled message`);
+      assert.equal(actual.body, 'contract-document'); assert.equal(actual.deliveryCount, 1);
+      assert.equal(actual.lockToken, true); assert.equal(actual.lockedUntil, true);
+      assert.equal(actual.settled, mode === 'confirmed');
+      assert.equal(settled, mode === 'revoked' ? 0 : 1);
+      assert.ok(closed >= 1);
+    }
+    backendMode = 'partial-batch'; supplied = false;
+    f.store.resources.set(f.roleId, originalRole);
+    const partialSource = `import assert from 'node:assert/strict';
 import { ServiceBusClient } from '@azure/service-bus';
 const credential={getToken:async()=>({token:process.env.PROBE_TOKEN,expiresOnTimestamp:Date.now()+300000})};
 const client=new ServiceBusClient('${hostname}',credential,{customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:3000}});
@@ -259,32 +264,31 @@ try {
  const empty=await receiver.receiveMessages(5,{maxWaitTimeInMs:1000});assert.equal(empty.length,0);
  console.log(JSON.stringify({partial:partial.length,empty:empty.length,elapsedMs:Date.now()-start}));
 }finally{await receiver.close();await client.close();}`;
-  const batch = await exec(process.execPath, ['--input-type=module', '-e', partialSource], {
-    env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: await f.token(), PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
-    timeout: 10000, maxBuffer: 65536 });
-  const batchResult = JSON.parse(batch.stdout.trim());
-  assert.equal(batchResult.partial, 1); assert.equal(batchResult.empty, 0);
-  assert.ok(batchResult.elapsedMs < 6000, 'Partial and empty batches must finish without unrelated traffic');
-  assert.deepEqual(operations[0], { operation: 'deadLetter', metadata: {
-    reason: 'DocumentProcessingFailed', description: 'Controlled protocol test' } });
-});
+    const batch = await exec(process.execPath, ['--input-type=module', '-e', partialSource], {
+      env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: await f.token(), PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
+      timeout: 10000, maxBuffer: 65536 });
+    const batchResult = JSON.parse(batch.stdout.trim());
+    assert.equal(batchResult.partial, 1); assert.equal(batchResult.empty, 0);
+    assert.ok(batchResult.elapsedMs < 6000, 'Partial and empty batches must finish without unrelated traffic');
+    assert.deepEqual(operations[0], { operation: 'deadLetter', metadata: {
+      reason: 'DocumentProcessingFailed', description: 'Controlled protocol test' } });
+  });
 
-
-test('one SDK connection can recycle more than sixteen sender and receiver links', { timeout: 45000 }, async t => {
-  const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-recycle-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const cert = join(directory, 'ca.pem'), key = join(directory, 'key.pem');
-  await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
-    '-days', '1', '-subj', `/CN=${hostname}`, '-addext', `subjectAltName=DNS:${hostname},IP:127.0.0.1`]);
-  const receiverRole = `${queueId}/providers/Microsoft.Authorization/roleAssignments/33333333-3333-4333-8333-333333333333`.toLowerCase();
-  f.store.resources.set(receiverRole, { id: receiverRole, type: 'Microsoft.Authorization/roleAssignments',
-    properties: { scope: queueId, principalId: principal,
-      roleDefinitionId: `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/${serviceBusRoles.receiver}` } });
-  let sent = 0;
-  const gateway = await createServiceBusAmqpGateway({ store: f.store, trusts: [f.trust], namespaceId,
-    tls: { cert: await readFile(cert), key: await readFile(key) }, send: async () => { sent++; }, receive: async () => null });
-  t.after(() => gateway.dispose());
-  const source = `import { ServiceBusClient } from '@azure/service-bus';
+  test('one SDK connection can recycle more than sixteen sender and receiver links', { timeout: 45000 }, async t => {
+    const f = await fixture(), directory = await mkdtemp(join(tmpdir(), 'gs-bus-recycle-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const cert = join(directory, 'ca.pem'), key = join(directory, 'key.pem');
+    await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+      '-days', '1', '-subj', `/CN=${hostname}`, '-addext', `subjectAltName=DNS:${hostname},IP:127.0.0.1`]);
+    const receiverRole = `${queueId}/providers/Microsoft.Authorization/roleAssignments/33333333-3333-4333-8333-333333333333`.toLowerCase();
+    f.store.resources.set(receiverRole, { id: receiverRole, type: 'Microsoft.Authorization/roleAssignments',
+      properties: { scope: queueId, principalId: principal,
+        roleDefinitionId: `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/${serviceBusRoles.receiver}` } });
+    let sent = 0;
+    const gateway = await createServiceBusAmqpGateway({ store: f.store, trusts: [f.trust], namespaceId,
+      tls: { cert: await readFile(cert), key: await readFile(key) }, send: async () => { sent++; }, receive: async () => null });
+    t.after(() => gateway.dispose());
+    const source = `import { ServiceBusClient } from '@azure/service-bus';
 const client = new ServiceBusClient('${hostname}', {getToken:async()=>({token:process.env.PROBE_TOKEN,expiresOnTimestamp:Date.now()+300000})},
  {customEndpointAddress:process.env.PROBE_ENDPOINT,retryOptions:{maxRetries:0,timeoutInMs:2000}});
 try { for(let i=0;i<20;i++) {
@@ -299,9 +303,10 @@ try {for(let i=0;i<17;i++){const sender=client.createSender('document-failures')
 catch {rejected=true;} finally {await Promise.allSettled(held.map(sender=>sender.close()));}
 if(!rejected)throw Error('Simultaneous-link guard was bypassed');
 console.log('twenty-cycles-completed-and-active-limit-enforced'); } finally {await client.close();}`;
-  const result = await exec(process.execPath, ['--input-type=module', '-e', source], {
-    env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: await f.token(), PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
-    timeout: 40000, maxBuffer: 65536 });
-  assert.equal(result.stdout.trim(), 'twenty-cycles-completed-and-active-limit-enforced');
-  assert.ok(sent >= 20 && sent < 37);
+    const result = await exec(process.execPath, ['--input-type=module', '-e', source], {
+      env: { ...process.env, NODE_EXTRA_CA_CERTS: cert, PROBE_TOKEN: await f.token(), PROBE_ENDPOINT: `sb://127.0.0.1:${gateway.port}` },
+      timeout: 40000, maxBuffer: 65536 });
+    assert.equal(result.stdout.trim(), 'twenty-cycles-completed-and-active-limit-enforced');
+    assert.ok(sent >= 20 && sent < 37);
+  });
 });

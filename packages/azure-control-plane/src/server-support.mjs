@@ -1,15 +1,21 @@
+import { isFunctionAppKind } from './provider-validation.mjs';
+import { databaseSetting } from './sql-database-settings.mjs';
 import { azureErrorText } from './arm-error-text.mjs';
-import { armResponseReplacer } from './arm-response.mjs';
+import { armResponseReplacer, hiddenResponse, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
+import { within } from './management-locks.mjs';
+import { forwardedProtocol } from '../../core/src/host-allowlist.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
-import { listActionResultForResourceId, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
+import { listActionResultForResourceId, listKeysResultForResourceId, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { keyHash } from '../../core/src/local-keys.mjs';
 import { assembling, checkTemplateCounts, checkValue, cloned, copied, examined, exceed, expandedPart, expressionLimit, hasTemplateMeter, kept, keysOf, makingText, nesting, produced, producingItems,
   step, templateLimits, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
 import { textIndexOf, textReplace, textSplit } from './arm-text-search.mjs';
@@ -78,12 +84,18 @@ function unquotedTemplateBody(text) {
 }
 
 export function sendJson(res, status, body, headers = {}) {
+  if (status >= 400 && res.req) res.req.armErrorCode = body?.error?.code ?? body?.code ?? body?.Code;
   if (status >= 400 && body?.error && res.req) {
     if (body.error.code === storageLimitCode) res.req.refusedLimit = 'storedRecords';
     const message = azureErrorText({ method: res.req.method, url: res.req.url, rawBody: rawBodies.get(res.req), error: body.error, resourceExists: res.req.armResourceExists });
     if (message !== body.error.message) body = { ...body, error: { ...body.error, message } };
   }
-  const payload = body === undefined ? '' : JSON.stringify(body, responseReplacers.get(res) ?? armResponseReplacer, 2);
+  if (status === 200 && res.req?.readableList) {
+    const answer = res.req.readableList(body);
+    delete res.req.readableList;
+    return sendJson(res, answer.status, answer.body, headers);
+  }
+  const payload = body === undefined ? '' : JSON.stringify(hiddenResponse(resourceResponse(body), res.req?.method === 'GET'), responseReplacers.get(res) ?? armResponseReplacer, 2);
   res.writeHead(status, {
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(payload),
@@ -103,7 +115,7 @@ export function sendError(res, status, code, message, details = []) {
 }
 
 export function facadeOrigin(req) {
-  const proto = req.headers['x-forwarded-proto'] ?? (req.socket?.encrypted ? 'https' : 'http');
+  const proto = forwardedProtocol(req.headers) ?? (req.socket?.encrypted ? 'https' : 'http');
   return `${proto}://${req.headers.host ?? '127.0.0.1'}`;
 }
 
@@ -155,7 +167,29 @@ function deterministicJwtAccessToken() {
 
 localIdentity.accessToken = deterministicJwtAccessToken();
 
-function activeSubscriptionId() {
+const printable = /^[\x21-\x7e]{32,}$/;
+
+/**
+ * True when GLOBALSTACK_ROLE_CHECKS is on. The local identity is then the administrator: its secret must be given, and its
+ * token is random unless one is given. Throws for a setting under which a public value would be an administrator credential.
+ */
+export function roleChecks(env = process.env) {
+  const value = env.GLOBALSTACK_ROLE_CHECKS ?? '';
+  if (['', 'off', 'false'].includes(value)) return false;
+  if (value !== 'true') throw new Error('GLOBALSTACK_ROLE_CHECKS must be "true" or "off".');
+  if (!printable.test(process.env.GLOBALSTACK_AZURE_CLIENT_SECRET ?? '')) {
+    throw new Error('GLOBALSTACK_ROLE_CHECKS is on, so GLOBALSTACK_AZURE_CLIENT_SECRET must hold an administrator secret of at least 32 printable characters without spaces. '
+      + 'Generate one with "openssl rand -hex 32", and keep it from the agent.');
+  }
+  if (!process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN) {
+    if (localIdentity.accessToken.endsWith('.')) localIdentity.accessToken += randomBytes(32).toString('base64url');
+  } else if (!printable.test(localIdentity.accessToken) || localIdentity.accessToken.endsWith('.')) {
+    throw new Error('GLOBALSTACK_ROLE_CHECKS is on, so GLOBALSTACK_AZURE_ACCESS_TOKEN must hold a secret of at least 32 printable characters that does not end with a period, or be unset.');
+  }
+  return true;
+}
+
+export function activeSubscriptionId() {
   return process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID
     ?? process.env.ARM_SUBSCRIPTION_ID
     ?? process.env.AZURE_SUBSCRIPTION_ID
@@ -321,7 +355,18 @@ export function providerOperations() {
   };
 }
 
+let regions;
+export function regionCatalog() {
+  return regions ??= JSON.parse(readFileSync(new URL('./data/locations.json', import.meta.url), 'utf8'));
+}
+
+export function physicalRegions() {
+  return regionCatalog().filter(({ metadata }) => metadata.regionType === 'Physical');
+}
+
 export function providerNamespaces(subscriptionId = localIdentity.subscriptionId) {
+  // Azure CLI looks for the display names of geoRegions here.
+  const locations = physicalRegions().map(({ displayName }) => displayName);
   const grouped = new Map();
   for (const capability of supportedCapabilities) {
     for (const resourceType of capability.resourceTypes) {
@@ -338,11 +383,19 @@ export function providerNamespaces(subscriptionId = localIdentity.subscriptionId
     registrationState: 'Registered',
     resourceTypes: [...resourceTypes].map(resourceType => ({
       resourceType,
-      locations: ['eastus', 'eastus2', 'westus2', 'westeurope'],
+      locations,
       apiVersions: ['2025-04-01', '2024-01-01', '2023-05-01', '2023-03-01', '2023-01-01', '2022-09-01', '2022-06-15', '2021-11-01'],
       capabilities: 'SupportsTags,SupportsLocation',
     })),
   }));
+}
+
+const knownNamespaces = new Set(supportedCapabilities.flatMap(({ resourceTypes }) => resourceTypes.map(type => type.split('/')[0].toLowerCase())));
+
+/** The answer to a namespace that cannot exist, or null. The catalogue lacks many real Microsoft namespaces, and those are not invalid. */
+export function invalidNamespace(namespace) {
+  if (/^microsoft\./i.test(namespace) || knownNamespaces.has(namespace.toLowerCase())) return null;
+  return { status: 404, body: { error: { code: 'InvalidResourceNamespace', message: `The resource namespace '${namespace}' is invalid.`, details: [] } } };
 }
 
 export function providerNamespace(namespace, subscriptionId = localIdentity.subscriptionId) {
@@ -506,11 +559,25 @@ function stripParentQualifiedName(name, parentName) {
  * whatever case they were sent in, and the type-words-first and parent-qualified shapes rewritten to alternate type
  * and name. Resource names are never changed. Null when the route names no provider.
  */
+// The resources that attach to others. They are listed, because the name of a resource can also read `providers` or `Microsoft.x`.
+const extensionTypes = new Set(['locks', 'roleassignments', 'roledefinitions', 'policyassignments', 'policydefinitions', 'policysetdefinitions', 'policyexemptions']
+  .map(type => `microsoft.authorization/${type}`).concat('microsoft.eventgrid/eventsubscriptions', 'microsoft.insights/diagnosticsettings', 'microsoft.insights/metrics',
+    'microsoft.policyinsights/policystates', 'microsoft.resources/tags'));
+
+/** True where a section such as `providers/Microsoft.Authorization/locks/l` starts. A parent-qualified name before it can shift its place. */
+export function startsExtension(parts, index) {
+  return index + 2 < parts.length && parts[index].toLowerCase() === 'providers' && extensionTypes.has(`${parts[index + 1]}/${parts[index + 2]}`.toLowerCase());
+}
+
 export function normalizeProviderRoute(providerRoute) {
   // A namespace with a slash in it, which only a decoded %2F produces, names no provider.
   if (!providerRoute || String(providerRoute.providerNamespace).includes('/')) return null;
   const named = { ...providerRoute, providerNamespace: canonicalResourceType(providerRoute.providerNamespace).type };
-  const shaped = reshapeProviderRoute(named);
+  // Only the parent of an extension resource, which names a namespace such as Microsoft.Authorization, is reshaped: a parent and child with one name would swallow what follows them.
+  const parts = String(named.typePath ?? '').split('/');
+  const extension = parts.findIndex((_, i) => i > 1 && startsExtension(parts, i));
+  const shaped = extension < 0 ? reshapeProviderRoute(named) : reshapeProviderRoute({ ...named, typePath: parts.slice(0, extension).join('/') });
+  if (extension > 0) shaped.typePath = [shaped.typePath, ...parts.slice(extension)].join('/');
   if (!shaped.typePath) return canonicalProviderRoute(shaped).route;
   // An extension resource adds a `providers` section of its own to the path; each section is resolved by itself.
   const [, providerNamespace, ...path] = canonicalResourceId(`providers/${shaped.providerNamespace}/${shaped.typePath}`).split('/');
@@ -565,6 +632,11 @@ function reshapeProviderRoute(providerRoute) {
 
   if (providerRoute.providerNamespace === 'Microsoft.DocumentDB') {
     if (!is(0, 'databaseAccounts') || !parts[1]) return providerRoute;
+    if (is(2, 'tables')) return providerRoute;
+    if (is(2, 'sqlDatabases') && (parts.length === 6 || (parts.length === 8 && is(4, 'containers')))
+        && is(parts.length - 2, 'throughputSettings') && is(parts.length - 1, 'default')) return providerRoute;
+    if ((parts.length === 7 || parts.length === 8) && is(2, 'sqlDatabases')
+        && is(4, 'containers') && ['storedProcedures', 'userDefinedFunctions', 'triggers'].some(child => is(6, child))) return providerRoute;
     const accountName = parts[1];
     const sqlDatabasesIndex = wordIndex('sqlDatabases', 2);
     if (sqlDatabasesIndex < 0) return providerRoute;
@@ -675,7 +747,7 @@ function reshapeProviderRoute(providerRoute) {
       };
     }
 
-    if (parts.length === 5 && is(2, 'eventhubs') && parts[3] && parts[4]) {
+    if (parts.length === 5 && is(2, 'eventhubs') && !is(4, 'authorizationRules') && parts[3] && parts[4]) {
       return {
         ...providerRoute,
         typePath: `namespaces/${namespaceName}/eventhubs/${stripParentQualifiedName(`${parts[3]}/${parts[4]}`, namespaceName)}`,
@@ -710,6 +782,8 @@ function reshapeProviderRoute(providerRoute) {
       typePath: `namespaces/${namespaceName}/queues/${stripParentQualifiedName(parts[3], namespaceName)}`,
     };
   }
+
+  if (is(4, 'authorizationRules') && (is(2, 'queues') || is(2, 'topics'))) return providerRoute;
 
   if (parts.length === 5 && is(2, 'queues') && parts[3] && parts[4]) {
     return {
@@ -863,14 +937,11 @@ export function storageAccountListKeysRoute(providerRoute) {
   };
 }
 
-export function storageAccountListServiceSasRoute(providerRoute) {
+export function storageAccountListSasRoute(providerRoute) {
   if (providerRoute.providerNamespace !== 'Microsoft.Storage') return null;
-  const parts = providerRoute.typePath.split('/');
-  if (parts.length !== 3 || parts[0] !== 'storageAccounts' || parts[2].toLowerCase() !== 'listservicesas') return null;
-  return {
-    ...providerRoute,
-    typePath: `storageAccounts/${parts[1]}`,
-  };
+  const [type, name, action, ...rest] = providerRoute.typePath.split('/');
+  if (rest.length || type !== 'storageAccounts' || !['listaccountsas', 'listservicesas'].includes(action?.toLowerCase())) return null;
+  return { route: { ...providerRoute, typePath: `storageAccounts/${name}` }, service: action.toLowerCase() === 'listservicesas' };
 }
 
 // Workspace tables still use ParentResourceNotFound. Topic extension subscriptions
@@ -973,6 +1044,24 @@ export function scopedRoleAssignmentRoute(providerRoute) {
   return { scopeRoute: { ...providerRoute, typePath: scopeTypePath },
     assignmentRoute: { subscriptionId: providerRoute.subscriptionId, resourceGroupName: providerRoute.resourceGroupName,
       providerNamespace: 'Microsoft.Authorization', typePath: `roleAssignments/${name}` } };
+}
+
+/** Role assignments at, above and below a scope. Returns null for a $filter this list does not implement. */
+export function listRoleAssignments(store, scope, filter) {
+  let atScope = false, principal = null;
+  const text = String(filter ?? '').trim();
+  for (const clause of text ? text.split(/\s+and\s+/i) : []) {
+    const byPrincipal = /^principalId\s+eq\s+'([^']+)'$/i.exec(clause);
+    if (byPrincipal && !principal) principal = byPrincipal[1].toLowerCase();
+    else if (/^atScope\(\)$/i.test(clause) && !atScope) atScope = true;
+    else return null;
+  }
+  const base = scope.toLowerCase();
+  return store.resources.ofType('Microsoft.Authorization/roleAssignments').filter(item => {
+    const id = item.id.toLowerCase(), assigned = id.slice(0, id.lastIndexOf('/providers/microsoft.authorization/roleassignments/'));
+    return (within(base, assigned) || !atScope && within(assigned, base))
+      && (!principal || String(item.properties?.principalId).toLowerCase() === principal);
+  });
 }
 
 export function aksCredentialActionRoute(providerRoute) {
@@ -1396,13 +1485,43 @@ export function dataMigrationTaskCommandRoute(providerRoute) {
   };
 }
 
+export function functionAppPropertiesError(properties, isDeferred = () => false) {
+  if (properties !== undefined && !isPlainObject(properties)) return 'Function App properties must be an object.';
+  if (properties?.reserved != null && !isDeferred(properties.reserved) && typeof properties.reserved !== 'boolean') return 'Function App properties.reserved must be a boolean.';
+}
+
+/** Whether an app that names no plan can be given one. Anything else gets the answer for a missing plan. */
+export function canTakePlan(body, isDeferred = () => false) {
+  const object = value => value == null || isPlainObject(value) || isDeferred(value);
+  const list = value => value == null || Array.isArray(value) && value.every(isPlainObject) || isDeferred(value);
+  const { identity } = body, config = body.properties?.siteConfig;
+  return object(identity) && ['undefined', 'string'].includes(typeof identity?.type) && object(identity?.userAssignedIdentities)
+    && object(config) && list(config?.appSettings) && list(config?.connectionStrings);
+}
+
+export function regionalFunctionPlan(providerRoute, body, isDeferred) {
+  const kinds = typeof body?.kind === 'string' ? body.kind.toLowerCase().split(',').map(part => part.trim()) : [];
+  if (kinds.includes('functionapp') && (kinds.includes('linux') || [undefined, null, false].includes(body.properties?.reserved) || isDeferred?.(body.properties?.reserved))
+    && [undefined, null, ''].includes(body.properties?.serverFarmId)
+    && (body.properties === undefined || isPlainObject(body.properties))
+    && canTakePlan(body, isDeferred)
+    && typeof body.location === 'string' && /^\s*[a-z][a-z0-9\s]*$/i.test(body.location)) {
+    const linux = kinds.includes('linux'), short = body.location.replace(/\s/g, '').toLowerCase();
+    const region = (regionCatalog().find(({ name }) => name === short)?.displayName ?? body.location).replace(/\s/g, '');
+    const planRoute = { ...providerRoute, typePath: `serverfarms/${region}${linux ? 'LinuxDynamic' : ''}Plan` };
+    const id = `/subscriptions/${planRoute.subscriptionId}/resourceGroups/${planRoute.resourceGroupName}/providers/Microsoft.Web/${planRoute.typePath}`;
+    return { linux, short, planRoute, id };
+  }
+  return null;
+}
+
 export function serverFarmRouteFromId(serverFarmId) {
   const raw = String(serverFarmId ?? '').split('/').filter(Boolean).map(segment => decodeURIComponent(segment));
   const lower = raw.map(segment => segment.toLowerCase());
   const subscriptionIndex = lower.indexOf('subscriptions');
   const resourceGroupIndex = lower.indexOf('resourcegroups');
-  const providersIndex = lower.indexOf('providers');
-  const serverFarmsIndex = lower.indexOf('serverfarms');
+  const providersIndex = lower.indexOf('providers', resourceGroupIndex + 2);
+  const serverFarmsIndex = lower.indexOf('serverfarms', providersIndex + 2);
   if (
     subscriptionIndex < 0
     || resourceGroupIndex < 0
@@ -1421,12 +1540,6 @@ export function serverFarmRouteFromId(serverFarmId) {
     providerNamespace: 'Microsoft.Web',
     typePath: `serverfarms/${raw[serverFarmsIndex + 1]}`,
   };
-}
-
-export function siteReferencesExistingServerFarm(store, resourceType, body) {
-  if (resourceType !== 'Microsoft.Web/sites' || !body.properties?.serverFarmId) return false;
-  const route = serverFarmRouteFromId(body.properties.serverFarmId);
-  return Boolean(route && store.getResource(route));
 }
 
 export function providerRouteFromResourceId(resourceId) {
@@ -1541,6 +1654,38 @@ export function suppliedParameters(template, supplied) {
   return entries;
 }
 
+/** What a `$ref` names below the `definitions` of its template, or null. */
+export function templateDefinition(template, reference, { metered = true } = {}) {
+  if (!reference.startsWith('#/definitions/')) return null;
+  if (metered) step(reference.length);
+  let target = template;
+  for (const segment of reference.slice(2).split('/')) {
+    const key = segment.replaceAll('~1', '/').replaceAll('~0', '~');
+    // The parts of a tuple are in an array.
+    if (target === null || typeof target !== 'object' || !Object.hasOwn(target, key)) return null;
+    target = target[key];
+  }
+  return isPlainObject(target) ? target : null;
+}
+
+/**
+ * The declaration of a parameter or output with the type that its `$ref` names below `definitions` filled in, or null when nothing
+ * is there. What the parameter says itself goes before what the type says.
+ */
+export function parameterDeclaration(template, definition) {
+  const seen = new Set();
+  let declared = definition;
+  while (isPlainObject(declared) && declared.type === undefined && typeof declared.$ref === 'string') {
+    const { $ref: reference, ...own } = declared;
+    const target = seen.has(reference) ? null : templateDefinition(template, reference);
+    if (!target) return null;
+    seen.add(reference);
+    declared = { ...target, ...own };
+    step(1 + Object.keys(declared).length);
+  }
+  return isPlainObject(declared) && typeof declared.type === 'string' && declared.type ? declared : null;
+}
+
 /**
  * The first way the supplied parameter values break the template's declarations, or null. `at` is the path of
  * the violation below the template (Azure gives none for an undeclared parameter); `valueOf` gives the value a
@@ -1554,11 +1699,14 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
   if (undeclared.length) {
     return { message: `The template parameters '${undeclared.join(', ')}' in the parameters file are not valid; they are not present in the original template and can therefore not be provided at deployment time. The only supported parameters for this template are '${Object.keys(definitions).join(', ')}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: '' };
   }
-  for (const [name, definition] of Object.entries(definitions)) {
+  for (const [name, own] of Object.entries(definitions)) {
     const at = `parameters.${name}`;
-    const typed = isPlainObject(definition) && typeof definition.type === 'string';
-    // A languageVersion 2.0 parameter may name a user-defined type instead; those are not checked here.
-    if (!typed && !(isPlainObject(definition) && typeof definition.$ref === 'string')) return { message: `Parameter '${name}' requires a type.`, at };
+    const definition = parameterDeclaration(template, own);
+    if (!definition) {
+      return typeof own?.$ref === 'string' && own.type === undefined
+        ? { message: `The type '${own.$ref}' of parameter '${name}' is not defined in the template.`, at: `${at}.$ref` }
+        : { message: `Parameter '${name}' requires a type.`, at };
+    }
     const given = Object.hasOwn(supplied, name);
     if (given && (!isPlainObject(supplied[name]) || !Object.hasOwn(supplied[name], 'value'))) {
       return { message: 'Only inline parameter values are currently validated.', at, unsupported: true };
@@ -1570,7 +1718,7 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
     }
     if (!valueOf) continue;
     const value = valueOf(name, definition);
-    if (!typed || (nullable && value === null)) continue;
+    if (nullable && value === null) continue;
     if (!parameterTypeMatches(definition.type, value)) {
       return { message: `Template parameter JToken type is not valid. Expected '${expectedJTokenTypes(definition.type)}'. Actual '${actualJTokenType(value)}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: `${at}.type` };
     }
@@ -1591,9 +1739,20 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
   return null;
 }
 
+// The caller of a deployment travels with the parameters under a key that no template can name.
+export const deployerKey = Symbol('deployer');
+// So does the check of what the template reads: (resource ID, action) => throws when the caller may not.
+export const guardKey = Symbol('guard');
+
+/** What an inner template or a template function sees of its surroundings: the deployment, not its parameters and variables. */
+function scopeOf(context) {
+  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey] };
+}
+
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
   const parameters = { ...inherited };
-  for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
+  const declarations = Object.entries(template?.parameters ?? {}).map(([name, own]) => [name, parameterDeclaration(template, own) ?? own]);
+  for (const [name, definition] of declarations) {
     if (definition.defaultValue !== undefined) parameters[name] = definition.defaultValue;
     // A nullable parameter with no value and no default is null.
     else if (definition.nullable === true && !Object.hasOwn(parameters, name)) parameters[name] = null;
@@ -1602,7 +1761,7 @@ export function parameterContext(template, deploymentParameters = {}, inherited 
   for (const [name, definition] of Object.entries(deploymentParameters)) {
     if (definition?.value !== undefined) parameters[name] = definition.value;
   }
-  for (const [name, definition] of Object.entries(template?.parameters ?? {})) {
+  for (const [name, definition] of declarations) {
     if (deploymentParameters[name]?.value === undefined && definition.defaultValue !== undefined) {
       parameters[name] = evaluateArmValue(definition.defaultValue, { ...parameters, __deferResourceReferences: false, __parameterDefault: true });
     }
@@ -1631,19 +1790,25 @@ export function deploymentResourceId(subscriptionId, resourceGroupName, name) {
     : `/subscriptions/${subscriptionId}/providers/Microsoft.Resources/deployments/${name}`;
 }
 
+export function resourceCopy(copy) {
+  return Array.isArray(copy) && copy.length === 1 ? copy[0] : copy;
+}
+
 // A property loop sets only its named index: copyIndex() without a loop name keeps the resource iteration.
-export function copyContexts(copy, context, requireName = false, propertyLoop = false) {
+export function copyContexts(copy, context, kind = 'output') {
   const fail = message => { const error = new Error(message); error.code = 'InvalidTemplate'; error.status = 400; throw error; };
   if (!copy || typeof copy !== 'object' || Array.isArray(copy)) fail('A copy loop requires an object.');
-  if (requireName && (typeof copy.name !== 'string' || !copy.name)) fail('A resource copy loop requires a name.');
-  if (copy.mode !== undefined && copy.mode !== 'parallel') {
-    const error = new Error('Serial resource copy execution is not implemented.');
+  if (kind !== 'output' && (typeof copy.name !== 'string' || !copy.name)) fail('A resource copy loop requires a name.');
+  if (kind === 'resource' && copy.mode === 'serial') {
+    if (copy.batchSize !== undefined && (!Number.isInteger(copy.batchSize) || copy.batchSize < 1)) fail('Copy batchSize must be a positive integer.');
+  } else if (copy.mode !== undefined && copy.mode !== 'parallel') {
+    const error = new Error('Unsupported copy mode for this loop.');
     error.code = 'GlobalStackCopyNotImplemented'; error.status = 501; throw error;
   }
   const count = evaluateArmValue(copy.count, context);
   if (!Number.isInteger(count) || count < 0 || count > 800) fail('Copy count must be an integer between 0 and 800.');
   step(count * (4 + Object.keys(context).length / 4));
-  return Array.from({ length: count }, (_, index) => ({ ...context, ...(propertyLoop ? {} : { __copyIndex: index }),
+  return Array.from({ length: count }, (_, index) => ({ ...context, ...(kind === 'property' ? {} : { __copyIndex: index }),
     __copyIndices: { ...context.__copyIndices, ...(copy.name ? { [copy.name]: index } : {}) } }));
 }
 
@@ -1652,11 +1817,18 @@ function evaluateLoop(loop, iterations) {
   return iterations.map(iteration => add(evaluateArmValue(loop.input, iteration)));
 }
 
+function outputType(template, name, output) {
+  if (output.type !== undefined || output.$ref === undefined) return output.type ?? 'string';
+  const type = parameterDeclaration(template, output)?.type;
+  if (!type) throw templateError(`The type '${output.$ref}' of output '${name}' is not defined in the template.`);
+  return type;
+}
+
 export function templateOutputs(template, context) {
   return Object.fromEntries(Object.entries(template.outputs ?? {}).map(([name, output]) => [
     name,
     {
-      type: output.type ?? 'string',
+      type: outputType(template, name, output),
       value: output.copy === undefined ? evaluateArmValue(output.value, context)
         : evaluateLoop(output.copy, copyContexts(output.copy, context)),
     },
@@ -1677,7 +1849,7 @@ function callTemplateFunction(member, args, parameters) {
   if (args.length !== declared.length) { const error = new Error('The user-defined function was called with the wrong number of arguments.'); error.code = 'InvalidTemplate'; throw error; }
   // A user-defined function sees only its own parameters and the deployment scope, never template parameters or variables.
   step(12 + Object.keys(parameters).length / 2);
-  const scope = Object.fromEntries(Object.entries(parameters).filter(([key]) => key.startsWith('__') && key !== '__variables'));
+  const scope = scopeOf(parameters);
   scope.__deferResourceReferences = false;
   declared.forEach((item, i) => { scope[item.name] = evaluateArmArgument(args[i], parameters); });
   return evaluateArmValue(member.output?.value, scope);
@@ -2283,6 +2455,7 @@ function evaluateArmExpressionText(expression, parameters) {
   if (referenceMatch && typeof parameters.__resourceLookup === 'function') {
     const [target, , mode] = splitArmArgs(referenceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     const id = symbolicResourceId(target, parameters);
+    parameters[guardKey]?.(id, 'read');
     let resource = parameters.__resourceLookup(id);
     const outputs = !resource && /\/providers\/Microsoft\.Resources\/deployments\/[^/]+$/i.test(String(id)) ? referencedDeploymentOutputs(id, parameters) : null;
     if (outputs) {
@@ -2294,7 +2467,7 @@ function evaluateArmExpressionText(expression, parameters) {
       error.code = 'ResourceNotFound'; error.status = 404; throw error;
     }
     if (mode !== undefined && String(mode).toLowerCase() !== 'full') throw new Error('Unsupported ARM reference mode.');
-    let value = mode === undefined ? resource.properties : resource;
+    let value = mode === undefined ? resource.properties : withoutBillingFeatures(resource);
     for (const key of referenceMatch[2]?.split('.') ?? []) {
       const found = propertyKey(value, key);
       if (found === undefined) {
@@ -2321,10 +2494,12 @@ function evaluateArmExpressionText(expression, parameters) {
   const listKeysMatch = text.match(/^listKeys\((.*)\)$/s);
   if (listKeysMatch) {
     const id = symbolicResourceId(splitArmArgs(listKeysMatch[1]).map(arg => evaluateArmArgument(arg, parameters))[0], parameters);
+    parameters[guardKey]?.(id, 'listKeys');
     const result = listKeysResultForResourceId(id);
-    if (result) return result;
-    const key = slot => createHash('sha256').update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
-    return { primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
+    // Workspace templates could use the fallback aliases before shared keys were available.
+    if (result && !result.primarySharedKey) return result;
+    const key = slot => keyHash().update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
+    return { ...result, primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
   }
 
   // listCredentials and listConnectionStrings return what the matching POST route returns. An account that is not
@@ -2332,6 +2507,7 @@ function evaluateArmExpressionText(expression, parameters) {
   const listActionMatch = text.match(/^(listCredentials|listConnectionStrings)\((.*)\)$/is);
   if (listActionMatch) {
     const id = symbolicResourceId(splitArmArgs(listActionMatch[2]).map(arg => evaluateArmArgument(arg, parameters))[0], parameters);
+    parameters[guardKey]?.(id, listActionMatch[1]);
     const stored = typeof parameters.__resourceLookup === 'function' && typeof id === 'string' ? parameters.__resourceLookup(id) : null;
     if (stored?.type === 'Microsoft.ContainerRegistry/registries' && stored.properties?.adminUserEnabled !== true) {
       throw invalid(`Cannot perform credential operations for ${stored.id} as admin user is disabled.`);
@@ -2346,7 +2522,9 @@ function evaluateArmExpressionText(expression, parameters) {
   const genericListMatch = text.match(/^(list[A-Za-z0-9]*)\((.*)\)$/s);
   if (genericListMatch && typeof parameters.__listAction === 'function') {
     const [target, apiVersion, functionValues] = splitArmArgs(genericListMatch[2]).map(arg => evaluateArmArgument(arg, parameters));
-    const result = parameters.__listAction(symbolicResourceId(target, parameters), genericListMatch[1], apiVersion, functionValues);
+    const id = symbolicResourceId(target, parameters);
+    parameters[guardKey]?.(id, genericListMatch[1]);
+    const result = parameters.__listAction(id, genericListMatch[1], apiVersion, functionValues);
     if (result !== null && result !== undefined) return copied(result);
   }
 
@@ -2577,6 +2755,7 @@ const armGeneralFunctions = {
   resourcegroup: (raw, p) => { armArgs(raw, p, 0); const id = `/subscriptions/${p.__subscriptionId}/resourceGroups/${p.__resourceGroupName}`;
     return { id, name: p.__resourceGroupName, type: 'Microsoft.Resources/resourceGroups', location: p.__resourceGroupLocation, properties: { provisioningState: 'Succeeded' } }; },
   subscription: (raw, p) => { armArgs(raw, p, 0); return { id: `/subscriptions/${p.__subscriptionId}`, subscriptionId: p.__subscriptionId, tenantId: localIdentity.tenantId, displayName: 'GlobalStack local subscription' }; },
+  deployer: (raw, p) => { armArgs(raw, p, 0); const { objectId, tenantId } = p[deployerKey] ?? localIdentity; return { objectId, tenantId }; },
   tenant: (raw, p) => { armArgs(raw, p, 0); return { tenantId: localIdentity.tenantId, countryCode: 'US', displayName: 'GlobalStack local tenant' }; },
   deployment: (raw, p) => { armArgs(raw, p, 0); if (!p.__deployment) throw notImplemented('deployment() is not available in this evaluation scope.'); return cloned(p.__deployment); },
   utcnow: (raw, p) => { const [format] = strings(armArgs(raw, p, 0, 1)); if (!p.__parameterDefault) throw parameterDefaultOnly('utcNow'); return formatArmDateTime(new Date(), format); },
@@ -2594,7 +2773,7 @@ function escapeArmLiterals(value) {
 }
 
 // Property and variable iteration: "copy": [{ "name", "count", "input" }] produces one array per named loop.
-// A resource-level copy is a single object and is expanded by the deployment, not here.
+// The deployment expands resource copies separately.
 function isCopyLoopList(value) {
   return Array.isArray(value) && value.length > 0 && value.every(loop => loop && typeof loop === 'object' && !Array.isArray(loop)
     && typeof loop.name === 'string' && loop.name && Object.hasOwn(loop, 'count') && Object.hasOwn(loop, 'input'));
@@ -2605,21 +2784,21 @@ export function hasDeferredExpression(value) {
   return Boolean(value) && typeof value === 'object' && Object.entries(value).some(([key, item]) => (isBracketed(key) && hasDeferredExpression(key)) || hasDeferredExpression(item));
 }
 function expandCopyLoops(loops, parameters, propertyLoop = true) {
-  return Object.fromEntries(loops.map(loop => [loop.name, evaluateLoop(loop, copyContexts(loop, parameters, true, propertyLoop))]));
+  return Object.fromEntries(loops.map(loop => [loop.name, evaluateLoop(loop, copyContexts(loop, parameters, propertyLoop ? 'property' : 'variable'))]));
 }
 
-export function evaluateArmValue(value, parameters, expandCopies = true) {
-  if (!hasTemplateMeter()) return withTemplateMeter(() => evaluateArmValue(value, parameters, expandCopies));
+export function evaluateArmValue(value, parameters, expandCopies = true, originalKeys) {
+  if (!hasTemplateMeter()) return withTemplateMeter(() => evaluateArmValue(value, parameters, expandCopies, originalKeys));
   step();
-  return value !== null && typeof value === 'object' ? nesting(() => evaluateArmContainer(value, parameters, expandCopies)) : evaluateArmText(value, parameters);
+  return value !== null && typeof value === 'object' ? nesting(() => evaluateArmContainer(value, parameters, expandCopies, originalKeys)) : evaluateArmText(value, parameters);
 }
 
 // Finishes the result of a deferred first pass. That pass expanded every copy loop of the template, so a 'copy' left is data.
-export function finishArmValue(value, context, readers) {
-  return evaluateArmValue(value, { ...context, ...readers, __deferResourceReferences: false }, false);
+export function finishArmValue(value, context, readers, originalKeys) {
+  return evaluateArmValue(value, { ...context, ...readers, __deferResourceReferences: false }, false, originalKeys);
 }
 
-function evaluateArmContainer(value, parameters, expandCopies) {
+function evaluateArmContainer(value, parameters, expandCopies, originalKeys) {
   if (Array.isArray(value)) return value.map(item => evaluateArmValue(item, parameters, expandCopies));
   step(2 * keysOf(value).length);
   if (expandCopies && isCopyLoopList(value.copy)) {
@@ -2632,6 +2811,7 @@ function evaluateArmContainer(value, parameters, expandCopies) {
       const error = new Error('An ARM object property name must evaluate to a string.');
       error.code = 'InvalidTemplate'; error.status = 400; throw error;
     }
+    originalKeys?.set(evaluatedKey, key);
     return [evaluatedKey, evaluateArmValue(item, parameters, expandCopies)];
   }));
 }
@@ -2746,6 +2926,48 @@ export function deploymentProgress(undone) {
 }
 
 /**
+ * A child waits for the last write of its parent, but that write can wait for the child. This follows the operations in
+ * their order. Where that stops, a child that waits for nothing else takes the last write that is done instead. What is
+ * left after that is circular. `repeated` has the children, each with all writes of a parent. Every edge is followed once.
+ */
+function releaseRepeatedWrites(operations, repeated) {
+  const steps = new Map([...operations].map(operation => [operation, { operation, parents: [], waiting: [], pending: 0, held: 0 }]));
+  const parents = new Map();
+  for (const [operation, writes] of repeated) {
+    if (!parents.has(writes)) {
+      parents.set(writes, { last: steps.get(writes.at(-1)), children: [] });
+      for (const [index, write] of writes.entries()) Object.assign(steps.get(write), { index, writeOf: parents.get(writes) });
+    }
+    const child = steps.get(operation), parent = parents.get(writes);
+    // `held` counts what a child cannot do without: any one write of the parent, and all that it requires except the last write.
+    child.parents.push(parent); child.held++; parent.children.push(child);
+  }
+  for (const step of steps.values()) {
+    // A group does not wait for what it depends on here, because that can give way.
+    if (step.operation.kind === 'resourceGroup') continue;
+    for (const target of step.operation.requires ?? []) {
+      const required = steps.get(target), optional = step.parents.some(({ last }) => last === required);
+      required.waiting.push([step, optional]); step.pending++;
+      if (!optional) step.held++;
+    }
+  }
+  const ready = [...steps.values()].filter(({ pending }) => !pending), released = [];
+  const release = step => { if (--step.held === 0) released.push(step); };
+  for (let step; (step = ready.pop() ?? released.pop());) {
+    if (step.done) continue;
+    for (const { last, done } of step.parents) if (!last.done) { step.operation.requires.delete(last.operation); step.operation.requires.add(done.operation); }
+    step.done = true;
+    for (const [next, optional] of step.waiting) {
+      if (--next.pending === 0) ready.push(next);
+      if (!optional) release(next);
+    }
+    const parent = step.writeOf;
+    if (parent && !parent.done) for (const child of parent.children) release(child);
+    if (parent && !(parent.done?.index > step.index)) parent.done = step;
+  }
+}
+
+/**
  * Orders operations by what they require. A link only passes a dependency on, so it is not part of the result. The start
  * of a nested deployment is, right after the last operation it waits for: a nested deployment without resources has no other step.
  */
@@ -2761,10 +2983,14 @@ function sortDeploymentOperations(operations) {
   });
   // A resource waits for its parent resources, also for one that another nested deployment writes.
   const ids = new Map([...sorted, ...links].map(operation => [operation, operationId(operation)?.toLowerCase() ?? '']));
-  const byId = new Map(sorted.filter(({ kind }) => kind === 'resource').map(operation => [ids.get(operation), operation]));
+  const written = Map.groupBy(sorted.filter(({ kind }) => kind === 'resource'), operation => ids.get(operation));
+  const byId = new Map([...written].map(([id, writes]) => [id, writes.at(-1)])), repeated = [];
   for (const operation of sorted) {
     const parents = operation.kind === 'resource' ? parentPaths(ids.get(operation)) : [];
-    for (const id of parents) if (byId.has(id)) operation.requires.add(byId.get(id));
+    for (const id of parents) if (byId.has(id) && !operation.requires.has(byId.get(id))) {
+      operation.requires.add(byId.get(id));
+      if (written.get(id).length > 1) repeated.push([operation, written.get(id)]);
+    }
   }
   // An operation waits for what writes the IDs in `elsewhere`. Each larger list looks them up again, also for the links in it.
   const every = new Set(operations), within = new Map(), found = [];
@@ -2773,6 +2999,9 @@ function sortDeploymentOperations(operations) {
   for (const operation of every) {
     for (const target of operation.found ?? []) operation.requires.delete(target);
     operation.found = [];
+  }
+  if (repeated.length) releaseRepeatedWrites(every, repeated);
+  for (const operation of every) {
     for (const id of operation.elsewhere ?? []) for (const target of byId.has(id) ? [byId.get(id)] : within.get(id) ?? []) {
       if (target !== operation && !operation.requires.has(target)) found.push([operation, target]);
     }
@@ -2962,8 +3191,9 @@ function expandMeteredTemplate({
     if (!isPlainObject(rawResource)) throw templateError('A template resource must be an object.');
     const named = { symbolicName, copyName, index: context.__copyIndex };
     if (rawResource.copy !== undefined) {
-      const { copy, ...resource } = rawResource;
-      const iterations = copyContexts(copy, context, true);
+      const { copy: rawCopy, ...resource } = rawResource;
+      const copy = resourceCopy(rawCopy);
+      const iterations = copyContexts(copy, context, 'resource');
       if (!iterations.length) {
         declared.declare({ symbolic: [symbolicName], exact: [copy.name] }, null);
         declared.incomplete();
@@ -3068,7 +3298,7 @@ function expandMeteredTemplate({
           subscriptionId,
           resourceGroupName: nestedResourceGroupName,
           resourceGroupLocations: groupLocations,
-          inheritedParameters: innerScope ? Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')) : context,
+          inheritedParameters: innerScope ? scopeOf(context) : context,
           deploymentOutputs,
           deploymentName: resource.name,
           deploymentMode: resource.properties?.mode,
@@ -3131,6 +3361,9 @@ function expandMeteredTemplate({
       throw templateError(`The template resource '${resource.name}' for type '${resource.type}' has incorrect segment lengths. A nested resource type must have identical number of segments as its resource name. A root resource type must have segment length one greater than its resource name. Please see https://aka.ms/arm-syntax-resources for usage details.`);
     }
     const typePath = types.flatMap((type, index) => [type, names[index]]).join('/');
+    if ((parentResource || rawResource.parent) && databaseSetting({ providerNamespace, typePath })) {
+      throw templateError('Database settings require a top level resource with the full type and name.');
+    }
     const ownId = `${deploymentScope}/providers/${providerNamespace}/${typePath}`;
     const target = { ...named, type: resource.type, name: resource.name, ids: [ownId] };
     const dependsOn = dependsOnOf(resource.dependsOn);
@@ -3143,6 +3376,11 @@ function expandMeteredTemplate({
       declare(symbolicName, resource.name, id);
       declareTarget(addOperation({ kind: 'link', dependsOn, existing: id }), { ...target, ids: [id], loose: [ownId] });
       return;
+    }
+    if (resource.type === 'Microsoft.Web/sites' && typeof resource.kind === 'string' && isFunctionAppKind(resource.kind)
+      && !hasDeferredExpression(typeof resource.properties === 'string' ? resource.properties : resource.properties?.reserved)) {
+      const error = functionAppPropertiesError(resource.properties);
+      if (error) throw templateError(error);
     }
     let scopeId;
     if (resource.scope !== undefined) {
@@ -3174,7 +3412,7 @@ function expandMeteredTemplate({
       },
       apiVersion: resource.apiVersion,
       ...(inheritedParameters.__strictValidation && resource.zones !== undefined ? { zones: resource.zones } : {}),
-      body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags']
+      body: Object.fromEntries(['location', 'sku', 'kind', 'properties', 'identity', 'tags', ...(zonalNetworkTypes.has(resource.type) ? ['zones'] : [])]
         .filter(key => resource[key] !== undefined)
         .map(key => [key, resource[key]])),
     });
@@ -3229,8 +3467,12 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
     'Microsoft.ApiManagement/service/apis',
     'Microsoft.DBforMySQL/flexibleServers/databases',
     'Microsoft.DBforPostgreSQL/flexibleServers/databases',
+    'Microsoft.DocumentDB/databaseAccounts/tables',
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
     'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
+    'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
+    'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions',
+    'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers',
   ]);
   if (method === 'GET' && missingParentReadTypes.has(resourceType)) providerResourceNotFound.add(resourceType);
   const getUsesResourceNotFound = new Set([
@@ -3299,7 +3541,7 @@ export function azureNotFoundFor({ method, resourceType, providerRoute, store })
     }
   }
 
-  if (method === 'GET') {
+  if (method === 'GET' || (method === 'DELETE' && resourceType === 'Microsoft.Storage/storageAccounts/managementPolicies')) {
     return {
       status: 404,
       code: 'ResourceNotFound',

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 
 const root = workspaceRoot(import.meta.url);
-const docsRoot = join(root, 'docs');
+const docsRoot = process.argv[2] ?? process.env.GLOBALSTACK_DOCS_OUTPUT ?? join(root, 'docs');
 const outJsonPath = join(docsRoot, 'ARTIFACT-REGISTRY.json');
 const outMdPath = join(docsRoot, 'ARTIFACT-REGISTRY.md');
 
@@ -210,7 +210,7 @@ const artifacts = [
     kind: 'handwritten-doc',
     owner: 'container-registry',
     editPolicy: 'edit directly',
-    purpose: 'Container Registry ARM, local ACR/Docker Registry data-plane router, platform parity pack scope, outputs, and claim boundary.',
+    purpose: 'Container Registry ARM, local image transfers, platform parity pack scope, outputs, and claim boundary.',
   }),
   artifact({
     path: 'docs/coverage/aks-metadata-parity-pack.md',
@@ -420,6 +420,14 @@ const artifacts = [
     purpose: 'Azurite and GlobalStack storage proxy end-to-end coverage.',
   }),
   artifact({
+    path: 'scripts/e2e/app-service-zip.mjs',
+    kind: 'e2e-tool',
+    owner: 'app-service',
+    command: 'npm run e2e:app-service-zip',
+    editPolicy: 'edit directly with Docker cleanup',
+    purpose: 'App Service zip deployments run in real containers: success, failure, replacement, stop and start.',
+  }),
+  artifact({
     path: 'scripts/e2e/e2e-azure-service-bus-emulator.mjs',
     kind: 'e2e-tool',
     owner: 'service-bus',
@@ -473,7 +481,7 @@ const artifacts = [
     owner: 'container-registry',
     command: 'npm run e2e:container-registry-parity',
     editPolicy: 'edit directly with validation',
-    purpose: 'Container Registry ARM parity matrix, local ACR/Docker Registry router E2E, and all-platform lifecycle coverage.',
+    purpose: 'Container Registry ARM parity matrix and all-platform lifecycle coverage.',
   }),
   artifact({
     path: 'scripts/e2e/e2e-azure-aks-metadata-parity.mjs',
@@ -539,7 +547,7 @@ const artifacts = [
     owner: 'scripts/render/render-azure-live-api-catalog.mjs',
     command: 'npm run conformance:catalog',
     editPolicy: 'regenerate',
-    purpose: 'Candidate ARM calls and variance cases.',
+    purpose: 'Candidate ARM calls and variance cases. Written on demand, not tracked.',
   }),
   artifact({
     path: 'docs/hybrid/azure-hybrid-coverage.json',
@@ -547,7 +555,7 @@ const artifacts = [
     owner: 'scripts/render/render-hybrid-artifacts.mjs',
     command: 'npm run hybrid:render',
     editPolicy: 'regenerate',
-    purpose: 'Generated local support-state matrix.',
+    purpose: 'Generated local support-state matrix. Written on demand, not tracked.',
   }),
   artifact({
     path: 'docs/SERVICE-SCOPE.md',

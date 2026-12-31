@@ -5,10 +5,10 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
-import YAML from 'yaml';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { workloadOwnerArgs } from './workload-owner.mjs';
 import { outboundFetch } from './outbound-policy.mjs';
+import { loadYaml } from './optional-modules.mjs';
 
 const run = promisify(execFile);
 const lower = value => String(value ?? '').toLowerCase();
@@ -41,6 +41,7 @@ export function cloudInitScript(customData) {
   if (!text.startsWith('#cloud-config')) {
     return { script: '', skipped: [text.startsWith('#include') ? '#include' : /^content-type:\s*multipart/im.test(text) ? 'mime-multipart' : 'unrecognized-user-data'] };
   }
+  const YAML = loadYaml();
   let config;
   try { config = YAML.parse(text) ?? {}; } catch { return { script: '', skipped: ['invalid-cloud-config'] }; }
   if (!config || typeof config !== 'object' || Array.isArray(config)) return { script: '', skipped: ['invalid-cloud-config'] };

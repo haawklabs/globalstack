@@ -27,6 +27,7 @@ export function resourceHosts(resource) {
 
 // Read-only snapshot for the local portal: resources by group, deployments, ARM activity and data-plane hops.
 export function portalState({ store, activityLogStore, flow, after = 0 }) {
+  store.settleHeldProvisioning();
   const resources = [...store.resources.values()].filter(item => !/\/providers\/microsoft\.authorization\//i.test(item.id));
   const groups = [...store.resourceGroups.values()].map(group => {
     const prefix = `${lower(group.id)}/`;

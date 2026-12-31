@@ -13,11 +13,11 @@ export function deploymentPreviews(store, { evaluationMode = false } = {}) {
       if (!group) return { status: 404, body: { error: { code: 'ResourceGroupNotFound', message: 'Resource group not found.' } } };
       const props = body?.properties;
       const format = props?.whatIfSettings?.resultFormat ?? 'FullResourcePayloads';
-      if (!Array.isArray(props?.template?.resources) || props.template.resources.some(resource => resource?.scope || resource?.resources
-        || typeof resource?.type !== 'string' || !supported.has(resource.type.toLowerCase()))) return unsupported;
-      if (props?.mode !== 'Incremental' || !['FullResourcePayloads', 'ResourceIdOnly'].includes(format)
+      const outside = !Array.isArray(props?.template?.resources) || props.template.resources.some(resource => resource?.scope || resource?.resources
+        || typeof resource?.type !== 'string' || !supported.has(resource.type.toLowerCase()))
+        || props.mode !== 'Incremental' || !['FullResourcePayloads', 'ResourceIdOnly'].includes(format)
         || store.listResources(scope.subscriptionId, scope.resourceGroupName).length
-        || Object.values(props.template?.parameters ?? {}).some(p => /^secure/i.test(p?.type))) return unsupported;
+        || Object.values(props.template?.parameters ?? {}).some(p => /^secure/i.test(p?.type));
 
       const changes = [];
       const validation = validateDeployment({ evaluationMode, ...scope, body, resourceGroupLocation: group.location,
@@ -32,7 +32,8 @@ export function deploymentPreviews(store, { evaluationMode = false } = {}) {
           }
           changes.push(change);
         } });
-      if (validation.status === 501) return unsupported;
+      // An invalid namespace is an error of the template, whatever else it holds.
+      if (validation.body.error?.code !== 'InvalidResourceNamespace' && (outside || validation.status === 501)) return unsupported;
       if (validation.status === 200 && changes.length !== validation.body.properties.validatedResources.length) return unsupported;
       const result = validation.status === 200
         ? { status: 'Succeeded', properties: { changes, correlationId: store.random.uuid() } }

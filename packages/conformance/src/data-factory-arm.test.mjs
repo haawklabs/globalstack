@@ -31,6 +31,10 @@ test('factories are created with a system identity and returned in the Data Fact
 
   const list = await ok('GET', `${group}/providers/Microsoft.DataFactory/factories`);
   assert.deepEqual(list.value.map(item => item.name), ['adf1']);
+  const networks = factoryId('adf1') + '/managedVirtualNetworks';
+  assert.equal((await management('GET', factoryId('missing') + '/managedVirtualNetworks')).status, 404);
+  assert.equal((await management('PUT', networks + '/default', { properties: {} })).status, 501);
+  assert.deepEqual(await ok('GET', networks), { value: [] });
 
   const orphan = await management('PUT', child('missing', 'pipelines', 'p1'), { properties: { activities: [] } });
   assert.equal(orphan.status, 404);

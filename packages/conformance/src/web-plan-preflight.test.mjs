@@ -15,6 +15,15 @@ function check(...resources) {
     body: { properties: { mode: 'Incremental', template } } });
 }
 
+test('a site without kind requires a valid identity and location on a default Windows plan', () => {
+  const hosting = { type: plan.type, apiVersion: plan.apiVersion, name: 'hosting', location: 'northeurope',
+    sku: { name: 'B1', tier: 'Basic', capacity: 1 } };
+  const site = { type: 'Microsoft.Web/sites', apiVersion: plan.apiVersion, name: 'orders', properties: { serverFarmId: planId } };
+  assert.equal(check(hosting, site).body.error.code, 'InvalidTemplate');
+  assert.equal(check(hosting, { ...site, location: hosting.location, identity: { type: 'Other' } }).body.error.code, 'InvalidTemplate');
+  assert.equal(check(site, { ...hosting, sku: { name: { toString: 1 } } }).status, 400);
+});
+
 for (const kind of ['app,linux', 'functionapp,linux']) {
   test(`${kind} preflight checks dependencies independently of plan provisioning`, () => {
     const site = { type: 'Microsoft.Web/sites', apiVersion: '2023-12-01', name: 'orders', location: 'westus2',
@@ -55,7 +64,7 @@ test('web site and hosting plan preflight match resource types case-insensitivel
 
 test('mixed-case sites and plans retain provider checks outside the preflight API version', () => {
   const site = { type: 'Microsoft.Web/sites', name: 'orders', apiVersion: '2022-09-01',
-    location: 'westus2', kind: 'functionapp', properties: {} };
+    location: 'westus2', kind: 'app', properties: {} };
   for (const resource of [site, { ...plan, apiVersion: '2022-09-01', sku: { name: 'Other' } }]) {
     const canonical = check(resource);
     assert.ok(canonical.status >= 400);

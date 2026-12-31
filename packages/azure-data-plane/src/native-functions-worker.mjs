@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { Client } from 'undici';
 import { isIP } from 'node:net';
 import { open } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
+import { loadUndici } from './optional-modules.mjs';
 
 const hopHeaders = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 const maxBufferedUploadBytes = 128 * 1024 * 1024;
@@ -80,6 +80,7 @@ export function forwardNativeFunction(req, res, origin, { timeoutMs = 120000, co
       resolve();
       return;
     }
+    const { Client } = loadUndici();
     const client = new Client(target.origin, { pipelining: 1,
       connectTimeout: Math.min(connectTimeoutMs, timeoutMs), headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
     reservedUploadBytes += uploadReservation;

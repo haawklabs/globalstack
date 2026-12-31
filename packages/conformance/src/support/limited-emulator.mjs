@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from './fixed-ports.mjs';
 
 const token = 'shape-test-'.padEnd(40, 'x');
 export const subscriptionId = '00000000-0000-0000-0000-000000000000';
@@ -21,7 +22,7 @@ export function send(port, method, path, { host, headers = {}, body } = {}) {
       res.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
         let json; try { json = JSON.parse(text); } catch { /* not JSON */ }
-        resolve({ status: res.statusCode, text, json });
+        resolve({ status: res.statusCode, headers: res.headers, text, json });
       });
     });
     req.on('upgrade', (res, socket) => { socket.destroy(); resolve({ status: res.statusCode, text: '' }); });
@@ -35,12 +36,12 @@ export function send(port, method, path, { host, headers = {}, body } = {}) {
 export async function emulator(t, settings = {}) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const child = fork(fileURLToPath(new URL('../../../../apps/emulator/server.mjs', import.meta.url)), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=256'],
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_OUTBOUND: 'deny', ...settings } });
+    env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_OUTBOUND: 'deny', ...settings }) });
   let errors = '';
   child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-4000); });
   t.after(async () => { if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await once(child, 'exit'); } });
   const [ready] = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error(errors); })]);
-  const local = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+  const local = { authorization: `Bearer ${settings.GLOBALSTACK_AZURE_ACCESS_TOKEN ?? 'globalstack-local-token'}`, 'content-type': 'application/json' };
   const env = { ports: ready.ports, tls: ready.tls };
   env.arm = (method, path, version, body) => send(env.ports.arm, method, `${path}?api-version=${version}`, { headers: local, body: typeof body === 'object' ? JSON.stringify(body) : body });
   env.call = (listener, method, path, host, body, headers = {}) => send(env.ports[listener], method, path, { host, body, headers: { ...local, ...headers } });

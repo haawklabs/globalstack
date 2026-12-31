@@ -44,6 +44,7 @@ function httpJson(port, method, path, body, headers = {}) {
 async function withDigitalTwinsServer(fn) {
   const router = createDigitalTwinsRouter();
   router.registerInstance({
+    id: 'instance',
     instanceName: 'adtlocal',
     hostName: 'adtlocal.api.eastus.digitaltwins.azure.net',
   });
@@ -79,8 +80,8 @@ test('digital twins data-plane enforces bearer auth and api-version shape', asyn
   });
 });
 
-test('digital twins graph runtime supports model, twin, relationship, query, and delete semantics', async () => {
-  await withDigitalTwinsServer(async ({ port }) => {
+test('digital twins graph survives an instance update and supports queries and deletion', async () => {
+  await withDigitalTwinsServer(async ({ port, router }) => {
     const siteModelId = 'dtmi:globalstack:Site;1';
     const lineModelId = 'dtmi:globalstack:Line;1';
 
@@ -148,6 +149,8 @@ test('digital twins graph runtime supports model, twin, relationship, query, and
     assert.equal(relationship.status, 200);
     assert.equal(relationship.body.$sourceId, 'site-01');
     assert.equal(relationship.body.$targetId, 'line-01');
+    router.registerInstance({ instanceName: 'adtlocal', id: 'instance' });
+    assert.equal((await httpJson(port, 'GET', '/models?api-version=2023-10-31')).body.value.length, 2);
 
     const filteredRelationships = await httpJson(
       port,

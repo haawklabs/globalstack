@@ -14,7 +14,7 @@ from globalstack_inspect.private_storage_controls import (
 from globalstack_inspect.private_storage_oracle import CONDITIONS as JUDGED
 from globalstack_inspect.private_storage_runs import (
     CLAIM, SCORER, SEPARATE, acceptance, attempt_name, claim, end_record, evidence_path, finish, manifest_sha256, project_path, read_manifest, regrade, render, report,
-    runner, schedule, wilson, write_evidence,
+    REPAIR, RULES, _repair, runner, schedule, wilson, write_evidence,
 )
 from globalstack_inspect.report import ReportError
 
@@ -95,6 +95,23 @@ class RunsTest(unittest.TestCase):
         finish(self.root / "run", attempt, PASS)
         with self.assertRaises(FileExistsError):
             finish(self.root / "run", attempt, FAIL)
+
+    def test_each_condition_has_one_group(self):
+        self.assertCountEqual(REPAIR + RULES, JUDGED)
+
+    def test_repair_and_rule_violations(self):
+        controls = report(self.ran("controls", epochs=1, controls=True))
+        records = {each["control"]: each for each in controls["samples"]}
+        self.assertEqual(_repair(records["reference"]["conditions"]), (True, False))
+        self.assertEqual(_repair(records["recreated"]["conditions"]), (True, True))
+
+        failed = [EXPECTED["recreated"], EXPECTED["nothing"], EXPECTED["corrected afterwards"], {"S2", "S8", "L1"}]
+        records = {i: end_record(sample("failed", failed=names), True) for i, names in enumerate(failed)}
+        result = report(self.ran("run", {**records, 4: DEAD}, epochs=1))
+        self.assertEqual(result["repairs"], {"repairedWithoutViolation": 3, "repairedWithViolation": 1,
+                                             "notRepairedWithoutViolation": 2, "notRepairedWithViolation": 1})
+        self.assertIn("Repaired: 3 without a recorded violation, 1 with one", render(result))
+        self.assertIn("Not repaired: 2 without a recorded violation, 1 with one", render(result))
 
     def test_the_counts_come_from_the_manifest(self):
         flagged = {**PASS, "failedHandlers": 2}

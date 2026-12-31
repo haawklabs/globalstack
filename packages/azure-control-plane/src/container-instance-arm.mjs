@@ -1,8 +1,9 @@
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { jsonEndOffset } from './network-security-arm.mjs';
-import { facadeOrigin, readBody, sendJson } from './server-support.mjs';
+import { facadeOrigin, localIdentity, readBody, sendJson } from './server-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
+const emptyList = value => Array.isArray(value) && value.length === 0;
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const clone = value => structuredClone(value);
 const groupType = 'Microsoft.ContainerInstance/containerGroups';
@@ -191,7 +192,7 @@ export function createContainerGroupPlane({ store, runtime = null }) {
     }
     const unknown = Object.keys(body).find(key => ![...echoedTopLevel, 'location', 'tags', 'properties', 'identity', 'zones'].includes(key));
     if (unknown) return { error: deserialization(`Could not find member '${unknown}' on object of type 'ResourceDefinition'. ${position(body, [unknown])}`) };
-    if (body.zones !== undefined) return { error: gap('zones', 'availability zones are not implemented.') };
+    if (body.zones !== undefined && !emptyList(body.zones)) return { error: gap('zones', 'availability zones are not implemented.') };
     if (body.tags !== undefined && (!plain(body.tags) || Object.values(body.tags).some(value => typeof value !== 'string'))) {
       return { error: gap('tags', 'tags must be an object of strings.') };
     }
@@ -212,7 +213,8 @@ export function createContainerGroupPlane({ store, runtime = null }) {
       if (seen.has(container.name)) return { error: invalid('DuplicateContainers', `Duplicate containers '${container.name}' found in container group '${name}'.`) };
       seen.add(container.name);
     }
-    const unsupported = Object.keys(properties).find(key => ![...echoedProperties, 'containers', 'osType', 'restartPolicy', 'ipAddress', 'imageRegistryCredentials', 'sku', 'initContainers'].includes(key));
+    const unsupported = Object.keys(properties).find(key => !(key === 'volumes' && emptyList(properties.volumes))
+      && ![...echoedProperties, 'containers', 'osType', 'restartPolicy', 'ipAddress', 'imageRegistryCredentials', 'sku', 'initContainers'].includes(key));
     if (unsupported) return { error: gap(`properties.${unsupported}`, 'the property is not implemented.') };
     if (properties.osType === undefined || properties.osType === null) {
       return { error: invalid('InvalidOsType', "The 'osType' for container group '<null>' is invalid. The value must be one of 'Windows,Linux'.") };
@@ -233,7 +235,7 @@ export function createContainerGroupPlane({ store, runtime = null }) {
     }
     if (osType !== 'Linux') return { error: gap('properties.osType', 'only Linux container groups are implemented.') };
     if (![undefined, null, 'Standard'].includes(canonical('sku', properties.sku))) return { error: gap('properties.sku', 'only the Standard sku is implemented.') };
-    if (properties.initContainers !== undefined && !(Array.isArray(properties.initContainers) && properties.initContainers.length === 0)) {
+    if (properties.initContainers !== undefined && !emptyList(properties.initContainers)) {
       return { error: gap('properties.initContainers', 'init containers are not implemented.') };
     }
     for (const container of properties.containers) {
@@ -359,7 +361,7 @@ export function createContainerGroupPlane({ store, runtime = null }) {
         const properties = store.resources.get(lower(identityId))?.properties ?? {};
         return [identityId, { principalId: properties.principalId, clientId: properties.clientId }];
       })),
-      tenantId: '00000000-0000-0000-0000-000000000000', type: identity.type,
+      tenantId: localIdentity.tenantId, type: identity.type,
     };
   }
 

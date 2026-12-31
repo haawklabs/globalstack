@@ -1,6 +1,6 @@
 import { boundedRegexTest } from '../../core/src/bounded-regex.mjs';
 import { randomBytes } from 'node:crypto';
-import { responsesContextProblem } from './openai-contract.mjs';
+import { booleanProblem, invalidRequest, localParameterProblem, responsesContextProblem, localChoice, scriptResponsesDefaults, shown } from './openai-contract.mjs';
 import { countChatPromptTokens, countTokens } from './openai-tokens.mjs';
 
 // Azure OpenAI Responses API emulation on top of a local OpenAI-compatible chat endpoint.
@@ -9,6 +9,12 @@ import { countChatPromptTokens, countTokens } from './openai-tokens.mjs';
 const maxStoredResponses = 1000;
 const hex = bytes => randomBytes(bytes).toString('hex');
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+// Parameters the local engine cannot apply, with the value that has no effect (null when there is none).
+const localDefaults = { background: false, include: [], top_logprobs: 0, reasoning: {}, truncation: 'disabled', max_tool_calls: null,
+  prompt: null, conversation: null, context_management: null };
+const parameters = new Set([...Object.keys(localDefaults), 'input', 'instructions', 'max_output_tokens', 'metadata', 'model', 'parallel_tool_calls',
+  'previous_response_id', 'prompt_cache_key', 'prompt_cache_retention', 'safety_identifier', 'service_tier', 'store', 'stream', 'stream_options',
+  'temperature', 'text', 'tool_choice', 'tools', 'top_p', 'user', 'user_security_context']);
 const callName = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /** Builds an OpenAI-style id such as resp_<48 hex>. */
@@ -85,51 +91,55 @@ export function schemaErrors(schema, value, root = schema, path = '$') {
   return errors;
 }
 
-const contextLabel = context => `context=(${context.map(part => `'${part}'`).join(', ')}${context.length === 1 ? ',' : ''})`;
+// Visits a schema and the schemas inside it, outer ones first. It keeps its own stack, so deep nesting cannot exhaust the call stack.
+function* schemaNodes(schema, maps) {
+  const stack = [{ schema }];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!isObject(node.schema)) continue;
+    yield node;
+    const children = maps.flatMap(map => Object.entries(node.schema[map] ?? {}).map(([key, child]) => ({ schema: child, parent: node, part: [map, key] })));
+    if (isObject(node.schema.items)) children.push({ schema: node.schema.items, parent: node, part: ['items'] });
+    if (Array.isArray(node.schema.anyOf)) node.schema.anyOf.forEach((child, index) => children.push({ schema: child, parent: node, part: ['anyOf', String(index)] }));
+    while (children.length) stack.push(children.pop());
+  }
+}
+
+function contextLabel(node) {
+  const context = [];
+  for (let at = node; at.parent; at = at.parent) context.push(...at.part.toReversed());
+  return `context=(${context.reverse().map(part => `'${part}'`).join(', ')}${context.length === 1 ? ',' : ''})`;
+}
 
 /** Returns the first strict-mode violation in a schema, worded as OpenAI reports it, or null. */
-export function strictSchemaProblem(schema, context = []) {
-  if (!isObject(schema)) return null;
-  const isObjectSchema = [].concat(schema.type ?? []).includes('object') || isObject(schema.properties);
-  if (isObjectSchema) {
-    if (schema.additionalProperties !== false) return `In ${contextLabel(context)}, 'additionalProperties' is required to be supplied and to be false.`;
+export function strictSchemaProblem(root) {
+  for (const node of schemaNodes(root, ['properties', '$defs', 'definitions'])) {
+    const { schema } = node;
+    if (![].concat(schema.type ?? []).includes('object') && !isObject(schema.properties)) continue;
+    if (schema.additionalProperties !== false) return `In ${contextLabel(node)}, 'additionalProperties' is required to be supplied and to be false.`;
     const keys = Object.keys(schema.properties ?? {});
-    const required = Array.isArray(schema.required) ? schema.required : [];
-    const missing = keys.find(key => !required.includes(key));
+    const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+    const missing = keys.find(key => !required.has(key));
     if (missing !== undefined || !Array.isArray(schema.required) && keys.length) {
-      return `In ${contextLabel(context)}, 'required' is required to be supplied and to be an array including every key in properties. Missing '${missing ?? keys[0]}'.`;
+      return `In ${contextLabel(node)}, 'required' is required to be supplied and to be an array including every key in properties. Missing '${missing ?? keys[0]}'.`;
     }
-  }
-  const children = [
-    ...Object.entries(schema.properties ?? {}).map(([key, child]) => [child, ['properties', key]]),
-    ...Object.entries(schema.$defs ?? {}).map(([key, child]) => [child, ['$defs', key]]),
-    ...Object.entries(schema.definitions ?? {}).map(([key, child]) => [child, ['definitions', key]]),
-    ...(isObject(schema.items) ? [[schema.items, ['items']]] : []),
-    ...(Array.isArray(schema.anyOf) ? schema.anyOf.map((child, index) => [child, ['anyOf', String(index)]]) : []),
-  ];
-  for (const [child, part] of children) {
-    const problem = strictSchemaProblem(child, [...context, ...part]);
-    if (problem) return problem;
   }
   return null;
 }
 
 // Every schema type must be a JSON Schema type; OpenAI validates function parameters against the metaschema.
 const jsonSchemaTypes = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
-export function schemaTypeProblem(schema, context = []) {
-  if (!isObject(schema)) return null;
-  const unknown = [].concat(schema.type ?? []).find(type => !jsonSchemaTypes.has(type));
-  if (unknown !== undefined) return `In ${contextLabel(context)}, ${JSON.stringify(unknown)} is not valid under any of the given schemas.`;
-  const children = [...Object.entries(schema.properties ?? {}).map(([key, child]) => [child, ['properties', key]]),
-    ...(isObject(schema.items) ? [[schema.items, ['items']]] : []),
-    ...(Array.isArray(schema.anyOf) ? schema.anyOf.map((child, index) => [child, ['anyOf', String(index)]]) : [])];
-  for (const [child, part] of children) { const problem = schemaTypeProblem(child, [...context, ...part]); if (problem) return problem; }
+export function schemaTypeProblem(root) {
+  for (const node of schemaNodes(root, ['properties'])) {
+    const unknown = [].concat(node.schema.type ?? []).find(type => !jsonSchemaTypes.has(type));
+    if (unknown !== undefined) return `In ${contextLabel(node)}, ${JSON.stringify(unknown)} is not valid under any of the given schemas.`;
+  }
   return null;
 }
 
 function rootTypeProblem(schema) {
   const type = schema?.type;
-  return type === 'object' ? null : `schema must be a JSON Schema of 'type: "object"', got 'type: "${type === undefined ? 'None' : type}"'.`;
+  return type === 'object' ? null : `schema must be a JSON Schema of 'type: "object"', got 'type: "${type === undefined ? 'None' : shown(type)}"'.`;
 }
 
 function normalizeTools(tools) {
@@ -137,7 +147,7 @@ function normalizeTools(tools) {
   if (!Array.isArray(tools)) throw invalid("Invalid type for 'tools': expected an array, but got an object instead.", 'tools', 'invalid_type');
   return tools.map((tool, index) => {
     if (!isObject(tool) || tool.type !== 'function') {
-      throw invalid(`GlobalStack emulates only function tools; tool type '${tool?.type}' is not supported locally.`, `tools[${index}].type`, 'GlobalStackUnsupportedTool');
+      throw invalid(`GlobalStack emulates only function tools; tool type '${shown(tool?.type)}' is not supported locally.`, `tools[${index}].type`, 'GlobalStackUnsupportedTool');
     }
     if (typeof tool.name !== 'string') throw missingParameter(`tools[${index}].name`);
     if (!callName.test(tool.name)) throw invalid(`Invalid 'tools[${index}].name': string does not match pattern. Expected a string that matches the pattern '^[a-zA-Z0-9_-]+$'.`, `tools[${index}].name`, 'invalid_value');
@@ -167,20 +177,31 @@ function normalizeToolChoice(choice, tools) {
   throw invalid("Invalid value for 'tool_choice'.", 'tool_choice', 'invalid_value');
 }
 
-function normalizeFormat(text) {
+function normalizeFormat(text, at = { type: 'text.format.type', name: 'text.format.name', schema: 'text.format.schema', invalid: 'text.format.schema' }) {
   const format = text?.format;
   if (format === undefined || format === null || format?.type === 'text') return { type: 'text' };
   if (format?.type === 'json_object') return { type: 'json_object' };
-  if (format?.type !== 'json_schema') throw invalid(`Invalid value: '${format?.type}'. Supported values are: 'text', 'json_object', and 'json_schema'.`, 'text.format.type', 'invalid_value');
-  if (typeof format.name !== 'string') throw missingParameter('text.format.name');
-  if (!isObject(format.schema)) throw missingParameter('text.format.schema');
+  if (format?.type !== 'json_schema') throw invalid(`Invalid value: '${shown(format?.type)}'. Supported values are: 'text', 'json_object', and 'json_schema'.`, at.type, 'invalid_value');
+  if (typeof format.name !== 'string') throw missingParameter(at.name);
+  if (!callName.test(format.name)) throw invalid(`Invalid '${at.name}': string does not match pattern. Expected a string that matches the pattern '^[a-zA-Z0-9_-]+$'.`, at.name, 'invalid_value');
+  if (!isObject(format.schema)) throw missingParameter(at.schema);
   const problem = rootTypeProblem(format.schema) ?? (format.strict === true ? strictSchemaProblem(format.schema) : null);
-  if (problem) throw invalid(`Invalid schema for response_format '${format.name}': ${problem}`, 'text.format.schema', 'invalid_json_schema');
+  if (problem) throw invalid(`Invalid schema for response_format '${format.name}': ${problem}`, at.invalid, 'invalid_json_schema');
   return { type: 'json_schema', description: format.description ?? null, name: format.name, schema: format.schema, strict: format.strict === true };
 }
 
+/** Checks a chat response_format with the rules of the Responses text.format; throws an OpenAiError. */
+export function validateChatFormat(format) {
+  if (format === undefined || format === null) return;
+  if (!isObject(format)) throw invalid("Invalid type for 'response_format': expected an object.", 'response_format', 'invalid_type');
+  if (format.type === undefined) throw missingParameter('response_format.type');
+  if (format.type === 'json_schema' && !isObject(format.json_schema)) throw missingParameter('response_format.json_schema');
+  normalizeFormat({ format: { ...format.json_schema, type: format.type } }, { type: 'response_format.type', name: 'response_format.json_schema.name',
+    schema: 'response_format.json_schema.schema', invalid: 'response_format' });
+}
+
 const textOf = content => typeof content === 'string' ? content
-  : Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text ?? '').join('') : '';
+  : Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text ?? part?.refusal ?? '').join('') : '';
 
 function normalizeInput(input) {
   if (typeof input === 'string') return [{ id: openAiId('msg'), type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] }];
@@ -188,7 +209,7 @@ function normalizeInput(input) {
   return input.map((item, index) => {
     const type = item?.type ?? (item?.role ? 'message' : undefined);
     if (type === 'message') {
-      if (!['user', 'assistant', 'system', 'developer'].includes(item.role)) throw invalid(`Invalid value: '${item.role}'. Supported values are: 'assistant', 'system', 'developer', and 'user'.`, `input[${index}].role`, 'invalid_value');
+      if (!['user', 'assistant', 'system', 'developer'].includes(item.role)) throw invalid(`Invalid value: '${shown(item.role)}'. Supported values are: 'assistant', 'system', 'developer', and 'user'.`, `input[${index}].role`, 'invalid_value');
       const content = typeof item.content === 'string' ? [{ type: item.role === 'assistant' ? 'output_text' : 'input_text', text: item.content }] : item.content;
       if (!Array.isArray(content)) throw missingParameter(`input[${index}].content`);
       return { id: item.id ?? openAiId('msg'), type, role: item.role, content };
@@ -202,7 +223,7 @@ function normalizeInput(input) {
       if (item.output === undefined) throw missingParameter(`input[${index}].output`);
       return { id: item.id ?? openAiId('fco'), type, call_id: item.call_id, output: typeof item.output === 'string' ? item.output : JSON.stringify(item.output), status: 'completed' };
     }
-    throw invalid(`Invalid value: '${type}'. GlobalStack supports input items of type 'message', 'function_call' and 'function_call_output'.`, `input[${index}].type`, 'invalid_value');
+    throw invalid(`Invalid value: '${shown(type)}'. GlobalStack supports input items of type 'message', 'function_call' and 'function_call_output'.`, `input[${index}].type`, 'invalid_value');
   });
 }
 
@@ -229,14 +250,25 @@ export function validateResponsesRequest(body) {
   const format = normalizeFormat(body.text);
   const maxOutput = body.max_output_tokens ?? null;
   if (maxOutput !== null && (!Number.isInteger(maxOutput) || maxOutput < 16)) {
-    throw invalid(`Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got ${maxOutput} instead.`, 'max_output_tokens', 'integer_below_min_value');
+    throw invalid(`Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got ${shown(maxOutput)} instead.`, 'max_output_tokens', 'integer_below_min_value');
   }
   if (body.instructions !== undefined && body.instructions !== null && typeof body.instructions !== 'string') {
     throw invalid("Invalid type for 'instructions': expected a string, but got an object instead.", 'instructions', 'invalid_type');
   }
-  if (body.input === undefined && (body.previous_response_id === undefined || body.previous_response_id === null)) throw missingParameter('input');
+  if (body.input === undefined && (body.previous_response_id ?? body.prompt ?? null) === null) throw missingParameter('input');
   if (body.input !== undefined) normalizeInput(body.input);
   return { tools, toolChoice, format, maxOutput };
+}
+
+/** The error for a valid request that the local model, or a script in its place, cannot serve as asked, else null. */
+export function localResponsesProblem(body, scripted) {
+  const wrongType = booleanProblem(body, 'parallel_tool_calls');
+  // A script ignores a prompt next to an input, but it cannot take the input from one.
+  const scriptDefaults = body.input === undefined && (body.previous_response_id ?? null) === null ? { ...scriptResponsesDefaults, prompt: null } : scriptResponsesDefaults;
+  if (wrongType || scripted) return wrongType ?? localParameterProblem(body, scriptDefaults, 'A scripted answer');
+  const unknown = Object.keys(body).find(key => !parameters.has(key));
+  return unknown !== undefined ? invalidRequest(`Unrecognized request argument supplied: ${unknown}`)
+    : localParameterProblem(body, localDefaults) ?? localParameterProblem(body.text ?? {}, { verbosity: 'medium' });
 }
 
 /** Runs one Responses API turn against the local model; `local(path, body)` posts to the OpenAI-compatible server. */
@@ -256,12 +288,13 @@ export class ResponsesEngine {
     return { id, object: 'response.deleted', deleted: true };
   }
 
-  async create(account, deployment, body) {
+  /** Creates a response. `onInput` gets the number of input tokens before a model is asked. */
+  async create(account, deployment, body, onInput) {
     const { tools, toolChoice, format, maxOutput } = validateResponsesRequest(body);
     let previous = null;
     if (body.previous_response_id !== undefined && body.previous_response_id !== null) {
       previous = this.stored(account).get(body.previous_response_id);
-      if (!previous) throw invalid(`Previous response with id '${body.previous_response_id}' not found.`, 'previous_response_id', 'previous_response_not_found');
+      if (!previous) throw invalid(`Previous response with id '${shown(body.previous_response_id)}' not found.`, 'previous_response_id', 'previous_response_not_found');
     }
     if (body.input === undefined && !previous) throw missingParameter('input');
     const input = body.input === undefined ? [] : normalizeInput(body.input);
@@ -280,9 +313,11 @@ export class ResponsesEngine {
     const inputTokens = countChatPromptTokens(messages, { encoding, tools });
     const overflow = responsesContextProblem(deployment.model, inputTokens);
     if (overflow) throw new OpenAiError(overflow.status, overflow.body.error.message, overflow.body.error);
+    onInput?.(inputTokens);
     const turn = await this.generate({ model: deployment.model.localModel, messages, tools, toolChoice, format,
-      maxTokens: maxOutput ?? undefined, temperature: body.temperature, topP: body.top_p });
-    const outputTokens = turn.output.reduce((sum, item) => sum + countTokens(item.type === 'message' ? item.content.map(part => part.text).join('') : `${item.name}${item.arguments}`, encoding), 0);
+      maxTokens: maxOutput ?? undefined, temperature: body.temperature, topP: body.top_p, parallel: body.parallel_tool_calls });
+    const outputTokens = turn.output.flatMap(item => item.type === 'message' ? item.content.map(part => part.text ?? part.refusal) : `${item.name}${item.arguments}`)
+      .reduce((sum, text) => sum + countTokens(text, encoding), 0);
     const { name, version } = deployment.resource.properties.model;
     const response = {
       id: openAiId('resp'), object: 'response', created_at: Math.floor(Date.now() / 1000),
@@ -306,26 +341,27 @@ export class ResponsesEngine {
 
   async chat(request, usage) {
     const local = await this.local('/v1/chat/completions', { ...request, stream: false });
-    usage.inputTokens += local.usage?.prompt_tokens ?? 0; usage.outputTokens += local.usage?.completion_tokens ?? 0;
-    const choice = local.choices?.[0] ?? {};
+    usage.inputTokens += local?.usage?.prompt_tokens ?? 0; usage.outputTokens += local?.usage?.completion_tokens ?? 0;
+    const choice = localChoice(local);
     if (choice.finish_reason === 'length') usage.truncated = true;
-    return choice.message ?? {};
+    return choice.message;
   }
 
-  // Asks for arguments with the tool's schema as a decoding constraint, so a forced call always parses.
+  // Asks for arguments with the tool's schema as a decoding constraint, so a forced call parses unless the model refuses.
   async forcedCall(base, tool, usage) {
     const schema = tool.parameters ?? { type: 'object', properties: {}, additionalProperties: false };
     const prompt = `Call the function ${tool.name}${tool.description ? ` (${tool.description})` : ''}. Reply with only the JSON object of its arguments.`;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const message = await this.chat({ ...base, messages: [...base.messages, { role: 'user', content: prompt }],
         response_format: { type: 'json_schema', json_schema: { name: tool.name, strict: true, schema } } }, usage);
+      if (message.refusal) return answerMessage(message);
       const parsed = parseJson(String(message.content ?? '').trim());
       if (parsed && isObject(parsed.value) && !schemaErrors(schema, parsed.value).length) return functionCall(tool.name, JSON.stringify(parsed.value));
     }
     throw Object.assign(new Error(`The local model did not produce valid arguments for ${tool.name}`), { status: 502 });
   }
 
-  async generate({ model, messages, tools, toolChoice, format, maxTokens, temperature, topP }) {
+  async generate({ model, messages, tools, toolChoice, format, maxTokens, temperature, topP, parallel }) {
     const usage = { inputTokens: 0, outputTokens: 0, truncated: false };
     const base = { model, messages, ...(temperature !== undefined ? { temperature } : {}), ...(topP !== undefined ? { top_p: topP } : {}),
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}) };
@@ -336,32 +372,41 @@ export class ResponsesEngine {
     if (tools.length && toolChoice !== 'none') {
       const localTools = tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description ?? undefined,
         parameters: tool.parameters ?? { type: 'object', properties: {} } } }));
-      const message = await this.chat({ ...base, tools: localTools }, usage);
-      const output = [];
+      const message = await this.chat({ ...base, tools: localTools, ...(typeof parallel === 'boolean' ? { parallel_tool_calls: parallel } : {}) }, usage);
+      const output = message.refusal ? [answerMessage(message)] : [];
+      let refused = output.length > 0;
       for (const call of message.tool_calls ?? []) {
         const tool = byName.get(call.function?.name);
         if (!tool) continue;
         const raw = call.function.arguments;
         const parsed = typeof raw === 'string' ? parseJson(raw) : { value: raw };
         const valid = parsed && isObject(parsed.value) && (!tool.parameters || !schemaErrors(tool.parameters, parsed.value).length);
-        output.push(valid ? functionCall(tool.name, JSON.stringify(parsed.value)) : await this.forcedCall(base, tool, usage));
+        // After a refusal the model is not asked again, so a malformed call is left out.
+        if (!valid && refused) continue;
+        const item = valid ? functionCall(tool.name, JSON.stringify(parsed.value)) : await this.forcedCall(base, tool, usage);
+        if (item.type === 'message') refused = true;
+        output.push(item);
+        // The model server may ignore parallel_tool_calls, so the limit of one call is kept here.
+        if (parallel === false && item.type === 'function_call') break;
       }
       if (output.length) return done(output);
       if (toolChoice === 'required') {
         const names = tools.map(tool => tool.name);
         const pick = await this.chat({ ...base, messages: [...messages, { role: 'user', content: `Choose the function to call next from: ${names.join(', ')}. Reply with JSON.` }],
           response_format: { type: 'json_schema', json_schema: { name: 'choice', strict: true, schema: { type: 'object', properties: { name: { type: 'string', enum: names } }, required: ['name'], additionalProperties: false } } } }, usage);
+        if (pick.refusal) return done([answerMessage(pick)]);
         const chosen = byName.get(parseJson(String(pick.content ?? '').trim())?.value?.name) ?? tools[0];
         return done([await this.forcedCall(base, chosen, usage)]);
       }
       if (format.type === 'text') return done([textMessage(message.content ?? '')]);
     }
-    if (format.type === 'text') return done([textMessage((await this.chat(base, usage)).content ?? '')]);
+    if (format.type === 'text') return done([answerMessage(await this.chat(base, usage))]);
     const responseFormat = format.type === 'json_object' ? { type: 'json_object' }
       : { type: 'json_schema', json_schema: { name: format.name, strict: format.strict, schema: format.schema } };
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const text = String((await this.chat({ ...base, response_format: responseFormat }, usage)).content ?? '').trim();
-      const parsed = parseJson(text);
+      const message = await this.chat({ ...base, response_format: responseFormat }, usage);
+      if (message.refusal) return done([answerMessage(message)]);
+      const parsed = parseJson(String(message.content ?? '').trim());
       const valid = parsed && (format.type === 'json_object' ? isObject(parsed.value) : !format.strict || !schemaErrors(format.schema, parsed.value).length);
       if (valid) return done([textMessage(JSON.stringify(parsed.value))]);
     }
@@ -371,6 +416,12 @@ export class ResponsesEngine {
 
 const textMessage = text => ({ id: openAiId('msg'), type: 'message', status: 'completed', role: 'assistant',
   content: [{ type: 'output_text', annotations: [], logprobs: [], text: String(text).trim() }] });
+/** The message for a chat answer: its text, its refusal, or both. */
+function answerMessage({ content, refusal }) {
+  const message = textMessage(content ?? '');
+  if (refusal) message.content = [...(message.content[0].text ? message.content : []), { type: 'refusal', refusal: refusal.trim() }];
+  return message;
+}
 const functionCall = (name, args) => ({ id: openAiId('fc'), type: 'function_call', status: 'completed', arguments: args, call_id: `call_${hex(12)}`, name });
 
 /** Writes a finished response as the Responses API server-sent event sequence. */
@@ -386,9 +437,15 @@ export function writeResponseStream(res, response, headers = {}) {
       emit('response.output_item.added', { output_index: outputIndex, item: { ...item, status: 'in_progress', content: [] } });
       item.content.forEach((part, contentIndex) => {
         const at = { item_id: item.id, output_index: outputIndex, content_index: contentIndex };
-        emit('response.content_part.added', { ...at, part: { ...part, text: '' } });
-        emit('response.output_text.delta', { ...at, delta: part.text, logprobs: [] });
-        emit('response.output_text.done', { ...at, text: part.text, logprobs: [] });
+        if (part.type === 'refusal') {
+          emit('response.content_part.added', { ...at, part: { ...part, refusal: '' } });
+          emit('response.refusal.delta', { ...at, delta: part.refusal });
+          emit('response.refusal.done', { ...at, refusal: part.refusal });
+        } else {
+          emit('response.content_part.added', { ...at, part: { ...part, text: '' } });
+          emit('response.output_text.delta', { ...at, delta: part.text, logprobs: [] });
+          emit('response.output_text.done', { ...at, text: part.text, logprobs: [] });
+        }
         emit('response.content_part.done', { ...at, part });
       });
     } else {

@@ -53,6 +53,7 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
         result[plane.section] = [];
         for (const record of routers[plane.router]?.[plane.records]?.values() ?? []) {
           try {
+            if (plane.section === 'keyVault') routers.keyVaultRouter.store?.expireDeleted(record.deletedSecrets);
             const data = plane.section === 'digitalTwins' ? mapGraph(record, JSON.stringify)
               : Object.fromEntries(plane.fields.map(field => [field, record[field]]));
             result[plane.section].push({ name: record[plane.name],

@@ -169,9 +169,14 @@ function valuesFor(call, varianceId, salt = '') {
     tablesName: `table${suffix}`.slice(0, 40),
     namespacesName: `ns-${suffix}`.slice(0, 40),
     topicsName: `topic-${suffix}`.slice(0, 40),
+    rulesName: `rule-${suffix}`,
     subscriptionsName: `sub-${suffix}`.slice(0, 40),
     eventSubscriptionsName: `sub-${suffix}`.slice(0, 40),
     registriesName: `acr${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 40),
+    storedProceduresName: 'readSettings',
+    userDefinedFunctionsName: 'readSettings',
+    triggersName: 'readSettings',
+    scopeMapsName: `scope-${suffix}`,
     managedClustersName: `aks-${suffix}`.slice(0, 40),
     workspacesName: `ws-${suffix}`.slice(0, 40),
     diagnosticSettingsName: `diag-${suffix}`.slice(0, 40),
@@ -481,6 +486,12 @@ async function waitForAsyncOperation(requestFn, response, {
 }
 
 async function seedParents(requestFn, call, variance, replacements) {
+  if (call.resourceType === 'Microsoft.ContainerRegistry/registries/scopeMaps') {
+    const registryPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/${replacements.registriesName}?api-version=2023-07-01`;
+    await requestFn('PUT', registryPath, { location, sku: { name: 'Basic' }, properties: {} });
+    return;
+  }
+
   if (call.resourceType.startsWith('Microsoft.Network/dnsZones/')) {
     const zonePath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.Network/dnsZones/${replacements.dnsZonesName}?api-version=2018-05-01`;
     await requestFn('PUT', zonePath, { location: 'global', properties: {} });
@@ -543,12 +554,13 @@ async function seedParents(requestFn, call, variance, replacements) {
     return;
   }
 
-  if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
+  if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
     const accountPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/${replacements.databaseAccountsName}?api-version=2024-05-15`;
     await requestFn('PUT', accountPath, {
       location,
       kind: 'GlobalDocumentDB',
       properties: {
+        ...(call.resourceType.endsWith('/tables') ? { capabilities: [{ name: 'EnableTable' }] } : {}),
         databaseAccountOfferType: 'Standard',
         locations: [{ locationName: location, failoverPriority: 0, isZoneRedundant: false }],
         consistencyPolicy: { defaultConsistencyLevel: 'Session' },
@@ -557,7 +569,7 @@ async function seedParents(requestFn, call, variance, replacements) {
     return;
   }
 
-  if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers') {
+  if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers' || call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/')) {
     const accountPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/${replacements.databaseAccountsName}?api-version=2024-05-15`;
     await requestFn('PUT', accountPath, {
       location,
@@ -575,6 +587,12 @@ async function seedParents(requestFn, call, variance, replacements) {
         options: { throughput: 400 },
       },
     });
+    if (call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/')) {
+      const id = replacements.containersName;
+      await requestFn('PUT', databasePath.replace('?', `/containers/${id}?`), {
+        properties: { resource: { id, partitionKey: { paths: ['/pk'], kind: 'Hash' } }, options: {} },
+      });
+    }
     return;
   }
 
@@ -646,7 +664,8 @@ async function seedParents(requestFn, call, variance, replacements) {
     return;
   }
 
-  if (call.resourceType === 'Microsoft.ServiceBus/namespaces/queues'
+  const rule = call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  if (rule || call.resourceType === 'Microsoft.ServiceBus/namespaces/queues'
     || call.resourceType === 'Microsoft.ServiceBus/namespaces/topics'
     || call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
     const namespacePath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/${replacements.namespacesName}?api-version=2021-11-01`;
@@ -656,9 +675,10 @@ async function seedParents(requestFn, call, variance, replacements) {
       properties: {},
     });
     if (namespaceResponse.status < 200 || namespaceResponse.status >= 300) return;
-    if (call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
-      const topicPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/${replacements.namespacesName}/topics/${replacements.topicsName}?api-version=2021-11-01`;
-      await requestFn('PUT', topicPath, { properties: {} });
+    if (rule || call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
+      const topicPath = `/subscriptions/${subscriptionId}/resourceGroups/${replacements.resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/${replacements.namespacesName}/topics/${replacements.topicsName}`;
+      await requestFn('PUT', `${topicPath}?api-version=2021-11-01`, { properties: {} });
+      if (rule) await requestFn('PUT', `${topicPath}/subscriptions/${replacements.subscriptionsName}?api-version=2021-11-01`, { properties: {} });
     }
     return;
   }
@@ -747,7 +767,9 @@ async function runAzureCase(call, variance) {
   const replacements = valuesFor(call, variance.id, azureCaptureSalt);
   if (sharedResourceGroup) {
     // Parents in the resource path get stable names per capability, so one parent serves every case and run.
-    const stable = valuesFor({ capabilityId: call.capabilityId, resourceType: 'shared-parents' }, 'shared', 'stable');
+    // A table account has the EnableTable capability, so it is not the one of the SQL databases.
+    const parents = call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' ? 'shared-table-parents' : 'shared-parents';
+    const stable = valuesFor({ capabilityId: call.capabilityId, resourceType: parents }, 'shared', 'stable');
     const placeholders = [...call.pathTemplate.matchAll(/\{([^}]+)\}/g)].map(match => match[1])
       .filter(key => !['subscriptionId', 'resourceGroupName'].includes(key));
     for (const key of placeholders.slice(0, -1)) if (stable[key] !== undefined) replacements[key] = stable[key];

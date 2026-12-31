@@ -7,10 +7,12 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-reset-'.padEnd(40, 'x');
 const tenant = '00000000-0000-0000-0000-000000000000';
@@ -21,8 +23,8 @@ const randomPorts = Object.fromEntries(endpointDefinitions.map(({ env }) => [env
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function start(t, extra = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
-    GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...extra } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts,
+    GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...extra }) });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
@@ -321,6 +323,26 @@ test('with a state directory a reset leaves the file of a first start, and the n
 
 const capturedAreas = label => !label.startsWith('graph ') && !['workflow runs', 'portal state'].includes(label);
 
+test('snapshot restore keeps a deleted vault recoverable with its secret', async t => {
+  const { arm, grader, request, ports } = await start(t);
+  const vault = `${group}/providers/Microsoft.KeyVault/vaults/reset-vault`;
+  const version = '?api-version=2023-07-01';
+  const value = crypto.randomUUID();
+  assert.equal((await arm('PUT', group + '?api-version=2021-04-01', { location: 'westus2' })).status, 201);
+  const body = { location: 'westus2', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
+  assert.equal((await arm('PUT', vault + version, body)).status, 200);
+  assert.equal((await arm('PUT', vault + '/secrets/sample' + version, { properties: { value } })).status, 200);
+  assert.equal((await arm('DELETE', vault + version)).status, 200);
+  const snapshot = '/grader/v1/snapshots/deleted';
+  assert.equal((await grader('PUT', snapshot)).status, 201);
+  assert.equal((await grader('POST', snapshot + '/restore')).status, 200);
+  const read = () => request(ports.keyVault, 'GET', '/secrets/sample?api-version=7.4',
+    { headers: { host: 'reset-vault.vault.azure.net', authorization: 'Bearer ' + localIdentity.accessToken } });
+  assert.equal((await read()).status, 404);
+  assert.equal((await arm('PUT', vault + version, { ...body, properties: { ...body.properties, createMode: 'recover' } })).status, 200);
+  assert.equal((await read()).json.value, value);
+});
+
 test('a named snapshot restores the state it saved, clears what it does not hold, and is bounded and closed to agents', { timeout: 180000 }, async t => {
   const emulator = await start(t, { GLOBALSTACK_ALLOW_AGENT_ADMIN: '1', GLOBALSTACK_GRADER_SNAPSHOT_LIMIT: '2' });
   const { arm, grader, request, ports } = emulator;
@@ -585,6 +607,27 @@ test('APIM reaches local Search under denied egress and stops routing after dele
   assert.equal(refused.status, 502);
   assert.match(refused.json.error.message, /GLOBALSTACK_OUTBOUND/);
   assert.ok(!refused.text.includes(admin.json.primaryKey));
+});
+
+test('a grader reset clears the activity log and a restore brings back the saved events', async t => {
+  const { arm, grader } = await start(t);
+  const since = new Date(Date.now() - 60000).toISOString();
+  const events = async () => {
+    const { status, json, text } = await arm('GET', `${sub}/providers/Microsoft.Insights/eventtypes/management/values?api-version=2015-04-01&$filter=${encodeURIComponent(`eventTimestamp ge '${since}'`)}`);
+    assert.equal(status, 200, text);
+    return json.value;
+  };
+  assert.equal((await arm('PUT', `${group}?api-version=2021-04-01`, { location: 'eastus' })).status, 201);
+  const before = await events();
+  assert.equal(before.length, 2);
+  assert.equal((await grader('PUT', '/grader/v1/snapshots/log')).status, 201);
+  assert.equal((await grader('POST', '/grader/v1/reset')).status, 200);
+  assert.deepEqual(await events(), []);
+  const restored = await grader('POST', '/grader/v1/snapshots/log/restore');
+  assert.ok(restored.json.captured.includes('activity-log'));
+  assert.deepEqual(await events(), before);
+  assert.equal((await arm('DELETE', `${group}?api-version=2021-04-01`)).status, 202);
+  assert.equal((await events()).length, 4);
 });
 
 test('a grader snapshot restores management locks while a reset removes them', async t => {

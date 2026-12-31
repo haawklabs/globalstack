@@ -30,13 +30,26 @@ async function fixture(t) {
   };
 }
 
+test('null messaging properties act like omitted values', async t => {
+  const call = await fixture(t);
+  const topic = 'sample-Standard/topics/orders';
+  for (const path of ['sample-Standard/queues/orders', topic, topic + '/subscriptions/audit']) {
+    const field = path === topic ? 'defaultMessageTimeToLive' : 'maxDeliveryCount';
+    const empty = { status: null, [field]: null };
+    assert.equal((await call('PUT', path, empty)).status, 200);
+    assert.equal((await call('GET', path)).body.properties.status, 'Active');
+    await call('PUT', path, { status: 'Disabled' });
+    assert.equal((await call('PUT', path, empty)).body.properties.status, 'Disabled');
+  }
+});
+
 const queue = 'sample-basic/queues/orders';
 
 test('Basic queue defaults survive updates and reset on recreation', async t => {
   const call = await fixture(t);
   assert.equal((await call('GET', 'missing/queues/orders')).body.error.code, 'ParentResourceNotFound');
   assert.equal((await call('GET', queue)).body.error.code, 'EntityNotFound');
-  assert.equal((await call('PUT', queue, {})).status, 200);
+  assert.equal((await call('PUT', queue, { status: null, maxDeliveryCount: null, lockDuration: null })).status, 200);
   const defaults = { maxDeliveryCount: 10, maxSizeInMegabytes: 1024, lockDuration: 'PT1M',
     defaultMessageTimeToLive: 'P14D', deadLetteringOnMessageExpiration: false,
     requiresSession: false, enablePartitioning: false, status: 'Active' };
@@ -44,6 +57,7 @@ test('Basic queue defaults survive updates and reset on recreation', async t => 
   const initial = await read();
   for (const [key, value] of Object.entries(defaults)) assert.equal(initial[key], value, key);
   assert.equal((await call('PUT', queue, { maxDeliveryCount: 3, lockDuration: 'PT2M' })).status, 200);
+  assert.equal((await call('PUT', queue, { maxDeliveryCount: null })).status, 200);
   assert.equal((await read()).maxDeliveryCount, 3);
   assert.equal((await call('GET', 'sample-basic/queues')).body.value[0].properties.lockDuration, 'PT2M');
   assert.equal((await call('DELETE', queue)).status, 200);

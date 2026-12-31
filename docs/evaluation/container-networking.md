@@ -173,7 +173,7 @@ The [sandbox profile check](sandbox-profile.md) runs these from a second contain
 | Node.js `node:https` | `<store>.azconfig.io`: reaches the App Configuration data plane, which refuses the unsigned request | routing verified, no signed request |
 | any | a `CONNECT` to an outside name and an outside address | refused with `403`; the emulator's network namespace counts zero outgoing connection attempts and zero sent datagrams |
 
-The pipeline package is what every Azure SDK for JavaScript client sends its requests through, and it was used as shipped. It is not a service client: `@azure/storage-blob`, `@azure/keyvault-secrets` and `@azure/identity` are not in the image and were not run.
+The pipeline package is what every Azure SDK for JavaScript client sends its requests through, and it was used as shipped, supplied by the client container. It is not a service client: `@azure/storage-blob`, `@azure/keyvault-secrets` and `@azure/identity` are not in the image and were not run.
 
 `scripts/e2e/second-container-clients.sh` runs real tools the same way, outside CI. The Azure CLI, the Bicep CLI, Terraform `azurerm` and the Azure SDK for Python passed; [Verified clients in a second container](second-container-clients.md) has the versions, the operations and the setup each one needed.
 

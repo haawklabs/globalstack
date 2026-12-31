@@ -40,9 +40,11 @@ const stoppedPage = '<!doctype html><html><head><title>Web App - Unavailable</ti
  * Site records are read live from the resource store, so ARM changes such as stop or httpsOnly apply at once.
  */
 export class AppServiceRouter {
-  constructor({ store = null, authorize = null, onDeployment = () => {}, enforceHttpsOnly = true, isHttps = req => Boolean(req.socket?.encrypted),
-    verifyScmBearer = token => token === 'globalstack-local-token', maxPackageBytes = 256 * 1024 * 1024, timeoutMs } = {}) {
-    Object.assign(this, { store, authorize, onDeployment, enforceHttpsOnly, isHttps, verifyScmBearer, maxPackageBytes, timeoutMs });
+  constructor({ store = null, authorize = null, enforceHttpsOnly = true, isHttps = req => Boolean(req.socket?.encrypted),
+    verifyScmBearer = token => token === 'globalstack-local-token', maxPackageBytes = 256 * 1024 * 1024, timeoutMs, deploymentWaitMs = 240000 } = {}) {
+    Object.assign(this, { store, authorize, enforceHttpsOnly, isHttps, verifyScmBearer, maxPackageBytes, timeoutMs, deploymentWaitMs });
+    // Set by createAppServiceLifecycle. Without a lifecycle no uploaded code can run.
+    this.lifecycle = null;
     this.nativeWorkers = new Map();
     this.sites = new Map();
     this.hosts = new Map();
@@ -50,7 +52,7 @@ export class AppServiceRouter {
 
   register(resource) {
     const id = lower(resource.id), names = webAppHostNames(resource);
-    const entry = this.sites.get(id) ?? { id: resource.id, deployments: [], content: null };
+    const entry = this.sites.get(id) ?? { id: resource.id, deployments: [], content: null, deploying: null };
     for (const [host, owner] of this.hosts) if (owner.id === id) this.hosts.delete(host);
     entry.resource = structuredClone(resource);
     this.sites.set(id, entry);
@@ -110,18 +112,60 @@ export class AppServiceRouter {
     return same(decoded.slice(0, split), expected.publishingUserName) && same(decoded.slice(split + 1), expected.publishingPassword);
   }
 
-  recordDeployment(entry, resource, { files, deployer, scmHost, message }) {
+  recordDeployment(entry, resource, { deployer, scmHost }) {
     const time = nowIso(), id = randomUUID().replaceAll('-', '');
-    for (const item of entry.deployments) item.active = false;
     const base = `https://${scmHost}/api/deployments/${id}`;
-    const deployment = { id, status: 4, status_text: '', author_email: 'N/A', author: 'N/A', deployer, message,
-      progress: '', received_time: time, start_time: time, end_time: time, last_success_end_time: time, complete: true, active: true,
-      is_temp: false, is_readonly: true, url: base, log_url: `${base}/log`, site_name: String(resource.name).split('/')[0],
-      log: [{ log_time: time, id: randomUUID(), message: `Deployment successful. ${files.size} files stored.`, type: 0, details_url: null }] };
+    const deployment = { id, status: 0, status_text: '', author_email: 'N/A', author: 'N/A', deployer, message: 'Created via a push deployment',
+      progress: '', received_time: time, start_time: time, end_time: null, last_success_end_time: null, complete: false, active: false,
+      is_temp: false, is_readonly: true, url: base, log_url: `${base}/log`, site_name: String(resource.name).split('/')[0], log: [] };
     entry.deployments.unshift(deployment);
-    entry.deployments.length = Math.min(entry.deployments.length, 20);
-    entry.content = { deploymentId: id, files };
+    // The active deployment stays listed however many failed after it.
+    if (entry.deployments.length > 20) entry.deployments.splice(entry.deployments.findLastIndex(item => !item.active), 1);
     return deployment;
+  }
+
+  deploying(id) { return Boolean(this.sites.get(lower(id))?.deploying); }
+
+  // A deployment succeeds when its worker has started. A failed one brings back the version that ran before it.
+  // A stopped web app only stores the content, and the next start runs it.
+  async deploy(entry, resource, deployment, files) {
+    if (entry.deploying) this.endDeployment(entry, true);
+    entry.deploying = { deployment, previous: entry.content };
+    entry.content = { deploymentId: deployment.id, files };
+    if (resource.properties?.state === 'Stopped' || resource.properties?.enabled === false) {
+      const { state, enabled } = resource.properties;
+      const needed = [enabled === false && 'enabled', state === 'Stopped' && 'started'].filter(Boolean).join(' and ');
+      deployment.message = `Content stored. ${files.size} files run when the web app is ${needed}.`;
+      return this.completeDeployment(entry, deployment, true, deployment.message);
+    }
+    this.lifecycle.sync(resource);
+    await this.lifecycle.settled(entry.id, () => deployment.complete);
+    if (deployment.complete) return;
+    this.endDeployment(entry);
+    const current = this.sites.get(lower(entry.id)) === entry ? this.resource(entry.id) : null;
+    if (!deployment.active && current) this.lifecycle.sync(current);
+  }
+
+  endDeployment(entry, replaced = false) {
+    const { deployment, previous } = entry.deploying, state = this.lifecycle.status(entry.id);
+    const current = this.sites.get(lower(entry.id)) === entry ? this.resource(entry.id) : null;
+    if (state === 'running' && current && describeWebApp(current).mode === 'stack') {
+      return this.completeDeployment(entry, deployment, true, `Deployment successful. ${entry.content.files.size} files stored.`);
+    }
+    const reason = state === 'failed' ? this.lifecycle.error(entry.id)
+      : state === 'cleanup-failed' ? 'A local worker of the web app could not be removed.'
+        : replaced ? 'A newer deployment replaced it before it started.'
+          : 'The web app was stopped, changed or deleted before the new version started.';
+    entry.content = previous;
+    this.completeDeployment(entry, deployment, false, `Deployment failed. ${reason}`);
+  }
+
+  completeDeployment(entry, deployment, active, message) {
+    const time = nowIso();
+    if (active) for (const item of entry.deployments) item.active = false;
+    Object.assign(deployment, { status: active ? 4 : 3, active, end_time: time, last_success_end_time: active ? time : null, complete: true });
+    deployment.log.push({ log_time: time, id: randomUUID(), message, type: active ? 0 : 2, details_url: null });
+    entry.deploying = null;
   }
 
   async handleScm(req, res, entry, resource, url) {
@@ -130,8 +174,7 @@ export class AppServiceRouter {
     const method = req.method.toUpperCase(), path = withoutTrailing(url.pathname, '/') || '/';
     const deploy = method === 'POST' && (path === '/api/zipdeploy' || path === '/api/publish');
     if (deploy) {
-      const description = describeWebApp(resource);
-      if (description.mode === 'container') {
+      if (describeWebApp(resource).mode === 'container') {
         return error(res, 400, 'ZipDeployNotSupported', 'This web app runs a custom container; deploy a new image through siteConfig.linuxFxVersion instead.');
       }
       const type = path === '/api/publish' ? lower(url.searchParams.get('type') ?? 'zip') : 'zip';
@@ -154,12 +197,26 @@ export class AppServiceRouter {
           throw failure;
         }
       }
-      const deployment = this.recordDeployment(entry, resource, { files, scmHost: names.scmHost,
-        deployer: path === '/api/publish' ? 'OneDeploy' : 'ZipDeploy',
-        message: description.mode === 'unsupported' ? `Content stored only: ${description.reason}` : 'Created via a push deployment' });
-      await this.onDeployment(resource.id, deployment);
+      // The site can change while the package uploads.
+      const site = this.sites.get(lower(entry.id)) === entry ? this.resource(entry.id) : null;
+      if (!site) return error(res, 404, 'SiteNotFound', 'The web app was deleted during the upload.');
+      const description = describeWebApp(site);
+      if (description.mode !== 'stack') {
+        return error(res, 501, 'GlobalStackAppServiceRuntimeNotEmulated', description.reason ?? 'The web app now runs a custom container.');
+      }
+      if (!this.lifecycle) {
+        return error(res, 501, 'GlobalStackAppServiceWorkersDisabled',
+          `Nothing was deployed: Docker workloads are off, so the package cannot run. Start GlobalStack with GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and the image ${description.image} in the local Docker image store.`);
+      }
+      const deployment = this.recordDeployment(entry, site, { scmHost: names.scmHost, deployer: path === '/api/publish' ? 'OneDeploy' : 'ZipDeploy' });
+      const ended = this.deploy(entry, site, deployment, files);
       const asynchronous = ['isasync', 'async'].some(name => [...url.searchParams].some(([key, value]) => lower(key) === name && lower(value) === 'true'));
-      if (asynchronous) return send(res, 202, undefined, { location: `https://${names.scmHost}/api/deployments/latest`, 'retry-after': '1' });
+      if (asynchronous) return send(res, 202, undefined, { location: deployment.url, 'retry-after': '1' });
+      let timer;
+      await Promise.race([ended, new Promise(done => { timer = setTimeout(done, this.deploymentWaitMs); })]);
+      clearTimeout(timer);
+      if (!deployment.complete) return error(res, 504, 'DeploymentTimeout', `The web app is still starting. The result will be at ${deployment.url}.`, { location: deployment.url });
+      if (!deployment.active) return error(res, 400, 'DeploymentFailed', deployment.log.at(-1).message);
       return send(res, 200, undefined);
     }
     if (method === 'GET' && path === '/api/deployments') return send(res, 200, entry.deployments.map(({ log, ...item }) => item));
@@ -168,7 +225,8 @@ export class AppServiceRouter {
       const deployment = match[1] === 'latest' ? entry.deployments[0] : entry.deployments.find(item => item.id === match[1]);
       if (!deployment) return error(res, 404, 'DeploymentNotFound', `Deployment '${match[1]}' was not found.`);
       const { log, ...item } = deployment;
-      return send(res, 200, match[2] ? log : item);
+      if (match[2]) return send(res, 200, log);
+      return item.complete ? send(res, 200, item) : send(res, 202, item, { location: item.url, 'retry-after': '1' });
     }
     return error(res, 404, 'NotFound', `No local SCM route handles ${method} ${path}.`);
   }
@@ -202,7 +260,7 @@ export class AppServiceRouter {
     if (description.mode === 'unsupported') return error(res, 501, 'GlobalStackAppServiceRuntimeNotEmulated', description.reason);
     const worker = this.nativeWorkers.get(lower(resource.id));
     if (worker) return forwardNativeFunction(req, res, worker.origin, { kind: 'AppService', ...(this.timeoutMs ? { timeoutMs: this.timeoutMs } : {}) });
-    if (description.mode === 'stack' && !entry.content) return send(res, 200, placeholder(webAppHostNames(resource)?.host ?? ''));
+    if (description.mode === 'stack' && !entry.deployments.length) return send(res, 200, placeholder(webAppHostNames(resource)?.host ?? ''));
     return error(res, 503, 'NativeAppServiceWorkerNotProvisioned', 'The web app has no running local worker. Check that Docker workloads are enabled and the image is in the local catalog.');
   }
 

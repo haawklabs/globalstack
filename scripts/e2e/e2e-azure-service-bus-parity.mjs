@@ -140,6 +140,12 @@ function deploymentBody(namespaceName, topicName, queueName, subscriptionName) {
             properties: { maxDeliveryCount: 5 },
           },
           {
+            type: 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules',
+            apiVersion: '2021-11-01',
+            name: `${namespaceName}/${topicName}/${subscriptionName}/region`,
+            properties: { filterType: 'SqlFilter', sqlFilter: { sqlExpression: "region = 'eu'" } },
+          },
+          {
             type: 'Microsoft.ServiceBus/namespaces/queues',
             apiVersion: '2021-11-01',
             name: `${namespaceName}/${queueName}`,
@@ -523,9 +529,10 @@ async function runControlPlaneMatrix() {
 
     await record('queue create succeeds', async () => {
       const result = await httpJson(port, 'PUT', providerPath(resourceGroup, 'Microsoft.ServiceBus', queuePath), {
-        properties: { maxDeliveryCount: 3 },
+        properties: { status: null, maxDeliveryCount: 3 },
       });
       assert.equal(result.status, 200);
+      assert.equal(result.body.properties.status, 'Active');
       assert.equal(result.body.globalstack.capabilityId, 'queue-storage');
       return { status: result.status, resourceId: result.body.id };
     });
@@ -552,19 +559,19 @@ async function runControlPlaneMatrix() {
       });
     }
 
-    await record('unsupported authorization rule action fails closed', async () => {
+    await record('missing topic authorization rule rejects listKeys', async () => {
       const result = await httpJson(
         port,
         'POST',
         providerPath(resourceGroup, 'Microsoft.ServiceBus', `${topicPath}/authorizationRules/globalstack/listKeys`),
         {},
       );
-      assert.equal(result.status, 501);
-      assert.equal(errorCode(result), 'GlobalStackRouteNotImplemented');
+      assert.equal(result.status, 404);
+      assert.equal(errorCode(result), 'ResourceNotFound');
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('ARM template deployment can create namespace topic subscription and queue', async () => {
+    await record('ARM template creates a namespace, topic, subscription, rule and queue', async () => {
       const deploymentName = `sb-deploy-${suffix}`;
       const templateTopic = `template-topic-${suffix}`;
       const templateQueue = `template-queue-${suffix}`;
@@ -579,7 +586,7 @@ async function runControlPlaneMatrix() {
       assert.equal(result.body.properties.provisioningState, 'Succeeded');
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/namespaces/${templateNamespace}`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/topics/${templateTopic}`)));
-      assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/subscriptions/${templateSubscription}`)));
+      assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/subscriptions/${templateSubscription}/rules/region`)));
       assert.ok(result.body.properties.globalstackDeploymentSteps.some(step => step.id.includes(`/queues/${templateQueue}`)));
       return { status: result.status, deploymentName };
     });

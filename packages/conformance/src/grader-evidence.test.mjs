@@ -14,6 +14,7 @@ import { createWriteList } from '../../../apps/emulator/write-evidence.mjs';
 import { mayHandleSecrets, propertiesWithStepBodies, recordStepBodies } from '../../azure-control-plane/src/deployment-evidence.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-evidence-'.padEnd(40, 'x');
 const subscription = '/subscriptions/00000000-0000-0000-0000-000000000000';
@@ -47,7 +48,7 @@ const last = async grader => (await readLog(grader)).requests.at(-1);
 const sorted = list => [...list ?? []].sort();
 
 async function start(t, env = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...env } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...env }) });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
@@ -159,8 +160,9 @@ test('a completion names what its request wrote and removed', { timeout: 240000 
 
   // A deployment that fails half-way names what it had written.
   const failed = await arm('PUT', deployment('app', 'half'), '2022-09-01', failing('halfstore01'));
-  assert.equal(failed.json.properties?.provisioningState, 'Failed', failed.text);
+  assert.equal(failed.json.properties?.provisioningState, 'Accepted', failed.text);
   const { written } = await last(grader);
+  assert.equal((await arm('GET', deployment('app', 'half'), '2022-09-01')).json.properties.provisioningState, 'Failed');
   assert.ok(written.includes(account('app', 'halfstore01')) && written.includes(deployment('app', 'half')));
   assert.ok(!written.some(id => id.includes('/containers/')), written.join());
 
@@ -587,6 +589,17 @@ test('step bodies are bounded, and nothing is kept unless the grader asks for it
     assert.ok((await request('PUT', deployment('off', 'd'), '2022-09-01', { properties: { mode: 'Incremental', template: template([storage('offstore01')]) } })).status < 300);
     const [step] = graderResources(own, {}).find(item => item.name === 'd').properties.globalstackDeploymentSteps;
     assert.equal('body' in step, Boolean(recordDeploymentBodies));
+    const sql = 'Microsoft.Sql/servers', apiVersion = '2023-08-01', location = 'eastus', key = secret();
+    const id = `${group('off')}/providers/${sql}/sql1`;
+    const alerts = state => ({ type: `${sql}/databases/securityAlertPolicies`, name: 'sql1/orders/default', apiVersion,
+      dependsOn: [`${id}/databases/orders`], properties: { state, storageAccountAccessKey: key } });
+    for (const [name, state, expected] of [['alerts', 'Enabled', 'Succeeded'], ['refused', "[concat('Bo', 'gus')]", 'Failed']]) {
+      const { json } = await request('PUT', deployment('off', name), '2022-09-01', { properties: { mode: 'Incremental', template: template([
+        { type: sql, name: 'sql1', apiVersion, location }, { type: `${sql}/databases`, name: 'sql1/orders', apiVersion, location, dependsOn: [id] }, alerts(state)]) } });
+      const final = json.properties?.provisioningState === 'Accepted' ? (await request('GET', deployment('off', name), '2022-09-01')).json : json;
+      assert.equal(final.properties?.provisioningState, expected);
+      assert.ok(!JSON.stringify([json, final, graderResources(own, {})]).includes(key));
+    }
     assert.equal(Object.hasOwn(own.resources, 'set'), false);
   }
 });

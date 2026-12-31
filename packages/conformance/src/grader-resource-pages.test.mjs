@@ -48,7 +48,8 @@ test('the resource list can be read in pages by count and by size, and the pages
   // `refuseAbove` counts one for each value and each character of a string or a property name, and nothing twice.
   const held = value => 1 + (typeof value === 'string' ? value.length : value === null || typeof value !== 'object' ? 0
     : Array.isArray(value) ? value.reduce((sum, item) => sum + held(item), 0) : Object.entries(value).reduce((sum, [key, item]) => sum + key.length + held(item), 0));
-  const total = whole.value.reduce((sum, { provisioningState: _, ...item }) => sum + Object.values(item).reduce((each, value) => each + held(value), 0), 0);
+  const size = items => items.reduce((sum, { provisioningState: _, ...item }) => sum + Object.values(item).reduce((each, value) => each + held(value), 0), 0);
+  const total = size(whole.value);
   assert.deepEqual(await read(`?refuseAbove=${total}`), { status: 200, body: whole });
   const { status, body } = await read(`?refuseAbove=${total - 1}`);
   assert.deepEqual([status, body.error.code, typeof body.chainId, 'value' in body], [413, 'StateTooLarge', 'string', false]);
@@ -76,6 +77,21 @@ test('the resource list can be read in pages by count and by size, and the pages
   for (let attempt = 0; (await read('')).body.count === 5; attempt += 1) { assert.ok(attempt < 100); await new Promise(resolve => setTimeout(resolve, 50)); }
   assert.equal((await read(`?after=${first.nextAfter}`)).status, 409);
   assert.deepEqual((await read('?type=Microsoft.Resources/resourceGroups&limit=4')).body.value.length, 4);
+  // An identity and zones are listed for the resources that have them, and counted.
+  for (const [path, extra] of [['Network/publicIPAddresses/ip?api-version=2023-09-01', { zones: ['1'], sku: { name: 'Standard' }, properties: { publicIPAllocationMethod: 'Static' } }],
+    ['Storage/storageAccounts/pagesidentity01?api-version=2023-05-01', { kind: 'StorageV2', sku: { name: 'Standard_LRS' }, identity: { type: 'SystemAssigned' } }]]) {
+    const send = init => fetch(`http://127.0.0.1:${ready.ports.arm}${subscription}/resourceGroups/Alpha/providers/Microsoft.${path}`,
+      { headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, ...init });
+    const made = await send({ method: 'PUT', body: JSON.stringify({ location: 'eastus', ...extra }) });
+    assert.ok(made.ok, await made.text());
+    // The reads take it through its provisioning states, which have names of different lengths.
+    for (let count = 0; count < 4; count += 1) await (await send()).text();
+  }
+  const more = (await read('')).body;
+  assert.deepEqual(more.value.filter(item => item.zones || item.identity).map(item => [item.name, item.zones, item.identity?.type]),
+    [['ip', ['1'], undefined], ['pagesidentity01', undefined, 'SystemAssigned']]);
+  assert.equal((await read(`?refuseAbove=${size(more.value)}`)).status, 200);
+  assert.equal((await read(`?refuseAbove=${size(more.value) - 1}`)).status, 413);
   for (const bad of ['limit=0', 'limit=-1', 'limit=1.5', 'limit=abc', 'maxBytes=0', 'maxBytes=', 'limit=1e3']) {
     const answer = await read(`?${bad}`);
     assert.deepEqual([answer.status, answer.body.error.code], [400, 'InvalidPage'], bad);

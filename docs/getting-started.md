@@ -10,7 +10,7 @@ GlobalStack runs on your machine. It does not create Azure resources and it does
 - `curl`.
 - Docker, only if you want to run the container or the [IaC runners](iac/README.md).
 
-CI runs the full suite on Linux (Ubuntu 24.04, x86-64). A pull request runs Node 22 and the checks for the languages it changes. The merge queue adds Node 24 and the Azure CLI, Azure PowerShell and azd smokes before a change reaches main. Native smoke tests on Linux, macOS and Windows cover concurrent worker reset, fault recovery and Key Vault operations. Pull requests use Intel macOS runners. Pushes to main and manual runs use Apple silicon. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
+CI runs the main test suite on Linux and selected native tests on Linux, macOS and Windows. Docker workloads, complete platform matrices and live-cloud checks have separate requirements. Features that start containers, such as native Functions workers, local AKS clusters and the IaC runners, need a Linux Docker engine and are tested only on Linux hosts.
 
 Each [release](https://github.com/haawklabs/globalstack/releases) publishes a container image, `ghcr.io/haawklabs/globalstack`, and an npm tarball as a release asset. The same package is on the npm registry as [`globalstack-azure`](https://www.npmjs.com/package/globalstack-azure): `npm install --global globalstack-azure` installs the `globalstack` command, which replaces `npx globalstack` in the steps below. This guide runs it from a checkout; [Run it in a container](#run-it-in-a-container) uses the published image.
 
@@ -31,7 +31,7 @@ npx globalstack start
 The command prints every endpoint it opened and the variable that changes each port:
 
 ```text
-GlobalStack 0.1.8 is ready.
+GlobalStack 0.1.10 is ready.
 
   Management API         http://127.0.0.1:4770          GLOBALSTACK_ARM_PORT
   Blob storage           http://127.0.0.1:10000         GLOBALSTACK_BLOB_PORT
@@ -73,14 +73,14 @@ Management state is held in memory. Stopping the process discards every resource
 | `npx globalstack start` | Management API, local data planes and the portal. |
 | `npm run hybrid:emulator` | The same process, without the endpoint list. |
 | `npm start` | The management API only, on port 4770. No data-plane ports. |
-| `npm run demo` | A temporary server that deploys one example template, checks it and exits. |
+| `npm run demo` | Deploys and checks an example on a temporary server or the loopback server in `GLOBALSTACK_ENDPOINT`. |
 
 ## Run it in a container
 
 Run the published image:
 
 ```bash
-docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.8
+docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack:0.1.10
 ```
 
 Or build the image from the checkout and run it:
@@ -90,7 +90,9 @@ docker build -t ghcr.io/haawklabs/globalstack/azure-emulator:local -f templates/
 docker run --rm -p 127.0.0.1:4770:4770 ghcr.io/haawklabs/globalstack/azure-emulator:local
 ```
 
-This publishes only the management API. The process inside the container also listens on the data-plane ports listed in [Endpoints](endpoints.md). Publish the ones you need with more `-p` options, for example `-p 127.0.0.1:10000:10000` for Blob storage.
+This publishes only the management API. Some services require a backend or Docker workloads. Publish the [ports](endpoints.md) you need with more `-p` options, for example `-p 127.0.0.1:10000:10000` for Blob storage.
+
+From a checkout with dependencies installed, run `GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 npm run demo` in another POSIX shell to test the container.
 
 A Compose file with the emulator, a PostgreSQL backend and a MySQL backend is in `templates/docker-compose.globalstack-azure.yml`:
 
@@ -101,7 +103,7 @@ GLOBALSTACK_UID=$(id -u) GLOBALSTACK_GID=$(id -g) docker compose -f templates/do
 
 The Compose file keeps control-plane state in `templates/volume/state`, so resources are still there after `docker compose restart`. The two variables run the container as you, the owner of that directory; without them it runs as user 1000. See [Configuration](configuration.md#persistent-state) for what is saved.
 
-The image runs as a non-root user with a read-only root filesystem. It has no access to the Docker socket. Features that start containers need an explicit opt-in, described in [Troubleshooting](troubleshooting.md#docker-workloads-are-disabled).
+The image runs as a non-root user. The Compose file also makes its root filesystem read-only. The container has no access to the Docker socket. Features that start containers need an explicit opt-in, described in [Troubleshooting](troubleshooting.md#docker-workloads-are-disabled).
 
 ## Check that it is running
 
@@ -254,7 +256,7 @@ The response is `201`. Check these fields:
 }
 ```
 
-The response also has a `globalstackDeploymentSteps` array that lists each resource the deployment wrote. Azure does not return this field.
+To see each resource the deployment wrote, send the header `x-globalstack-diagnostics: include`. The response then has a `globalstackDeploymentSteps` array, which Azure does not return.
 
 The endpoint values use Azure hostnames. To call them locally, send the request to the local port and keep the hostname in the `Host` header. See [Endpoints](endpoints.md).
 
@@ -297,7 +299,7 @@ curl -s -X DELETE "$GS/subscriptions/$SUB/resourcegroups/rg-quickstart?api-versi
   -H "Authorization: Bearer $TOKEN"
 ```
 
-A later `GET` of the group returns `404`. The delete returns `200`; whether Azure returns the same status for this call has not been compared.
+A later `GET` of the group returns `404`. The delete returns `202`.
 
 ## What happens with unsupported resources
 
@@ -307,10 +309,12 @@ GlobalStack does not accept resource types it does not emulate. A request for on
 {
   "error": {
     "code": "GlobalStackResourceTypeNotEmulated",
-    "message": "GlobalStack does not emulate Azure resource type Unsupported.Provider/widgets."
+    "message": "GlobalStack does not emulate Azure resource type Microsoft.Network/networkWatchers."
   }
 }
 ```
+
+A direct request under a resource group, or a template, with an unknown provider namespace outside `Microsoft.` returns `404 InvalidResourceNamespace`.
 
 The supported services are listed in [Services](services/README.md).
 

@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { request } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { allCapabilities, supportedCapabilities, capabilityForResourceType, tier1Capabilities, tier2Capabilities, officialEmulatorOptions } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildAzureLiveApiCatalog } from '../../core/src/azure-live-api-catalog.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { hybridCoverageErrors, liveApiCatalogErrors } from '../../bundle-runtime/src/generated-catalog-checks.mjs';
+import { workspaceRoot } from '../../workspace-utils/src/index.mjs';
 
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
 process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
@@ -180,6 +186,18 @@ test('Azure live API catalog keeps parameter variance cases explicit', () => {
   const createCalls = catalog.calls.filter(call => call.operation === 'CreateOrUpdate');
   assert.ok(createCalls.length > 0);
   for (const call of createCalls) {
+    if (call.resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables' || call.resourceType.startsWith('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/') || call.resourceType.startsWith('Microsoft.ContainerRegistry/registries/')
+      || call.resourceType === 'Microsoft.Insights/privateLinkScopes' || call.resourceType === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+      assert.ok(call.varianceCases.every(variant => !('expectedAzure' in variant)));
+    }
+    if (call.resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules') {
+      assert.ok(call.varianceCases.every(v => !('expectedAzure' in v)));
+      for (const id of ['valid-minimal', 'missing-api-version']) {
+        assert.equal(call.varianceCases.find(v => v.id === id).requiresRealAzure, false);
+      }
+      const minimal = call.varianceCases.find(v => v.id === 'valid-minimal');
+      assert.deepEqual(minimal.body.properties, { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } });
+    }
     const varianceIds = call.varianceCases.map(variance => variance.id);
     assert.ok(varianceIds.includes('valid-minimal'), `${call.id} missing valid-minimal`);
     assert.ok(varianceIds.includes('missing-api-version'), `${call.id} missing missing-api-version`);
@@ -201,6 +219,18 @@ test('ARM facade exposes health, capabilities, and generated support state', asy
     const inventory = entries => entries.map(({ id, resourceTypes }) => ({ id, resourceTypes }));
     assert.deepEqual(inventory(capabilities.body.all), inventory(supportedCapabilities));
     assert.ok(capabilities.body.officialEmulators.some(item => item.id === 'azurite'));
+
+    const coverage = await httpJson(port, 'GET', '/_globalstack/coverage');
+    for (const id of ['azure-files', 'synapse-warehouse']) {
+      const capability = capabilities.body.all.find(item => item.id === id);
+      assert.deepEqual([capability.implementationKind, capability.backingEngines], ['metadata-only-control-plane', []]);
+      const names = Object.keys(coverage.body.operations[id]);
+      assert.equal(names.length, capability.implementedOperationCount);
+      assert.deepEqual(names.filter(name => /^(Files|Queries)\./.test(name)), []);
+    }
+    assert.deepEqual(capabilities.body.all.find(item => item.id === 'container-registry').backingEngines, ['globalstack-registry-router']);
+    assert.deepEqual(Object.keys(coverage.body.operations['container-registry']).filter(name => /^(Oci|Acr)\./.test(name)),
+      ['Oci.BlobUploadDownloadLocal', 'Oci.ManifestPutGetLocal', 'Oci.TagsListLocal']);
   });
 });
 
@@ -960,13 +990,10 @@ test('ARM facade accepts AKS managed identity clusters without forcing servicePr
         },
       },
     );
-    assert.ok([201, 202].includes(cluster.status));
-    if (cluster.status === 202) {
-      assert.ok(cluster.headers['azure-asyncoperation']);
-    } else {
-      assert.equal(cluster.body.type, 'Microsoft.ContainerService/managedClusters');
-      assert.equal(cluster.body.properties.provisioningState, 'Creating');
-    }
+    assert.equal(cluster.status, 201);
+    assert.ok(cluster.headers['azure-asyncoperation']);
+    assert.equal(cluster.body.type, 'Microsoft.ContainerService/managedClusters');
+    assert.equal(cluster.body.properties.provisioningState, 'Creating');
   });
 });
 
@@ -1068,10 +1095,10 @@ test('ARM facade exposes Function App web config child for Pulumi refresh', asyn
     assert.equal(config.body.type, 'Microsoft.Web/sites/config');
     assert.equal(config.body.name, 'web');
     assert.equal(config.body.properties.alwaysOn, false);
-    assert.deepEqual(config.body.properties.appSettings, [
-      { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'node' },
-      { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' },
-    ]);
+    assert.equal(config.body.properties.appSettings, null);
+    assert.equal(config.body.properties.connectionStrings, null);
+    const settings = await httpJson(port, 'POST', site.body.id + '/config/appsettings/list?api-version=2023-12-01');
+    assert.deepEqual(settings.body.properties, { FUNCTIONS_WORKER_RUNTIME: 'node', FUNCTIONS_EXTENSION_VERSION: '~4' });
   });
 });
 
@@ -1266,4 +1293,28 @@ test('ARM facade evaluates compiled Bicep variables and nested deployment output
       step.id.endsWith('/Microsoft.Storage/storageAccounts/gsbicepfixture/queueServices/default/queues/model-jobs')));
     assert.ok(put.body.properties.globalstackDeploymentSteps.every(step => !step.id.includes("variables(") && !step.id.includes("'default'")));
   });
+});
+
+test('freshly generated coverage and call catalog pass the checks of npm run validate', async t => {
+  const root = workspaceRoot(import.meta.url), directory = await mkdtemp(join(tmpdir(), 'catalogs-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(join(directory, 'scripts/render'), { recursive: true });
+  await symlink(join(root, 'packages'), join(directory, 'packages'), 'junction');
+  await copyFile(join(root, 'package.json'), join(directory, 'package.json'));
+  for (const name of ['render-hybrid-artifacts.mjs', 'render-azure-live-api-catalog.mjs']) {
+    const script = join(directory, 'scripts/render', name);
+    await copyFile(join(root, 'scripts/render', name), script);
+    execFileSync(process.execPath, [script], { cwd: directory });
+  }
+  const read = path => readFile(join(directory, path), 'utf8');
+  const coverage = JSON.parse(await read('docs/hybrid/azure-hybrid-coverage.json'));
+  const compose = await read('dist/hybrid/docker-compose.official-emulators.yml');
+  const catalog = JSON.parse(await read('docs/conformance/azure-live-api-catalog.json'));
+  assert.deepEqual(hybridCoverageErrors(coverage, compose), []);
+  assert.deepEqual(liveApiCatalogErrors(catalog), []);
+
+  coverage.capabilities[0].knownGaps = [];
+  assert.deepEqual(hybridCoverageErrors(coverage, compose), [`${coverage.capabilities[0].id} must declare explicit known gaps until exact parity is proven`]);
+  catalog.calls[0].validationState = 'proven';
+  assert.deepEqual(liveApiCatalogErrors(catalog), [`${catalog.calls[0].id} must remain candidate until live Azure capture is normalized`]);
 });

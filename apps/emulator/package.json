@@ -1,12 +1,25 @@
 {
   "name": "@globalstack/emulator-app",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "files": [
-    "server.mjs",
+    "azure-proxy.mjs",
     "cli.mjs",
+    "compile-cache.mjs",
+    "crash.mjs",
+    "doctor.mjs",
     "endpoints.mjs",
+    "episode-identity.mjs",
+    "evaluation-profile.mjs",
+    "faults.mjs",
+    "grader.mjs",
+    "request-gate.mjs",
+    "request-guard.mjs",
+    "runtime-snapshots.mjs",
+    "server.mjs",
+    "world.mjs",
+    "write-evidence.mjs",
     "README.md"
   ],
   "exports": {

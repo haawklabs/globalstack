@@ -1,7 +1,11 @@
+import { intToIp, ipToInt, subnetRange } from '../../core/src/linked-properties.mjs';
+import { applicationGroupError, createNetworkSecurityPlane } from './network-security-arm.mjs';
+import { addressConflict } from './vpn-preflight.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { envelopedError } from './provider-validation-support.mjs';
 import { checkTags } from '../../core/src/stored-records.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -69,16 +73,6 @@ function osTypeFor(properties) {
 function canonicalId(id) {
   const route = providerRouteFromResourceId(id);
   return route ? withoutTrailing(`/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`, '/') : null;
-}
-
-const ipToInt = ip => ip.split('.').reduce((total, octet) => total * 256 + Number(octet), 0);
-const intToIp = value => [24, 16, 8, 0].map(shift => Math.floor(value / 2 ** shift) % 256).join('.');
-function subnetRange(subnet) {
-  const prefix = subnet?.properties?.addressPrefix ?? subnet?.properties?.addressPrefixes?.[0];
-  const match = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(prefix ?? '');
-  if (!match || Number(match[2]) > 29) return null;
-  const size = 2 ** (32 - Number(match[2]));
-  return { base: Math.floor(ipToInt(match[1]) / size) * size, size, prefix };
 }
 
 function macFor(seed) {
@@ -186,6 +180,7 @@ function stateFor(store) {
  */
 export function createComputeControlPlane({ store, runtime = null }) {
   const state = stateFor(store);
+  const network = createNetworkSecurityPlane({ store });
   const stored = id => store.resources.get(lower(canonicalId(id) ?? id));
   const groupId = route => `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`;
   const resourceId = (route, typePath) => `${groupId(route)}/providers/${route.providerNamespace}/${typePath}`;
@@ -248,6 +243,10 @@ export function createComputeControlPlane({ store, runtime = null }) {
     if (!body.location && !existing) return fail(400, 'LocationRequired', 'The location property is required for this definition.');
     const configs = body.properties?.ipConfigurations;
     if (!Array.isArray(configs) || configs.length === 0) return fail(400, 'InvalidRequestFormat', `Network interface ${id} must have at least one IP configuration.`);
+    const missingGroup = applicationGroupError(store, 'Microsoft.Network/networkInterfaces', id, body.properties);
+    if (missingGroup) return missingGroup;
+    const conflict = addressConflict(store, configs, id);
+    if (conflict) return conflict;
     const ipConfigurations = [];
     const pending = new Map();
     for (const [index, config] of configs.entries()) {
@@ -263,13 +262,17 @@ export function createComputeControlPlane({ store, runtime = null }) {
       let address;
       if (method === 'Static') {
         address = config.properties.privateIPAddress;
-        const range = subnetRange(subnet), value = /^\d{1,3}(\.\d{1,3}){3}$/.test(address ?? '') ? ipToInt(address) : null;
-        if (!range || value === null || value < range.base + 4 || value >= range.base + range.size - 1) {
+        const range = subnetRange(subnet), value = /^\d{1,3}(\.\d{1,3}){3}$/.test(address ?? '') && address.split('.').every(part => part <= 255) ? ipToInt(address) : null;
+        if (!range || value === null || value < range.base || value >= range.base + range.size) {
           return fail(400, 'PrivateIPAddressNotInSubnet', `IP configuration ${configId} is referencing a private IP address ${address} that is not in the subnet ${subnet.id} address space.`);
         }
-        if (used.has(address)) return fail(400, 'PrivateIPAddressInUse', `IP configuration ${configId} is using the private IP address ${address} which is already allocated to resource ${used.get(address)}.`);
+        if (value < range.base + 4 || value === range.base + range.size - 1) {
+          return envelopedError(400, 'PrivateIPAddressInReservedRange', `Private static IP address ${address} falls within reserved IP range of subnet prefix ${range.prefix}.`);
+        }
+        if (used.has(address)) return envelopedError(400, 'PrivateIPAddressIsAllocated', `IP configuration ${configId} is using the private IP address ${address} which is already allocated to resource ${used.get(address)}.`);
       } else {
-        address = previous && lower(previous.properties?.subnet?.id) === lower(subnet.id) ? previous.properties.privateIPAddress : allocate(subnet, used);
+        address = previous && lower(previous.properties?.subnet?.id) === lower(subnet.id) && subnetRange(subnet)
+          ? previous.properties.privateIPAddress : allocate(subnet, used);
         if (!address) return fail(400, 'SubnetIsFull', `Subnet ${subnet.name} with address prefix ${subnetRange(subnet)?.prefix ?? 'unknown'} does not have enough capacity for 1 IP addresses.`);
       }
       pending.set(address, configId);
@@ -361,7 +364,7 @@ export function createComputeControlPlane({ store, runtime = null }) {
       osType: existing?.properties?.osType, existing, managedBy, sku }), diskState: existing?.properties?.diskState ?? 'Unattached' };
     const resource = save(route, typePath, { location: body.location ?? existing?.location, tags: body.tags ?? existing?.tags, sku, properties, apiVersion,
       extra: { managedBy, zones: body.zones ?? existing?.zones } });
-    return { status: existing ? 200 : 201, body: clone(resource) };
+    return { status: 200, body: clone(resource) };
   }
 
   function setDiskOwner(diskId, ownerId, power = 'running') {
@@ -828,10 +831,24 @@ export function createComputeControlPlane({ store, runtime = null }) {
         if (!subnet || lower(subnet.type) !== 'microsoft.network/virtualnetworks/subnets') {
           return fail(400, 'InvalidResourceReference', `Resource ${ipConfiguration?.properties?.subnet?.id ?? '(null)'} referenced by resource ${id} was not found. Please make sure that the referenced resource exists, and that both resources are in the same region.`);
         }
-        subnets.push(subnet);
+        subnets.push({ subnet, nic: configuration.name, primary: configuration.properties?.primary ?? true });
       }
     }
     if (!subnets.length) return missing('ipConfigurations');
+    const pending = [];
+    const used = new Map();
+    for (let i = state.scaleSets.get(lower(id))?.instances.size ?? 0; i < capacity; i++) {
+      const addresses = [];
+      for (const { subnet, nic, primary } of subnets) {
+        const key = lower(subnet.id);
+        if (!used.has(key)) used.set(key, usedAddresses(subnet.id));
+        const ip = allocate(subnet, used.get(key));
+        if (!ip) return fail(400, 'SubnetIsFull', `Subnet ${subnet.name} with address prefix ${subnetRange(subnet)?.prefix ?? 'unknown'} does not have enough capacity for 1 IP addresses.`);
+        used.get(key).set(ip, true);
+        addresses.push({ subnetId: subnet.id, ip, nic, primary });
+      }
+      pending.push(addresses);
+    }
     const osProfile = profile.osProfile ?? {};
     if (!existing) {
       if (osProfile.adminPassword) secrets.adminPassword = osProfile.adminPassword;
@@ -872,38 +889,21 @@ export function createComputeControlPlane({ store, runtime = null }) {
     store.touch(resource);
     const scaleSet = scaleSetState(id);
     scaleSet.modelHash = modelHash(scaleSet, properties, secrets);
-    const scaled = scaleTo(resource, capacity);
-    if (scaled) return scaled;
+    scaleTo(resource, capacity, pending);
     return { status: existing ? 200 : 201, body: clone(resource), asyncOperation: true };
   }
 
-  function scaleTo(resource, capacity) {
+  function scaleTo(resource, capacity, pending) {
     const scaleSet = scaleSetState(resource.id);
     const ordered = [...scaleSet.instances.keys()].sort((left, right) => left - right);
     while (ordered.length > capacity) removeInstance(resource, ordered.pop());
-    const configurations = resource.properties.virtualMachineProfile.networkProfile.networkInterfaceConfigurations;
-    while (scaleSet.instances.size < capacity) {
+    for (const addresses of pending) {
       const instanceId = scaleSet.nextId;
-      const addresses = [];
-      for (const configuration of configurations) {
-        for (const ipConfiguration of configuration.properties?.ipConfigurations ?? []) {
-          const subnet = stored(ipConfiguration.properties.subnet.id);
-          const ip = allocate(subnet, usedAddresses(subnet.id));
-          if (!ip) {
-            scaleSet.instances.delete(instanceId);
-            resource.sku.capacity = scaleSet.instances.size;
-            return fail(400, 'SubnetIsFull', `Subnet ${subnet.name} with address prefix ${subnetRange(subnet)?.prefix ?? 'unknown'} does not have enough capacity for 1 IP addresses.`);
-          }
-          addresses.push({ subnetId: subnet.id, ip, nic: configuration.name, primary: configuration.properties?.primary ?? true });
-          scaleSet.instances.set(instanceId, { instanceId, addresses });
-        }
-      }
       scaleSet.nextId += 1;
       scaleSet.instances.set(instanceId, { instanceId, vmId: randomUUID(), power: 'running', addresses, modelHash: scaleSet.modelHash, timeCreated: now(),
         computerName: `${resource.properties.virtualMachineProfile.osProfile.computerNamePrefix}${instanceId.toString(36).padStart(6, '0')}` });
       startInstance(resource, instanceId);
     }
-    return null;
   }
 
   function instanceSpec(resource, instance) {
@@ -1107,10 +1107,14 @@ export function createComputeControlPlane({ store, runtime = null }) {
       if (parts.length === 2 && method === 'GET') return nic ? sendJson(res, 200, store.getResource(providerRoute)) : send(notFound('Microsoft.Network/networkInterfaces', parts[1], providerRoute.resourceGroupName));
       if (parts.length === 2 && method === 'DELETE') {
         if (!nic) { res.writeHead(204); return res.end(); }
+        // An interface can be stored with a location that does not fit in a polling address.
+        const location = typeof nic.location === 'string' && /^ *[a-z0-9][a-z0-9 ]{0,99}$/i.test(nic.location) ? nic.location : 'global';
+        const invalid = network.operationError(providerRoute, location, apiVersion, req);
+        if (invalid) return send(invalid);
         const result = deleteNetworkInterface(nic.id);
         if (result !== true) return send(result);
         onDelete?.({ providerRoute, resourceType: type, resource: nic });
-        res.writeHead(200, { 'content-length': 0 }); return res.end();
+        res.writeHead(200, { ...network.operationHeaders(req, providerRoute, location, apiVersion, { result: true, retryAfter: '4', scope: nic.id }), 'content-length': 0 }); return res.end();
       }
       if (lowered[2] === 'ipconfigurations' && method === 'GET' && nic) {
         const configs = nic.properties.ipConfigurations ?? [];
@@ -1209,6 +1213,9 @@ export function createComputeControlPlane({ store, runtime = null }) {
         return send(notFound('Microsoft.Compute/virtualMachineScaleSets', parts[1], providerRoute.resourceGroupName));
       }
       const scaleSet = scaleSetState(resource.id);
+      if (method === 'GET' && parts.length === 4 && lowered[2] === 'rollingupgrades' && lowered[3] === 'latest') {
+        return send(notFound('Microsoft.Compute/virtualMachineScaleSets/rollingUpgrades', `${resource.name}/latest`, providerRoute.resourceGroupName));
+      }
       const scaleSetRoute = { ...providerRoute, typePath: `virtualMachineScaleSets/${resource.name}` };
       if (parts.length === 2) {
         if (method === 'GET') return sendJson(res, 200, store.getResource(scaleSetRoute));

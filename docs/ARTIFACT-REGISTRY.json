@@ -190,7 +190,7 @@
       "owner": "container-registry",
       "command": null,
       "editPolicy": "edit directly",
-      "purpose": "Container Registry ARM, local ACR/Docker Registry data-plane router, platform parity pack scope, outputs, and claim boundary.",
+      "purpose": "Container Registry ARM, local image transfers, platform parity pack scope, outputs, and claim boundary.",
       "group": "governance"
     },
     {
@@ -437,6 +437,15 @@
       "group": "generators"
     },
     {
+      "path": "scripts/e2e/app-service-zip.mjs",
+      "kind": "e2e-tool",
+      "owner": "app-service",
+      "command": "npm run e2e:app-service-zip",
+      "editPolicy": "edit directly with Docker cleanup",
+      "purpose": "App Service zip deployments run in real containers: success, failure, replacement, stop and start.",
+      "group": "generators"
+    },
+    {
       "path": "scripts/e2e/e2e-azure-service-bus-emulator.mjs",
       "kind": "e2e-tool",
       "owner": "service-bus",
@@ -496,7 +505,7 @@
       "owner": "container-registry",
       "command": "npm run e2e:container-registry-parity",
       "editPolicy": "edit directly with validation",
-      "purpose": "Container Registry ARM parity matrix, local ACR/Docker Registry router E2E, and all-platform lifecycle coverage.",
+      "purpose": "Container Registry ARM parity matrix and all-platform lifecycle coverage.",
       "group": "generators"
     },
     {
@@ -568,7 +577,7 @@
       "owner": "scripts/render/render-azure-live-api-catalog.mjs",
       "command": "npm run conformance:catalog",
       "editPolicy": "regenerate",
-      "purpose": "Candidate ARM calls and variance cases.",
+      "purpose": "Candidate ARM calls and variance cases. Written on demand, not tracked.",
       "group": "generated-docs"
     },
     {
@@ -577,7 +586,7 @@
       "owner": "scripts/render/render-hybrid-artifacts.mjs",
       "command": "npm run hybrid:render",
       "editPolicy": "regenerate",
-      "purpose": "Generated local support-state matrix.",
+      "purpose": "Generated local support-state matrix. Written on demand, not tracked.",
       "group": "generated-docs"
     },
     {
@@ -675,6 +684,7 @@
     "e2e:aks-metadata-parity",
     "e2e:api-management-parity",
     "e2e:app-configuration-parity",
+    "e2e:app-service-zip",
     "e2e:azure-files-parity",
     "e2e:azure-functions-parity",
     "e2e:container-registry-parity",

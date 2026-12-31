@@ -5,12 +5,13 @@ import { request as httpsRequest } from 'node:https';
 import { hostname as localHostname } from 'node:os';
 import { checkServerIdentity } from 'node:tls';
 import { once } from 'node:events';
-import Docker from 'dockerode';
-import YAML from 'yaml';
+import { forwardedHost } from '../../core/src/host-allowlist.mjs';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { relayHead } from '../../core/src/relay-head.mjs';
+import { keyHash } from '../../core/src/local-keys.mjs';
+import { loadYaml } from './optional-modules.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
 const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -49,7 +50,7 @@ function sendJson(res, status, body, headers = {}) {
 }
 
 function requestHostName(headers) {
-  return String(headers['x-forwarded-host'] ?? headers['x-globalstack-kubernetes-host'] ?? headers.host ?? '')
+  return String(forwardedHost(headers) ?? headers['x-globalstack-kubernetes-host'] ?? headers.host ?? '')
     .split(':')[0]
     .toLowerCase();
 }
@@ -98,7 +99,7 @@ function clusterNetworkName(resource) {
 }
 
 function clusterJoinToken(resource) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:aks:join:${String(resource.id ?? '').toLowerCase()}`)
     .digest('hex');
 }
@@ -266,7 +267,7 @@ function aksRuntimeUlimits() {
 }
 
 function parseKubeconfig(kubeconfigText) {
-  const kubeconfig = YAML.parse(String(kubeconfigText ?? '')) ?? {};
+  const kubeconfig = loadYaml().parse(String(kubeconfigText ?? '')) ?? {};
   const cluster = kubeconfig.clusters?.[0]?.cluster ?? {};
   const user = kubeconfig.users?.[0]?.user ?? {};
   return {
@@ -438,6 +439,8 @@ function overlayNode(entry, node) {
   };
 }
 
+let dockerModule;
+
 export class AksClusterManager {
   constructor({
     dockerSocketPath = DEFAULT_DOCKER_SOCKET,
@@ -447,7 +450,7 @@ export class AksClusterManager {
   } = {}) {
     this.dockerWorkloads = dockerWorkloads;
     this.dockerSocketPath = dockerSocketPath;
-    this.docker = new Docker({ socketPath: dockerSocketPath });
+    this.docker = null;
     this.mode = null;
     this.networkName = null;
     this.ready = false;
@@ -457,13 +460,22 @@ export class AksClusterManager {
     this.clustersById = new Map();
   }
 
+  async getDockerClient() {
+    if (!this.docker) {
+      const { default: Docker } = await (dockerModule ??= import('dockerode'));
+      this.docker ??= new Docker({ socketPath: this.dockerSocketPath });
+    }
+    return this.docker;
+  }
+
   async initialize() {
     if (!this.dockerWorkloads) throw new DockerWorkloadsDisabledError('The local AKS cluster runtime');
     if (this.ready) return;
-    await this.docker.ping();
+    const docker = await this.getDockerClient();
+    await docker.ping();
     const selfName = localHostname();
     try {
-      const self = await this.docker.getContainer(selfName).inspect();
+      const self = await docker.getContainer(selfName).inspect();
       const networks = Object.keys(self?.NetworkSettings?.Networks ?? {});
       if (networks.length > 0) {
         this.mode = 'container-network';
@@ -658,6 +670,7 @@ export class AksClusterManager {
     if (entry.disposed !== true) {
       await Promise.resolve(entry.readyPromise).catch(() => {});
     }
+    try { await this.getDockerClient(); } catch { return; }
     await this.removeContainersForResource(entry.id).catch(() => {});
     await this.removeNetwork(entry.networkName, { owned: entry.ownedNetwork }).catch(() => {});
   }
@@ -1767,10 +1780,11 @@ export class AksClusterManager {
   }
 
   async executeRunCommand(entry, commandId, command) {
-    const container = this.docker.getContainer(entry.serverContainerName);
     const commandResult = entry.commandResults.get(commandId);
     if (!commandResult) return;
     try {
+      const docker = await this.getDockerClient();
+      const container = docker.getContainer(entry.serverContainerName);
       const execution = await this.execCommand(container, [
         'sh',
         '-lc',

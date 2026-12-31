@@ -1,3 +1,7 @@
+import { templateIdentityFlags } from './template-identity.mjs';
+import { cosmosThroughputTypes } from './cosmos-throughput.mjs';
+import { customRoleAtScope, isBuiltinRole } from './builtin-role-definitions.mjs';
+import { balancerCollections, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
@@ -31,6 +35,7 @@ import {
   invalidRequestContent,
   invalidResourceLocation,
   malformedLocation,
+  validateMonitorEnvelope,
   validateTagShape,
   invalidServiceBusName,
   invalidStorageAccountName,
@@ -80,13 +85,15 @@ function validateServiceBusName(resourceType, providerRoute) {
     }
   }
 
-  if (resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'subscriptions');
+  const rule = resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules';
+  if (rule || resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions') {
+    const name = rule ? providerRoute?.typePath?.split('/').at(-1) ?? '' : serviceBusNameFromTypePath(providerRoute?.typePath, 'subscriptions');
+    if (rule && name.toLowerCase() === '$default') return null;
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,48}[A-Za-z0-9])?$/.test(name)) {
       return invalidServiceBusName(
         resourceType,
         name,
-        'Subscription names must be 1 through 50 characters, use alphanumerics, periods, hyphens, and underscores, and start and end with an alphanumeric character.',
+        `${rule ? 'Rule' : 'Subscription'} names must be 1 through 50 characters, use alphanumerics, periods, hyphens, and underscores, and start and end with an alphanumeric character.`,
       );
     }
   }
@@ -98,16 +105,32 @@ function isIso8601Duration(value) {
   return typeof value === 'string' && /^P(?=\d|T\d)(\d+D)?(T(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/.test(value);
 }
 
-function validateServiceBusPayload(resourceType, body) {
+function validateServiceBusPayload(resourceType, body, isDeferred) {
+  if (resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions/rules') {
+    if (isDeferred?.(body.properties)) return null;
+    const { filterType, sqlFilter, correlationFilter, action } = body.properties ?? {};
+    const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const fields = ['contentType', 'correlationId', 'label', 'messageId', 'replyTo', 'replyToSessionId', 'sessionId', 'to'];
+    if ((!isDeferred?.(filterType) && !['SqlFilter', 'CorrelationFilter'].includes(filterType))
+      || ((filterType === 'SqlFilter' || sqlFilter !== undefined) && !isDeferred?.(sqlFilter) && typeof sqlFilter?.sqlExpression !== 'string')
+      || ((filterType === 'CorrelationFilter' || correlationFilter !== undefined) && !isDeferred?.(correlationFilter) && !object(correlationFilter))
+      || fields.some(key => correlationFilter?.[key] !== undefined && typeof correlationFilter[key] !== 'string')
+      || (correlationFilter?.properties !== undefined && !isDeferred?.(correlationFilter.properties) && (!object(correlationFilter.properties)
+        || Object.values(correlationFilter.properties).some(value => typeof value !== 'string')))
+      || (action !== undefined && !isDeferred?.(action) && typeof action?.sqlExpression !== 'string')) {
+      return envelopedError(400, 'BadRequest', 'Invalid Service Bus rule filter or action.');
+    }
+  }
+
   if (resourceType === 'Microsoft.ServiceBus/namespaces/topics') {
     const maxSizeInMegabytes = body.properties?.maxSizeInMegabytes;
-    if (Object.hasOwn(body.properties ?? {}, 'maxSizeInMegabytes')
+    if (maxSizeInMegabytes != null
       // Zero asks for the default size; azurerm sends it when the size is not set.
       && (!Number.isInteger(maxSizeInMegabytes) || maxSizeInMegabytes < 0)) {
       return envelopedError(400, 'BadRequest', 'Service Bus topic properties.maxSizeInMegabytes must be a positive integer.');
     }
     const defaultMessageTimeToLive = body.properties?.defaultMessageTimeToLive;
-    if (Object.hasOwn(body.properties ?? {}, 'defaultMessageTimeToLive') && !isIso8601Duration(defaultMessageTimeToLive)) {
+    if (defaultMessageTimeToLive != null && !isIso8601Duration(defaultMessageTimeToLive)) {
       return envelopedError(400, 'BadRequest', 'Service Bus topic properties.defaultMessageTimeToLive must be an ISO 8601 duration.');
     }
   }
@@ -115,7 +138,7 @@ function validateServiceBusPayload(resourceType, body) {
   if (resourceType === 'Microsoft.ServiceBus/namespaces/topics/subscriptions'
     || resourceType === 'Microsoft.ServiceBus/namespaces/queues') {
     const maxDeliveryCount = body.properties?.maxDeliveryCount;
-    if (Object.hasOwn(body.properties ?? {}, 'maxDeliveryCount')
+    if (maxDeliveryCount != null
       && (!Number.isInteger(maxDeliveryCount) || maxDeliveryCount < 1)) {
       return envelopedError(400, 'BadRequest', 'Service Bus subscription and queue properties.maxDeliveryCount must be an integer greater than 0.');
     }
@@ -292,7 +315,7 @@ function validateAppServiceName(resourceType, providerRoute) {
   return null;
 }
 
-function validateKeyVaultName(resourceType, providerRoute) {
+export function validateKeyVaultName(resourceType, providerRoute) {
   if (resourceType === 'Microsoft.KeyVault/vaults') {
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'vaults');
     if (!validVaultName(name)) {
@@ -305,7 +328,7 @@ function validateKeyVaultName(resourceType, providerRoute) {
   }
 
   if (resourceType === 'Microsoft.KeyVault/vaults/keys') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'keys');
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (!/^[A-Za-z0-9-]{1,127}$/.test(name)) {
       return invalidKeyVaultName(
         resourceType,
@@ -316,7 +339,7 @@ function validateKeyVaultName(resourceType, providerRoute) {
   }
 
   if (resourceType === 'Microsoft.KeyVault/vaults/secrets') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'secrets');
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (!/^[A-Za-z0-9-]{1,127}$/.test(name)) {
       return invalidKeyVaultName(
         resourceType,
@@ -378,13 +401,14 @@ function validateCosmosName(resourceType, providerRoute) {
     }
   }
 
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'sqlDatabases');
+  const databaseOrTable = resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases' || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables';
+  if (databaseOrTable) {
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (!/^[A-Za-z0-9_-]{1,255}$/.test(name)) {
       return invalidCosmosName(
         resourceType,
         name,
-        'SQL database names must be 1 through 255 characters and use alphanumerics, underscore, or hyphen for this local parity surface.',
+        `${resourceType.endsWith('/tables') ? 'Table' : 'SQL database'} names must be 1 through 255 characters and use alphanumerics, underscore, or hyphen for this local parity surface.`,
       );
     }
   }
@@ -665,7 +689,16 @@ function validateApiManagementPayload(resourceType, body) {
   return null;
 }
 
-function validateContainerRegistryPayload(resourceType, body) {
+function validRegistryIpRule(rule, isDeferred) {
+  if (isDeferred?.(rule)) return true;
+  if (rule?.action !== 'Allow' && !isDeferred?.(rule?.action)) return false;
+  if (typeof rule.value !== 'string' || Object.keys(rule).length !== 2) return false;
+  if (isDeferred?.(rule.value)) return true;
+  const [ip, width, extra] = rule.value.split('/');
+  return isIP(ip) === 4 && extra === undefined && (width === undefined || /^(?:[0-9]|[12][0-9]|3[0-2])$/.test(width));
+}
+
+function validateContainerRegistryPayload(resourceType, body, isDeferred) {
   if (resourceType !== 'Microsoft.ContainerRegistry/registries') return null;
   if (!body.sku?.name) return containerRegistryValidationError();
   if (!['Basic', 'Standard', 'Premium'].includes(body.sku.name)) {
@@ -674,6 +707,25 @@ function validateContainerRegistryPayload(resourceType, body) {
       'SkuNameInvalid',
       `The SKU name '${body.sku.name}' is invalid. Allowed values are Basic, Standard, and Premium.`,
     );
+  }
+  const enabled = body.properties?.dataEndpointEnabled;
+  if (enabled !== undefined && !isDeferred?.(enabled)
+    && (typeof enabled !== 'boolean' || (enabled && body.sku.name !== 'Premium'))) {
+    return envelopedError(400, 'InvalidRequestBody', 'dataEndpointEnabled must be a boolean. Enabling data endpoints requires Premium.');
+  }
+  const anonymous = body.properties?.anonymousPullEnabled;
+  if (anonymous !== undefined && !isDeferred?.(anonymous)
+    && (typeof anonymous !== 'boolean' || (anonymous && body.sku.name === 'Basic'))) {
+    return envelopedError(400, 'InvalidRequestBody', 'anonymousPullEnabled must be a boolean. Enabling anonymous pull requires Standard or Premium.');
+  }
+  const rules = body.properties?.networkRuleSet;
+  const validRules = isDeferred?.(rules) || (rules && typeof rules === 'object' && !Array.isArray(rules)
+    && Object.keys(rules).every(key => ['defaultAction', 'ipRules'].includes(key))
+    && (rules.defaultAction === undefined || isDeferred?.(rules.defaultAction) || ['Allow', 'Deny'].includes(rules.defaultAction))
+    && (rules.ipRules === undefined || isDeferred?.(rules.ipRules)
+      || (Array.isArray(rules.ipRules) && rules.ipRules.every(rule => validRegistryIpRule(rule, isDeferred)))));
+  if (rules !== undefined && (body.sku.name !== 'Premium' || !validRules)) {
+    return envelopedError(400, 'InvalidRequestBody', 'Invalid networkRuleSet. Network rules require Premium, Allow or Deny as default action and Allow rules with IPv4 addresses or ranges.');
   }
   if (Object.hasOwn(body.properties ?? {}, 'adminUserEnabled') && typeof body.properties.adminUserEnabled !== 'boolean') {
     return envelopedError(
@@ -1048,7 +1100,7 @@ function validateAksPayload(resourceType, body) {
   return null;
 }
 
-function validateKeyVaultPayload(resourceType, body) {
+function validateKeyVaultPayload(resourceType, body, isDeferred) {
   if (resourceType === 'Microsoft.KeyVault/vaults') {
     if (body.properties === null) return envelopedError(400, 'BadRequest', 'The vault properties are missing.');
     // Azure rejects an explicit false even when creating a new vault.
@@ -1071,7 +1123,7 @@ function validateKeyVaultPayload(resourceType, body) {
     }
     // RBAC vault templates may omit legacy access policies. Explicit values still need array validation.
     const policies = body.properties?.accessPolicies;
-    if (!Array.isArray(policies) && !(policies === undefined && body.properties?.enableRbacAuthorization === true)) {
+    if (!Array.isArray(policies) && !isDeferred?.(policies) && !(policies === undefined && body.properties?.enableRbacAuthorization === true)) {
       return envelopedError(
         400,
         'BadParameter',
@@ -1087,6 +1139,11 @@ function validateKeyVaultPayload(resourceType, body) {
         'ParameterNotSpecified',
         'The parameter value is not specified.',
       );
+    }
+    for (const date of [body.properties.attributes?.exp, body.properties.attributes?.nbf]) {
+      if (date !== undefined && !isDeferred?.(date) && (!Number.isInteger(date) || date < 0)) {
+        return envelopedError(400, 'BadParameter', 'Secret exp and nbf must be nonnegative whole seconds.');
+      }
     }
     if (Object.hasOwn(body.properties, 'contentType') && typeof body.properties.contentType !== 'string') {
       return envelopedError(
@@ -1401,28 +1458,70 @@ function resourcePath(route, fallback) {
 }
 
 function invalidPrefix(prefix, id) {
+  // Anything else can hold values that do not belong in an answer.
   return envelopedError(400, 'InvalidAddressPrefixFormat',
-    `Address prefix ${prefix} of resource ${id} is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24.`);
+    `Address prefix ${typeof prefix === 'string' ? prefix : `of type ${typeof prefix}`} of resource ${id} is not formatted correctly. It should follow CIDR notation, for example 10.0.0.0/24.`);
+}
+
+function isIpv6Cidr(value) {
+  const [ip, bits, ...extra] = String(value).split('/');
+  return typeof value === 'string' && !extra.length && !ip.includes('%') && isIP(ip) === 6 && /^\d{1,3}$/.test(bits) && Number(bits) <= 128;
+}
+
+const invalidCidr = prefix => typeof prefix !== 'string' || (!isIpv4Cidr(prefix) && !isIpv6Cidr(prefix));
+
+function ipv6Number(ip) {
+  const hex = ip.replace(/[\d.]+\.[\d.]+$/, tail => {
+    const value = parseIpv4Address(tail);
+    return (value >>> 16).toString(16) + ':' + (value & 65535).toString(16);
+  });
+  const [left, right = ''] = hex.split('::').map(side => side && side.split(':').map(word => word.padStart(4, '0')).join(''));
+  return BigInt('0x' + left.padEnd(32 - right.length, '0') + right);
+}
+
+const ipv4Number = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
+
+function parentBlocks(spaces) {
+  if (!Array.isArray(spaces) || !spaces.length) return null;
+  const blocks = { v4: new Map(), v6: new Map() };
+  for (const space of spaces) {
+    // A state saved before may hold a prefix inside a list.
+    const [ip, bits] = String(space).split('/');
+    const v6 = ip.includes(':');
+    const family = v6 ? blocks.v6 : blocks.v4;
+    const width = Number(bits);
+    if (!family.has(width)) family.set(width, new Set());
+    family.get(width).add(v6 ? ipv6Number(ip) >> BigInt(128 - width) : Math.floor(ipv4Number(ip) / 2 ** (32 - width)));
+  }
+  return blocks;
 }
 
 // Call only after validating CIDR syntax. A subnet must fit in one parent block.
-function validateSubnetRange(prefixes, spaces) {
-  const address = value => value.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
+function validateSubnetRange(prefixes, spaces, addressPrefix, subnetId) {
+  if (prefixes.length > 1 && isIpv6Cidr(addressPrefix)) return envelopedError(501, 'GlobalStackNetworkShapeNotCaptured',
+    'An IPv6 addressPrefix combined with addressPrefixes is unsupported.');
   for (const prefix of prefixes) {
     const [ip, bits] = prefix.split('/');
-    if (address(ip) % 2 ** (32 - Number(bits)) !== 0) {
+    const v6 = isIpv6Cidr(prefix);
+    if (v6 && Number(bits) !== 64) return envelopedError(400, 'InvalidIPv6AddressSpacePrefixLength',
+      `Invalid address prefix length ${bits} specified for subnet ${subnetId}. Prefix length can only be 64 in case of IPv6 address prefixes in subnets.`);
+    const start = v6 ? ipv6Number(ip) : ipv4Number(ip);
+    if (v6 ? BigInt.asUintN(64, start) : start % 2 ** (32 - Number(bits))) {
       return envelopedError(400, 'InvalidCIDRNotation', 'The subnet prefix must start at a network boundary.');
     }
-    if (Number(bits) > 29) {
+    if (!v6 && Number(bits) > 29) {
       return envelopedError(400, 'NetcfgInvalidIPAddressPrefix', 'An IPv4 subnet requires at least eight addresses.');
     }
-    if (!Array.isArray(spaces) || !spaces.length) continue;
-    const contained = spaces.some(space => {
-      if (!isIpv4Cidr(space)) return false;
-      const [base, width] = space.split('/');
-      const size = 2 ** (32 - Number(width));
-      return Number(bits) >= Number(width) && Math.floor(address(ip) / size) === Math.floor(address(base) / size);
-    });
+    if (!spaces) continue;
+    let contained = false;
+    for (const [width, blocks] of v6 ? spaces.v6 : spaces.v4) {
+      if (width > Number(bits)) continue;
+      const block = v6 ? start >> BigInt(128 - width) : Math.floor(start / 2 ** (32 - width));
+      if (blocks.has(block)) {
+        contained = true;
+        break;
+      }
+    }
     if (!contained) return envelopedError(400, 'NetcfgSubnetRangeOutsideVnet',
       'The subnet address prefix is outside the virtual network address space.');
   }
@@ -1431,11 +1530,19 @@ function validateSubnetRange(prefixes, spaces) {
 
 // Compare half-open intervals so adjacent subnets can share a boundary.
 function subnetOverlap(subnets) {
+  const ipv6 = new Set();
   const blocks = [];
   for (const { properties } of subnets) {
     const prefixes = properties?.addressPrefix ? [properties.addressPrefix] : properties?.addressPrefixes;
     if (!Array.isArray(prefixes)) continue;
     for (const prefix of prefixes) {
+      if (isIpv6Cidr(prefix)) {
+        // All IPv6 subnets are aligned /64 blocks.
+        const start = ipv6Number(prefix.split('/')[0]) >> 64n;
+        if (ipv6.has(start)) return envelopedError(400, 'NetcfgSubnetRangesOverlap', 'Subnet ranges in a virtual network must not overlap.');
+        ipv6.add(start);
+        continue;
+      }
       if (!isIpv4Cidr(prefix)) continue;
       const [ip, width] = String(prefix).split('/');
       const start = ip.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0);
@@ -1449,7 +1556,25 @@ function subnetOverlap(subnets) {
   return null;
 }
 
-function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces, siblings) {
+function invalidSubnetAssociations(properties = {}) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const text = value => value == null || typeof value === 'string';
+  const each = (list, valid) => list == null || Array.isArray(list) && list.every(valid);
+  if (!plain(properties)) return true;
+  const { addressPrefixes, applicationGatewayIPConfigurations, defaultOutboundAccess, delegations, ipAllocations, ipamPoolPrefixAllocations,
+    serviceEndpointPolicies, serviceEndpoints } = properties;
+  return ![properties.privateEndpointNetworkPolicies, properties.privateLinkServiceNetworkPolicies, properties.sharingScope].every(text)
+    || defaultOutboundAccess != null && typeof defaultOutboundAccess !== 'boolean'
+    || addressPrefixes != null && !Array.isArray(addressPrefixes)
+    || ![applicationGatewayIPConfigurations, ipAllocations, ipamPoolPrefixAllocations].every(list => each(list, plain))
+    || ![properties.natGateway, properties.networkSecurityGroup, properties.routeTable].every(value => value == null || refId(value))
+    || !each(serviceEndpointPolicies, refId)
+    || !each(delegations, item => plain(item) && text(item.name) && isNonEmptyString((item.properties === undefined ? item : item.properties)?.serviceName))
+    || !each(serviceEndpoints, item => plain(item) && isNonEmptyString(item.service) && each(item.locations, isNonEmptyString)
+      && (item.networkIdentifier == null || refId(item.networkIdentifier)));
+}
+
+function validateVirtualNetworkPayload(resourceType, body, providerRoute = null, parentSpaces, siblings, store) {
   if (resourceType === 'Microsoft.Network/virtualNetworks') {
     const addressPrefixes = body.properties?.addressSpace?.addressPrefixes;
     if (!Array.isArray(addressPrefixes) || addressPrefixes.length === 0) {
@@ -1459,54 +1584,63 @@ function validateVirtualNetworkPayload(resourceType, body, providerRoute = null,
         `Address prefix and ipam pool reference are both empty/null in request payload of resource ${resourcePath(providerRoute, 'virtualNetworks')}. Please provide either address prefix or ipam pool reference.`,
       );
     }
-    if (addressPrefixes.some(prefix => !isIpv4Cidr(prefix))) {
-      return invalidPrefix(addressPrefixes.find(prefix => !isIpv4Cidr(prefix)), resourcePath(providerRoute, 'virtualNetworks'));
+    if (addressPrefixes.some(invalidCidr)) {
+      return invalidPrefix(addressPrefixes.find(invalidCidr), resourcePath(providerRoute, 'virtualNetworks'));
     }
-    const subnets = body.properties?.subnets ?? [];
+    const spaces = parentBlocks(addressPrefixes);
+    if (body.subnets !== undefined && (!Array.isArray(body.subnets) || body.subnets.some(subnet =>
+      !isNonEmptyString(subnet?.name ?? subnet?.subnetName) || invalidSubnetAssociations(subnet.properties === undefined ? subnet : subnet.properties)))) {
+      return envelopedError(400, 'InvalidRequestFormat', 'Expected a subnet collection.');
+    }
+    const subnets = body.properties.subnets != null ? body.properties.subnets
+      : body.subnets ? body.subnets.map(subnet => ({ name: subnet.name ?? subnet.subnetName, properties: subnet.properties ?? subnet }))
+        : store && providerRoute ? store.listResourcesByType({ ...providerRoute, typePath: `${providerRoute.typePath}/subnets` }) : [];
     if (!Array.isArray(subnets)) return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
     for (const subnet of subnets) {
       if (typeof subnet?.name !== 'string' || subnet.name.trim() === '') {
         return envelopedError(400, 'InvalidRequestFormat', 'Subnet name is required.');
       }
+      if (body.properties.subnets && invalidSubnetAssociations(subnet.properties)) {
+        return envelopedError(400, 'InvalidRequestFormat', 'Invalid subnet association or service endpoint.');
+      }
+      const subnetId = `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`;
       const subnetPrefixes = [
         subnet.properties?.addressPrefix,
         ...(Array.isArray(subnet.properties?.addressPrefixes) ? subnet.properties.addressPrefixes : []),
-      ].filter(Boolean);
+      ].filter((prefix, index) => prefix || (body.properties.subnets ?? body.subnets) && (index > 0 || prefix != null && prefix !== ''));
       if (subnetPrefixes.length === 0 && !subnet.properties?.ipamPoolPrefixAllocations) {
         return envelopedError(
           400,
           'NoAddressPrefixOrPoolProvided',
-          `Address prefix and ipam pool reference are both empty/null in request payload of resource ${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}. Please provide either address prefix or ipam pool reference.`,
+          `Address prefix and ipam pool reference are both empty/null in request payload of resource ${subnetId}. Please provide either address prefix or ipam pool reference.`,
         );
       }
-      if (subnetPrefixes.some(prefix => !isIpv4Cidr(prefix))) {
-        return invalidPrefix(subnetPrefixes.find(prefix => !isIpv4Cidr(prefix)), `${resourcePath(providerRoute, 'virtualNetworks')}/subnets/${subnet.name}`);
+      if (subnetPrefixes.some(invalidCidr)) {
+        return invalidPrefix(subnetPrefixes.find(invalidCidr), subnetId);
       }
-      const outside = validateSubnetRange(subnetPrefixes, addressPrefixes);
+      const outside = validateSubnetRange(subnetPrefixes, spaces, subnet.properties?.addressPrefix, subnetId);
       if (outside) return outside;
     }
     return subnetOverlap(subnets);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
+    if (invalidSubnetAssociations(body.properties)) {
+      return envelopedError(400, 'InvalidRequestFormat', 'Invalid subnet association or service endpoint.');
+    }
     const prefixes = [
-      body.properties?.addressPrefix,
+      ...([undefined, null, ''].includes(body.properties?.addressPrefix) ? [] : [body.properties.addressPrefix]),
       ...(Array.isArray(body.properties?.addressPrefixes) ? body.properties.addressPrefixes : []),
-    ].filter(Boolean);
+    ];
     if (prefixes.length === 0) {
       return envelopedError(400, 'NoAddressPrefixOrPoolProvided', 'Provide a subnet address prefix or an IP address pool.');
     }
-    if (Array.isArray(parentSpaces) && parentSpaces.length && parentSpaces.every(isIpv4Cidr)
-      && prefixes.some(prefix => {
-        const [ip, width, ...extra] = String(prefix).split('/');
-        return !extra.length && isIP(ip) === 6 && /^\d{1,3}$/.test(width) && Number(width) <= 128;
-      })) {
-      return envelopedError(400, 'NetcfgSubnetRangeOutsideVnet', 'The subnet address prefix is outside the virtual network address space.');
+    if (prefixes.some(invalidCidr)) {
+      return envelopedError(400, 'InvalidAddressPrefixFormat', prefixes.some(value => String(value).includes(':'))
+        ? 'Subnet address prefixes must be valid CIDR blocks.' : 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
     }
-    if (prefixes.some(prefix => !isIpv4Cidr(prefix))) {
-      return envelopedError(400, 'InvalidAddressPrefixFormat', 'Subnet address prefixes must be valid IPv4 CIDR blocks.');
-    }
-    return validateSubnetRange(prefixes, parentSpaces) ?? subnetOverlap([body, ...(siblings ?? [])]);
+    return validateSubnetRange(prefixes, parentBlocks(parentSpaces), body.properties?.addressPrefix, resourcePath(providerRoute, 'virtualNetworks/subnets'))
+      ?? subnetOverlap([body, ...(siblings ?? [])]);
   }
 
   if (resourceType === 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings') {
@@ -1617,7 +1751,7 @@ function validateRecordArray({ properties, arrayNames, code, message, predicate 
 }
 
 function validateDnsRecordSet(resourceType, body, providerRoute, publicZone) {
-  const properties = body.properties ?? {};
+  let properties = body.properties ?? {};
   if (emptyObject(body) || emptyObject(properties)) {
     return envelopedError(400, 'BadRequest', 'DNS record set properties are required.');
   }
@@ -1631,6 +1765,19 @@ function validateDnsRecordSet(resourceType, body, providerRoute, publicZone) {
   const recordName = parts.at(-1);
   if (!isValidRelativeRecordName(recordName)) {
     return envelopedError(400, 'InvalidRecordSetName', `The DNS record set name '${recordName}' is invalid.`);
+  }
+
+  if (resourceType.startsWith('Microsoft.Network/privateDnsZones/') && ['A', 'AAAA', 'MX', 'PTR', 'SRV', 'TXT'].includes(recordType)) {
+    const upper = recordType + 'Records', lower = recordType.toLowerCase() + 'Records';
+    const other = Object.keys(properties).some(key => /records?$/i.test(key) && key !== upper && key !== lower);
+    if (!other && Array.isArray(properties[upper]) && !properties[upper].length && Object.hasOwn(properties, lower)) {
+      properties = { ...properties, [upper]: properties[lower] };
+    }
+    const records = dnsProperty(properties, upper, lower);
+    if (!other && (records === undefined || (Array.isArray(records) && !records.length))) {
+      properties[lower] ??= [];
+      return null;
+    }
   }
 
   switch (recordType) {
@@ -1694,13 +1841,14 @@ function validateDnsRecordSet(resourceType, body, providerRoute, publicZone) {
       });
     case 'SOA': {
       const record = dnsProperty(properties, 'SOARecord', 'soaRecord');
-      const integerFields = ['serialNumber', 'refreshTime', 'retryTime', 'expireTime', 'minimumTTL'];
+      const integerFields = ['serialNumber', 'refreshTime', 'retryTime', 'expireTime'];
       if (
         !record
         || typeof record.host !== 'string'
         || record.host === ''
         || typeof record.email !== 'string'
         || record.email === ''
+        || !Number.isInteger(dnsProperty(record, 'minimumTTL', 'minimumTtl'))
         || integerFields.some(field => !Number.isInteger(record[field]))
       ) {
         return envelopedError(400, 'InvalidSoaRecord', 'SOA record sets require host, email, serialNumber, refreshTime, retryTime, expireTime, and minimumTTL.');
@@ -1853,19 +2001,28 @@ function validateApplicationGatewayPayload(resourceType, body) {
 function validateNatGatewayPayload(resourceType, body, providerRoute) {
   if (resourceType !== 'Microsoft.Network/natGateways') return null;
   const p = body.properties ?? {};
-  const one = (list, kind) => Array.isArray(list) && list.length === 1
-    && new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft.Network/${kind}/[^/]+$`, 'i').test(list[0]?.id ?? '');
+  // A client that reads and writes back sends what an answer shows.
+  for (const key of ['provisioningState', 'resourceGuid', 'subnets']) delete p[key];
+  for (const key of ['publicIpAddressesV6', 'publicIpPrefixesV6']) if (Array.isArray(p[key]) && !p[key].length) delete p[key];
+  const valid = (list, kind, limit) => {
+    const pattern = new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft.Network/${kind}/[^/]+$`, 'i');
+    return Array.isArray(list) && list.length <= limit
+      && list.every(ref => typeof ref?.id === 'string' && pattern.test(ref.id))
+      && new Set(list.map(ref => ref.id.toLowerCase())).size === list.length;
+  };
   const none = list => list === undefined || Array.isArray(list) && list.length === 0;
   if (body.sku?.name && !['Standard', 'StandardV2'].includes(body.sku.name)) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
   const supported = body.sku?.name === 'Standard'
-    && (body.zones === undefined || Array.isArray(body.zones) && body.zones.length === 0)
-    && (body.properties === null || one(p.publicIpAddresses, 'publicIPAddresses') && none(p.publicIpPrefixes) || none(p.publicIpAddresses) && one(p.publicIpPrefixes, 'publicIPPrefixes'))
+    && typeof body.properties === 'object' && !Array.isArray(body.properties)
+    && (none(p.publicIpAddresses) && none(p.publicIpPrefixes)
+      || valid(p.publicIpAddresses, 'publicIPAddresses', 16) && none(p.publicIpPrefixes)
+      || none(p.publicIpAddresses) && valid(p.publicIpPrefixes, 'publicIPPrefixes', 1))
     && (p.idleTimeoutInMinutes === undefined || Number.isInteger(p.idleTimeoutInMinutes))
     && Object.keys(p).every(key => ['publicIpAddresses', 'publicIpPrefixes', 'idleTimeoutInMinutes'].includes(key));
   if (!supported) return envelopedError(501, 'GlobalStackNatConfigurationNotSupported',
-    'Standard NAT is supported with one public IPv4 address, or one public IP prefix as metadata only, an integer idle timeout and no zones.');
+    'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. The idle timeout must be an integer.');
   if (p.idleTimeoutInMinutes < 4 || p.idleTimeoutInMinutes > 120) {
     return envelopedError(400, 'NatGatewayIdleTimeoutIsOutOfRange',
       `NAT Gateway ${providerRoute?.typePath.split('/').at(-1)} has invalid Idle Timeout. The value must be between 4 and 120 minutes.`);
@@ -1914,12 +2071,21 @@ function validatePublicIpPayload(resourceType, body, providerRoute) {
   return null;
 }
 
-function validateLoadBalancerPayload(resourceType, body) {
+function validateLoadBalancerPayload(resourceType, body, route) {
   if (resourceType !== 'Microsoft.Network/loadBalancers') return null;
 
   const skuName = body.sku?.name;
   if (skuName !== undefined && !['Basic', 'Standard'].includes(skuName)) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+  }
+
+  for (const key of balancerCollections) {
+    let entries = body.properties?.[key];
+    if (key === 'frontendIPConfigurations') entries ??= body[key] ?? [];
+    if (entries === undefined) entries = body[key];
+    if (entries !== undefined && !Array.isArray(entries)) {
+      return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
+    }
   }
 
   const frontendIpConfigurations = arrayProp(body, 'frontendIPConfigurations');
@@ -1928,6 +2094,10 @@ function validateLoadBalancerPayload(resourceType, body) {
   }
 
   const backendPools = arrayProp(body, 'backendAddressPools');
+  if (backendPools.some(pool => !isNonEmptyString(pool?.name))
+    || new Set(backendPools.map(pool => pool.name.toLowerCase())).size !== backendPools.length) {
+    return envelopedError(400, 'InvalidRequestFormat', 'Backend pools require distinct names.');
+  }
 
   const probes = arrayProp(body, 'probes');
   if (probes.some(item => !['Tcp', 'Http', 'Https'].includes(item.properties?.protocol) || !isPort(item.properties?.port))) {
@@ -1935,8 +2105,23 @@ function validateLoadBalancerPayload(resourceType, body) {
   }
 
   const rules = arrayProp(body, 'loadBalancingRules');
-  if (rules.some(item => !['Tcp', 'Udp', 'All'].includes(item.properties?.protocol) || !isPort(item.properties?.frontendPort) || !isPort(item.properties?.backendPort) || !refId(item.properties?.frontendIPConfiguration) || !refId(item.properties?.backendAddressPool) || !refId(item.properties?.probe))) {
-    return envelopedError(400, 'LoadBalancerRuleInvalid', 'Load Balancer rules require protocol, frontend/backend ports, frontend IP, backend pool, and probe references.');
+  const ruleNames = rules.map(rule => rule?.name).filter(name => name && typeof name === 'string').map(name => name.toLowerCase());
+  if (new Set(ruleNames).size !== ruleNames.length) {
+    return envelopedError(400, 'InvalidRequestFormat', 'Load balancing rules require distinct names.');
+  }
+
+  return validateBalancerRules(rules, probes, resourcePath(route, resourceType));
+}
+
+export function validateBalancerRules(rules, probes, id) {
+  const probeIds = new Set();
+  for (const { name } of probes ?? []) if (typeof name === 'string' && name) probeIds.add((id + '/probes/' + name).toLowerCase());
+  const validProbe = probe => probe == null || (refId(probe) && probeIds.has(probe.id.toLowerCase()));
+  const hasPool = rule => refId(rule.backendAddressPool)
+    || (Array.isArray(rule.backendAddressPools) && rule.backendAddressPools.length > 0 && rule.backendAddressPools.every(refId));
+  if (rules.some(({ properties: rule }) => !['Tcp', 'Udp', 'All'].includes(rule?.protocol) || !isPort(rule.frontendPort)
+    || !isPort(rule.backendPort) || !refId(rule.frontendIPConfiguration) || !hasPool(rule) || !validProbe(rule.probe))) {
+    return envelopedError(400, 'LoadBalancerRuleInvalid', 'Load Balancer rules require protocol, frontend/backend ports, frontend IP and backend pool references. A specified probe must exist.');
   }
 
   return null;
@@ -2005,15 +2190,18 @@ function validatePostgresqlPayload(resourceType, body, providerRoute, postgres, 
     }
   }
 
-  if (resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules') {
+  const postgresRule = resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
+  const redisRule = resourceType === 'Microsoft.Cache/redis/firewallRules';
+  if (postgresRule || redisRule || resourceType === 'Microsoft.DBforMySQL/flexibleServers/firewallRules') {
     const name = providerRoute?.typePath?.split('/').at(-1) ?? '';
-    const start = body.properties?.startIpAddress;
-    const end = body.properties?.endIpAddress;
-    const address = value => isIP(value) === 4 && value.split('.').every(part => Number(part) <= 255);
+    const start = redisRule ? body.properties?.startIP : body.properties?.startIpAddress;
+    const end = redisRule ? body.properties?.endIP : body.properties?.endIpAddress;
+    const address = value => typeof value === 'string' && isIP(value) === 4 && value.split('.').every(part => Number(part) <= 255);
     const ordered = address(start) && address(end)
       && start.split('.').reduce((number, part) => number * 256 + Number(part), 0)
         <= end.split('.').reduce((number, part) => number * 256 + Number(part), 0);
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(name) || !ordered) {
+    if (!postgresRule && !ordered) return envelopedError(400, 'InvalidParameterValue', 'A firewall rule requires ordered IPv4 start and end addresses.');
+    if (postgresRule && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(name) || !ordered)) {
       return envelopedError(400, 'InvalidParameterValue', 'A PostgreSQL firewall rule requires a name and an ordered IPv4 start and end address.');
     }
   }
@@ -2096,14 +2284,37 @@ function validateCosmosPayload(resourceType, body, providerRoute = null) {
     }
   }
 
-  if (resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'sqlDatabases');
+  const databaseOrTable = resourceType === 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases' || resourceType === 'Microsoft.DocumentDB/databaseAccounts/tables';
+  if (databaseOrTable) {
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (body.properties?.resource?.id !== name) {
-      return envelopedError(400, 'BadRequest', 'Cosmos DB SQL database properties.resource.id must match the resource name.');
+      return envelopedError(400, 'BadRequest', `Cosmos DB ${resourceType.endsWith('/tables') ? 'table' : 'SQL database'} properties.resource.id must match the resource name.`);
     }
-    const throughput = body.properties?.options?.throughput;
+  }
+  const setting = cosmosThroughputTypes.has(resourceType);
+  if (setting || databaseOrTable) {
+    const { throughput, autoscaleSettings } = (setting ? body.properties?.resource : body.properties?.options) ?? {};
+    if (setting && throughput === undefined && autoscaleSettings?.maxThroughput == null) return envelopedError(400, 'BadRequest', 'Throughput is required.');
+    if (setting && autoscaleSettings !== undefined && !(Number.isInteger(autoscaleSettings?.maxThroughput) && autoscaleSettings.maxThroughput > 0)) {
+      return envelopedError(400, 'BadRequest', 'Cosmos DB maxThroughput must be a positive integer.');
+    }
     if (throughput !== undefined && (!Number.isInteger(throughput) || throughput < 400)) {
       return envelopedError(400, 'BadRequest', 'Cosmos DB throughput must be an integer of at least 400 RU/s for this local parity surface.');
+    }
+  }
+
+  if (/^Microsoft\.DocumentDB\/databaseAccounts\/sqlDatabases\/containers\/(storedProcedures|userDefinedFunctions|triggers)$/.test(resourceType)) {
+    const label = resourceType.endsWith('/storedProcedures') ? 'Stored procedure' : 'Script';
+    const resource = body.properties?.resource;
+    if (resource?.id !== providerRoute?.typePath?.split('/').at(-1)) {
+      return envelopedError(400, 'BadRequest', `${label} properties.resource.id must match the resource name.`);
+    }
+    if (typeof resource?.body !== 'string' || resource.body.length === 0) {
+      return envelopedError(400, 'BadRequest', `${label} properties.resource.body must be a nonempty string.`);
+    }
+    if (resourceType.endsWith('/triggers') && (!['Pre', 'Post'].includes(resource.triggerType)
+        || !['All', 'Create', 'Update', 'Delete', 'Replace'].includes(resource.triggerOperation))) {
+      return envelopedError(400, 'BadRequest', 'Invalid properties.resource.triggerType or triggerOperation.');
     }
   }
 
@@ -2409,7 +2620,11 @@ function wafSizeProblem(rules, maxConditions) {
 function validateWafPayload(resourceType, body) {
   if (resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies') {
     const policyLabel = 'Application Gateway WAF';
-    const policySettings = body.properties?.policySettings ?? body.policySettings;
+    let policySettings = body.properties?.policySettings ?? body.policySettings;
+    if (body.properties && typeof body.properties === 'object' && !Array.isArray(body.properties)
+      && body.properties.policySettings === undefined && body.policySettings === undefined) {
+      policySettings = { state: 'Enabled', mode: 'Detection' };
+    }
     if (!policySettings || typeof policySettings !== 'object' || Array.isArray(policySettings)) {
       return envelopedError(400, 'InvalidRequestFormat', `${policyLabel} policies require properties.policySettings.`);
     }
@@ -2584,6 +2799,15 @@ function validateAppConfigurationPayload(resourceType, body) {
 }
 
 function validateEventHubPayload(resourceType, body) {
+  if (['Microsoft.EventHub/namespaces/eventhubs/authorizationRules', 'Microsoft.EventHub/namespaces/authorizationRules',
+    'Microsoft.ServiceBus/namespaces/queues/authorizationRules', 'Microsoft.ServiceBus/namespaces/topics/authorizationRules'].includes(resourceType)) {
+    const rights = body.properties?.rights;
+    if (!Array.isArray(rights) || !rights.length || rights.some(right => !['Listen', 'Send', 'Manage'].includes(right))
+      || (rights.includes('Manage') && !(rights.includes('Listen') && rights.includes('Send')))) {
+      return envelopedError(400, 'BadRequest', 'Specify Listen, Send or both. Manage requires both rights.');
+    }
+  }
+
   if (resourceType === 'Microsoft.EventHub/namespaces') {
     const skuName = body.sku?.name;
     if (skuName && !['Basic', 'Standard', 'Premium'].includes(skuName)) {
@@ -2622,15 +2846,43 @@ function validateEventHubPayload(resourceType, body) {
   return null;
 }
 
-function validateAzureFilesPayload(resourceType, body) {
-  if (resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares') return null;
-  const shareQuota = body.properties?.shareQuota;
-  if (Object.hasOwn(body.properties ?? {}, 'shareQuota') && (!Number.isInteger(shareQuota) || shareQuota < 1 || shareQuota > 5120)) {
-    return envelopedError(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
+/** Checks the modeled fields of a whole file share body, for a write and for template validation. */
+export function validateShareWrite(body, isDeferred = () => false) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const object = value => value == null || isDeferred(value) || plain(value);
+  const text = value => value == null || typeof value === 'string';
+  if (!plain(body) || !object(body.properties)) return envelopedError(400, 'BadRequest', 'File share body and properties must be objects.');
+  const { location, kind, tags, sku, identity } = body;
+  if (![tags, sku, identity].every(object) || ![location, kind, sku?.name, sku?.tier, identity?.type, ...Object.values(plain(tags) ? tags : {})].every(text)) {
+    return envelopedError(400, 'BadRequest', 'The file share has a field of the wrong type.');
   }
-  const enabledProtocols = body.properties?.enabledProtocols;
-  if (enabledProtocols && !['SMB', 'NFS'].includes(enabledProtocols)) {
+  const { enabledProtocols, accessTier, metadata } = body.properties ?? {};
+  if (enabledProtocols != null && !isDeferred(enabledProtocols) && !['SMB', 'NFS'].includes(enabledProtocols)) {
     return envelopedError(400, 'InvalidHeaderValue', "The value for enabledProtocols must be 'SMB' or 'NFS'.");
+  }
+  const valid = text(accessTier) && (metadata == null || isDeferred(metadata) || plain(metadata) && Object.values(metadata).every(value => typeof value === 'string'));
+  return valid ? null : envelopedError(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
+}
+
+export function validateAzureFilesPayload(resourceType, body, isDeferred) {
+  const account = resourceType === 'Microsoft.Storage/storageAccounts';
+  if (!account && resourceType !== 'Microsoft.Storage/storageAccounts/fileServices/shares') return null;
+  if (!body || typeof body !== 'object' || Array.isArray(body)
+    || (body.properties != null && !isDeferred?.(body.properties)
+      && (typeof body.properties !== 'object' || Array.isArray(body.properties)))) {
+    return envelopedError(400, 'InvalidRequestContent', 'The request body and properties must be objects.');
+  }
+  if (account) {
+    if (body.location != null && typeof body.location !== 'string') {
+      return envelopedError(400, 'InvalidResourceLocation', 'The storage account location must be a string.');
+    }
+    const state = body.properties?.largeFileSharesState;
+    if (state === undefined || isDeferred?.(state) || state === 'Enabled' || state === 'Disabled') return null;
+    return envelopedError(400, 'InvalidRequestPropertyValue', 'Expected Enabled or Disabled.');
+  }
+  const shareQuota = body.properties?.shareQuota;
+  if (Object.hasOwn(body.properties ?? {}, 'shareQuota') && (!Number.isInteger(shareQuota) || shareQuota < 1 || shareQuota > 102400)) {
+    return envelopedError(400, 'InvalidHeaderValue', 'The value for one of the HTTP headers is not in the correct format.');
   }
   const accessTier = body.properties?.accessTier;
   if (accessTier && !['TransactionOptimized', 'Hot', 'Cool', 'Premium'].includes(accessTier)) {
@@ -2639,21 +2891,40 @@ function validateAzureFilesPayload(resourceType, body) {
   return null;
 }
 
-function isFunctionAppKind(kind) {
+export function isFunctionAppKind(kind) {
   return String(kind ?? '').toLowerCase().split(',').map(part => part.trim()).includes('functionapp');
 }
 
 function validateFunctionAppPayload(resourceType, body, options = {}) {
   if (resourceType === 'Microsoft.Web/serverfarms') {
-    if (body.sku?.name !== 'Y1') return validateWebPlan(body);
+    if (['Y1', 'EP1', 'EP2', 'EP3'].includes(body.sku?.name)) {
+      const { kind, identity } = body, known = value => value == null || options.isDeferred?.(value);
+      const record = value => typeof value === 'object' && !Array.isArray(value);
+      if (body.sku.name === 'Y1' && !known(body.reserved) && typeof body.reserved !== 'boolean') return envelopedError(400, 'BadRequest', 'The plan setting reserved must be true or false.');
+      if (body.sku.name === 'Y1' && kind != null && typeof kind !== 'string') return envelopedError(400, 'BadRequest', 'The plan kind must be a string.');
+      if (!known(identity) && !(record(identity) && (known(identity.type) || typeof identity.type === 'string')
+        && (known(identity.userAssignedIdentities) || record(identity.userAssignedIdentities)))) {
+        return envelopedError(400, 'BadRequest', 'The plan identity must be an object with a type name and a map of identities.');
+      }
+    }
+    const p = body.properties === undefined ? {} : body.properties;
+    const modeled = p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(key => key === 'reserved'
+      || ['elasticScaleEnabled', 'hyperV', 'perSiteScaling', 'zoneRedundant'].includes(key) && p[key] === false);
+    const skuFields = Object.values(body.sku ?? {}).filter(value => value != null).length;
+    const consumptionSku = body.sku?.name === 'Y1'
+      && Object.entries(body.sku).every(([key, value]) => value == null || value === { name: 'Y1', tier: 'Dynamic', size: 'Y1', family: 'Y', capacity: 0 }[key]);
+    const linuxConsumption = modeled && consumptionSku && body.kind === 'linux' && p.reserved === true && body.reserved === undefined;
+    if (modeled && ['Y1', 'FC1'].includes(body.sku?.name) && (body.sku.name === 'Y1' ? skuFields : Object.keys(body.sku).length) === 1 && (body.kind === undefined || linuxConsumption)
+      && (p.reserved === true || body.sku.name === 'Y1' && body.reserved === undefined && [undefined, false].includes(p.reserved))) return null;
+    if (body.sku?.name !== 'Y1') return validateWebPlan(body, options.providerRoute?.typePath?.split('/').at(-1));
     const reserved = body.properties?.reserved ?? body.reserved;
     const localSupportedConsumptionPlan =
       body.sku?.name === 'Y1'
-      && body.sku?.tier === 'Dynamic'
-      && (body.kind == null || isFunctionAppKind(body.kind))
+      && (body.sku.tier === 'Dynamic' || modeled && consumptionSku && skuFields > 1)
+      && (body.kind == null || isFunctionAppKind(body.kind) || linuxConsumption)
       && (reserved == null || typeof reserved === 'boolean');
     if (!localSupportedConsumptionPlan) {
-      return envelopedError(501, 'GlobalStackUnsupportedAppServicePlan', 'Only the bounded Y1 Dynamic consumption plan is supported locally.');
+      return envelopedError(501, 'GlobalStackUnsupportedAppServicePlan', 'This Y1 plan configuration is unsupported locally.');
     }
   }
 
@@ -2791,7 +3062,77 @@ function validateFunctionAppPayload(resourceType, body, options = {}) {
   return null;
 }
 
-export function capturedProviderValidation({ apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
+function monitorError(status, code, message, exception = 'Microsoft.AppInsights.Nexus.ResourceStore.ResourceStoreException') {
+  return { status, body: { error: { code, message, innererror: { trace: [exception] } } } };
+}
+
+export const checksResourceEnvelope = type => ['Microsoft.Storage/storageAccounts', 'Microsoft.KeyVault/vaults',
+  'Microsoft.Web/sites', 'Microsoft.Web/sites/slots'].includes(type);
+
+const guid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
+const tenantGuid = new RegExp(`^(?:[a-f0-9]{32}|${guid}|\\{${guid}\\})$`, 'i');
+
+/** Boolean storage account properties that PATCH can change. */
+export const patchableStorageBooleans = ['allowSharedKeyAccess', 'allowBlobPublicAccess', 'supportsHttpsTrafficOnly',
+  'defaultToOAuthAuthentication', 'allowCrossTenantReplication'];
+// The other first-level booleans of the schemas that storage-property-schema.mjs names.
+const storageBooleans = [...patchableStorageBooleans, 'isHnsEnabled', 'isNfsV3Enabled', 'isSftpEnabled', 'isLocalUserEnabled',
+  'enableExtendedGroups', 'allowCrossTenantDelegationSas'];
+// The store also reads these outside `properties`.
+const topLevelStorageBooleans = ['allowBlobPublicAccess', 'enableHttpsTrafficOnly', 'supportsHttpsTrafficOnly'];
+
+export function validateResourceInputs(resourceType, body, direct = false) {
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const { identity, tags, properties } = body;
+  const invalid = detail => envelopedError(400, 'InvalidRequestContent', `The request content was invalid and could not be deserialized: '${detail}'.`);
+  if (Array.isArray(identity)) return invalid('Cannot deserialize the current JSON array into a resource identity.');
+  if (identity != null && !plain(identity)) return invalid("Error converting value to type 'ResourceIdentity'. Path 'identity'.");
+  if (identity?.type != null) {
+    if (typeof identity.type === 'object') return invalid(`Unexpected token ${Array.isArray(identity.type) ? 'StartArray' : 'StartObject'} when parsing enum. Path 'identity.type'.`);
+    if (templateIdentityFlags(identity) === null) return invalid("Error converting value to type 'ResourceIdentityType'. Path 'identity.type'.");
+  }
+  if (tags != null && !plain(tags)) {
+    // A direct PUT gets its recorded text from the request.
+    return direct ? validateTagShape(resourceType, tags) : invalid("Error converting value to type 'TagsValidationDictionary'. Path ''.");
+  }
+  if (resourceType === 'Microsoft.KeyVault/vaults' && properties != null) {
+    const badJson = envelopedError(400, 'BadRequest', 'Bad JSON content found in the request.');
+    const invalidTenant = id => id != null && !(typeof id === 'string' && tenantGuid.test(id));
+    if (!plain(properties)) return envelopedError(400, 'InvalidRequestContent', 'The properties must be an object.');
+    if (invalidTenant(properties.tenantId)) return badJson;
+    for (const field of ['enablePurgeProtection', 'enableSoftDelete']) {
+      if (properties[field] != null && typeof properties[field] !== 'boolean') return badJson;
+    }
+    const policies = properties.accessPolicies;
+    if (policies != null && !Array.isArray(policies)) return badJson;
+    for (const [index, policy] of (policies ?? []).entries()) {
+      if (policy == null) return envelopedError(400, 'BadRequest', `accessPolicies[${index}] is null or absent, but must be specified`);
+      if (!plain(policy) || invalidTenant(policy.tenantId)) return badJson;
+    }
+  }
+  if (resourceType === 'Microsoft.Storage/storageAccounts') {
+    const notBoolean = source => field => source?.[field] != null && typeof source[field] !== 'boolean';
+    const wrong = storageBooleans.find(notBoolean(properties)) ?? topLevelStorageBooleans.find(notBoolean(body));
+    if (wrong) return envelopedError(400, 'InvalidRequestBody', `Invalid storage account property '${wrong}'. It must be true or false.`);
+    const acls = properties?.networkAcls;
+    if (acls == null) return null;
+    const badJson = envelopedError(400, 'RequestIsNotValidJson', 'The request cannot be interpreted as valid Json.');
+    if (!plain(acls)) return badJson;
+    for (const field of ['ipRules', 'virtualNetworkRules', 'ipv6Rules', 'resourceAccessRules']) {
+      const rules = acls[field];
+      if (rules == null) continue;
+      if (!Array.isArray(rules)) return badJson;
+      if (['ipv6Rules', 'resourceAccessRules'].includes(field) && rules.includes(null)) {
+        return envelopedError(400, 'InvalidValuesForRequestParameters',
+          `Values for request parameters are invalid: networkAcls.${field}[*]. For more information, see - https://aka.ms/storagenetworkruleset`);
+      }
+      if (!rules.every(plain)) return envelopedError(400, 'BadRequest', `Each entry in networkAcls.${field} must be an object.`);
+    }
+  }
+  return null;
+}
+
+export function capturedProviderValidation({ isDeferred, store, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
   }
@@ -2802,11 +3143,60 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   if (method === 'PUT' && resourceType === 'Microsoft.Network/applicationGateways' && body.properties === null) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
+  if (method === 'PUT' && !store && resourceType.startsWith('Microsoft.Insights/privateLinkScopes')) {
+    const error = validateMonitorEnvelope(resourceType, body, isDeferred);
+    if (error) return error;
+  }
+  if (method === 'PUT' && resourceType === 'Microsoft.Insights/privateLinkScopes') {
+    if (body.location == null) return locationRequired();
+    const settings = body.properties?.accessModeSettings;
+    if (isDeferred?.(body.properties) || isDeferred?.(settings)) return null;
+    if (settings == null && typeof apiVersion === 'string' && apiVersion.toLowerCase() === '2019-10-17-preview') return null;
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      return monitorError(400, 'BadRequest', "Value cannot be null.\r\nParameter name: properties.accessModeSettings must be specified. For example, a valid value for properties.accessModeSettings would be: {'queryAccessMode':'Open', 'ingestionAccessMode':'PrivateOnly'}", 'System.ArgumentNullException');
+    }
+    const modes = ['queryAccessMode', 'ingestionAccessMode'];
+    const validMode = value => isDeferred?.(value) || ['Open', 'PrivateOnly'].includes(value);
+    for (const field of modes) {
+      if (!validMode(settings[field])) return monitorError(400, 'BadRequest',
+        `properties.accessModeSettings.${field} is invalid, allowed values are: Open, PrivateOnly`, 'System.ArgumentException');
+    }
+    const { exclusions } = settings;
+    if (exclusions != null && typeof exclusions !== 'string') {
+      if (!Array.isArray(exclusions)) return envelopedError(400, 'BadRequest', 'exclusions must be an array.');
+      if (exclusions.length) return envelopedError(501, 'GlobalStackRouteNotImplemented', 'Access mode exclusions of a private link scope are not implemented locally.');
+    }
+    return null;
+  }
+  if (method === 'PUT' && resourceType === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+    const id = body.properties?.linkedResourceId;
+    if (isDeferred?.(body.properties) || isDeferred?.(id)) return null;
+    if (id == null) return monitorError(400, 'BadRequest', 'Value cannot be null.\r\nParameter name: linkedResourceId', 'System.ArgumentNullException');
+    if (typeof id !== 'string' || !/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/[^/]+\/[^/]+\/[^/]+$/i.test(id)) {
+      return envelopedError(400, 'LinkedInvalidPropertyId', typeof id !== 'string' ? 'properties.linkedResourceId must be a string.'
+        : `The value of 'properties.linkedResourceId' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'.`);
+    }
+    if (!/\/providers\/(Microsoft\.OperationalInsights\/workspaces|Microsoft\.Insights\/components)\/[^/]+$/i.test(id)) {
+      return monitorError(400, 'BadRequest', 'Linked resource type is not supported. Check that the linked resource id is properly formatted.');
+    }
+    if (!store) return null;
+    const key = id.toLowerCase();
+    if (!store.resources.has(key)) return monitorError(412, 'PreconditionFailed', `Linked resource not found, correlation ID: ${randomUUID()}`);
+    const current = resourcePath(providerRoute).toLowerCase();
+    if (store.resources.linkedTo(current.slice(0, current.lastIndexOf('/'))).some(link => link.id.toLowerCase() !== current && link.properties.linkedResourceId.toLowerCase() === key)) {
+      return monitorError(409, 'Conflict', 'Scoped resource with same linked resource id already exists in this private link scope');
+    }
+    return null;
+  }
+  if (method === 'PUT' && zonalNetworkTypes.has(resourceType) && body.zones != null && !isDeferred?.(body.zones)
+    && (!Array.isArray(body.zones) || body.zones.some(zone => typeof zone !== 'string'))) {
+    return envelopedError(400, 'InvalidRequestFormat', 'zones must be an array of strings.');
+  }
   // Deserialize the request envelope before checking service-specific properties.
-  const tagError = method === 'PUT' && validateTagShape(resourceType, body.tags);
+  const tagError = method === 'PUT' && validateTagShape(resourceType, body?.tags);
   if (tagError) return tagError;
   if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
-    if (method === 'PUT' && (!body.properties || emptyObject(body))) {
+    if (method === 'PUT' && (!body?.properties || emptyObject(body))) {
       return topLevelError(400, 'BadRequest', "Missing 'properties'");
     }
     const { workspaceId, logs, metrics } = body.properties ?? {};
@@ -2830,6 +3220,13 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   }
 
   if (method !== 'PUT') return null;
+
+  if (resourceType === 'Microsoft.Storage/storageAccounts/managementPolicies') {
+    const rules = body.properties?.policy?.rules;
+    if (!Array.isArray(rules) || rules.some(rule => typeof rule?.name !== 'string' || !rule.name.trim())) {
+      return envelopedError(400, 'InvalidRequestPropertyValue', 'policy.rules must be an array of objects with a name.');
+    }
+  }
 
   const storageSettingsError = validateStorageServiceSettings(resourceType, body.properties);
   if (storageSettingsError) return storageSettingsError;
@@ -2878,32 +3275,11 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
         `The specified role definition with ID '${scoped[1].replaceAll('-', '')}' does not exist.`);
     }
     const role = body.properties.roleDefinitionId.match(/^\/subscriptions\/[a-f0-9-]{36}\/providers\/Microsoft\.Authorization\/roleDefinitions\/([a-f0-9-]{36})$/i)?.[1]?.toLowerCase();
-    if (['c6a89b2d-59bc-44d0-9896-0f6e12d7b80a', '974c5e8b-45b9-4653-ba55-5f855dd0fb88',
-      // Cognitive Services Language Owner, Writer and Reader.
-      'f07febfe-79bc-46b1-8b37-790e26e6e498', 'f2310ca1-dc64-4889-bb49-c8e0fa3d47a8', '7628b7b8-a8b2-4cdc-b46f-e9b35248918e',
-      '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b',
-      '4633458b-17de-408a-b874-0445c86b69e6', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7', '7ca78c08-252a-4471-8644-bb5ff32d4ba0',
-      '8ebe5a00-799e-43f5-93ac-243d3dce84a7', '1407120a-92aa-4202-b7e9-c0e197c71c8f',
-      // Assignment metadata observed in Azure. Data-plane enforcement is separate.
-      '7f951dda-4ed3-4680-a7ca-43fe172d538d', '8311e382-0749-4cb8-b61a-304f252e45ec',
-      '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0', '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39',
-      // Azure Service Bus Data Owner.
-      '090c5cfd-751d-490a-894a-3ce6f1109419',
-      '17d1049b-9a84-46fb-8f53-869881c3d3ab', '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3',
-      // App Configuration Data Reader, Key Vault Certificates Officer, Key Vault Certificate User and Key Vault Crypto
-      // Service Encryption User. Of these, the data plane enforces only Certificate User, for secret reads.
-      '516239f1-63e1-4d78-a4de-a74fb236a071', 'a4417e6f-fecd-4de8-b567-7b0420556985', 'db79e9a7-68ee-4b58-9aeb-b90e7c24fcba',
-      'e147488a-f6f5-4113-8e2d-b22465e65bf6',
-      // Cognitive Services User, used for OpenAI and Content Safety data-plane access.
-      'a97b65f3-24c7-4388-baec-2e87135dc908',
-      // Monitoring Metrics Publisher, Log Analytics Reader and Durable Task Data Contributor.
-      '3913510d-42f4-4e42-8a64-420c390055eb', '73c42c96-874c-492b-b04d-ab87d138a893', '0ad04412-c4d5-4796-b79c-f76d14c8d402',
-      // Cognitive Services OpenAI User, for gateways that reach models with their own identity.
-      '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd',
-      // Owner, Contributor, Reader, User Access Administrator and Role Based Access Control Administrator (ARM authorization).
-      '28bf596f-4eb7-45ce-b5bc-6cf482fec137', // Locks Contributor
-      '8e3af657-a8ff-443c-a75c-2fe8c4bcb635', 'b24988ac-6180-42a0-ab88-20f7382dd24c', 'acdd72a7-3385-48ef-bd42-f606fba81ae7',
-      '18d7d88d-d35e-4fb5-a5c3-7773c20a72d9', 'f58310d9-a9f6-439a-9e8d-f62e7b41a168'].includes(role)) {
+    const builtin = role && isBuiltinRole(role);
+    if (builtin || (role && customRoleAtScope(store, body.properties.roleDefinitionId, body.properties.scope))) {
+      if (!builtin && body.properties.condition != null) {
+        return envelopedError(501, 'GlobalStackRoleNotSupported', 'Custom role assignments do not support conditions.');
+      }
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.properties.principalId)) return invalidRequestContent('principalId');
       return null;
     }
@@ -2995,22 +3371,22 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   const apiManagementPayloadValidation = validateApiManagementPayload(resourceType, body);
   if (apiManagementPayloadValidation) return apiManagementPayloadValidation;
 
-  const containerRegistryPayloadValidation = validateContainerRegistryPayload(resourceType, body);
+  const containerRegistryPayloadValidation = validateContainerRegistryPayload(resourceType, body, isDeferred);
   if (containerRegistryPayloadValidation) return containerRegistryPayloadValidation;
 
   const aksPayloadValidation = validateAksPayload(resourceType, body);
   if (aksPayloadValidation) return aksPayloadValidation;
 
-  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm });
+  const functionAppPayloadValidation = validateFunctionAppPayload(resourceType, body, { referencesExistingServerFarm, serverFarm, providerRoute, isDeferred });
   if (functionAppPayloadValidation) return functionAppPayloadValidation;
 
-  const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body);
+  const keyVaultPayloadValidation = validateKeyVaultPayload(resourceType, body, isDeferred);
   if (keyVaultPayloadValidation) return keyVaultPayloadValidation;
 
   const monitorMetricsPayloadValidation = validateMonitorMetricsPayload(resourceType, body, apiVersion);
   if (monitorMetricsPayloadValidation) return monitorMetricsPayloadValidation;
 
-  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces, siblings);
+  const virtualNetworkPayloadValidation = validateVirtualNetworkPayload(resourceType, body, providerRoute, parentSpaces, siblings, store);
   if (virtualNetworkPayloadValidation) return virtualNetworkPayloadValidation;
 
   const dnsPayloadValidation = validateDnsPayload(resourceType, body, providerRoute, apiVersion);
@@ -3025,7 +3401,7 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   const applicationGatewayPayloadValidation = validateApplicationGatewayPayload(resourceType, body);
   if (applicationGatewayPayloadValidation) return applicationGatewayPayloadValidation;
 
-  const loadBalancerPayloadValidation = validateLoadBalancerPayload(resourceType, body);
+  const loadBalancerPayloadValidation = validateLoadBalancerPayload(resourceType, body, providerRoute);
   if (loadBalancerPayloadValidation) return loadBalancerPayloadValidation;
 
   const postgresqlPayloadValidation = validatePostgresqlPayload(resourceType, body, providerRoute, postgres, missingStorage);
@@ -3034,7 +3410,7 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   const mysqlPayloadValidation = validateMysqlPayload(resourceType, body, providerRoute);
   if (mysqlPayloadValidation) return mysqlPayloadValidation;
 
-  const serviceBusPayloadValidation = validateServiceBusPayload(resourceType, body);
+  const serviceBusPayloadValidation = validateServiceBusPayload(resourceType, body, isDeferred);
   if (serviceBusPayloadValidation) return serviceBusPayloadValidation;
 
   const cosmosPayloadValidation = validateCosmosPayload(resourceType, body, providerRoute);
@@ -3058,7 +3434,7 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   const eventHubPayloadValidation = validateEventHubPayload(resourceType, body);
   if (eventHubPayloadValidation) return eventHubPayloadValidation;
 
-  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body);
+  const azureFilesPayloadValidation = validateAzureFilesPayload(resourceType, body, isDeferred);
   if (azureFilesPayloadValidation) return azureFilesPayloadValidation;
 
   const activityLogAuditPayloadValidation = validateActivityLogAuditPayload(resourceType, body);
@@ -3094,7 +3470,7 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
     );
   }
 
-  if (resourceType === 'Microsoft.App/containerApps' && !body.properties?.managedEnvironmentId) {
+  if (resourceType === 'Microsoft.App/containerApps' && !body.properties?.managedEnvironmentId && !body.properties?.environmentId) {
     return envelopedError(
       400,
       'ContainerAppMustContainOneEnv',
@@ -3158,11 +3534,12 @@ export function capturedProviderValidation({ apiVersion, parentSpaces, siblings,
   return null;
 }
 
-export function capturedPutMissingParent(resourceType) {
+export function capturedPutMissingParent(resourceType, parent) {
   const code = putMissingParentResourceTypes.get(resourceType);
   if (!code) return null;
-  if (code === 'ResourceNotFound') {
-    return envelopedError(404, code, `The parent resource for ${resourceType} was not found.`);
+  if (resourceType === 'Microsoft.Network/virtualNetworks/subnets' && parent) {
+    return { status: 404, body: { error: { code,
+      message: `The Resource '${parent.providerNamespace}/${parent.typePath}' under resource group '${parent.resourceGroupName}' was not found.` } } };
   }
   return envelopedError(404, code, `The parent resource for ${resourceType} was not found.`);
 }

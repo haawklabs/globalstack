@@ -1,10 +1,11 @@
+import { withoutStoredSecrets } from './arm-response.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { localIdentity, readBody, segments, sendJson } from './server-support.mjs';
 import { copied, isTemplateLimit, remembered, step, withPolicyMeter, withRequestBudget } from './arm-expression-meter.mjs';
 import { parsePath, propertyOf, readPath, writePath } from './policy-aliases.mjs';
 import {
-  PolicyRequestError, canonicalEffect, checkParameterValue, evaluateCondition, isApplicable, parameterReferences, policyResourceView,
+  PolicyRequestError, canonicalEffect, checkParameterValue, evaluateCondition, explainCondition, isApplicable, parameterReferences, policyResourceView,
   policyTagName, policyValue, sameValue, validateParameterDefinitions, validatePolicyRule, writableFieldPath,
 } from './policy-rules.mjs';
 
@@ -300,7 +301,11 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     for (const operation of propertyOf(details, 'operations') ?? []) {
       const context = { ...result.context, resource: view, functionResource: view };
       const condition = propertyOf(operation, 'condition');
-      if (condition !== undefined && policyValue(condition, context) !== true) continue;
+      // The hidden view follows what the real one decided.
+      if (context.hidden ? result.skipped?.has(operation) : condition !== undefined && policyValue(condition, context) !== true) {
+        (result.skipped ??= new Set()).add(operation);
+        continue;
+      }
       const kind = lower(propertyOf(operation, 'operation'));
       const field = String(policyValue(propertyOf(operation, 'field'), context));
       const value = kind === 'remove' ? undefined : clone(copied(policyValue(propertyOf(operation, 'value'), context)));
@@ -403,11 +408,11 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
   /**
    * Evaluates a resource write in Azure's order: append and modify change the request, then deny is evaluated on the
    * result. Returns the (possibly changed) view and a RequestDisallowedByPolicy error when the write is denied. Throws when
-   * a policy passes a limit.
+   * a policy passes a limit. A denial prints the values of the view that `hide` makes, if given.
    */
-  function evaluateWrite(view, { apiVersion = null, dryRun = false } = {}) {
+  function evaluateWrite(view, { apiVersion = null, dryRun = false, hide } = {}) {
     if (!state.assignments.size) return { view, changed: false, denial: null };
-    try { return forResource(() => applyPolicies(view, { apiVersion, dryRun })); }
+    try { return forResource(() => applyPolicies(view, { apiVersion, dryRun, hide })); }
     catch (error) {
       if (!(error instanceof PolicyLimitError)) throw error;
       if (!dryRun) record('evaluationLimit', error.result, view, { error: { code: error.code, message: error.message } });
@@ -416,8 +421,9 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     }
   }
 
-  function applyPolicies(view, { apiVersion, dryRun }) {
+  function applyPolicies(view, { apiVersion, dryRun, hide }) {
     const change = (apply, result) => {
+      changes.push([apply, result]);
       try { return withPolicyMeter(() => apply(working, result)); }
       catch (error) { throw limitFailure(error, result); }
     };
@@ -427,7 +433,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       if (failed) throw failed.failure;
       return results.filter(result => result.matched);
     };
-    const working = structuredClone(view);
+    const working = structuredClone(view), changes = [];
     const conflicts = [];
     let changed = false;
     const results = matching();
@@ -441,6 +447,14 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     }
     const denials = [...conflicts, ...(changed ? matching('deny') : results.filter(result => result.effect === 'deny'))];
     if (denials.length) {
+      const printed = hide?.(view), shown = structuredClone(printed);
+      if (shown) for (const [apply, result] of changes) {
+        try { withPolicyMeter(() => apply(shown, { ...result, context: { ...result.context, hidden: true } }), 'shown'); } catch { /* Past the limits of its own budget. */ }
+      }
+      if (shown) for (const [index, result] of denials.entries()) {
+        result.evaluatedExpressions = withPolicyMeter(() => explainCondition(propertyOf(result.policy.definition.properties.policyRule, 'if'),
+          { ...result.context, resource: index < conflicts.length ? printed : shown }, result.evaluatedExpressions), 'shown');
+      }
       if (!dryRun) for (const result of denials) record('deny', result, working);
       return { view: working, changed, denial: denialError(working, denials) };
     }
@@ -460,7 +474,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       charged.set(lower(view.id), store.charge());
       return;
     }
-    remediate(view);
+    remediate(withoutStoredSecrets(view));
   }
 
   /** Remediates queued resources that have finished provisioning. */
@@ -507,6 +521,16 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     });
   }
 
+  function assignmentPrincipal({ identity }) {
+    const [attached] = Object.keys(identity?.userAssignedIdentities ?? {});
+    return attached ? attachedIdentity(attached)?.principalId : identity?.principalId;
+  }
+
+  function attachedIdentity(id) {
+    const { principalId, clientId } = store.resources.get(lower(id))?.properties ?? {};
+    return principalId ? { principalId, clientId } : null;
+  }
+
   function startRemediation(view, result, details, deployment) {
     const properties = propertyOf(deployment, 'properties');
     const parameters = withPolicyMeter(() => Object.fromEntries(Object.entries(propertyOf(properties, 'parameters') ?? {})
@@ -516,7 +540,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     const name = `PolicyDeployment_${BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`).toString()}`;
     deployDepth += 1;
     try {
-      return deploy({ subscriptionId, resourceGroupName: subscriptionScope ? null : resourceGroupName,
+      return deploy({ principalId: assignmentPrincipal(result.assignment), subscriptionId, resourceGroupName: subscriptionScope ? null : resourceGroupName,
         body: { name, location: propertyOf(deployment, 'location'), properties: { mode: propertyOf(properties, 'mode') ?? 'Incremental',
           template: propertyOf(properties, 'template'), parameters } } });
     } finally { deployDepth -= 1; }
@@ -524,7 +548,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
 
   function viewOf(resource, linked = store.linked()) {
     const type = lower(resource.type) === 'microsoft.resources/resourcegroups' ? resourceGroupType : resource.type;
-    const { globalstack: _diagnostics, ...rest } = linked({ ...resource });
+    const { globalstack: _diagnostics, ...rest } = linked(withoutStoredSecrets({ ...resource }));
     return policyResourceView({ ...rest, type, properties: rest.properties ?? {} });
   }
 
@@ -664,12 +688,13 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       throw new PolicyRequestError('InvalidCreatePolicyAssignmentRequest', `The policy assignment '${name}' request is invalid. Policy assignments with a deployIfNotExists or modify effect must have a managed identity.`);
     }
     let identity;
-    if (identityType === 'systemassigned') identity = { type: 'SystemAssigned', principalId: existing?.identity?.principalId ?? randomUUID(), tenantId: localIdentity.tenantId };
+    if (identityType === 'systemassigned') identity = { type: 'SystemAssigned', principalId: existing?.identity?.principalId ?? randomUUID(),
+      tenantId: (existing?.identity?.principalId && existing.identity.tenantId) || localIdentity.tenantId };
     else if (identityType === 'userassigned') identity = { type: 'UserAssigned', userAssignedIdentities: Object.fromEntries(Object.keys(body.identity.userAssignedIdentities ?? {})
-      .map(key => [key, { principalId: existing?.identity?.userAssignedIdentities?.[key]?.principalId ?? randomUUID(), clientId: existing?.identity?.userAssignedIdentities?.[key]?.clientId ?? randomUUID() }])) };
+      .map(key => [key, (store.issueIdentities && attachedIdentity(key)) || { principalId: existing?.identity?.userAssignedIdentities?.[key]?.principalId ?? randomUUID(), clientId: existing?.identity?.userAssignedIdentities?.[key]?.clientId ?? randomUUID() }])) };
     else if (identityType === 'none') identity = { type: 'None' };
     return { properties: { displayName: properties.displayName, policyDefinitionId: target.id, scope: info.scope, notScopes: properties.notScopes ?? [],
-      parameters: properties.parameters ?? {}, description: properties.description, metadata: metadataFor(properties.metadata, existing), enforcementMode,
+      ...(properties.parameters !== undefined ? { parameters: properties.parameters } : {}), description: properties.description, metadata: metadataFor(properties.metadata, existing), enforcementMode,
       ...(properties.nonComplianceMessages ? { nonComplianceMessages: properties.nonComplianceMessages } : {}) },
     id: draft.id, type: 'Microsoft.Authorization/policyAssignments', name, ...(body.location ? { location: body.location } : {}), ...(identity ? { identity } : {}), systemData: systemData(existing) };
   }
@@ -730,7 +755,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       const resource = builders[collection.segment](info, name, body, existing);
       map.set(key, { scope: info.scope, body: resource });
       revision += 1;
-      return { status: existing ? 200 : 201, body: clone(resource) };
+      return { status: existing && collection.segment !== 'policyAssignments' ? 200 : 201, body: clone(resource) };
     } catch (error) {
       if (!(error instanceof PolicyRequestError) && !(error.code && error.status)) throw error;
       return errorResult(error.status, error.code, error.message);

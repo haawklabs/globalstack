@@ -6,6 +6,8 @@ This page lists the Azure services GlobalStack emulates and how deep the emulati
 
 **Management API** means you can create, read, update and delete the service's resources through ARM requests on port 4770, directly or from a template. Every service with a resource provider in the tables has this for a bounded set of operations.
 
+The emulator stores API version sets, Dapr components, cluster maintenance configurations and workspace saved searches. Secret values for Dapr components, container apps and jobs are included in saved state and returned by `POST listSecrets`. It does not route by version, start components, perform maintenance or run saved queries.
+
 **Local data plane** says whether an application can also use the resource:
 
 - **Yes, port N**: `npx globalstack start` opens a listener for it. Requests are routed by `Host` header, see [Endpoints](../endpoints.md).
@@ -26,7 +28,7 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 
 | Service | Resource provider | Local data plane |
 |---|---|---|
-| Storage accounts and Blob storage | `Microsoft.Storage` | Yes, port 10000. Shared Key. |
+| Storage accounts and Blob storage | `Microsoft.Storage` | Yes, port 10000. Shared Key, [public containers and SAS](../endpoints.md#public-containers-and-shared-access-signatures). |
 | Queue storage | `Microsoft.Storage` | Yes, port 10001 |
 | Table storage | `Microsoft.Storage` | Yes, port 10002 |
 | Azure Files | `Microsoft.Storage`, `Microsoft.NetApp` | Not yet verified |
@@ -47,7 +49,7 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 | Azure Functions | `Microsoft.Web` | Yes, port 7071. Built-in HTTP routing for deployed apps, or your own Functions host through `GLOBALSTACK_FUNCTIONS_WORKERS_FILE`. A container Function App runs with Docker workloads, see [app workloads](#app-workloads). |
 | App Service web apps | `Microsoft.Web` | Yes, port 7071 (shared with Functions). A container web app runs with Docker workloads, see [app workloads](#app-workloads). |
 | Static Web Apps | `Microsoft.Web` | Yes, port 10014. Upload built output as a zip; GlobalStack does not build the app. |
-| Container Apps | `Microsoft.App` | Port 10018, only with Docker workloads, see [app workloads](#app-workloads). Without them apps are records only. |
+| Container Apps | `Microsoft.App` | Port 10018, only with Docker workloads, see [app workloads](#app-workloads). Without them apps are records only. Environment storage, AzureFile volumes and volume mounts are saved. Local containers do not mount the files. |
 | Azure Kubernetes Service | `Microsoft.ContainerService` | Port 10005. Real clusters need Docker workloads. |
 | Virtual machines, scale sets, managed disks | `Microsoft.Compute` | Needs Docker workloads. Linux VMs from Canonical Ubuntu 22.04 or 24.04 images only. Instance metadata on port 10016. |
 | Container Registry | `Microsoft.ContainerRegistry` | Not yet verified |
@@ -108,9 +110,21 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 
 | Service | Resource provider | Local data plane |
 |---|---|---|
-| Log Analytics and Application Insights | `Microsoft.OperationalInsights`, `Microsoft.Insights` | Yes, port 10011 (ingestion and queries) |
+| Log Analytics and Application Insights | `Microsoft.OperationalInsights`, `Microsoft.Insights` | Yes, port 10011 (ingestion and queries). Component `currentbillingfeatures` supports GET and PUT. The emulator stores the data volume cap without enforcing it. |
 | Metric alerts, action groups, activity log alerts | `Microsoft.Insights` | No listener |
-| Activity log and diagnostic settings | `Microsoft.Insights` | No listener |
+| Activity log and diagnostic settings | `Microsoft.Insights` | No listener. See [Activity log](#activity-log). |
+
+### Activity log
+
+`az monitor activity-log list` and `GET /subscriptions/{id}/providers/Microsoft.Insights/eventtypes/management/values?api-version=2015-04-01` list the writes, deletions and actions sent to the management API, with those that were refused or failed. Reads are not logged. Each request has a `BeginRequest` and an `EndRequest` event with one correlation ID, newest first, as recorded on Azure for a sample of operations.
+
+- Both events can be read as soon as the request has been answered, and not before. Azure takes some minutes.
+- `$filter` needs a start time of at most 90 days ago. It also takes an end time and `resourceGroupName`, `resourceUri`, `resourceProvider` or `correlationId`, and the `resourceId`, `caller` and `status` that the Azure CLI sends. `resourceUri` matches the resource itself, not its children. Other known filters give 501.
+- `$select` takes the fields recorded on Azure, and gives `501` for `caller`, `category`, `channels`, `resourceType` and `tenantId`. `category` and `id` are always there, and a time that was not selected is `0001-01-01T00:00:00`. A page holds 200 events and `nextLink` leads to the next.
+- The caller is the principal of the token when role checks are on, and the local identity otherwise. Role checks ask for `Microsoft.Insights/eventtypes/values/read` on the subscription.
+- Request and response bodies, error messages and most token claims are left out, because they can hold secrets. A failed event has the error code. Localized names repeat the plain name.
+- A template deployment is one operation. The resources it writes have no events of their own, and an operation answered with 202 has no later event for its completion. Requests without a valid token, those answered with `501` and paths that match no known operation are not logged, nor are answers that a [fault plan](../evaluation/fault-injection.md) gives in place of the management API.
+- The newest 5,000 requests are kept, or fewer when they take more than 8 MiB of text. They are lost at a restart, also with a state directory. A grader reset clears them, and a grader snapshot holds them.
 
 ## AI and data
 
@@ -120,6 +134,33 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 | Azure OpenAI and AI Content Safety | `Microsoft.CognitiveServices` | Yes, port 10008. Needs a backend for generated text: a local model server, a proxy to real Azure OpenAI, or recorded responses. See [Configuration](../configuration.md#azure-openai). |
 | Azure Databricks | `Microsoft.Databricks` | Yes, port 10017. Job runs start a Spark container and need Docker workloads. |
 | Azure Digital Twins | `Microsoft.DigitalTwins` | Not yet verified |
+
+## Static Web Apps
+
+Create a `Microsoft.Web/staticSites` resource and set `DEPLOYMENT_TOKEN` to the deployment token from `listSecrets`. Build the site and zip the contents of its output directory as `dist.zip`. With the emulator on its [default ports](../endpoints.md), upload the archive to production.
+
+```bash
+curl -X POST "http://127.0.0.1:10014/_globalstack/staticsites/deploy?environment=production" \
+  -H "authorization: $DEPLOYMENT_TOKEN" -H "content-type: application/zip" --data-binary @dist.zip
+```
+
+Use the site's `defaultHostname`, a preview hostname or a custom domain. Open `http://<hostname>.localhost:10014` without changing DNS. Include `staticwebapp.config.json` in the archive to configure routing. The local sign-in form at `/.auth/login/{provider}` uses roles from `createUserInvitation`. Requests to `/api/*` go to a linked Function App or the origin in `GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN`.
+
+## Virtual machines and instance metadata
+
+ARM supports selected operations on VMs, scale sets, managed disks and network interfaces. With Docker workloads enabled, each supported Ubuntu VM or scale set instance runs in a container that starts and stops with the VM. Other images provide management records only. The VM runtime can pull missing images.
+
+At first boot, GlobalStack runs a subset of cloud-init from `osProfile.customData`. Run Command and the CustomScript extension execute inside the container. Docker volumes mount at `/datadisks/lun<N>`.
+
+For host-only tests, keep the default loopback binding (`127.0.0.1`). For VM containers, set `GLOBALSTACK_IMDS_HOST` to the Docker bridge address. A bridge-only listener cannot accept loopback requests. To serve both, set `GLOBALSTACK_IMDS_HOST=0.0.0.0` only on a trusted host. This exposes the listener on all IPv4 interfaces.
+
+GlobalStack supplies a local metadata endpoint through `AZURE_POD_IDENTITY_AUTHORITY_HOST` and `GLOBALSTACK_IMDS_ENDPOINT`. From inside a VM, run
+
+```bash
+curl -H Metadata:true "$GLOBALSTACK_IMDS_ENDPOINT/metadata/instance?api-version=2021-02-01"
+```
+
+The service identifies the VM by container address. From the host, use loopback on the [configured port](../configuration.md) and add `x-globalstack-imds-caller: <VM resource ID>`. Instance and identity requests require `Metadata: true`. Version discovery at `/metadata/versions` and the loopback trust document at `/_globalstack/trust` are exceptions. The trust document describes the local signing key for tokens from `/metadata/identity/oauth2/token`.
 
 ## App workloads
 
@@ -143,6 +184,8 @@ Limits:
 - Each app runs on an internal Docker network with no internet access. Function Apps and Container Apps get a managed identity endpoint (`IDENTITY_ENDPOINT`), and a setting whose value is the blob endpoint of a deployed storage account (`https://<account>.blob.core.windows.net/`) is served to the app under that host name, with role assignments enforced. Other Azure hosts (Key Vault, Service Bus, databases, Azure OpenAI, other apps) are not reachable from the app in the default process.
 - A Function App's own Functions host fires its timer, queue and blob triggers and writes queue and blob output bindings, as on Azure. Host storage is reachable, and so is an identity-based storage connection on a deployed account in the app's subscription: `<prefix>__accountName`, `<prefix>__blobServiceUri`, `<prefix>__serviceUri` or `<prefix>__queueServiceUri`. In the container an `__accountName` setting is replaced by the matching service URI settings, because an account name alone always means port 443. Blob triggers use the default polling source and find new blobs by container scans; GlobalStack writes no Storage Analytics logs. A blob trigger needs one more role for the app's identity on host storage: Storage Account Contributor (Contributor or Owner also work), because the Functions host turns on Blob service write logging there and no data role may do that. Without it the host does not start. Event Grid triggers receive events from storage system topics and from custom topics (EventGridEvent schema) whose subscription has an `AzureFunction` destination. Neither kind is delivered to a site whose `publicNetworkAccess` is `Disabled`. For custom topics at most 8 deliveries run at once and 1,000 events wait; events published beyond that are acknowledged and not delivered to the function, and each one is named on the emulator's error output. Service Bus, Event Hubs and Cosmos DB triggers, blob triggers with `source: EventGrid`, and storage bindings that use a connection string do not run; each one is named on the emulator's error output when the app starts.
 - Web apps get no managed identity endpoint and no route to Azure hosts. Built-in runtime stacks run only when their stack image is already local.
+- A built-in stack runs the zip or jar package you deploy to `<app>.scm.azurewebsites.net`. Include the dependencies, because nothing is built. The deployment to a running app succeeds when the new version has started, so an async deployment stays pending until then. When the app does not start, the deployment fails with the reason in its log and GlobalStack starts the previous version again if it can. Without Docker workloads, or for a stack that does not run locally, the answer is 501 and nothing is deployed. A stopped app that could run stores the package and runs it when you start it. The deployment then reports only that the content is stored. An app with a custom container refuses packages.
+- Function Apps do not run zip packages. A zip deployment is refused with 501, or with 503 when the app names a container image whose worker is not running. Use a container image, or your own Functions host through `GLOBALSTACK_FUNCTIONS_WORKERS_FILE`.
 - Identities work for resources in the local subscription (`GLOBALSTACK_AZURE_SUBSCRIPTION_ID`).
 - An app is not started when less than `GLOBALSTACK_MIN_FREE_DISK_GIB` (default 2) of disk is free.
 - An app that could not start keeps answering 503 on its listener.
@@ -200,5 +243,4 @@ A resource type that is not in the registry is rejected with `501 GlobalStackRes
 
 Setup steps for individual services are kept where they already exist:
 
-- Static Web Apps, virtual machines and instance metadata: the repository `README.md`.
 - Functions host binding, storage and Key Vault token trust, IoT Hub MQTT, API Management and Search limits: `packages/azure-data-plane/README.md`.

@@ -1,3 +1,4 @@
+import { appSecretMetadata } from './resource-store.mjs';
 import { storeOwnedResource } from './group-inventory.mjs';
 import { canonicalResourceId, canonicalResourceType } from './resource-type-names.mjs';
 import { withoutLinkedProperties } from './linked-properties.mjs';
@@ -5,9 +6,10 @@ import { withoutLinkedProperties } from './linked-properties.mjs';
 export const stateFormat = 'globalstack-state';
 export const stateFormatVersion = 1;
 
-const sections = ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'deletedVaults', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
+// Load appSecrets before resources so older inline values can be moved into the same map.
+const sections = ['resourceGroups', 'appSecrets', 'serviceKeys', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'registryWebhooks', 'registryWebhookEvents', 'deletedVaults', 'deletedServices', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
-const recordSections = new Set(['resourceGroups', 'resources', 'deployments']);
+const recordSections = new Set(['resourceGroups', 'resources', 'deployments', 'registryWebhooks']);
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -23,15 +25,25 @@ export class StateFormatError extends Error {
  * Running operations and request history are not part of it.
  */
 export function serializeState(store, { savedAt = new Date().toISOString(), generator = null, dataPlanes = null } = {}) {
+  store.expireDeleted(store.deletedVaults);
   const document = { format: stateFormat, version: stateFormatVersion, savedAt, ...(generator ? { generator } : {}), subscriptionId: store.subscriptionId };
   for (const section of sections) document[section] = [...store[section].entries()].map(([key, value]) => ({ key, value }));
+  // A deletion that still runs is saved as finished: a loaded state has nothing that would end it.
+  document.resources = document.resources.filter(({ key }) => !store.isDeleting(key));
   // Times of resources that no longer exist are not worth keeping.
-  document.resourceTimes = document.resourceTimes.filter(({ key }) => store.resources.has(key));
+  document.resourceTimes = document.resourceTimes.filter(({ key }) => store.resources.has(key) && !store.isDeleting(key));
   const now = Date.now();
   document.storageDeletions = document.storageDeletions.filter(({ value }) => value > now);
   if (!document.storageDeletions.length) delete document.storageDeletions;
   document.pendingTableCors = document.pendingTableCors.filter(({ key, value }) => store.resources.has(key) && value.until > now);
   if (!document.pendingTableCors.length) delete document.pendingTableCors;
+  document.appSecrets = document.appSecrets.filter(({ key }) => !store.isDeleting(key));
+  if (!document.appSecrets.length) delete document.appSecrets;
+  if (!document.deletedServices.length) delete document.deletedServices;
+  if (!document.serviceKeys.length) delete document.serviceKeys;
+  if (!document.daprSecrets.length) delete document.daprSecrets;
+  if (!document.registryWebhooks.length) delete document.registryWebhooks;
+  if (!document.registryWebhookEvents.length) delete document.registryWebhookEvents;
   if (!document.managementLocks.length) delete document.managementLocks;
   if (dataPlanes) document.dataPlanes = dataPlanes;
   return document;
@@ -63,10 +75,22 @@ export function parseState(input) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' has an entry whose value is not an object.`);
     }
   }
+  // Listings read these fields of every record.
+  for (const section of ['resourceGroups', 'resources']) {
+    const broken = document[section]?.find(({ value }) => ['id', 'name', ...(section === 'resources' ? ['type'] : [])].some(field => typeof value[field] !== 'string')
+      || section === 'resources' && (value.properties === null || typeof value.properties !== 'object' || Array.isArray(value.properties)));
+    if (broken) {
+      throw new StateFormatError('InvalidStateFile', `The state file section '${section}' has an invalid entry '${broken.key}': `
+        + (section === 'resources' ? 'id, name and type must be strings, and properties an object.' : 'id and name must be strings.'));
+    }
+  }
   if (document.managementLocks?.some(({ key, value }) => typeof value?.id !== 'string' || value.id.toLowerCase() !== key
     || typeof value.name !== 'string' || !value.name || !value.id.endsWith('/providers/Microsoft.Authorization/locks/' + value.name)
     || !['CanNotDelete', 'ReadOnly'].includes(value.properties?.level))) {
     throw new StateFormatError('InvalidStateFile', 'Invalid management lock.');
+  }
+  if (document.registryWebhookEvents?.some(({ value }) => !Array.isArray(value))) {
+    throw new StateFormatError('InvalidStateFile', 'Invalid registry webhook events.');
   }
   if (document.storageDeletions?.some(({ value }) => !Number.isSafeInteger(value) || value < 0)) {
     throw new StateFormatError('InvalidStateFile', 'Invalid storage deletion deadline.');
@@ -98,13 +122,35 @@ export function restoreState(store, input) {
       store[section].clear();
       for (const { key, value } of document[section] ?? []) {
         const copy = structuredClone(value);
-        if (section === 'resources') storeOwnedResource(store.resources, key, withoutLinkedProperties(withListedType(copy)));
-        else store[section].set(key, copy);
+        if (section === 'resources') {
+          const resource = withoutLinkedProperties(withListedType(copy));
+          if (resource.type === 'Microsoft.App/containerApps') {
+            const environmentId = resource.properties?.managedEnvironmentId ?? resource.properties?.environmentId;
+            if (environmentId) Object.assign(resource.properties, { environmentId, managedEnvironmentId: environmentId });
+          }
+          if (resource.type === 'Microsoft.Web/serverfarms') {
+            if (resource.sku?.name === 'Y1' && (resource.properties.reserved === true || !/(^|,)\s*linux\s*(,|$)/i.test(resource.kind))) resource.kind = 'functionapp';
+            resource.properties.reserved ??= false;
+          }
+          if (resource.type === 'Microsoft.App/containerApps' && resource.globalstack?.syntheticIngress === undefined) {
+            // Older records kept the runtime hostname even when ingress was omitted.
+            const ingress = resource.properties?.configuration?.ingress;
+            if (ingress?.fqdn === `${resource.name}.${resource.resourceGroupName}.globalstack.local` && Object.keys(ingress).length === 1) {
+              resource.globalstack.syntheticIngress = true;
+            }
+          }
+          if (resource.type === 'Microsoft.Devices/IotHubs' && !store.serviceKeys.has(key)) store.storeHubPolicies(resource);
+          storeOwnedResource(store.resources, key, store.appSecrets.has(key)
+            ? resource : appSecretMetadata(resource.type, resource, store.appSecrets, key));
+        } else store[section].set(key, copy);
       }
+    }
+    for (const sub of store.resources.ofType('Microsoft.ServiceBus/namespaces/topics/subscriptions')) {
+      if (!sub.globalstack?.rootRuleDeleted && !store.resources.has(sub.id.toLowerCase() + '/rules/$default')) store.putDefaultRule(sub);
     }
   });
   store.rebuildHeldProvisioning();
-  store.asyncOperations.clear();
+  store.clearAsyncOperations();
   store.calls.length = 0;
   store.resetWebGenerations();
   return document;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { restoreState, serializeState } from '../../core/src/state-format.mjs';
 
@@ -108,8 +109,96 @@ test('template writes respect a resource lock even when the deployment itself is
   const template = { contentVersion: '1.0.0.0', resources: [{ type: 'Microsoft.Storage/storageAccounts',
     name: 'locktest', apiVersion: '2023-05-01', location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' },
     tags: { applied: 'yes' } }] };
-  const result = await call('PUT', group + '/providers/Microsoft.Resources/deployments/blocked',
+  const path = group + '/providers/Microsoft.Resources/deployments/blocked';
+  const result = await call('PUT', path,
     { properties: { mode: 'Incremental', template } }, '2022-09-01');
-  assert.match(JSON.stringify(result), /ScopeLocked/);
+  assert.equal(result.body.properties.provisioningState, 'Accepted');
+  const saved = await call('GET', path, undefined, '2022-09-01');
+  assert.match(JSON.stringify(saved.body.properties.error), /ScopeLocked/);
   assert.equal((await call('GET', account, undefined, '2023-05-01')).body.tags?.applied, undefined);
+});
+
+test('replacing inline subnets removes only locks on dropped subnets', async t => {
+  const { call, group } = await fixture(t);
+  const network = group + '/providers/Microsoft.Network/virtualNetworks/net';
+  const version = '2023-09-01';
+  const put = subnets => call('PUT', network, { location: 'westus2', properties: {
+    addressSpace: { addressPrefixes: ['10.1.0.0/16'] }, subnets,
+  } }, version);
+  const app = { name: 'app', properties: { addressPrefix: '10.1.0.0/24' } };
+  const apps = { name: 'apps', properties: { addressPrefix: '10.1.1.0/24' } };
+  const removed = network + '/subnets/app';
+  const retained = network + '/subnets/apps';
+  assert.equal((await put([app, apps])).status, 201);
+  for (const scope of [group, network, removed, retained]) {
+    assert.equal((await call('PUT', scope + keep, lock('CanNotDelete'))).status, 201);
+  }
+  assert.equal((await call('DELETE', removed, undefined, version)).status, 409);
+  assert.equal((await put([apps])).status, 200);
+  assert.equal((await call('GET', removed, undefined, version)).status, 404);
+  assert.equal((await call('GET', removed + keep)).status, 404);
+  assert.equal((await call('GET', retained + keep)).status, 200);
+  assert.equal((await put([])).status, 200);
+  assert.deepEqual((await call('GET', group + locks)).body.value.map(item => item.id).sort(),
+    [group + keep, network + keep].sort());
+});
+
+test('replacing inline agent pools removes the dropped pool lock', async t => {
+  const { call, group } = await fixture(t);
+  const cluster = group + '/providers/Microsoft.ContainerService/managedClusters/orders';
+  const put = agentPoolProfiles => call('PUT', cluster, {
+    location: 'westus2', identity: { type: 'SystemAssigned' }, properties: { dnsPrefix: 'orders', agentPoolProfiles },
+  }, '2024-02-01');
+  const pool = { name: 'system', mode: 'System', count: 1, vmSize: 'Standard_DS2_v2' };
+  const path = cluster + '/agentPools/user' + keep;
+  assert.equal((await put([pool, { ...pool, name: 'user', mode: 'User' }])).status, 201);
+  assert.equal((await call('PUT', path, lock('CanNotDelete'))).status, 201);
+  assert.equal((await put([pool])).status, 200);
+  assert.equal((await call('GET', path)).status, 404);
+});
+
+test('bulk subnet removal visits each management lock at most once', () => {
+  const store = new ResourceStore();
+  const put = subnets => store.putResource({
+    subscriptionId: store.subscriptionId, resourceGroupName: 'scope',
+    providerNamespace: 'Microsoft.Network', typePath: 'virtualNetworks/net',
+    capability: capabilityForResourceType('Microsoft.Network/virtualNetworks'),
+    body: { properties: { subnets } },
+  });
+  const subnets = Array.from({ length: 32 }, (_, i) => ({
+    name: 'subnet' + i, properties: { addressPrefix: `10.1.${i}.0/24` },
+  }));
+  const network = put(subnets).resource;
+  const unrelated = network.id + 'other' + keep;
+  const locks = store.managementLocks;
+  for (const id of [unrelated, ...subnets.map(({ name }) => network.id + '/subnets/' + name + keep)]) {
+    locks.set(id.toLowerCase(), { id, name: 'keep', ...lock('CanNotDelete') });
+  }
+  const count = locks.size;
+  let visits = 0;
+  locks.keys = function* () {
+    for (const id of Map.prototype.keys.call(this)) {
+      visits++;
+      yield id;
+    }
+  };
+  put([]);
+  assert.ok(visits <= count, `Visited ${visits} keys for ${count} locks`);
+  assert.deepEqual([...locks.values()].map(item => item.id), [unrelated]);
+});
+
+test('replacing Static Web App settings preserves their delete lock', async t => {
+  const { call, group } = await fixture(t);
+  const site = group + '/providers/Microsoft.Web/staticSites/orders';
+  const settings = site + '/config/appsettings';
+  const version = '2023-12-01';
+  assert.equal((await call('PUT', site, { location: 'westus2', sku: { name: 'Free' }, properties: {} }, version)).status, 200);
+  assert.equal((await call('PUT', settings, { properties: { MODE: 'a' } }, version)).status, 200);
+  assert.equal((await call('PUT', settings + keep, lock('CanNotDelete'))).status, 201);
+  assert.equal((await call('DELETE', settings, undefined, version)).status, 409);
+  const updated = await call('PUT', settings, { properties: { MODE: 'b' } }, version);
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.id, settings);
+  assert.equal((await call('GET', settings + keep)).status, 200);
+  assert.equal((await call('DELETE', settings, undefined, version)).status, 409);
 });

@@ -16,13 +16,18 @@ test('PostgreSQL write-only credential stays internal across resource writes, re
       ...(body ? { body: JSON.stringify(body) } : {}) });
     const text = await response.text();
     assert.ok(!text.includes(original) && !text.includes(replacement));
-    return { status: response.status, body: text ? JSON.parse(text) : null };
+    return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
   }
   try {
     assert.equal((await request('PUT', group + '?api-version=2022-09-01', { location: 'westus2' })).status, 201);
     const created = await request('PUT', id + '?api-version=2024-08-01', { location: 'westus2', sku: { name: 'Standard_B1ms', tier: 'Burstable' },
       properties: { administratorLogin: 'pilot', administratorLoginPassword: original, version: '16' } });
-    assert.equal(created.status, 201); assert.equal(created.body.properties.administratorLogin, 'pilot');
+    assert.equal(created.status, 202);
+    assert.equal(created.headers.get('location'), origin + id + '?api-version=2024-08-01');
+    assert.equal(created.headers.get('retry-after'), '0');
+    const poll = new URL(created.headers.get('azure-asyncoperation'));
+    assert.equal((await request('GET', poll.pathname + poll.search)).body.status, 'Succeeded');
+    assert.equal(created.body.properties.administratorLogin, 'pilot');
     assert.equal(Object.hasOwn(created.body.properties, 'administratorLoginPassword'), false);
     assert.equal(internal[0], original);
     assert.equal((await request('GET', id + '?api-version=2024-08-01')).status, 200);
@@ -31,6 +36,19 @@ test('PostgreSQL write-only credential stays internal across resource writes, re
     assert.equal(patched.status, 200);
     assert.equal(store.resources.get(id.toLowerCase()).properties.administratorLoginPassword, replacement);
     assert.equal((await request('GET', id + '?api-version=2024-08-01')).status, 200);
+    const database = id + '/databases/orders?api-version=2024-08-01';
+    const db = await request('PUT', database, { properties: { charset: 'UTF8', collation: 'en_US.utf8' } });
+    assert.equal(db.status, 202);
+    assert.equal(db.headers.get('location'), origin + database);
+    assert.ok(db.headers.get('azure-asyncoperation'));
+    const before = await request('GET', database);
+    assert.equal((await request('PUT', database, { properties: { charset: '', collation: 'en_US.utf8' } })).status, 400);
+    assert.deepEqual((await request('GET', database)).body, before.body);
+    for (const path of [database, id + '?api-version=2024-08-01']) {
+      const deleted = await request('DELETE', path);
+      assert.equal(deleted.status, 202);
+      assert.equal(deleted.body, null);
+    }
   } finally { server.closeAllConnections(); await new Promise(done => server.close(done)); }
 });
 
@@ -100,7 +118,7 @@ test('Key Vault ARM secret values remain write-only while authorized data-plane 
       tenantId: '00000000-0000-0000-0000-000000000000', sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true,
     } })).status, 200);
     const created = await request('PUT', `${id}?api-version=2023-07-01`, { properties: { value: values[0], contentType: 'text/plain' } });
-    assert.equal(created.status, 201); assert.equal(created.body.properties.contentType, 'text/plain');
+    assert.equal(created.status, 200); assert.equal(created.body.properties.contentType, 'text/plain');
     assert.equal(Object.hasOwn(created.body.properties, 'value'), false);
     assert.equal(store.resources.get(id.toLowerCase()).properties.value, values[0]);
     assert.equal((await request('GET', `${id}?api-version=2023-07-01`)).status, 200);

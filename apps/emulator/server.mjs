@@ -7,7 +7,7 @@ import { ensureLocalCertificate } from '../../packages/core/src/local-certificat
 import { Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { attachAzureProxy, proxyTrustBundle } from './azure-proxy.mjs';
-import pg from 'pg';
+import { loadPostgres } from '../../packages/azure-data-plane/src/postgres-client.mjs';
 import { createCosmosItemStore } from '../../packages/azure-data-plane/src/cosmos-item-store.mjs';
 import { generateLocalCertificate } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -20,7 +20,8 @@ import { evaluationProfile } from './evaluation-profile.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
 import { createRequestGate, gateSettings } from './request-gate.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
-import { serializeState } from '../../packages/core/src/state-format.mjs';
+import { restoreVaultRecovery, serializePrivateState } from '../../packages/core/src/state-directory.mjs';
+import { parseState, serializeState } from '../../packages/core/src/state-format.mjs';
 import { exportPolicyState, importPolicyState } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { deserialize, serialize } from 'node:v8';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
@@ -75,7 +76,8 @@ const notReset = () => [
 ];
 // A snapshot is the state document plus private in-memory stores. What a reset clears and a snapshot does not hold is named here.
 const notCaptured = () => [
-  'Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys',
+  world.directory ? 'Issued Entra tokens and signing keys: a restore starts with new keys'
+    : 'Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys',
   ...runtimeSnapshots(world.runtime).missing,
   'Databricks workspace contents',
   'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
@@ -96,20 +98,27 @@ const grader = graderConfig ? createGrader({
   settings: graderConfig, profile: profile?.name ?? null, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
   closeIdle: () => { for (const server of [...Object.values(world.servers), world.tlsServer]) server?.closeIdleConnections?.(); },
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
-    cosmos: Boolean(cosmosItems), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
+    cosmos: Boolean(cosmosItems), entraDataPlaneTrust: Boolean(world.directory) || process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
   reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
   snapshots: {
     notCaptured,
     captured: () => ['search-indexes', 'digital-twins-graph', ...runtimeSnapshots(world.runtime).supported],
     capture() {
       const warnings = [];
+      // Ended before their time, so that the saved Azure activity log has the removal of what the saved resources lack.
+      world.store.endDeletions();
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
-      const data = serialize({ document: serializeState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
-        sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });
+      const data = serialize({ document: serializePrivateState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
+        sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records,
+        directory: world.directory?.captureSnapshot() });
       snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
       return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
     },
-    restore: (data, restartLog) => replaceWorld({ restartLog, saved: deserialize(data), pairs: snapshotPairs.get(data) }),
+    async restore(data, restartLog) {
+      const snapshot = deserialize(data);
+      parseState(snapshot.document);
+      return replaceWorld({ restartLog, saved: snapshot, pairs: snapshotPairs.get(data) });
+    },
   },
 }) : null;
 
@@ -229,12 +238,14 @@ async function replaceWorld({ restartLog, saved = null, pairs }) {
     try {
       const loaded = await replaceState({ store: next.store, document: saved.document, onResourcePut: next.runtime.syncResource, onResourceDelete: next.runtime.unsyncResource,
         contents: { import: planes => next.collectWarnings(warnings, () => next.stateContents.import(planes)) } });
+      restoreVaultRecovery(next.store, saved.document);
       warnings.push(...loaded.warnings);
     } finally { delete azureLog.emit; }
     azureLog.records = saved.activityLog;
     importPolicyState(next.store, saved.policy);
     runtimeSnapshots(next.runtime).restore(saved.sections, warnings);
     next.runtime.keyVaultRouter.restorePendingPairs(pairs);
+    next.directory?.restoreSnapshot(saved.directory);
   }
   await next.stateDirectory?.save();
   for (const [name, entry] of retained) {
@@ -251,7 +262,8 @@ async function replaceWorld({ restartLog, saved = null, pairs }) {
 }
 
 if (process.env.GLOBALSTACK_COSMOS_POSTGRES_URL) {
-  cosmosPool = new pg.Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
+  const { Pool } = await loadPostgres();
+  cosmosPool = new Pool({ connectionString: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL, max: 8 });
   cosmosItems = createCosmosItemStore({ pool: cosmosPool });
   await cosmosItems.initialize();
 }

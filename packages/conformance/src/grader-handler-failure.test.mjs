@@ -17,6 +17,7 @@ import { createGraphHandler } from '../../azure-data-plane/src/entra-graph.mjs';
 import { createImdsServer } from '../../azure-data-plane/src/imds-server.mjs';
 import { createSasToken } from '../../azure-data-plane/src/iot-hub-router.mjs';
 import { generateLocalCertificate } from '../../azure-data-plane/src/iot-hub-mqtt.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-fail-'.padEnd(40, 'x');
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
@@ -40,7 +41,7 @@ function send(port, path, { method = 'GET', headers = {}, body, ...options } = {
 }
 
 async function start(t, extra = withGrader) {
-  const child = fork(server, [], { silent: true, execArgv: ['--import', failing], env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...extra } });
+  const child = fork(server, [], { silent: true, execArgv: ['--import', failing], env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...extra }) });
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
   child.stdout.resume();
@@ -361,11 +362,51 @@ test('an error in a timer still ends the process with the crash record', { timeo
   assert.doesNotMatch(stderr(), /handler failed/);
 });
 
-test('without a grader a failing handler still ends the process with the crash record', { timeout: 120000 }, async t => {
-  for (const [way, kind] of [['thrown', 'uncaughtException'], ['rejected', 'unhandledRejection']]) {
-    const { fail, exited, stderr } = await start(t, {});
-    assert.equal((await fail(way)).cut, true);
-    assert.equal((await exited)[0], crashExitCode, way);
-    assert.match(stderr(), new RegExp(`^\\[globalstack\\] crash \\{"kind":"${kind}".*"activity":null`, 'm'));
+test('without a grader a failing handler ends its request and not the process', { timeout: 120000 }, async t => {
+  const { fail, failures, exited, stderr, alive } = await start(t, {});
+  for (const way of ['thrown', 'rejected']) {
+    const answer = await fail(way);
+    assert.deepEqual([answer.status, JSON.parse(answer.text), answer.headers['content-encoding']], [500, internalError, undefined], way);
   }
+  assert.deepEqual(await fail('started'), { cut: true, status: 206, text: 'part' });
+  assert.equal((await fail('finished')).text, 'done');
+  for (let tries = 0; failures().length < 4 && tries < 200; tries += 1) await pause(20);
+  assert.deepEqual(failures().map(({ listener }) => listener), Array(4).fill('appConfiguration'));
+  assert.ok(alive(), stderr());
+  await fail('timer');
+  assert.equal((await exited)[0], crashExitCode);
+  assert.match(stderr(), /^\[globalstack\] crash \{"kind":"uncaughtException".*"activity":null/m);
 });
+
+for (const [mode, extra] of [['with', withGrader], ['without', {}]]) {
+  test(`a stored account with a field of the wrong type does not end the emulator, ${mode} the grader`, { timeout: 120000 }, async t => {
+    const { ports, grader, failures, alive, stderr } = await start(t, { ...extra, ...(mode === 'with' && { GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }) });
+    const arm = armCaller(ports), path = `${group}/providers/Microsoft.Storage/storageAccounts/brokenrules`;
+    assert.equal((await arm('PUT', group, '2022-09-01', { location: 'eastus' })).status, 201);
+    assert.ok((await arm('PUT', path, '2023-05-01', { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} })).status < 300);
+    const state = JSON.parse((await arm('GET', '/_globalstack/state', '1')).text);
+    const { value } = state.resources.find(({ key }) => key === path.toLowerCase());
+    Object.assign(value, { tags: 7 });
+    value.properties.networkAcls = { defaultAction: 'Deny', ipRules: 5 };
+    const loaded = await arm('PUT', '/_globalstack/state', '1', state);
+    assert.ok(loaded.status < 300, loaded.text);
+    const ask = (service, target, port = ports[service], domain = 'core.windows.net') => send(port, target, { headers: { host: `brokenrules.${service}.${domain}` } });
+    const message = 'The server encountered an internal error. Please retry the request.';
+    for (const answer of [await ask('blob', '/c?restype=container'), await ask('queue', '/q'), await ask('table', '/t?comp=acl'), await ask('blob', '/', ports.arm, 'localhost')]) {
+      assert.equal(answer.status, 500, answer.text);
+      assert.equal(answer.headers['x-ms-error-code'], 'InternalError');
+      assert.ok(answer.text.includes(`<Error><Code>InternalError</Code><Message>${message}\nRequestId:${answer.headers['x-ms-request-id']}\n`), answer.text);
+    }
+    const table = await ask('table', '/Tables');
+    assert.equal(table.status, 500);
+    const error = JSON.parse(table.text)['odata.error'];
+    assert.equal(error.code, 'InternalError');
+    assert.ok(error.message.value.startsWith(message));
+    // A listener without an answer of its own gets the general one.
+    const general = await send(ports.appConfiguration, '/', { headers: { 'x-fail': 'rejected' } });
+    assert.deepEqual([general.status, JSON.parse(general.text)], [500, internalError]);
+    assert.ok(alive(), stderr());
+    assert.equal(failures().length, 6);
+    if (mode === 'with') assert.equal((await grader('GET', 'summary')).activity.handlerFailed, 6);
+  });
+}

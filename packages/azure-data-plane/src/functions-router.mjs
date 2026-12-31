@@ -4,6 +4,9 @@ import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { nativeWorkerBindings, forwardNativeFunction, readNativeHostKeys, deliverNativeEventGrid } from './native-functions-worker.mjs';
 import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
+import { keyHash } from '../../core/src/local-keys.mjs';
+
+const workerOptions = 'Set siteConfig.linuxFxVersion to DOCKER|<image> and start GlobalStack with GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1, or bind a Functions host you run with GLOBALSTACK_FUNCTIONS_WORKERS_FILE.';
 
 async function readRawBody(req) {
   const chunks = [];
@@ -82,14 +85,14 @@ function normalizeRoute(route) {
 }
 
 function functionKey(appName, functionName) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:functions:${String(appName).toLowerCase()}:${String(functionName).toLowerCase()}`)
     .digest('base64url')
     .slice(0, 44);
 }
 
 function hostKey(appName, slot = 'default') {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:functions:host:${String(appName).toLowerCase()}:${String(slot).toLowerCase()}`)
     .digest('base64url')
     .slice(0, 44);
@@ -100,7 +103,7 @@ function publishingUsername(appName) {
 }
 
 function publishingPassword(appName) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:functions:publishing:${String(appName).toLowerCase()}`)
     .digest('base64url')
     .slice(0, 32);
@@ -108,10 +111,6 @@ function publishingPassword(appName) {
 
 function nowIso() {
   return new Date().toISOString();
-}
-
-function packageDigest(buffer) {
-  return createHash('sha256').update(buffer).digest('hex');
 }
 
 function stableActivityOutput(activityName, payload = null) {
@@ -295,7 +294,7 @@ export class FunctionsRouter {
     const existing = this.apps.get(name.toLowerCase());
     if (existing) {
       // ARM PUT/PATCH refreshes site metadata. Only deletion discards the
-      // registered application and its in-memory execution/deployment state.
+      // registered application and its in-memory execution state.
       if (requiresNativeWorker !== undefined) existing.requiresNativeWorker = requiresNativeWorker;
       if (resourceId !== undefined) existing.resourceId = resourceId;
       if (defaultHostName !== undefined && defaultHostName !== null) existing.defaultHostName = defaultHostName;
@@ -316,7 +315,6 @@ export class FunctionsRouter {
         instances: new Map(),
       },
       triggers: new Map(),
-      deployments: [],
     });
   }
 
@@ -1311,49 +1309,12 @@ export class FunctionsRouter {
           if (payload.length === 0) {
             return sendError(res, 400, 'InvalidZipDeployment', 'A zip deployment request must include a non-empty payload.');
           }
-          for (const deployment of app.deployments) deployment.active = false;
-          const deploymentTime = nowIso();
-          const deployment = {
-            id: randomUUID(),
-            status: 4,
-            status_text: 'Success',
-            complete: true,
-            active: true,
-            author: 'GlobalStack',
-            deployer: 'ZipDeploy',
-            message: 'Zip deployment completed successfully.',
-            packageHash: packageDigest(payload),
-            packageSizeBytes: payload.length,
-            receivedTime: deploymentTime,
-            endTime: deploymentTime,
-            log_url: `${origin}/api/deployments/latest/log`,
-            log: [
-              {
-                id: '1',
-                type: 'Message',
-                message: 'Zip deployment completed successfully.',
-                details_url: null,
-                log_time: deploymentTime,
-              },
-            ],
-          };
-          app.deployments.unshift(deployment);
-          return sendJson(res, 202, deployment, {
-            location: `${origin}/api/deployments/latest`,
-          });
+          return sendError(res, 501, 'GlobalStackZipDeployNotImplemented',
+            `Nothing was deployed: GlobalStack does not run function code from a zip package. ${workerOptions}`);
         }
-        if (method === 'GET' && url.pathname === '/api/deployments/latest') {
-          const deployment = app.deployments[0];
-          if (!deployment) return sendError(res, 404, 'DeploymentNotFound', `No deployment exists for Function App '${app.appName}'.`);
-          return sendJson(res, 200, deployment);
-        }
-        if (method === 'GET' && url.pathname === '/api/deployments/latest/log') {
-          const deployment = app.deployments[0];
-          if (!deployment) return sendError(res, 404, 'DeploymentNotFound', `No deployment exists for Function App '${app.appName}'.`);
-          return sendJson(res, 200, deployment.log ?? []);
-        }
-        if (method === 'GET' && url.pathname === '/api/deployments') {
-          return sendJson(res, 200, app.deployments);
+        if (method === 'GET' && url.pathname === '/api/deployments') return sendJson(res, 200, []);
+        if (method === 'GET' && ['/api/deployments/latest', '/api/deployments/latest/log'].includes(url.pathname)) {
+          return sendError(res, 404, 'DeploymentNotFound', `No deployment exists for Function App '${app.appName}'.`);
         }
         return sendError(res, 404, 'ResourceNotFound', `No SCM route handles ${url.pathname}.`);
       }
@@ -1458,7 +1419,7 @@ export class FunctionsRouter {
       // Without a worker there is no function code to run. The request echo is a test aid and is off unless asked for.
       if (process.env.GLOBALSTACK_FUNCTIONS_ECHO !== 'on') {
         return sendError(res, 501, 'GlobalStackFunctionRuntimeNotConfigured',
-          `Function '${fn.functionName}' in app '${app.appName}' has no worker to run its code. Deploy the app with a container image or package so a Functions worker serves it.`);
+          `Function '${fn.functionName}' in app '${app.appName}' has no worker to run its code. ${workerOptions}`);
       }
       return sendJson(res, 200, {
         appName: app.appName,

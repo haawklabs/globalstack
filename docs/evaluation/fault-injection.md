@@ -166,7 +166,7 @@ The capture subscription never reached a throttling limit or a storage server er
 
 #### Provisioning effects
 
-`slowProvisioning` and `failProvisioning` apply to a `PUT` of a resource on the management API. The rule is asked only after the write has passed validation and is stored, so a write that Azure would reject with `400` or `409` is rejected as usual and uses up nothing.
+`slowProvisioning` and `failProvisioning` apply to a `PUT` of a resource on the management API. The rule is asked only after the write has passed validation and is stored, so a write that Azure would reject with `400` or `409` is rejected as usual and uses up nothing. The settings documents of an app or a deployment slot (`Microsoft.Web/sites/config`, `Microsoft.Web/sites/slots/config`) have no provisioning phase, so these rules do not apply to them.
 
 What the client sees:
 

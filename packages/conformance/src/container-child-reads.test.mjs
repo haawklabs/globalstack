@@ -35,7 +35,7 @@ test('AKS reports an absent cluster separately from an absent pool on an existin
       { name: 'systempool', mode: 'System', count: 2, vmSize: 'Standard_DS2_v2', osType: 'Linux' },
     ] },
   });
-  assert.ok([201, 202].includes(status));
+  assert.equal(status, 201);
   assert.equal((await call('/agentPools'))[0], 200);
   assert.deepEqual(await call(profile), [404, 'ParentResourceNotFound']);
 });

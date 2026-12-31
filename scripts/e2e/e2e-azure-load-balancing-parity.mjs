@@ -751,11 +751,11 @@ async function runControlPlaneMatrix() {
       return { status: result.status, errorCode: errorCode(result) };
     });
 
-    await record('load balancer backend pool child route fails closed', async () => {
+    await record('load balancer backend pool create succeeds', async () => {
       const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.Network', `loadBalancers/${loadBalancerName}/backendAddressPools/pool2`, '2023-09-01'), { properties: {} });
-      assert.equal(result.status, 501);
-      assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
-      return { status: result.status, errorCode: errorCode(result) };
+      assert.equal(result.status, 201);
+      assert.equal(result.body.name, 'pool2');
+      return { status: result.status };
     });
 
     await record('load balancer health action route fails closed', async () => {

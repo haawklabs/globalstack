@@ -30,11 +30,12 @@ For a subscription-scope deployment, put a `location` next to `properties` in th
 
 ## What to expect
 
+- At either scope, `POST {deploymentId}/exportTemplate` returns the saved template without supplied parameter values. It returns 404 if no template was saved, which includes a template that does not fit in the record limit.
 - The deployment completes inside the `PUT` request. The response already has `"provisioningState": "Succeeded"` and the outputs.
-- The response has an extra `globalstackDeploymentSteps` array. Azure does not return it.
+- With the header `x-globalstack-diagnostics: include` the response has an extra `globalstackDeploymentSteps` array. Azure does not return it.
 - Template parameters that fall back to a default are listed in the response with the evaluated default as `value`. Secure parameters are listed without a value.
 - A resource type that GlobalStack does not emulate fails the deployment with `GlobalStackResourceTypeNotEmulated`.
-- Template functions seen working in the checked examples: `parameters`, `resourceGroup`, `subscription`, `resourceId`, `subscriptionResourceId`, `extensionResourceId`, `reference`, `format` and `concat`. Other functions are not yet verified on this page.
+- Template functions seen working in the checked examples: `parameters`, `resourceGroup`, `subscription`, `resourceId`, `subscriptionResourceId`, `extensionResourceId`, `reference`, `format` and `concat`. `deployer()` returns the caller's `objectId` and `tenantId`, including in nested templates. Parameter defaults also support `newGuid()` and `utcNow()` inside expressions.
 
 ## When a step fails
 
@@ -46,6 +47,7 @@ A deployment goes on after a failed step:
 
 `fixtures/azure-scenario-captures/deployment-failed-steps.json` is a recording of this from Azure: one template in one region on 2026-12-26, deployed twice, with one failed step each time. It shows which steps ran, which have no operation, and the errors. Everything below is not recorded and is a choice of the emulator:
 
+- When a resource or output fails and the PUT returns 200 or 201, it reports `Accepted` without the error. GET the `Azure-AsyncOperation` URL or the deployment to read the failure. Successful deployments need no poll.
 - Steps run one at a time, in an order that follows the dependencies. When several fail, the deployment names the first one that failed here. The operations list has them all.
 - The outputs of a failed deployment are not evaluated.
 - A parent resource and a resource group count as a dependency of what is inside them. A group that depends on a nested deployment into that same group, directly or through others, does not wait for it: the group is written first. `reference()` counts when it gives the name of a resource in the template, also in the parameters of a nested deployment, and not when it gives an ID.
@@ -54,7 +56,8 @@ A deployment goes on after a failed step:
 - In a nested deployment the same rule holds for each step. Whatever depends on the nested deployment waits for all of it and for what it depends on, also when it has no resources or all their conditions are false. Such a deployment has no operation.
 - A nested deployment whose parameters read a resource by ID is expanded when it is reached, after the resource groups that do not depend on it. A failed resource or resource group outside it holds back what is inside that resource or group in the nested deployment. A resource or resource group that fails inside it holds back later steps outside it in the same way. When the nested deployment itself does not run, its contents are not known, so a resource outside it that belongs in something it would have written still runs.
 - A nested deployment that did not succeed has no outputs, so a step that reads them by ID fails.
-- A failed copy holds back what depends on the loop or on that copy (`loop[1]` with a symbolic name), not the other copies. Serial copy loops are refused.
+- Resource loops accept and validate `mode` and, for `serial`, an optional positive integer `batchSize`. Neither changes deployment. The emulator writes one resource at a time in dependency order. A failed copy blocks only resources that depend on the loop or that copy (`loop[1]` with a symbolic name).
+- Storage accounts store the `managementPolicies/default` child. The emulator does not run its lifecycle rules.
 - A dependency whose condition is false counts as done.
 - Something GlobalStack does not have ends the deployment at once and fails the request, also after another failure. The saved deployment has that error, and its operations have the earlier failure. Rollback on error does not start.
 

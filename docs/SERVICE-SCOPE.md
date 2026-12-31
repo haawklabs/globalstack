@@ -18,61 +18,62 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 | Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
 |---|---|---|---|---|---|---|---|---|
-| blob-storage | S3 | Azure Blob Storage / Storage Account | Microsoft.Storage/storageAccounts<br>Microsoft.Storage/storageAccounts/blobServices/containers | facade-plus-local-runtime | globalstack-storage-router | no | 22 total; 10 provider-validation; 2 arm-surface; 4 provider-accepted; 4 parent-routing; 0 infra-gap | 4 |
-| azure-functions | Lambda | Azure Functions / Function Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/functions | facade-plus-local-runtime | globalstack-functions-router<br>functions-worker-container | no | 19 total; 8 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 9 |
-| api-management | API Gateway | Azure API Management | Microsoft.ApiManagement/service<br>Microsoft.ApiManagement/service/apis<br>Microsoft.ApiManagement/service/apis/operations<br>Microsoft.ApiManagement/service/apis/policies<br>Microsoft.ApiManagement/service/policies | facade-plus-local-runtime | globalstack-http-router | no | 28 total; 0 provider-validation; 2 arm-surface; 2 provider-accepted; 4 parent-routing; 20 infra-gap | 2 |
-| identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | Microsoft.ManagedIdentity/userAssignedIdentities<br>Microsoft.Authorization/roleAssignments<br>Microsoft.Authorization/roleDefinitions | facade-plus-local-runtime | globalstack-local-token-service | no | 39 total; 6 provider-validation; 3 arm-surface; 8 provider-accepted; 1 parent-routing; 20 infra-gap | 3 |
+| blob-storage | S3 | Azure Blob Storage / Storage Account | Microsoft.Storage/storageAccounts<br>Microsoft.Storage/storageAccounts/blobServices/containers | facade-plus-local-runtime | globalstack-storage-router | no | 22 total; 10 provider-validation; 2 arm-surface; 4 provider-accepted; 4 parent-routing; 0 infra-gap | 6 |
+| azure-functions | Lambda | Azure Functions / Function Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/functions | facade-plus-local-runtime | globalstack-functions-router<br>functions-worker-container | no | 19 total; 8 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 10 |
+| api-management | API Gateway | Azure API Management | Microsoft.ApiManagement/service<br>Microsoft.ApiManagement/service/apiVersionSets<br>Microsoft.ApiManagement/service/apis<br>Microsoft.ApiManagement/service/apis/operations<br>Microsoft.ApiManagement/service/apis/policies<br>Microsoft.ApiManagement/service/policies | facade-plus-local-runtime | globalstack-http-router | no | 28 total; 0 provider-validation; 2 arm-surface; 2 provider-accepted; 4 parent-routing; 20 infra-gap | 2 |
+| identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | Microsoft.ManagedIdentity/userAssignedIdentities<br>Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials<br>Microsoft.Authorization/roleAssignments<br>Microsoft.Authorization/roleDefinitions | facade-plus-local-runtime | globalstack-local-token-service | no | 39 total; 6 provider-validation; 3 arm-surface; 8 provider-accepted; 1 parent-routing; 20 infra-gap | 3 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | Microsoft.KeyVault/vaults<br>Microsoft.KeyVault/vaults/secrets | facade-plus-local-runtime | globalstack-secret-store | no | 20 total; 9 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
 | key-vault-keys | KMS | Key Vault keys / Managed HSM | Microsoft.KeyVault/vaults<br>Microsoft.KeyVault/vaults/keys | facade-plus-local-runtime | node-crypto | no | 19 total; 8 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 1 |
 | postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | Microsoft.DBforPostgreSQL/flexibleServers<br>Microsoft.DBforPostgreSQL/flexibleServers/databases<br>Microsoft.DBforPostgreSQL/flexibleServers/firewallRules<br>Microsoft.DBforPostgreSQL/flexibleServers/configurations | facade-plus-local-runtime | local-postgres | no | 31 total; 9 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 11 infra-gap | 3 |
-| cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | Microsoft.DocumentDB/databaseAccounts<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers<br>Microsoft.Storage/storageAccounts/tableServices/tables | facade-plus-local-runtime | globalstack-cosmos-router<br>local-postgres<br>globalstack-storage-router | no | 41 total; 5 provider-validation; 4 arm-surface; 3 provider-accepted; 1 parent-routing; 27 infra-gap | 3 |
-| service-bus-topics | SNS | Service Bus topics / Event Grid topics | Microsoft.ServiceBus/namespaces<br>Microsoft.ServiceBus/namespaces/topics<br>Microsoft.ServiceBus/namespaces/topics/subscriptions | facade-plus-local-runtime | globalstack-amqp-gateway<br>globalstack-event-router | no | 33 total; 5 provider-validation; 3 arm-surface; 4 provider-accepted; 5 parent-routing; 15 infra-gap | 4 |
+| cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | Microsoft.DocumentDB/databaseAccounts<br>Microsoft.DocumentDB/databaseAccounts/tables<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions<br>Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers<br>Microsoft.Storage/storageAccounts/tableServices/tables | facade-plus-local-runtime | globalstack-cosmos-router<br>local-postgres<br>globalstack-storage-router | no | 41 total; 5 provider-validation; 4 arm-surface; 3 provider-accepted; 1 parent-routing; 27 infra-gap | 5 |
+| service-bus-topics | SNS | Service Bus topics / Event Grid topics | Microsoft.ServiceBus/namespaces<br>Microsoft.ServiceBus/namespaces/topics<br>Microsoft.ServiceBus/namespaces/topics/subscriptions<br>Microsoft.ServiceBus/namespaces/topics/subscriptions/rules<br>Microsoft.ServiceBus/namespaces/topics/authorizationRules | facade-plus-local-runtime | globalstack-amqp-gateway<br>globalstack-event-router | no | 33 total; 5 provider-validation; 3 arm-surface; 4 provider-accepted; 5 parent-routing; 15 infra-gap | 4 |
 | event-grid | EventBridge | Event Grid | Microsoft.EventGrid/topics<br>Microsoft.EventGrid/eventSubscriptions<br>Microsoft.EventGrid/systemTopics/eventSubscriptions | facade-plus-local-runtime | globalstack-event-router | no | 23 total; 11 provider-validation; 2 arm-surface; 6 provider-accepted; 2 parent-routing; 0 infra-gap | 4 |
-| container-registry | ECR | Azure Container Registry | Microsoft.ContainerRegistry/registries | facade-plus-local-runtime | local-oci-registry | no | 12 total; 7 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 1 |
-| aks-metadata | EKS | Azure Kubernetes Service | Microsoft.ContainerService/managedClusters<br>Microsoft.ContainerService/managedClusters/agentPools | facade-plus-local-runtime | globalstack-aks-runtime<br>rancher-k3s-cluster | no | 13 total; 8 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
-| monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | Microsoft.OperationalInsights/workspaces<br>Microsoft.Insights/components<br>Microsoft.Insights/diagnosticSettings | facade-plus-local-runtime | globalstack-log-store | no | 27 total; 14 provider-validation; 3 arm-surface; 5 provider-accepted; 1 parent-routing; 0 infra-gap | 1 |
-| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | Microsoft.Insights/metricAlerts<br>Microsoft.Insights/actionGroups<br>Microsoft.Insights/activityLogAlerts | facade-plus-local-runtime | globalstack-metric-store | no | 31 total; 20 provider-validation; 3 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 1 |
-| virtual-network | VPC | Virtual Network / Private Endpoint / Private DNS | Microsoft.Network/virtualNetworks<br>Microsoft.Network/virtualNetworks/virtualNetworkPeerings<br>Microsoft.Network/privateEndpoints<br>Microsoft.Network/privateEndpoints/privateDnsZoneGroups<br>Microsoft.Network/privateDnsZones | facade-plus-local-runtime | globalstack-network-model | no | 41 total; 13 provider-validation; 3 arm-surface; 8 provider-accepted; 3 parent-routing; 12 infra-gap | 2 |
+| container-registry | ECR | Azure Container Registry | Microsoft.ContainerRegistry/registries<br>Microsoft.ContainerRegistry/registries/scopeMaps<br>Microsoft.ContainerRegistry/registries/replications<br>Microsoft.ContainerRegistry/registries/webhooks | facade-plus-local-runtime | globalstack-registry-router | no | 12 total; 7 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 4 |
+| aks-metadata | EKS | Azure Kubernetes Service | Microsoft.ContainerService/managedClusters<br>Microsoft.ContainerService/managedClusters/maintenanceConfigurations<br>Microsoft.ContainerService/managedClusters/agentPools | facade-plus-local-runtime | globalstack-aks-runtime<br>rancher-k3s-cluster | no | 13 total; 8 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
+| monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | Microsoft.OperationalInsights/workspaces<br>Microsoft.OperationalInsights/workspaces/savedSearches<br>Microsoft.Insights/components<br>Microsoft.Insights/diagnosticSettings | facade-plus-local-runtime | globalstack-log-store | no | 27 total; 14 provider-validation; 3 arm-surface; 5 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | Microsoft.Insights/metricAlerts<br>Microsoft.Insights/actionGroups<br>Microsoft.Insights/activityLogAlerts<br>Microsoft.Insights/privateLinkScopes<br>Microsoft.Insights/privateLinkScopes/scopedResources | facade-plus-local-runtime | globalstack-metric-store | no | 31 total; 20 provider-validation; 3 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 2 |
+| virtual-network | VPC | Virtual Network / Private Endpoint / Private DNS | Microsoft.Network/virtualNetworks<br>Microsoft.Network/virtualNetworkGateways<br>Microsoft.Network/virtualNetworks/virtualNetworkPeerings<br>Microsoft.Network/privateEndpoints<br>Microsoft.Network/privateEndpoints/privateDnsZoneGroups<br>Microsoft.Network/privateDnsZones | facade-plus-local-runtime | globalstack-network-model | no | 41 total; 13 provider-validation; 3 arm-surface; 8 provider-accepted; 3 parent-routing; 12 infra-gap | 2 |
 
 ## Tier 2
 
 | Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
 |---|---|---|---|---|---|---|---|---|
 | controlled-sql-egress | NAT Gateway | Azure NAT Gateway | Microsoft.Network/natGateways | facade-plus-local-runtime | globalstack-postgres-wire-gateway | no | 9 total; 6 provider-validation; 1 arm-surface; 1 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
-| mysql-flexible-server | RDS MySQL | Azure Database for MySQL Flexible Server | Microsoft.DBforMySQL/flexibleServers<br>Microsoft.DBforMySQL/flexibleServers/databases | facade-plus-local-runtime | local-mysql | no | 17 total; 5 provider-validation; 2 arm-surface; 2 provider-accepted; 8 parent-routing; 0 infra-gap | 2 |
-| queue-storage | SQS | Azure Queue Storage / Service Bus queues | Microsoft.Storage/storageAccounts/queueServices/queues<br>Microsoft.ServiceBus/namespaces/queues | facade-plus-local-runtime | globalstack-storage-router | no | 16 total; 2 provider-validation; 2 arm-surface; 0 provider-accepted; 10 parent-routing; 1 infra-gap | 3 |
-| redis-cache | ElastiCache Redis | Azure Cache for Redis | Microsoft.Cache/redis<br>Microsoft.Cache/redisEnterprise | facade-plus-local-runtime | local-redis | no | 25 total; 12 provider-validation; 2 arm-surface; 3 provider-accepted; 2 parent-routing; 1 infra-gap | 2 |
+| mysql-flexible-server | RDS MySQL | Azure Database for MySQL Flexible Server | Microsoft.DBforMySQL/flexibleServers<br>Microsoft.DBforMySQL/flexibleServers/firewallRules<br>Microsoft.DBforMySQL/flexibleServers/databases | facade-plus-local-runtime | local-mysql | no | 17 total; 5 provider-validation; 2 arm-surface; 2 provider-accepted; 8 parent-routing; 0 infra-gap | 2 |
+| queue-storage | SQS | Azure Queue Storage / Service Bus queues | Microsoft.Storage/storageAccounts/queueServices/queues<br>Microsoft.ServiceBus/namespaces/queues<br>Microsoft.ServiceBus/namespaces/queues/authorizationRules | facade-plus-local-runtime | globalstack-storage-router | no | 16 total; 2 provider-validation; 2 arm-surface; 0 provider-accepted; 10 parent-routing; 1 infra-gap | 3 |
+| redis-cache | ElastiCache Redis | Azure Cache for Redis | Microsoft.Cache/redis<br>Microsoft.Cache/redis/firewallRules<br>Microsoft.Cache/redisEnterprise | facade-plus-local-runtime | local-redis | no | 25 total; 12 provider-validation; 2 arm-surface; 3 provider-accepted; 2 parent-routing; 1 infra-gap | 2 |
 | logic-workflows | Step Functions | Azure Logic Apps / Durable Functions | Microsoft.Logic/workflows<br>Microsoft.Web/sites | facade-plus-local-runtime | globalstack-workflow-runner<br>functions-core-tools | no | 20 total; 7 provider-validation; 2 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 2 |
 | dns-zones | Route 53 | Azure DNS / Private DNS Zones | Microsoft.Network/dnsZones<br>Microsoft.Network/dnsZones/A<br>Microsoft.Network/dnsZones/AAAA<br>Microsoft.Network/dnsZones/CAA<br>Microsoft.Network/dnsZones/CNAME<br>Microsoft.Network/dnsZones/MX<br>Microsoft.Network/dnsZones/NS<br>Microsoft.Network/dnsZones/PTR<br>Microsoft.Network/dnsZones/SOA<br>Microsoft.Network/dnsZones/SRV<br>Microsoft.Network/dnsZones/TXT<br>Microsoft.Network/privateDnsZones<br>Microsoft.Network/privateDnsZones/A<br>Microsoft.Network/privateDnsZones/AAAA<br>Microsoft.Network/privateDnsZones/CNAME<br>Microsoft.Network/privateDnsZones/MX<br>Microsoft.Network/privateDnsZones/PTR<br>Microsoft.Network/privateDnsZones/SOA<br>Microsoft.Network/privateDnsZones/SRV<br>Microsoft.Network/privateDnsZones/TXT<br>Microsoft.Network/privateDnsZones/virtualNetworkLinks | facade-plus-local-runtime | globalstack-dns-registry | no | 168 total; 4 provider-validation; 21 arm-surface; 4 provider-accepted; 2 parent-routing; 137 infra-gap | 2 |
 | load-balancing | ALB/NLB | Azure Application Gateway / Load Balancer | Microsoft.Network/applicationGateways<br>Microsoft.Network/loadBalancers<br>Microsoft.Network/publicIPAddresses | facade-plus-local-runtime | globalstack-http-router | no | 34 total; 21 provider-validation; 3 arm-surface; 5 provider-accepted; 2 parent-routing; 0 infra-gap | 3 |
 | front-door-cdn | CloudFront | Azure Front Door / Azure CDN | Microsoft.Cdn/profiles<br>Microsoft.Cdn/profiles/afdEndpoints<br>Microsoft.Cdn/profiles/endpoints<br>Microsoft.Cdn/profiles/originGroups<br>Microsoft.Cdn/profiles/originGroups/origins<br>Microsoft.Cdn/profiles/afdEndpoints/routes | facade-plus-local-runtime | globalstack-edge-router | no | 41 total; 17 provider-validation; 4 arm-surface; 4 provider-accepted; 14 parent-routing; 0 infra-gap | 2 |
 | waf-policy | WAF | Azure Web Application Firewall policy | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies<br>Microsoft.Network/FrontDoorWebApplicationFirewallPolicies<br>Microsoft.Cdn/profiles/securityPolicies | facade-plus-local-runtime | globalstack-waf-runtime<br>globalstack-edge-router | no | 31 total; 14 provider-validation; 3 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
-| activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | Microsoft.Insights/diagnosticSettings<br>Microsoft.EventGrid/systemTopics | facade-plus-local-runtime | globalstack-audit-log<br>globalstack-log-store | no | 23 total; 16 provider-validation; 2 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
-| azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | facade-plus-local-runtime | local-file-share | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 2 |
-| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/networkRuleSets | facade-plus-local-runtime | globalstack-event-hubs-router | no | 31 total; 8 provider-validation; 2 arm-surface; 4 provider-accepted; 5 parent-routing; 11 infra-gap | 4 |
-| synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | Microsoft.Synapse/workspaces<br>Microsoft.Synapse/workspaces/sqlPools | facade-plus-local-runtime | local-analytics-store | no | 23 total; 11 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
+| activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | Microsoft.Insights/diagnosticSettings<br>Microsoft.EventGrid/systemTopics | facade-plus-local-runtime | globalstack-audit-log<br>globalstack-log-store | no | 23 total; 16 provider-validation; 2 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 3 |
+| azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | metadata-control-plane-facade |  | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 3 |
+| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/authorizationRules<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/eventhubs/authorizationRules<br>Microsoft.EventHub/namespaces/networkRuleSets | facade-plus-local-runtime | globalstack-event-hubs-router | no | 31 total; 8 provider-validation; 2 arm-surface; 4 provider-accepted; 5 parent-routing; 11 infra-gap | 5 |
+| synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | Microsoft.Synapse/workspaces<br>Microsoft.Synapse/workspaces/sqlPools | metadata-control-plane-facade |  | no | 23 total; 11 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
 | app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | Microsoft.AppConfiguration/configurationStores<br>Microsoft.KeyVault/vaults/secrets | facade-plus-local-runtime | globalstack-app-configuration-router<br>globalstack-secret-store | no | 18 total; 6 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 3 |
 | database-migration-service | DMS | Azure Database Migration Service | Microsoft.DataMigration/services<br>Microsoft.DataMigration/services/projects<br>Microsoft.DataMigration/services/projects/tasks | facade-plus-local-runtime | globalstack-migration-plan-store<br>local-postgres<br>local-mysql | no | 23 total; 10 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
-| service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | Microsoft.Network/privateDnsZones<br>Microsoft.App/managedEnvironments<br>Microsoft.App/containerApps<br>Microsoft.App/containerApps/authConfigs<br>Microsoft.App/jobs | facade-plus-local-runtime | globalstack-service-registry<br>globalstack-dns-registry | no | 37 total; 0 provider-validation; 3 arm-surface; 5 provider-accepted; 3 parent-routing; 26 infra-gap | 4 |
+| service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | Microsoft.Network/privateDnsZones<br>Microsoft.App/managedEnvironments<br>Microsoft.App/managedEnvironments/daprComponents<br>Microsoft.App/managedEnvironments/storages<br>Microsoft.App/containerApps<br>Microsoft.App/containerApps/authConfigs<br>Microsoft.App/jobs | facade-plus-local-runtime | globalstack-service-registry<br>globalstack-dns-registry | no | 37 total; 0 provider-validation; 3 arm-surface; 5 provider-accepted; 3 parent-routing; 26 infra-gap | 4 |
 
 ## Extended
 
 | Capability | AWS Analogue | Azure Equivalent | Azure Resource Types | Current Local Mode | Backing Engines | Cloud Validated | Capture Evidence | Known Gaps |
 |---|---|---|---|---|---|---|---|---|
-| azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
+| azure-sql-database | RDS for SQL Server / Aurora Serverless | Azure SQL Database | Microsoft.Sql/servers<br>Microsoft.Sql/servers/databases<br>Microsoft.Sql/servers/elasticPools<br>Microsoft.Sql/servers/firewallRules<br>Microsoft.Sql/servers/virtualNetworkRules<br>Microsoft.Sql/servers/administrators<br>Microsoft.Sql/servers/azureADOnlyAuthentications<br>Microsoft.Sql/servers/connectionPolicies<br>Microsoft.Sql/servers/sqlVulnerabilityAssessments<br>Microsoft.Sql/servers/auditingSettings<br>Microsoft.Sql/servers/extendedAuditingSettings<br>Microsoft.Sql/servers/databases/auditingSettings<br>Microsoft.Sql/servers/databases/extendedAuditingSettings | metadata-control-plane-facade | local-sql-server | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 6 |
 | iot-hub-extension | IoT Core | Azure IoT Hub | Microsoft.Devices/IotHubs | facade-plus-local-runtime | globalstack-iot-hub-device-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 | digital-twins-extension | IoT SiteWise / graph digital twin composition | Azure Digital Twins | Microsoft.DigitalTwins/digitalTwinsInstances | facade-plus-local-runtime | globalstack-digital-twins-graph-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 2 |
 | ai-search-extension | OpenSearch / CloudSearch | Azure AI Search | Microsoft.Search/searchServices | facade-plus-local-runtime | globalstack-search-index-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
-| cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models<br>azure-openai-proxy<br>openai-cassettes | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
+| cognitive-services-extension | Bedrock / Comprehend | Azure OpenAI and Azure AI Content Safety | Microsoft.CognitiveServices/accounts | metadata-control-plane-facade | local-open-models<br>azure-openai-proxy<br>openai-cassettes | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 17 |
 | durable-task-scheduler | Step Functions (durable orchestration backend) | Azure Durable Task Scheduler | Microsoft.DurableTask/schedulers<br>Microsoft.DurableTask/schedulers/taskHubs | official-emulator-backed-local | dts-emulator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 4 |
 | static-web-apps | Amplify Hosting | Azure Static Web Apps | Microsoft.Web/staticSites<br>Microsoft.Web/staticSites/builds<br>Microsoft.Web/staticSites/customDomains<br>Microsoft.Web/staticSites/config<br>Microsoft.Web/staticSites/builds/config<br>Microsoft.Web/staticSites/linkedBackends<br>Microsoft.Web/staticSites/builds/linkedBackends<br>Microsoft.Web/staticSites/userProvidedFunctionApps<br>Microsoft.Web/staticSites/builds/userProvidedFunctionApps | metadata-control-plane-facade | globalstack-static-web-apps-host | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 5 |
 | entra-id-graph | IAM Identity Center / Cognito / STS AssumeRoleWithWebIdentity | Microsoft Entra ID authority and Microsoft Graph |  | facade-plus-local-runtime | globalstack-entra-token-service | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
-| app-service-web-apps | Elastic Beanstalk / App Runner | Azure App Service Web Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/slots | facade-plus-local-runtime | globalstack-app-service-router<br>docker-app-service-workers | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 11 |
+| app-service-web-apps | Elastic Beanstalk / App Runner | Azure App Service Web Apps | Microsoft.Web/sites<br>Microsoft.Web/serverfarms<br>Microsoft.Web/sites/slots | facade-plus-local-runtime | globalstack-app-service-router<br>docker-app-service-workers | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 12 |
 | azure-policy | Service control policies / AWS Config rules | Azure Policy | Microsoft.Authorization/policyDefinitions<br>Microsoft.Authorization/policySetDefinitions<br>Microsoft.Authorization/policyAssignments<br>Microsoft.Authorization/policyExemptions<br>Microsoft.PolicyInsights/policyStates | metadata-control-plane-facade | globalstack-policy-evaluator | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 7 |
 | compute-virtual-machines | EC2 / Auto Scaling groups / EBS / instance metadata service | Azure Virtual Machines, Virtual Machine Scale Sets and Managed Disks | Microsoft.Compute/virtualMachines<br>Microsoft.Compute/virtualMachineScaleSets<br>Microsoft.Compute/disks<br>Microsoft.Network/networkInterfaces | facade-plus-local-runtime | globalstack-compute-docker-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | databricks | EMR / Glue | Azure Databricks | Microsoft.Databricks/workspaces<br>Microsoft.Databricks/accessConnectors | facade-plus-local-runtime | globalstack-databricks-workspace-runtime<br>apache-spark-local-container | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 | data-factory | AWS Glue / Data Pipeline | Azure Data Factory | Microsoft.DataFactory/factories<br>Microsoft.DataFactory/factories/linkedservices<br>Microsoft.DataFactory/factories/datasets<br>Microsoft.DataFactory/factories/pipelines<br>Microsoft.DataFactory/factories/triggers<br>Microsoft.DataFactory/factories/integrationRuntimes | facade-plus-local-runtime | globalstack-data-factory-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 10 |
 | network-security-groups | VPC security groups / network ACLs | Azure Network Security Groups | Microsoft.Network/networkSecurityGroups<br>Microsoft.Network/networkSecurityGroups/securityRules | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 6 |
+| route-tables | VPC route tables and security groups | Route Tables, Application Security Groups and Service Endpoint Policies | Microsoft.Network/routeTables<br>Microsoft.Network/routeTables/routes<br>Microsoft.Network/applicationSecurityGroups<br>Microsoft.Network/serviceEndpointPolicies<br>Microsoft.Network/serviceEndpointPolicies/serviceEndpointPolicyDefinitions | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 3 |
 | public-ip-prefixes | Elastic IP address pools | Azure Public IP Prefix | Microsoft.Network/publicIPPrefixes | metadata-control-plane-facade |  | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 6 |
 | container-instances | ECS tasks on Fargate | Azure Container Instances | Microsoft.ContainerInstance/containerGroups | facade-plus-local-runtime | globalstack-container-group-docker-runtime | no | 0 total; 0 provider-validation; 0 arm-surface; 0 provider-accepted; 0 parent-routing; 0 infra-gap | 9 |
 
@@ -80,14 +81,17 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### blob-storage
 
+- GET accountMigrations/default reports the current SKU or null if omitted, with no migration status. The provider accepts 200 for migration reads and deleted workspace lists and 204 for account purge. No capture confirms these response bodies.
 - The default process serves Blob REST from GlobalStack's own storage router. Azurite is not used; the hybrid Compose file can run it beside GlobalStack for comparison.
 - No full Azure Storage RBAC parity in MVP.
-- No lifecycle, replication, immutability, legal hold, or private endpoint behavior in MVP.
+- Anonymous reads of blobs and containers follow publicAccess of the container and allowBlobPublicAccess of the account. The Blob service accepts service SAS for a blob or a container and account SAS, signed with key1. Refused: user delegation SAS, stored access policies, encryption scopes, snapshots, versions and directories. The create permission alone cannot replace a blob, and a container SAS gives only listing on the container itself. Queue, Table and File do not accept SAS.
+- Storage account PATCH and PUT support Standard SKU changes within LRS, GRS and RAGRS for Storage, StorageV2 and BlobStorage, and within ZRS, GZRS and RAGZRS for StorageV2. File share quotas support 1 to 102400 GiB regardless of `largeFileSharesState`. Container immutability policies are management records only. Deleting an existing policy requires `If-Match`. Blobs can still be changed and deleted through the data plane. Data replication, lifecycle execution, legal hold and private endpoints are unsupported.
 - Azurite covers data-plane behavior only; GlobalStack models ARM resources around it.
 
 ### azure-functions
 
 - The default process routes HTTP triggers itself and runs function code only when a worker is configured; without one it answers 501. Azure Functions Core Tools is not started.
+- Zip packages are not run: SCM zipdeploy is refused (501, or 503 for a container app whose worker is not running) and records no deployment. Use a container image with Docker workloads, or bind a Functions host you run with GLOBALSTACK_FUNCTIONS_WORKERS_FILE.
 - With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 the default process runs a Function App whose linuxFxVersion is DOCKER|<image> as a container, from an image already in the local Docker store (nothing is pulled). Host storage must be identity-based (AzureWebJobsStorage__accountName with AzureWebJobsStorage__credential=managedidentity) on a deployed account. The worker has no network beyond its host storage, identity-based storage connections (<prefix>__accountName, __blobServiceUri, __serviceUri or __queueServiceUri) and app settings that hold the blob endpoint of a deployed storage account in its subscription; Key Vault, Service Bus, databases and other Azure hosts are not reachable from it in the default process. Without the variable such an app answers 503 NativeFunctionsWorkerNotProvisioned.
 - A native worker's Functions host fires its own timer, queue and blob (polling source) triggers and writes queue and blob output bindings against the emulated storage. Event Grid triggers are delivered by GlobalStack to the host's Event Grid webhook from storage system topics and custom topics (EventGridEvent schema, no retries for custom topics). Service Bus, Event Hubs and Cosmos DB triggers, blob triggers with source EventGrid, and storage bindings on connection strings or on accounts outside the app's subscription do not run; each is reported on the emulator's error output when the app starts. GlobalStack writes no Storage Analytics logs, so blob triggers find new blobs by container scans. A blob trigger also needs Storage Account Contributor, Contributor or Owner on host storage for the app's identity, because the host turns on Blob service write logging there and no data role may do that.
 - With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a Linux web app with linuxFxVersion DOCKER|<image> runs from a local image and answers on the Functions port. It gets no managed identity endpoint and no network to Azure hosts in the default process.
@@ -99,14 +103,14 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### api-management
 
-- MVP supports route/backend metadata and simple local proxying only.
+- The local proxy supports basic routes and backend metadata. Deleted service records support lookup and purge. Recreating the service clears the record.
 - No complete APIM policy engine, developer portal, product, subscription, or transform parity.
 
 ### identity-rbac
 
-- MVP uses permissive local tokens and records authorization decisions.
+- MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.
 - No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.
-- ARM caller authorization is opt-in (createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.
+- ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.
 
 ### key-vault-secrets
 
@@ -126,12 +130,14 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### cosmos-nosql-table
 
 - The Cosmos endpoint is GlobalStack's own code on PostgreSQL and starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. Microsoft's Cosmos DB emulator is not used.
+- Cosmos DB tables and throughput are management records only on EnableTable accounts. There is no Cosmos DB Table data plane and table writes leave NoSQL databases unchanged.
+- SQL stored procedures, user defined functions and triggers are management records only. Scripts are never parsed or run. The data plane cannot list or execute them.
 - No exact DynamoDB equivalence.
 - Cosmos consistency, indexing, throughput, and partition behavior are only subset-mode in MVP.
 
 ### service-bus-topics
 
-- With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Service Bus emulator, with a SQL Server container, for each namespace and loads the deployed queues, topics, subscriptions and rules into it. Without both variables a namespace is a management record with keys and no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios.
+- With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Service Bus emulator, with a SQL Server container, for each namespace and loads the deployed queues, topics, subscriptions and rules into it. Subscription rules are management records. The external emulator handles delivery. Without both variables a namespace is a management record with keys and no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios.
 - The Service Bus emulator sets the limits: at most 3 namespaces at once, 50 queues and topics per namespace, 50 subscriptions per topic, lock duration at most 5 minutes, message time to live at most 1 hour, and no partitioned entities. The emulator's own administration endpoint is not exposed; entities are managed through the management API. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections and discards its messages.
 - Event Grid fanout needs GlobalStack routing.
 - No full topic filter, retry, DLQ, or push delivery parity in MVP.
@@ -145,7 +151,10 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### container-registry
 
-- No ACR Tasks, content trust, geo-replication, webhooks, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP.
+- Premium network rules are stored but do not restrict access to the local registry.
+- Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.
+- Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.
+- The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials.
 
 ### aks-metadata
 
@@ -154,22 +163,24 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### monitor-logs
 
+- Deleted workspaces are not retained. The 2025-07-01 subscription list returns { "value": [] }.
 - No full KQL, retention, diagnostic setting side effects, or Azure Monitor resource label parity in MVP.
 
 ### monitor-metrics-alerts
 
+- Monitor private link scopes do not enforce data-plane isolation.
 - No production alert evaluator, aggregation engine, action execution, or scheduled query rule parity in MVP.
 
 ### virtual-network
 
 - GlobalStack models bounded private endpoint DNS zone-group behavior, not full Azure private networking.
-- No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.
+- Virtual network gateways store VPN and ExpressRoute metadata only. No tunnels are built. Local network gateways and connections are unsupported. No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.
 
 ### controlled-sql-egress
 
 - Only Standard NAT with one static IPv4 public IP is modeled for native Container Apps SQL admission.
 - Requires an operator-enabled native platform and a provisioner-bound source socket.
-- No general packet forwarding, port allocation, timeout enforcement, zone or multi-address parity.
+- Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. Zones, StandardV2, packet forwarding, port allocation and timeout enforcement are unsupported.
 - Subnet route tables and network security groups are explicitly rejected by SQL admission.
 
 ### mysql-flexible-server
@@ -216,29 +227,32 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### activity-log-audit
 
+- The subscription activity log lists management writes, deletions and actions from memory, without request or response bodies, events for the resources of a template deployment, or completion events of asynchronous operations.
 - MVP records local ARM calls and can fan out scoped Administrative diagnostics into the local Log Analytics store.
 - No tenant-wide Activity Log, immutable audit storage, policy integration, or exact event schema parity in MVP.
 
 ### azure-files
 
 - Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.
+- File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.
 - No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP.
 
 ### event-hubs-streams
 
 - With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Event Hubs emulator, with an Azurite container, for each namespace and serves AMQP and Kafka from it. Without both variables the AMQP and Kafka protocols are not served and only GlobalStack's own REST router answers.
 - The Event Hubs emulator sets the limits: at most 3 namespaces at once, 10 event hubs per namespace, 32 partitions and 20 consumer groups per event hub. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections. Events sent over AMQP or Kafka are not visible to the REST router, IoT Hub routing or Event Grid delivery, and the reverse.
+- The local Event Hubs and Service Bus brokers do not check namespace, event hub, queue or topic authorization rules or their keys.
 - Event Hubs is the closest Azure equivalent for Kinesis streams.
 - No exact shard model, enhanced fan-out, retention, throughput unit, or checkpoint store parity in MVP.
 
 ### synapse-warehouse
 
-- MVP stores Synapse metadata and may run simple local analytical queries only.
+- Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.
 - No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP.
 
 ### app-configuration-parameters
 
-- The default process serves App Configuration REST from GlobalStack's own router. Microsoft's emulator is not used.
+- The local router serves App Configuration REST. Stores support PATCH and return an empty replica list. Deleted stores are not retained.
 - App Configuration and Key Vault are closest equivalents, not exact SSM Parameter Store clones.
 - No hierarchy semantics, IAM policy parity, advanced labels, refresh tokens, or Key Vault reference parity in MVP.
 
@@ -257,13 +271,16 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### azure-sql-database
 
 - The data plane is a SQL Server 2022 container behind a TDS gateway that validates Entra access tokens and logs in as a mapped local login.
+- Elastic pools store capacity settings without enforcing limits. The default server connection policy is stored without changing local connections. The server vulnerability assessment stores state only and runs no scan. Database PATCH accepts tags, SKU and properties. Database encryption, backup retention, geo backup and security alert settings are stored without local effects.
+- Virtual network rules check the subnet only on write. They do not affect local SQL connections. The gateway still checks firewall rules.
+- Server and database auditingSettings and extendedAuditingSettings are stored separately. No events are audited or written to storage. The storage account need not exist.
 - Serverless autopause, scaling, backups, geo-replication and failover groups are accepted as metadata only.
 - CREATE USER FROM EXTERNAL PROVIDER is rewritten only as a single statement (SQL batch or parameterless sp_executesql) for managed identities in the store; groups, Entra users and MFA are not emulated.
 
 ### iot-hub-extension
 
 - Local runtime covers service REST identity registry, device twin, SELECT * query, HTTP and MQTT 3.1.1 telemetry, MQTT over WebSockets, twin GET, reported patches and desired notifications over MQTT, direct methods, C2D queues with HTTP and MQTT receive, feedback, and message routing.
-- Devices authenticate only with device symmetric key SAS tokens or hub policies carrying keys in the resource; X.509 authentication, module identities and IoT Edge are not emulated.
+- Devices authenticate only with device symmetric key SAS tokens or hub policies with DeviceConnect rights. X.509 authentication, module identities and IoT Edge are not emulated.
 - C2D messages are sent through a local REST call (POST /devices/{id}/messages/devicebound) and feedback is read over HTTP; the service AMQP send and feedback links are not emulated.
 - Routing evaluates DeviceMessages routes with a subset of the query language (comparisons, logic, arithmetic, common type and string functions, $body for JSON with UTF encodings, $twin) and enrichments; twin change, lifecycle and connection state sources are not routed.
 - Event Hubs and Storage endpoints deliver into the local Event Hubs router and Storage emulation; blobs are JSON lines rewritten per time window regardless of the Avro encoding setting. Service Bus queue and topic endpoints and Cosmos DB endpoints are recorded as explicit gaps.
@@ -283,17 +300,23 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### cognitive-services-extension
 
+- Deleted accounts are not retained and cannot be listed or restored. Purge does nothing and returns 409 if the account still exists in the group.
+- A customSubDomainName that belongs to another account is refused with 409 Conflict. The code and message are local, not captured from Azure. An account created without one reports its name as the subdomain and is not refused.
 - Deployments are limited to the models in cognitive-models.mjs, each served by a named local open model unless proxy mode forwards it to a real Azure OpenAI deployment.
+- The management API reports only the Azure endpoint of an account. The .localhost names and the bare loopback address of the local listener are GlobalStack additions.
 - Local embeddings support at most 768 dimensions; Azure text-embedding-3-small supports up to 1536.
 - Generated text equals Azure output only in proxy mode (GLOBALSTACK_OPENAI_PROXY_ENDPOINT) or when replaying a cassette recorded through it (GLOBALSTACK_OPENAI_CASSETTE_DIR). On the local backend, text and safety verdicts come from local models and do not match Azure wording or scores.
 - Token usage uses the cl100k_base and o200k_base pre-tokenizer patterns with a per-piece estimate instead of the BPE merge tables: exact for ordinary English words, punctuation and numbers, approximate for long words, non-Latin text and tool definitions. Proxy and replay return Azure-counted usage.
-- Rate limits count requests and tokens over a sliding 60-second window per deployment (capacity x 1,000 TPM, x 6 RPM); Azure also enforces RPM over 1 to 10 second sub-windows.
+- Rate limits count requests and tokens over a sliding 60-second window per deployment (capacity x 1,000 TPM, x 6 RPM). Azure also enforces RPM over 1 to 10 second sub-windows, and its ratio of RPM to TPM varies by model. Generated tokens count when the answer is known, and in proxy mode a stream without usage counts only the text it shows. The unit and exact meaning of the x-ratelimit-reset headers are not documented by Microsoft; whole seconds until the window is empty are an assumption.
 - The api-version matrix lists documented versions up to 2025-04-01-preview; newer versions are rejected unless named in GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS.
 - Locally, the content filter checks the last user message and blocks at medium severity (or a custom RAI policy threshold); the safety model reports only medium or safe, never low or high.
 - Responses API calls on the local backend return no content filter annotations and are not blocked by the content filter.
 - Observed 2026-11-18: Azure rated a direct threat Violence severity 0 and did not flag a plain instruction-override user prompt; the local classifiers flagged both. Both flagged an injected document.
 - Chat content_filter_results come from the local safety model; jailbreak and protected-material fields are always reported as not detected.
-- Chat completions on the local backend return one choice; n greater than 1 needs proxy or replay mode.
+- On the local backend, chat log probabilities come from the local model and are refused with GlobalStackLocalModelLimit when the model server returns none. The Responses API refuses them.
+- On the local backend, n greater than 1 makes n separate calls to the local model, at most 4 at a time, and parallel_tool_calls false keeps only the first call the model makes, in the Responses API the first of a declared function.
+- On the local backend, parameters that would change the answer but that a local model cannot apply are refused with GlobalStackLocalModelLimit, for example logit_bias, reasoning_effort, functions and data_sources in chat, and background, include, reasoning and truncation auto in the Responses API.
+- Scripted answers (GLOBALSTACK_OPENAI_SCRIPT) come from a rules file, not from a model: no content filter runs, n must be 1, and embeddings are hash vectors that carry no meaning. Rate limits do not apply in replay.
 
 ### durable-task-scheduler
 
@@ -329,9 +352,10 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - Start commands follow appCommandLine, then WEBSITE_STARTUP, then Oryx-like detection; Oryx edge cases such as PM2, virtual environment creation and framework-specific defaults are not reproduced.
 - Deployed content is mounted read-only at /home/site/wwwroot; /home is not persistent or shared, and WEBSITES_ENABLE_APP_SERVICE_STORAGE has no effect.
 - Kudu supports zipdeploy and OneDeploy zip and jar packages with publishing basic auth or the local bearer token; war, static and other OneDeploy types, incremental deployment, build automation (SCM_DO_BUILD_DURING_DEPLOYMENT), the ARM deploymentStatus API, run-from-package and FTP are not implemented. ZIP64 packages are rejected.
+- A zip or jar deployment to a running web app succeeds only when its worker starts. A custom container answers 400, because it runs its image. Other web apps answer 501 for a runtime that does not run locally or without GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1. A web app that could run but is stopped stores the package, reports the deployment as complete and runs it on the next start. When the new version does not start, the deployment fails with the reason in its log and GlobalStack starts the previous version again if it can; the app does not answer in between. A synchronous request waits up to 4 minutes.
 - Deployment history and content are kept in memory and lost when the emulator restarts.
-- Slot swap moves content and non-sticky settings in one step; swap with preview, auto swap and the warm-up phase are not emulated, and long slot hostnames are not truncated as Azure does.
-- The plan is single-instance metadata: scale out, autoscale, Always On idle unloading and per-plan density are not emulated; every running site gets its own container.
+- Slot swap moves content and non-sticky settings in one step, and answers 409 while a deployment to one of the slots is in progress; swap with preview, auto swap and the warm-up phase are not emulated, and long slot hostnames are not truncated as Azure does.
+- Dedicated plans store capacity from 1 to 30. Each running site keeps one local worker in its own container. Autoscale, Always On idle unloading and plan density are not emulated.
 - httpsOnly redirects plain-HTTP requests; the local listener is plain HTTP, so set GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0 or front it with TLS. Custom domains, certificates and client certificates are not emulated.
 - Easy Auth reuses the Functions authsettingsV2 model: the Entra provider in bearer-token mode only. Login redirects, token store and other providers answer 501.
 - App settings whose names are not valid Linux variable names are not passed to the container.
@@ -344,7 +368,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 - Data-plane policy modes (Microsoft.KeyVault.Data, Microsoft.Kubernetes.Data and others) are accepted but never evaluated; denyAction, manual, mutate and addToNetworkGroup effects are accepted and not enforced.
 - Indexed mode is approximated as every resource whose request carries a location, excluding resource groups.
 - Compliance is computed from the current resources when policy states are queried; there is no scan schedule, history, policy events or remediation task resource. deployIfNotExists runs on the first request after the resource finishes provisioning, without Azure's further delay of several minutes.
-- Policy role assignments are not checked: deployIfNotExists deployments run with emulator authority regardless of roleDefinitionIds.
+- With role checks off, deployIfNotExists deployments run with the authority of the emulator. With GLOBALSTACK_ROLE_CHECKS=true they have only the roles assigned to the identity of the policy assignment. The roleDefinitionIds of a definition are never compared with those roles.
 
 ### compute-virtual-machines
 
@@ -374,7 +398,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 - Pipelines run in a local engine supporting Copy, Lookup, GetMetadata, ForEach, If Condition, Switch, Until, Wait, Set Variable, Append Variable, Filter, Execute Pipeline, Web and Fail activities; other activity types are rejected.
 - No Mapping Data Flows, wrangling data flows, Spark, Databricks, HDInsight, stored procedure, script, Azure Function or custom activities.
-- Only the managed AutoResolve integration runtime is emulated; self-hosted, Azure-SSIS and managed virtual network runtimes are rejected.
+- Only the managed AutoResolve integration runtime is emulated. Self-hosted, Azure-SSIS and managed virtual network runtimes are rejected. The managed virtual network list is empty and creation is unsupported.
 - Connectors are limited to Azure Blob Storage, Azure Data Lake Storage Gen2 (through the local Blob router), Azure SQL Database, Azure Database for PostgreSQL, HTTP and Azure Key Vault secret references.
 - DelimitedText, Json and Binary are read and written; Parquet, ORC and Avro datasets are stored as metadata only and fail at run time. Compressed files are not supported.
 - Azure SQL and PostgreSQL copy and lookup need a configured relational client; the emulator does not wire one by default.
@@ -386,25 +410,31 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### network-security-groups
 
 - Network security groups model Azure-shaped metadata only: rules are stored, validated and read back, but no traffic is filtered and effective security rules are not computed.
-- Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.
-- Address prefixes are limited to IPv4 addresses and CIDR blocks, * and the Internet, VirtualNetwork and AzureLoadBalancer service tags.
-- Application security groups, flushConnection, PATCH, single default rule reads, network interface association and flow logs are not implemented.
+- The recorded security rule cases use API version 2023-09-01 in westus2. Application security group references have no recorded rule responses.
+- Address prefixes support IPv4 addresses, CIDR blocks, *, Internet, VirtualNetwork and AzureLoadBalancer. Single prefixes also accept known service tag families with one optional alphanumeric region suffix (for example, Storage.NorthEurope). The emulator stores tags as sent without resolving addresses or filtering traffic.
+- Rules can reference application security groups. PATCH replaces group tags only. The emulator does not support flushConnection, single default rule reads, network interface association or flow logs.
 - Read-only fields echoed from a GET response are ignored on PUT, as Azure does; the body etag is not a precondition.
 - A subnet may reference a security group in the same subscription and location, alone or together with a NAT gateway; SQL egress admission still rejects a subnet that has a security group.
+
+### route-tables
+
+- Routes are stored and validated, not applied to traffic. Effective routes are unavailable.
+- Service endpoint policies record subnet associations and accept definitions inline or as child resources. Policies do not allow or block storage traffic.
+- Routes accept IPv4 network prefixes. Application security group references are metadata only.
 
 ### public-ip-prefixes
 
 - Public IP prefixes model Azure-shaped metadata only: ipPrefix is a deterministic local range and provides no internet reachability.
-- Responses and validation errors follow Azure captures taken in westus2 with API version 2023-09-01; request shapes outside those captures are rejected with 501 GlobalStackNetworkShapeNotCaptured.
-- Only Standard regional IPv4 prefixes of length 28 to 31 are accepted; IPv6, zones, the Global tier, ipTags, custom IP prefixes, extended locations and PATCH are rejected.
+- PATCH tag updates are supported locally. Other requests outside the westus2 captures for API version 2023-09-01 return 501 GlobalStackNetworkShapeNotCaptured.
+- Only Standard regional IPv4 prefixes of length 28 to 31 are accepted. PATCH replaces tags only. IPv6, zones, the Global tier, ipTags, custom IP prefixes and extended locations are rejected.
 - Public IP addresses cannot be allocated from a prefix.
 - Read-only fields echoed from a GET response (ipPrefix, natGateway, resourceGuid, provisioningState, etag) are ignored on PUT, as Azure does.
-- A NAT gateway may reference exactly one prefix and no public IP addresses, as metadata only; SQL egress admission still requires a single static public IP address.
+- A Standard NAT gateway can store up to 16 distinct static public IPv4 addresses or one public IP prefix. SQL egress requires exactly one address.
 
 ### container-instances
 
 - Responses, defaults and validation errors follow Azure captures taken in westus2 with API version 2023-05-01. A property outside those captures, or one that is not implemented, is rejected with 501 GlobalStackContainerGroupShapeNotSupported naming the property; Azure ignores unknown property names instead.
-- A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. More containers, init containers, volumes, probes, subnets, diagnostics, zones, GPUs and other skus answer 501.
+- A group holds exactly one Linux container with an image, command, ports, environment variables and CPU and memory requests. Empty lists for init containers, volumes and zones are accepted. Additional containers, populated lists for those features, probes, subnets, diagnostics, GPUs and other SKUs return 501.
 - Without GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 a group is a record only: provisioningState is Succeeded, the instance view state stays Pending (Stopped after stop) and names the reason under globalstack.runtime, and the logs action answers 501.
 - With Docker workloads enabled the container runs on its own Docker network with the requested CPU and memory limits and restart policy. State, exit code, start and finish times and logs come from Docker.
 - The image is pulled by the local Docker daemon with its own credentials. imageRegistryCredentials are validated and stored without the password but are not used, and an image that does not exist fails after the PUT is accepted, as provisioningState Failed, instead of 400 InaccessibleImage.

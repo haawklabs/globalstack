@@ -8,7 +8,8 @@ This pack is the current local evidence boundary for the Tier 1 `aks-metadata` c
   - `Microsoft.ContainerService/managedClusters`
   - `Microsoft.ContainerService/managedClusters/agentPools`
 - Captured provider validation preserved for missing `location`, invalid `location`, missing `api-version`, and missing `servicePrincipalProfile`.
-- Local ARM success path for managed-cluster create, async provisioning reads, update, get, list, delete, post-delete get, and ARM-template deployment.
+- Local ARM success path for managed-cluster create, async provisioning reads, update, tag replacement with PATCH, get, list, delete, post-delete get, and ARM-template deployment.
+- Answers about a managed cluster, `reference()` in deployments and policies on a stored cluster omit profile secrets and proxy credentials. A policy on a PUT reads the request as it was sent. State exports keep the stored values.
 - Local action behavior for `listClusterUserCredential`, `listClusterAdminCredential`, `resetServicePrincipalProfile`, `rotateClusterCertificates`, and `upgradeProfiles/default`, including bounded Microsoft Entra-managed user credential formats when local accounts are disabled and old kubeconfig-token rejection after certificate rotation.
 - Bounded private-cluster behavior for `apiServerAccessProfile.enablePrivateCluster`, `privateDNSZone: System`, the invalid `privateDNSZone: None` plus disabled public-FQDN combination, private FQDN readback, kubeconfig server host selection, public Kubernetes API host rejection when public FQDN is disabled, and public/private host routing when public FQDN is explicitly re-enabled.
 - Bounded CNI/network profile validation and readback for `networkPlugin`, `networkPolicy`, `serviceCidr`, `dnsServiceIP`, and `dockerBridgeCidr`.

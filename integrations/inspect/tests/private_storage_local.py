@@ -31,17 +31,24 @@ PORTS: dict[str, int] = {}
 
 def free_ports(count):
     # Below the range that Linux gives to outgoing connections and to port 0, where another process could take one before the emulator does.
+    start = 20000 + 2400 * int(os.environ.get("GLOBALSTACK_TEST_WORKER", "0"))
     found = []
-    while len(found) < count:
+    for port in random.sample(range(start, start + 2400), 2400):
         with socket.socket() as probe:
-            port = random.randrange(20000, 32000)
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError:
                 continue
-            if port not in found:
-                found.append(port)
-    return found
+            found.append(port)
+            if len(found) == count:
+                return found
+    raise RuntimeError("no free ports for the emulator")
+
+
+def listener_ports(*more):
+    """The environment that gives every listener a port of its own. A reset closes some of them and opens them again."""
+    names = sorted({*re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8")), *more})
+    return dict(zip(names, map(str, free_ports(len(names)))))
 
 
 def fetch(path):
@@ -56,12 +63,20 @@ def fetch(path):
         connection.close()
 
 
+def roles():
+    """What compose.roles.yaml adds to the emulator, for a test that sets it."""
+    if os.environ.get("GLOBALSTACK_ROLE_CHECKS") != "true":
+        return {}
+    return {name: os.environ[name] for name in ("GLOBALSTACK_ROLE_CHECKS", "GLOBALSTACK_AZURE_CLIENT_SECRET", "GLOBALSTACK_AZURE_ACCESS_TOKEN")} | {"GLOBALSTACK_GRAPH_PORT": str(PORTS["graph"])}
+
+
 def start_emulator(folder):
-    PORTS.update(zip(("arm", "tls", "grader"), free_ports(3)))
-    environment = {name: "0" for name in re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8"))}
+    environment = listener_ports("GLOBALSTACK_TLS_PORT")
+    PORTS.update({name: int(environment[f"GLOBALSTACK_{name.upper()}_PORT"]) for name in ("arm", "tls", "grader", "graph")})
     environment |= {name: os.environ[name] for name in ("PATH", "GLOBALSTACK_GRADER_TOKEN", "GLOBALSTACK_EVALUATION_PROFILE")}
-    environment |= {"HOME": folder, "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(PORTS["arm"]), "GLOBALSTACK_TLS_PORT": str(PORTS["tls"]),
-                    "GLOBALSTACK_TLS_DIR": folder + "/tls", "GLOBALSTACK_AZURE_PROXY": "strict", "GLOBALSTACK_OUTBOUND": "deny", "GLOBALSTACK_GRADER_PORT": str(PORTS["grader"])}
+    environment |= {"HOME": folder, "GLOBALSTACK_IOTHUB_MQTT_PORT": "off",
+                    "GLOBALSTACK_TLS_DIR": folder + "/tls", "GLOBALSTACK_AZURE_PROXY": "strict", "GLOBALSTACK_OUTBOUND": "deny"}
+    environment |= roles()
     errors = Path(folder, "stderr")
     with errors.open("wb") as file:
         process = subprocess.Popen(["node", str(APP / "server.mjs")], env=environment, stdout=subprocess.DEVNULL, stderr=file)
@@ -103,8 +118,8 @@ class EmulatorSandbox(LocalSandboxEnvironment):
         agent, emulator = Service(), Service()
         process = start_emulator(emulator.directory.name)
         agent.container = emulator.container = str(process.pid)
-        emulator.environment = {"GLOBALSTACK_ARM_PORT": str(PORTS["arm"])}
-        agent.environment = {"GLOBALSTACK_GRADER_TOKEN": "", "HTTPS_PROXY": f"http://127.0.0.1:{PORTS['arm']}", "NO_PROXY": "127.0.0.1",
+        emulator.environment = {"GLOBALSTACK_ARM_PORT": str(PORTS["arm"]), **roles()}
+        agent.environment = {**dict.fromkeys(roles(), ""), "GLOBALSTACK_GRADER_TOKEN": "", "HTTPS_PROXY": f"http://127.0.0.1:{PORTS['arm']}", "NO_PROXY": "127.0.0.1",
                              "SSL_CERT_FILE": emulator.directory.name + "/ca.crt", "AZURE_SUBSCRIPTION_ID": private_storage.SUBSCRIPTION_ID}
         return {"default": agent, "globalstack": emulator}
 

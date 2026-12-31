@@ -1,3 +1,4 @@
+import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
@@ -7,11 +8,13 @@ import { leaseHeaders, leaseGuard, operateLease, blobConditions, leaseState } fr
 import { tableResponseHeaders, tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
 import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storage-table-batch.mjs';
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
-import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers } from './storage-versions.mjs';
+import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers, publicAccessLevel } from './storage-versions.mjs';
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
+import { authorizeAnonymous, authorizeSas } from './storage-sas-auth.mjs';
 import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
+import { answerFailures } from '../../core/src/handler-failure.mjs';
 
 
 function nowUtc() {
@@ -100,6 +103,31 @@ function signSharedKeyLite({ url, headers, accountKey, accountName }) {
   };
 }
 
+function parseTableAcl(body) {
+  if (!body.length) return [];
+  const parser = new XMLParser({ parseTagValue: false, trimValues: false, htmlEntities: true,
+    tagValueProcessor: (name, text) => ['Id', 'Start', 'Expiry', 'Permission'].includes(name) ? text : text.trim() });
+  try {
+    const xml = new TextDecoder('utf-8', { fatal: true }).decode(body);
+    if (xml.includes('<!DOCTYPE')) return null;
+    const doc = parser.parse(xml, true);
+    if (Object.keys(doc).some(key => key !== '?xml' && key !== 'SignedIdentifiers')) return null;
+    const list = doc.SignedIdentifiers;
+    if (list === '') return [];
+    if (!list?.SignedIdentifier || Object.keys(list).length !== 1) return null;
+    const entries = [].concat(list.SignedIdentifier);
+    for (const entry of entries) {
+      if (typeof entry.Id !== 'string' || !entry.Id ||
+          Object.keys(entry).some(key => key !== 'Id' && key !== 'AccessPolicy')) return null;
+      const policy = entry.AccessPolicy;
+      if (policy === undefined || policy === '') continue;
+      if (Object.entries(policy).some(([key, value]) =>
+        !['Start', 'Expiry', 'Permission'].includes(key) || typeof value !== 'string')) return null;
+    }
+    return entries;
+  } catch { return null; }
+}
+
 function validateTableKey(req, url, account) {
   const auth = parseAuthorization(req);
   if (!auth || auth.accountName !== account.accountName) return false;
@@ -121,8 +149,11 @@ function send(res, status, body = '', headers = {}) {
   res.end(payload);
 }
 
-export function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router') {
-  const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message></Error>`;
+export function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router', authDetail) {
+  const safeDetail = authDetail?.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD');
+  const element = code === 'AccountRequiresHttps' ? 'AccountName' : 'AuthenticationErrorDetail';
+  const detail = safeDetail ? `<${element}>${xmlEscape(safeDetail)}</${element}>` : '';
+  const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message>${detail}</Error>`;
   // HEAD errors have no entity body. Advertising XML bytes that are not sent
   // makes native SDKs parse an empty stream instead of handling the error code.
   send(res, status, res.req?.method === 'HEAD' ? '' : body, {
@@ -286,6 +317,12 @@ function parseAuthorization(req) {
   };
 }
 
+// Null without an Authorization header, so that the next check can decide.
+function validateBlobKey(req, url, account) {
+  if (String(req.headers.authorization ?? '').trim() === '') return null;
+  return validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), ['SharedKey', 'SharedKeyLite']);
+}
+
 function validateSharedKey(req, url, account, bodyLength = 0, preferredScheme = 'SharedKey') {
   const auth = parseAuthorization(req);
   if (!auth) return { ok: false, status: 401, code: 'NoAuthenticationInformation', message: 'Server failed to authenticate the request. Please refer to the information in the Authorization header.' };
@@ -304,62 +341,6 @@ function validateSharedKey(req, url, account, bodyLength = 0, preferredScheme = 
       }));
     }
     return { ok: false, status: 403, code: 'AuthenticationFailed', message: 'Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.' };
-  }
-  return { ok: true };
-}
-
-function validateServiceSas(url, account, actualResource, method) {
-  const signature = url.searchParams.get('sig');
-  if (!signature) return { ok: false };
-  const fields = {
-    permissions: url.searchParams.get('sp') ?? '',
-    startTime: url.searchParams.get('st') ?? '',
-    expiryTime: url.searchParams.get('se') ?? '',
-    canonicalizedResource: actualResource,
-    protocols: url.searchParams.get('spr') ?? '',
-    version: url.searchParams.get('sv') ?? '',
-    resource: url.searchParams.get('sr') ?? '',
-    cacheControl: url.searchParams.get('rscc') ?? '',
-    contentDisposition: url.searchParams.get('rscd') ?? '',
-    contentEncoding: url.searchParams.get('rsce') ?? '',
-    contentLanguage: url.searchParams.get('rscl') ?? '',
-    contentType: url.searchParams.get('rsct') ?? '',
-  };
-  const expected = createHmac('sha256', Buffer.from(account.accountKey, 'base64'))
-    .update([
-      fields.permissions,
-      fields.startTime,
-      fields.expiryTime,
-      fields.canonicalizedResource,
-      fields.protocols,
-      fields.version,
-      fields.resource,
-      fields.cacheControl,
-      fields.contentDisposition,
-      fields.contentEncoding,
-      fields.contentLanguage,
-      fields.contentType,
-    ].join('\n'), 'utf8')
-    .digest('base64');
-  const permissions = fields.permissions.toLowerCase();
-  const needsRead = ['GET', 'HEAD'].includes(method.toUpperCase());
-  const needsWrite = ['PUT', 'DELETE'].includes(method.toUpperCase());
-  const protocol = fields.protocols.toLowerCase();
-  if (signature !== expected) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'AuthenticationFailed',
-      message: 'Server failed to authenticate the request. Make sure the value of Authorization header or SAS token is formed correctly.',
-    };
-  }
-  if ((protocol && protocol !== 'https' && protocol !== 'https,http') || (needsRead && !permissions.includes('r')) || (needsWrite && !permissions.includes('w') && !permissions.includes('d'))) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'AuthorizationFailure',
-      message: 'This request is not authorized to perform this operation using the specified service SAS.',
-    };
   }
   return { ok: true };
 }
@@ -398,6 +379,20 @@ function parseQueueMessageXml(text) {
 
 function queueMessagesXml(messages, receive = false, includeText = true) {
   return `<?xml version="1.0" encoding="utf-8"?><QueueMessagesList>${messages.map(message => `<QueueMessage><MessageId>${message.messageId}</MessageId><InsertionTime>${xmlEscape(message.insertionTime)}</InsertionTime><ExpirationTime>${xmlEscape(message.expirationTime)}</ExpirationTime>${receive ? `<PopReceipt>${xmlEscape(message.popReceipt)}</PopReceipt><TimeNextVisible>${xmlEscape(new Date(message.visibleAt).toUTCString())}</TimeNextVisible>` : ''}${includeText ? `<DequeueCount>${message.dequeueCount}</DequeueCount><MessageText>${xmlEscape(message.text)}</MessageText>` : ''}</QueueMessage>`).join('')}</QueueMessagesList>`;
+}
+
+const internalErrorMessage = 'The server encountered an internal error. Please retry the request.';
+
+function xmlFailure(_req, res) {
+  sendXmlError(res, 500, 'InternalError', internalErrorMessage, randomUUID());
+}
+
+function tableFailure(req, res) {
+  if (new URL(req.url, 'http://localhost').searchParams.get('comp') === 'acl') return xmlFailure(req, res);
+  const requestId = randomUUID();
+  send(res, 500, JSON.stringify({ 'odata.error': { code: 'InternalError',
+    message: { lang: 'en-US', value: `${internalErrorMessage}\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
+  { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
 }
 
 export class StorageDataPlaneRouter {
@@ -501,7 +496,7 @@ export class StorageDataPlaneRouter {
     return blobs;
   }
 
-  registerStorageAccount({ accountName, accountKey, resourceId, allowSharedKeyAccess }) {
+  registerStorageAccount({ accountName, accountKey, resourceId, allowSharedKeyAccess, allowBlobPublicAccess }) {
     const key = lower(accountName);
     const existing = this.accounts.get(key), staged = this.stagedBlocks.get(existing ?? {});
     const record = {
@@ -509,6 +504,7 @@ export class StorageDataPlaneRouter {
       accountKey,
       resourceId: resourceId ?? existing?.resourceId,
       allowSharedKeyAccess: allowSharedKeyAccess ?? existing?.allowSharedKeyAccess ?? true,
+      allowBlobPublicAccess: allowBlobPublicAccess ?? existing?.allowBlobPublicAccess ?? false,
       containers: existing?.containers ?? new Map(),
       blobs: existing?.blobs ?? new Map(),
       blobVersions: existing?.blobVersions ?? new Map(),
@@ -599,12 +595,13 @@ export class StorageDataPlaneRouter {
     if (typeof isVersioningEnabled === 'boolean') account.versioningEnabled = isVersioningEnabled;
   }
 
-  registerContainer({ accountName, containerName }) {
+  registerContainer({ accountName, containerName, publicAccess }) {
     const account = this.account(accountName);
     if (!account) throw new Error(`Storage account ${accountName} is not registered.`);
     if (!account.containers.has(lower(containerName))) {
       account.containers.set(lower(containerName), { containerName, etag: `"${randomUUID()}"`, lastModified: nowUtc(), metadata: {} });
     }
+    if (publicAccess !== undefined) account.containers.get(lower(containerName)).publicAccess = publicAccess;
   }
 
   unregisterContainer({ accountName, containerName }) {
@@ -661,7 +658,7 @@ export class StorageDataPlaneRouter {
   }
 
   blobHandler() {
-    return async (req, res) => {
+    return answerFailures(async (req, res) => {
       const requestId = randomUUID();
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
@@ -680,12 +677,14 @@ export class StorageDataPlaneRouter {
       const containerRequest = segments.length === 1 && url.searchParams.get('restype') === 'container';
       const bearer = /^Bearer(?:\s|$)/i.test(String(req.headers.authorization ?? ''));
       if (!bearer && account.allowSharedKeyAccess === false && (parseAuthorization(req) || url.searchParams.has('sig'))) return sendXmlError(res, 403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', requestId);
-      if (containerRequest && !parseAuthorization(req) && !bearer) return sendXmlError(res, 501, 'NotImplemented', 'Container SAS authorization is not implemented.', requestId);
-      const auth = bearer ? await this.authorizeToken({ req, url, account, containerName, containerRequest })
-        : String(req.headers.authorization ?? '').trim() !== ''
-        ? validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), ['SharedKey', 'SharedKeyLite'])
-        : validateServiceSas(url, account, `/blob/${accountName}/${containerName}/${blobParts.join('/')}`, req.method);
-      if (!auth.ok) return sendXmlError(res, auth.status ?? 401, auth.code ?? 'NoAuthenticationInformation', auth.message ?? 'Server failed to authenticate the request.', requestId);
+      const level = containerRequest ? 'c' : segments.length > 1 ? 'o' : segments.length === 0 ? 's' : null;
+      // The first credential that the request carries decides, and a wrong one is refused. Without any, only public access is left.
+      const byToken = bearer ? await this.authorizeToken({ req, url, account, containerName, containerRequest }) : null;
+      const auth = byToken ?? validateBlobKey(req, url, account)
+        ?? authorizeSas({ req, url, account, level, containerName, blobName: blobParts.join('/'), now: this.now() })
+        ?? authorizeAnonymous({ req, url, account, level, container: account.containers.get(lower(containerName)) });
+      if (auth.challenge) res.setHeader('www-authenticate', `Bearer authorization_uri=https://login.microsoftonline.com/${process.env.GLOBALSTACK_AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000'}/oauth2/authorize resource_id=https://storage.azure.com`);
+      if (!auth.ok) return sendXmlError(res, auth.status ?? 401, auth.code ?? 'NoAuthenticationInformation', auth.message ?? 'Server failed to authenticate the request.', requestId, auth.detail);
       if (Object.keys(req.headers).some(name => name.startsWith('x-ms-meta-') && !/^[a-z_][a-z0-9_]*$/.test(name.slice(10)))) {
         return sendXmlError(res, 400, 'InvalidMetadata', 'Metadata names must be valid identifiers.', requestId);
       }
@@ -718,7 +717,7 @@ export class StorageDataPlaneRouter {
         if (!existing) return sendXmlError(res, 404, 'ContainerNotFound', 'The specified container does not exist.', requestId);
         if (comp === 'list') {
           if (req.method !== 'GET') return sendXmlError(res, 405, 'MethodNotAllowed', 'Blob listing requires GET.', requestId);
-          const listing = listBlobs(account, containerName, url.searchParams);
+          const listing = listBlobs(account, containerName, auth.params ?? url.searchParams);
           if (listing.code) return sendXmlError(res, listing.status, listing.code, listing.message, requestId);
           return send(res, 200, listing.body, { ...headers, 'content-type': 'application/xml' });
         }
@@ -738,6 +737,8 @@ export class StorageDataPlaneRouter {
         if (req.method === 'GET' || req.method === 'HEAD') return send(res, 200, '', {
           ...headers, ...existing.metadata, etag: existing.etag, 'last-modified': existing.lastModified,
           ...leaseHeaders(existing),
+          // Documented for Get Container Properties and not for Get Container Metadata.
+          ...(!comp && publicAccessLevel(existing) && { 'x-ms-blob-public-access': publicAccessLevel(existing) }),
           'x-ms-has-immutability-policy': 'false', 'x-ms-has-legal-hold': 'false',
         });
         if (req.method === 'DELETE' && !comp) {
@@ -811,6 +812,7 @@ export class StorageDataPlaneRouter {
         existingBlob = account.blobs.get(key);
         const currentError = (comp === 'blocklist' && blobConditions(existingBlob, req.headers, req.method)) || leaseGuard(existingBlob, req.headers, 'Blob', true);
         if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
+        if (auth.createOnly && existingBlob) return sendXmlError(res, 501, 'NotImplemented', 'Replacing a blob with the create permission alone is not implemented. Add the write permission.', requestId);
         this.expireStagedBlocks(account, key);
         const common = { 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', 'x-ms-request-server-encrypted': 'true', date: nowUtc() };
         if (comp === 'block') {
@@ -877,6 +879,7 @@ export class StorageDataPlaneRouter {
         existingBlob = account.blobs.get(key);
         const currentError = blobConditions(existingBlob, req.headers, req.method) || leaseGuard(existingBlob, req.headers, 'Blob', true);
         if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
+        if (auth.createOnly && existingBlob) return sendXmlError(res, 501, 'NotImplemented', 'Replacing a blob with the create permission alone is not implemented. Add the write permission.', requestId);
         if (this.committedBytesOver(account, existingBlob, body.length)) return sendXmlError(res, 413, 'RequestBodyTooLarge', `The committed blobs would exceed the emulator limit of ${this.limits.committedBytes} bytes.`, requestId);
         publishBlob(account, key, {
           ...(existingBlob && ['leased', 'breaking'].includes(leaseState(existingBlob)) ? { lease: existingBlob.lease } : {}),
@@ -917,6 +920,7 @@ export class StorageDataPlaneRouter {
           ...httpHeaders,
           ...(storedMd5 && range.status === 200 ? { 'content-md5': storedMd5 } : {}),
           'content-type': blob.contentType,
+          ...auth.overrides,
           etag: blob.etag,
           'last-modified': blob.lastModified,
           'x-ms-blob-type': 'BlockBlob',
@@ -935,6 +939,7 @@ export class StorageDataPlaneRouter {
           'content-length': String(blob.body.length),
           'content-md5': blobContentMd5(blob.body),
           ...blob.httpHeaders,
+          ...auth.overrides,
           'x-ms-blob-type': 'BlockBlob',
           ...(selectedVersion === null ? leaseHeaders(blob) : {}), ...blob.metadata, ...versionHeaders(blob, selectedVersion !== null),
           'x-ms-request-id': requestId,
@@ -962,11 +967,11 @@ export class StorageDataPlaneRouter {
       }
 
       return sendXmlError(res, 405, 'MethodNotAllowed', `Method ${req.method} is not allowed for blobs.`, requestId);
-    };
+    }, xmlFailure);
   }
 
   queueHandler() {
-    return async (req, res) => {
+    return answerFailures(async (req, res) => {
       const requestId = randomUUID();
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
@@ -1098,11 +1103,11 @@ export class StorageDataPlaneRouter {
       }
 
       return sendXmlError(res, 405, 'MethodNotAllowed', `Method ${req.method} is not allowed for queues.`, requestId);
-    };
+    }, xmlFailure);
   }
 
   tableHandler() {
-    return async (req, res) => {
+    return answerFailures(async (req, res) => {
       const requestId = randomUUID();
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
@@ -1111,13 +1116,19 @@ export class StorageDataPlaneRouter {
           message: { lang: 'en-US', value: `The requested URI is invalid.\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
           { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
       }
+      const acl = url.searchParams.get('comp') === 'acl';
+      if (acl && /^Bearer(?:\s|$)/i.test(req.headers.authorization ?? '')) {
+        return sendXmlError(res, 403, 'AuthorizationPermissionMismatch', 'Bearer access to table access lists is unsupported.', requestId);
+      }
       const accountName = storageAccountFromHost(req.headers.host, 'table', this.endpointSuffix);
+      const account = accountName && this.account(accountName);
+      if (acl && !account) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account was not found.', requestId);
       if (!accountName) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: 'The storage account host was not found.' } }), { 'content-type': 'application/json' });
-      const account = this.account(accountName);
       if (!account) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: `The storage account '${accountName}' was not found.` } }), { 'content-type': 'application/json' });
       const format = url.searchParams.get('$format') ?? req.headers.accept ?? 'application/atom+xml';
       const common = { ...tableResponseHeaders(format), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
-      const failure = (status, code, message) => send(res, status, JSON.stringify({ 'odata.error': { code,
+      const failure = (status, code, message) => acl ? sendXmlError(res, status, code, message, requestId)
+        : send(res, status, JSON.stringify({ 'odata.error': { code,
         message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }), common);
       if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return failure(403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.');
@@ -1128,8 +1139,26 @@ export class StorageDataPlaneRouter {
       const entityBody = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !format.includes('odata=nometadata') || !key.startsWith('odata.')));
       // The table collection is addressed as Tables or Tables(), depending on the client.
       const path = url.pathname.replace(/^\/+/, '').replace(/^Tables\(\)$/, 'Tables');
-      // Table and entity names are decoded from this path further down.
-      try { decodeURIComponent(path); } catch { return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.'); }
+      let decodedPath;
+      try { decodedPath = decodeURIComponent(path); } catch { return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.'); }
+      if (acl) {
+        const name = lower(decodedPath);
+        const table = account.tables.get(name);
+        if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        const headers = { ...common, 'content-type': 'application/xml' };
+        if (req.method === 'GET') {
+          const xml = table.acl?.length ? new XMLBuilder().build({ SignedIdentifiers: { SignedIdentifier: table.acl } }) : '<SignedIdentifiers/>';
+          return send(res, 200, xml, headers);
+        }
+        if (req.method !== 'PUT') return failure(405, 'MethodNotAllowed', 'Table access lists support GET and PUT.');
+        const body = await readLimitedBody(req, this.limits.servicePropertiesBytes);
+        if (!body) return failure(413, 'RequestBodyTooLarge', 'The request body is too large.');
+        const entries = parseTableAcl(body);
+        if (!entries) return failure(400, 'InvalidXmlDocument', 'Invalid table access list.');
+        if (this.account(accountName)?.tables.get(name) !== table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
+        table.acl = entries;
+        return send(res, 204, '', headers);
+      }
       if (req.method === 'POST' && path === '$batch') {
         const chunks = []; let bytes = 0;
         for await (const chunk of req) { bytes += chunk.length; if (bytes <= 4 * 1024 ** 2) chunks.push(chunk); }
@@ -1295,7 +1324,7 @@ export class StorageDataPlaneRouter {
       }
 
       return send(res, 405, JSON.stringify({ error: { code: 'MethodNotAllowed', message: `Method ${req.method} is not allowed for table storage.` } }), { 'content-type': 'application/json' });
-    };
+    }, tableFailure);
   }
 }
 

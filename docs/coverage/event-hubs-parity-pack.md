@@ -21,12 +21,12 @@ The pack verifies:
 - GlobalStack Azure authentication and local subscription rejection.
 - Missing `api-version` rejection.
 - Resource group and namespace parent precondition handling.
-- Event Hubs namespace create/get/list/update/delete/post-delete lifecycle.
+- Event Hubs namespace create, get, list, update, delete and read after deletion. PATCH can change capacity and namespace settings while keeping the SKU name.
 - Event hub create/get/list/update/delete/post-delete lifecycle.
 - Parameter rejection for invalid location, invalid namespace name, invalid namespace SKU/capacity, invalid event hub name, invalid partition count, and invalid retention.
 - Endpoint and partition metadata for local Event Hubs resources.
 - Local publish/read facade behavior for unknown namespace/hub, explicit partitions, deterministic partition-key routing, duplicate message IDs, batch publish atomic rejection, sequence reads, max-event read limits, invalid partitions, invalid event body/properties, and post-delete not-found.
-- Unsupported Event Hubs child/action routes, including authorization-rule and consumer-group routes, fail closed with `GlobalStackResourceTypeNotEmulated`.
+- `ResourceNotFound` for a missing authorization rule and `ConsumerGroupNotFound` for a missing consumer group.
 - ARM template deployment can create a namespace and event hub.
 - The platform runner matrix still deploys native IaC through the GlobalStack provider route.
 

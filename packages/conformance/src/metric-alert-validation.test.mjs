@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { validateDeployment } from '../../azure-control-plane/src/deployment-validation.mjs';
 
 function validate(location, severity = 3, validationLevel = 'Provider', type = 'Microsoft.Insights/metricAlerts') {
@@ -49,4 +50,14 @@ test('metric alert validation enforces global location under ProviderNoRbac and 
   const malformed = validate('global!');
   assert.equal(malformed.status, 400);
   assert.equal(malformed.body.error.code, 'InvalidResourceLocation');
+});
+
+test('first metric alert PUT returns 200', async () => {
+  const call = createReplayTransport();
+  const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/apps';
+  await call('PUT', group + '?api-version=2022-09-01', { location: 'eastus' });
+  const path = group + '/providers/Microsoft.Insights/metricAlerts/cpu-alert?api-version=2018-03-01';
+  const properties = { severity: 3, enabled: false, scopes: [group + '/providers/Microsoft.Compute/virtualMachines/worker'],
+    criteria: { allOf: [{ name: 'cpu', metricName: 'Percentage CPU', operator: 'GreaterThan', threshold: 90, timeAggregation: 'Average' }] } };
+  assert.equal((await call('PUT', path, { location: 'global', properties })).status, 200);
 });

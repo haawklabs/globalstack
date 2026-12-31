@@ -10,12 +10,12 @@ GlobalStack accepts infrastructure deployments in two ways:
 | Tool | Page | Runner platform | What is supported | Checked in the beta run |
 |---|---|---|---|---|
 | ARM templates (JSON) | [arm-templates.md](arm-templates.md) | `azure-arm-json` | Deployments through the ARM REST API | Direct REST: yes. Runner: not yet verified |
-| Bicep | [bicep.md](bicep.md) | `azure-bicep` | Bicep compiled to an ARM template, deployed through the ARM REST API | Yes |
-| Azure CLI | [azure-cli.md](azure-cli.md) | `azure-cli-rest` | Registered cloud (`--tls`) for group, storage account and Key Vault commands; `az rest` for everything else | Yes |
+| Bicep | [bicep.md](bicep.md) | `azure-bicep` | Azure CLI group deployments and previews with Bicep or compiled JSON | Yes |
+| Azure CLI | [azure-cli.md](azure-cli.md) | `azure-cli-rest` | Ordinary commands with a registered cloud (`--tls`) and `az rest`. Coverage varies by command. | Yes (REST runner) |
 | Azure PowerShell | [azure-powershell.md](azure-powershell.md) | `azure-powershell` | Registered environment (`--tls` and a non-zero tenant ID) for group, storage and Key Vault cmdlets | Smoke script: yes. Runner: yes |
 | Azure Developer CLI | [azd.md](azd.md) | `azure-azd` | Proxy for Azure hostnames (`--proxy`); `azd up`, `provision` and `down` with Bicep | Smoke script: yes. Runner: yes |
-| Terraform | [terraform.md](terraform.md) | `azure-terraform-hcl` | AzAPI provider only, not `azurerm` | Yes |
-| OpenTofu | [opentofu.md](opentofu.md) | `azure-opentofu-hcl` | AzAPI provider only, not `azurerm` | Yes |
+| Terraform | [terraform.md](terraform.md) | `azure-terraform-hcl` | AzAPI in the runner and `azurerm` outside it | Yes (AzAPI) |
+| OpenTofu | [opentofu.md](opentofu.md) | `azure-opentofu-hcl` | AzAPI tested. `azurerm` untested. | Yes (AzAPI) |
 | Pulumi | [pulumi.md](pulumi.md) | `azure-pulumi-ts`, `azure-pulumi-py`, `azure-pulumi-yaml` | Azure Native provider | TypeScript: yes. Python and YAML: not yet verified |
 | Ansible | [ansible.md](ansible.md) | `azure-ansible-yaml` | `azure.azcollection` modules | Not yet verified |
 
@@ -147,4 +147,4 @@ npx globalstack start
 eval "$(npx globalstack env)"
 ```
 
-`globalstack env` exports `ARM_ENDPOINT`, `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `AZURE_ACCESS_TOKEN` and related variables. The management API is plain HTTP. Tools that require an HTTPS management endpoint, such as the AzAPI provider and the Azure SDK credential flows behind Pulumi and Ansible, also need a TLS proxy in front of it. GlobalStack does not ship a standalone proxy; running those tools on the host against a long-running emulator is not yet verified.
+`globalstack env` exports `ARM_ENDPOINT`, `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `AZURE_ACCESS_TOKEN` and related variables. The default management endpoint uses HTTP. For HTTPS, start with `--tls` and follow the setup on the relevant tool page.

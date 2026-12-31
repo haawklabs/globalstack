@@ -1,4 +1,5 @@
-import { normalizeProviderRoute, parseProviderRoute, segments, settledPath } from './server-support.mjs';
+import { customRoleAtScope } from './builtin-role-definitions.mjs';
+import { normalizeProviderRoute, parseProviderRoute, segments, settledPath, startsExtension } from './server-support.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { isVaultNameCheck } from './key-vault-management.mjs';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
@@ -48,6 +49,14 @@ const argumentOperations = {
 // Reads of a subscription or a resource group that are not resources of a provider.
 const scopeReads = { subscription: ['locations', 'providers', 'resources', 'tagnames'], group: ['resources'] };
 
+/** The subscription or group of a list that Azure cuts down to what the caller may read, or null for any other path. */
+export function filteredListScope(method, pathname) {
+  const parts = segments(settledPath(pathname)), size = lower(parts[2]) === 'resourcegroups' && parts.length > 4 ? 4 : 2;
+  const [kind, ...rest] = parts.slice(size).map(lower);
+  const list = rest.length ? kind === 'providers' && rest.length === 2 : ['resourcegroups', 'resources'].includes(kind);
+  return method === 'GET' && lower(parts[0]) === 'subscriptions' && list ? `/${parts.slice(0, size).join('/')}` : null;
+}
+
 /** True for a read outside any subscription, such as the subscription list, which needs a valid token only. */
 export function isTenantRead(method, pathname) {
   const parts = segments(pathname);
@@ -63,13 +72,13 @@ export function armRequestAction(method, pathname) {
   const parts = route?.typePath ? [...segments(settled).slice(0, 5), route.providerNamespace, ...route.typePath.split('/')] : segments(settled);
   if (lower(parts[0]) !== 'subscriptions' || !parts[1]) return null;
   const verb = { GET: 'read', HEAD: 'read', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method];
-  // The last segment may itself be a resource named 'providers'.
-  const providers = parts.map(lower).lastIndexOf('providers', parts.length - 3);
+  // Apart from a known extension, only a type position can start a provider section.
+  const providers = parts.findLastIndex((part, i) => startsExtension(parts, i) || (i % 2 === 0 && i + 2 < parts.length && lower(part) === 'providers'));
   if (providers < 0) {
     if (parts.length <= 2) return verb ? { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${verb}` } : null;
     if (lower(parts[2]) === 'resourcegroups' && parts.length <= 4) {
       const scope = parts.length === 4 ? `/subscriptions/${parts[1]}/resourceGroups/${parts[3]}` : `/subscriptions/${parts[1]}`;
-      return verb ? { scope, action: `Microsoft.Resources/subscriptions/resourceGroups/${verb}` } : null;
+      return verb ? { scope, action: `Microsoft.Resources/subscriptions/${parts.length === 4 ? 'resourceGroups' : 'resourcegroups'}/${verb}` } : null;
     }
     if (verb === 'read' && scopeReads.subscription.includes(lower(parts[2]))) {
       return { scope: `/subscriptions/${parts[1]}`, action: `Microsoft.Resources/subscriptions/${parts[2]}/read` };
@@ -100,7 +109,11 @@ export function armRequestAction(method, pathname) {
     return { scope: `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`, action: `${namespace}/${types.join('/')}/${action}/action` };
   }
   if (!verb) return null;
-  const scope = rest.length % 2 === 0 ? `/${base}/providers/${namespace}/${rest.join('/')}` : (names.length ? `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}` : `/${base}`);
+  // The activity log is that of the scope it is asked at; management names no resource.
+  if (verb === 'read' && lower(rest.join('/')) === 'eventtypes/management/values' && lower(namespace) === 'microsoft.insights') return { scope: `/${base}`, action: `${namespace}/${types.join('/')}/${verb}` };
+  const scope = rest.length % 2 === 0 ? `/${base}/providers/${namespace}/${rest.join('/')}` : names.length ? `/${base}/providers/${namespace}/${rest.slice(0, -1).join('/')}`
+    // Azure names the provider in the scope of a list, except in one of the whole subscription.
+    : `/${base}${providers > 2 ? `/providers/${namespace}` : ''}`;
   return { scope, action: `${namespace}/${types.join('/')}/${verb}` };
 }
 
@@ -115,7 +128,7 @@ export function evaluateDelegationCondition(condition, request) {
   const fail = () => { throw new Error('unsupported condition'); };
   const attributes = { roledefinitionid: 'roleDefinitionId', principalid: 'principalId', principaltype: 'principalType' };
   function primary() {
-    if (take(/^!/)) return !primary();
+    if (take(/^!/)) { const value = primary(); return value === null ? null : !value; }
     if (take(/^\(/)) { const value = disjunction(); if (!take(/^\)/)) fail(); return value; }
     const action = take(/^ActionMatches\s*\{\s*'([^']+)'\s*\}/i);
     if (action) return tooLong(action[1]) ? fail() : matches(action[1], request.action);
@@ -125,53 +138,66 @@ export function evaluateDelegationCondition(condition, request) {
     const wanted = values[1].split(',').map(item => lower(item.trim().replace(/^'|'$/g, ''))).filter(Boolean);
     const source = attribute[1].toLowerCase() === 'request' ? request.requested : request.existing;
     const raw = lower(source?.[attributes[attribute[2].toLowerCase()]]);
+    // Without the value to compare, neither the comparison nor its negation holds.
+    if (!raw && attribute[1].toLowerCase() === (/\/write$/i.test(request.action) ? 'request' : 'resource')) return null;
     // RoleDefinitionId is compared by its GUID, whether the request carries the GUID or the full definition ID.
     const actual = attribute[2].toLowerCase() === 'roledefinitionid' ? raw.split('/').at(-1) : raw;
     const negate = /Not/i.test(attribute[4]);
     const found = wanted.includes(actual);
     return negate ? !found : found;
   }
-  function conjunction() { let value = primary(); while (take(/^AND\b/i)) { const next = primary(); value = value && next; } return value; }
-  function disjunction() { let value = conjunction(); while (take(/^OR\b/i)) { const next = conjunction(); value = value || next; } return value; }
-  try { const value = disjunction(); skip(); return position === text.length ? value : false; }
+  function conjunction() { let value = primary(); while (take(/^AND\b/i)) { const next = primary(); value = value === false || next === false ? false : value && next; } return value; }
+  function disjunction() { let value = conjunction(); while (take(/^OR\b/i)) { const next = conjunction(); value = value === true || next === true ? true : value === null || next === null ? null : false; } return value; }
+  try { const value = disjunction(); skip(); return position === text.length && value === true; }
   catch { return false; }
 }
 
 const roleGuid = id => /\/roleDefinitions\/([0-9a-f-]{36})$/i.exec(String(id ?? ''))?.[1]?.toLowerCase() ?? null;
 
-function rolePermissions(store, roleDefinitionId) {
+function rolePermissions(store, roleDefinitionId, scope) {
   const guid = roleGuid(roleDefinitionId);
   if (guid && armBuiltinRoles[guid]) return [armBuiltinRoles[guid]];
-  const custom = [...store.resources.values()].find(resource => lower(resource.type) === 'microsoft.authorization/roledefinitions'
-    && (lower(resource.id) === lower(roleDefinitionId) || lower(resource.name) === guid));
+  const custom = guid && customRoleAtScope(store, roleDefinitionId, scope);
   return (custom?.properties?.permissions ?? []).map(item => ({ actions: item.actions ?? [], notActions: item.notActions ?? [] }));
 }
 
 /**
- * Opt-in ARM authorization fidelity. The local token is a subscription Owner; other callers present workload tokens
+ * Opt-in ARM authorization fidelity. The local token is a subscription Owner, and so is the public one unless it is null; other callers present workload tokens
  * for https://management.azure.com from a configured trust and are authorized by the role assignments in the store.
  */
-export function createArmAuthorizer({ store, trusts = [], localToken, subscriptionId }) {
-  const verify = trusts.length ? createWorkloadClaimsVerifier({ trusts, audiences: ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net/'] }) : null;
+export function createArmAuthorizer({ store, trusts = [], localToken, publicToken = 'globalstack-local-token', administrator = null, subscriptionId }) {
+  const verify = trusts.length ? createWorkloadClaimsVerifier({ trusts, audienceCase: false, audiences: ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net', 'https://management.core.windows.net/'] }) : null;
   async function caller(req) {
     const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
-    if (token && (token === localToken || token === 'globalstack-local-token')) return { principal: 'globalstack-local-administrator', owner: true };
-    const claims = verify ? await verify({ authorization: req.headers.authorization, subscription: subscriptionId() }) : null;
-    return claims ? { principal: claims.principal, owner: false } : null;
+    if (token && (token === localToken || token === publicToken)) return { principal: 'globalstack-local-administrator', owner: true };
+    const claims = verify ? await verify({ authorization: `Bearer ${token ?? ''}`, subscription: subscriptionId() }) : null;
+    // A signed token of the administrator's own application, from a sign-in that did not get the local token.
+    if (claims && administrator && claims.principal === lower(administrator.objectId) && lower(claims.client) === lower(administrator.clientId) && !claims.signedInUser) {
+      return { principal: 'globalstack-local-administrator', owner: true };
+    }
+    return claims ? { principal: claims.principal, client: claims.signedInUser ? null : claims.client, owner: false, deployer: { objectId: claims.principal, tenantId: claims.tenant },
+      signedInUser: claims.signedInUser, displayName: claims.displayName, userPrincipalName: claims.userPrincipalName } : null;
   }
-  function allowed(who, scope, action, requested = null) {
+  const isAssignment = (item, who) => lower(item.type) === 'microsoft.authorization/roleassignments' && lower(item.properties?.principalId) === who.principal;
+  const assignmentsOf = who => [...store.resources.values()].filter(item => isAssignment(item, who));
+  function allowed(who, scope, action, requested = null, assignments = null) {
     if (who?.owner) return true;
     if (!who?.principal) return false;
     const target = lower(scope);
     const existing = requested?.existingId ? store.resources.get(lower(requested.existingId))?.properties : null;
+    const grantsByRole = new Map();
     let granted = false;
-    for (const assignment of store.resources.values()) {
-      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
+    for (const assignment of assignments ?? store.resources.values()) {
+      if (!isAssignment(assignment, who)) continue;
       const properties = assignment.properties ?? {}, assigned = lower(properties.scope);
-      if (lower(properties.principalId) !== who.principal || !assigned || !(target === assigned || target.startsWith(`${assigned}/`))) continue;
-      const permissions = rolePermissions(store, properties.roleDefinitionId);
-      const grants = permissions.some(item => item.actions.some(pattern => matches(pattern, action)) && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action)));
-      if (!grants) continue;
+      if (!assigned || !(target === assigned || target.startsWith(`${assigned}/`))) continue;
+      const key = JSON.stringify([assigned, lower(properties.roleDefinitionId)]);
+      if (!grantsByRole.has(key)) {
+        const permissions = rolePermissions(store, properties.roleDefinitionId, assigned);
+        grantsByRole.set(key, permissions.some(item => item.actions.some(pattern => matches(pattern, action))
+          && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action))));
+      }
+      if (!grantsByRole.get(key)) continue;
       if (properties.condition) {
         if (String(properties.conditionVersion ?? '2.0') !== '2.0') continue;
         if (!/^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(action)) { granted = true; continue; }
@@ -181,7 +207,33 @@ export function createArmAuthorizer({ store, trusts = [], localToken, subscripti
     }
     return granted;
   }
-  const denial = (who, scope, action) => ({ code: 'AuthorizationFailed', message: `The client '${who?.principal ?? 'unknown'}' with object id '${who?.principal ?? 'unknown'}' does not have authorization to perform action '${action}' over scope '${scope}' or the scope is invalid. If access was recently granted, please refresh your credentials.` });
-  const linkedDenial = (who, scope, action, linked) => ({ code: 'LinkedAuthorizationFailed', message: `The client '${who.principal}' with object id '${who.principal}' has permission to perform action '${action}' on scope '${scope}'; however, it does not have permission to perform action '${linked.action}' on the linked scope(s) '${linked.id}' or the linked scope(s) are invalid.` });
-  return { caller, allowed, denial, linkedDenial };
+  /** True when the caller has any role above, at or below a scope. Azure then answers a list with the items the caller may read. */
+  const present = (who, scope) => who.owner || assignmentsOf(who).some(({ properties }) => {
+    const target = lower(scope), assigned = lower(properties.scope);
+    return assigned !== ''
+      && (`${target}/`.startsWith(`${assigned}/`) || `${assigned}/`.startsWith(`${target}/`));
+  });
+  /** `allowed` for many scopes of one request: the assignments at each scope are read once for an action. */
+  function allowedAmong(who) {
+    const byScope = Map.groupBy(assignmentsOf(who), item => lower(item.properties.scope)), decided = new Map();
+    return (target, action) => {
+      const parts = lower(target).split('/');
+      return parts.some((_, i) => {
+        const scope = parts.slice(0, i + 1).join('/'), key = `${lower(action)} ${scope}`;
+        if (!byScope.has(scope)) return false;
+        if (!decided.has(key)) decided.set(key, allowed(who, target, action, null, byScope.get(scope)));
+        return decided.get(key);
+      });
+    };
+  }
+  /** A list with only the items the caller may read, or null for a body without resource IDs. */
+  function readable(who, body) {
+    if (!Array.isArray(body?.value) || body.value.some(item => typeof item?.id !== 'string')) return null;
+    const may = allowedAmong(who);
+    const value = body.value.filter(({ id }) => { const item = armRequestAction('GET', id); return item !== null && may(item.scope, item.action); });
+    return { value, ...(body.nextLink ? { nextLink: body.nextLink } : {}) };
+  }
+  const denial = (who, scope, action) => ({ code: 'AuthorizationFailed', message: `The client '${who?.client ?? who?.principal ?? 'unknown'}' with object id '${who?.principal ?? 'unknown'}' does not have authorization to perform action '${action}' over scope '${scope}' or the scope is invalid. If access was recently granted, please refresh your credentials.` });
+  const linkedDenial = (who, scope, action, linked) => ({ code: 'LinkedAuthorizationFailed', message: `The client '${who.client ?? who.principal}' with object id '${who.principal}' has permission to perform action '${action}' on scope '${scope}'; however, it does not have permission to perform action '${linked.action}' on the linked scope(s) '${linked.id}' or the linked scope(s) are invalid.` });
+  return { caller, allowed, allowedAmong, present, readable, denial, linkedDenial };
 }

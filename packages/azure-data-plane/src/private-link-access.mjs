@@ -61,6 +61,8 @@ const approved = connection => (connection.properties?.privateLinkServiceConnect
  */
 export function privateLinkPath(store, { callerResourceId, targetResourceId, groupId, hostname = null }) {
   if (!callerResourceId) return { private: false, reason: 'public-caller' };
+  // No management request may come that would end a deletion whose time has passed.
+  store.settleHeldProvisioning();
   const subnetId = callerSubnetId(store, callerResourceId), vnetId = vnetOf(subnetId);
   if (!vnetId || !store.resources.get(vnetId)) return { private: false, reason: 'caller-not-integrated' };
   const target = lower(targetResourceId), group = lower(groupId);

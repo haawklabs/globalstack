@@ -30,6 +30,7 @@ export const locationValidatedResourceTypes = new Set([
   'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies',
   'Microsoft.Network/FrontDoorWebApplicationFirewallPolicies',
   'Microsoft.Network/applicationGateways',
+  'Microsoft.Network/virtualNetworkGateways',
   'Microsoft.Network/natGateways',
   'Microsoft.Network/publicIPAddresses',
   'Microsoft.Network/dnsZones',
@@ -48,25 +49,43 @@ export const locationValidatedResourceTypes = new Set([
 ]);
 
 export const putMissingParentResourceTypes = new Map([
+  ['Microsoft.ApiManagement/service/apiVersionSets', 'ResourceNotFound'],
+  ['Microsoft.App/managedEnvironments/storages', 'ParentResourceNotFound'],
+  ['Microsoft.App/managedEnvironments/daprComponents', 'ParentResourceNotFound'],
+  ['Microsoft.ContainerService/managedClusters/maintenanceConfigurations', 'ParentResourceNotFound'],
+  ['Microsoft.ContainerRegistry/registries/scopeMaps', 'ParentResourceNotFound'],
+  ['Microsoft.ContainerRegistry/registries/webhooks', 'ParentResourceNotFound'],
+  ['Microsoft.ContainerRegistry/registries/replications', 'ParentResourceNotFound'],
+  ['Microsoft.OperationalInsights/workspaces/savedSearches', 'ParentResourceNotFound'],
   ['Microsoft.ApiManagement/service/apis', 'ResourceNotFound'],
   ['Microsoft.ApiManagement/service/apis/operations', 'ResourceNotFound'],
+  ['Microsoft.Cache/redis/firewallRules', 'ParentResourceNotFound'],
   ['Microsoft.Cdn/profiles/afdEndpoints', 'ParentResourceNotFound'],
   ['Microsoft.Cdn/profiles/endpoints', 'ParentResourceNotFound'],
   ['Microsoft.Cdn/profiles/securityPolicies', 'ParentResourceNotFound'],
   ['Microsoft.DataMigration/services/projects', 'ParentResourceNotFound'],
   ['Microsoft.DataMigration/services/projects/tasks', 'ParentResourceNotFound'],
+  ['Microsoft.DBforMySQL/flexibleServers/firewallRules', 'ResourceNotFound'],
   ['Microsoft.DBforMySQL/flexibleServers/databases', 'ResourceNotFound'],
   ['Microsoft.DBforPostgreSQL/flexibleServers/databases', 'ResourceNotFound'],
   ['Microsoft.DBforPostgreSQL/flexibleServers/administrators', 'ResourceNotFound'],
   ['Microsoft.DBforPostgreSQL/flexibleServers/firewallRules', 'ResourceNotFound'],
+  ['Microsoft.DocumentDB/databaseAccounts/tables', 'ResourceNotFound'],
   ['Microsoft.DocumentDB/databaseAccounts/sqlDatabases', 'ResourceNotFound'],
   ['Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', 'ResourceNotFound'],
+  ['Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures', 'ResourceNotFound'],
+  ['Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions', 'ResourceNotFound'],
+  ['Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers', 'ResourceNotFound'],
   ['Microsoft.EventHub/namespaces/eventhubs', 'ParentResourceNotFound'],
+  ['Microsoft.EventHub/namespaces/eventhubs/authorizationRules', 'ParentResourceNotFound'],
+  ['Microsoft.EventHub/namespaces/authorizationRules', 'ParentResourceNotFound'],
   ['Microsoft.KeyVault/vaults/keys', 'ParentResourceNotFound'],
   ['Microsoft.KeyVault/vaults/secrets', 'ParentResourceNotFound'],
   ['Microsoft.NetApp/netAppAccounts/capacityPools/volumes', 'ParentResourceNotFound'],
+  ['Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/A', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/AAAA', 'ParentResourceNotFound'],
+  ['Microsoft.Insights/privateLinkScopes/scopedResources', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/CAA', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/CNAME', 'ParentResourceNotFound'],
   ['Microsoft.Network/dnsZones/MX', 'ParentResourceNotFound'],
@@ -85,18 +104,32 @@ export const putMissingParentResourceTypes = new Map([
   ['Microsoft.Network/privateDnsZones/TXT', 'ParentResourceNotFound'],
   ['Microsoft.Network/privateDnsZones/virtualNetworkLinks', 'ParentResourceNotFound'],
   ['Microsoft.Network/privateEndpoints/privateDnsZoneGroups', 'ParentResourceNotFound'],
+  ['Microsoft.Network/virtualNetworks/subnets', 'ResourceNotFound'],
   ['Microsoft.Network/virtualNetworks/virtualNetworkPeerings', 'ParentResourceNotFound'],
   ['Microsoft.ServiceBus/namespaces/queues', 'ParentResourceNotFound'],
   ['Microsoft.ServiceBus/namespaces/topics', 'ParentResourceNotFound'],
+  ['Microsoft.ServiceBus/namespaces/queues/authorizationRules', 'ParentResourceNotFound'],
+  ['Microsoft.ServiceBus/namespaces/topics/authorizationRules', 'ParentResourceNotFound'],
   ['Microsoft.ServiceBus/namespaces/topics/subscriptions', 'ParentResourceNotFound'],
+  ['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'ParentResourceNotFound'],
+  ['Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/blobServices/containers', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/fileServices/shares', 'ParentResourceNotFound'],
+  ['Microsoft.Storage/storageAccounts/managementPolicies', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/queueServices/queues', 'ParentResourceNotFound'],
   ['Microsoft.Storage/storageAccounts/tableServices/tables', 'ParentResourceNotFound'],
   ['Microsoft.Synapse/workspaces/sqlPools', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/databases', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/elasticPools', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/virtualNetworkRules', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/firewallRules', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/administrators', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/sqlVulnerabilityAssessments', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/auditingSettings', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/databases/auditingSettings', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/extendedAuditingSettings', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/databases/extendedAuditingSettings', 'ParentResourceNotFound'],
+  ['Microsoft.Sql/servers/connectionPolicies', 'ParentResourceNotFound'],
   ['Microsoft.Sql/servers/azureADOnlyAuthentications', 'ParentResourceNotFound'],
 ]);
 
@@ -115,6 +148,7 @@ export const storageAccountSkuNames = new Set([
 ]);
 
 export const acceptedDeleteNotFoundResourceTypes = new Set([
+  'Microsoft.Insights/privateLinkScopes',
   'Microsoft.ApiManagement/service',
   'Microsoft.App/containerApps',
   'Microsoft.App/managedEnvironments',
@@ -127,6 +161,7 @@ export const acceptedDeleteNotFoundResourceTypes = new Set([
   'Microsoft.Cdn/profiles/afdEndpoints',
   'Microsoft.Cdn/profiles/endpoints',
   'Microsoft.ContainerRegistry/registries',
+  'Microsoft.ContainerRegistry/registries/replications',
   'Microsoft.ContainerService/managedClusters',
   'Microsoft.DBforMySQL/flexibleServers',
   'Microsoft.DBforPostgreSQL/flexibleServers',
@@ -134,8 +169,12 @@ export const acceptedDeleteNotFoundResourceTypes = new Set([
   'Microsoft.DataMigration/services/projects',
   'Microsoft.DataMigration/services/projects/tasks',
   'Microsoft.DocumentDB/databaseAccounts',
+  'Microsoft.DocumentDB/databaseAccounts/tables',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases',
   'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/storedProcedures',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/userDefinedFunctions',
+  'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/triggers',
   'Microsoft.EventGrid/eventSubscriptions',
   'Microsoft.EventGrid/systemTopics',
   'Microsoft.EventGrid/topics',
@@ -150,6 +189,7 @@ export const acceptedDeleteNotFoundResourceTypes = new Set([
   'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies',
   'Microsoft.Network/FrontDoorWebApplicationFirewallPolicies',
   'Microsoft.Network/applicationGateways',
+  'Microsoft.Network/virtualNetworkGateways',
   'Microsoft.Network/publicIPAddresses',
   'Microsoft.Network/dnsZones',
   'Microsoft.Network/dnsZones/A',
@@ -226,6 +266,22 @@ export function appServiceError(status, code, message) {
 
 export function emptyObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
+}
+
+export function validateMonitorEnvelope(resourceType, { properties, tags, location }, isDeferred) {
+  if (properties != null && !isDeferred?.(properties) && (typeof properties !== 'object' || Array.isArray(properties))) {
+    return envelopedError(400, 'BadRequest', 'Properties must be an object.');
+  }
+  if (tags != null && !isDeferred?.(tags) && (typeof tags !== 'object' || Array.isArray(tags) || Object.values(tags).some(value => value != null && typeof value !== 'string'))) {
+    return envelopedError(400, 'BadRequest', 'Tags must be an object with string values.');
+  }
+  if (location != null && !isDeferred?.(location)) {
+    if (typeof location !== 'string') return envelopedError(400, 'BadRequest', 'Location must be a string.');
+    if (resourceType === 'Microsoft.Insights/privateLinkScopes' && location.toLowerCase() !== 'global') return envelopedError(400, 'LocationNotAvailableForResourceType',
+      "The only available location for resource type 'microsoft.insights/privateLinkScopes' is 'global'.");
+    if (malformedLocation(location)) return envelopedError(400, 'InvalidResourceLocation', 'The location has characters that are not allowed.');
+  }
+  return null;
 }
 
 export function validateTagShape(resourceType, tags) {

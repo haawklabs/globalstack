@@ -90,10 +90,11 @@ function parseRecordValues(recordType, properties = {}) {
 }
 
 export class DnsRegistry {
-  constructor() {
+  constructor({ beforeRead = () => {} } = {}) {
     this.zones = new Map();
     this.records = new Map();
     this.privateZoneLinks = new Map();
+    this.beforeRead = beforeRead;
   }
 
   registerZone({ zoneName, privateZone = false }) {
@@ -123,6 +124,12 @@ export class DnsRegistry {
     const normalizedRecordType = String(recordType ?? '').toUpperCase();
     const normalizedRecordName = normalizeRecordName(recordName);
     const fqdn = recordFqdn(normalizedZoneName, normalizedRecordName);
+    if (privateZone && ['A', 'AAAA', 'MX', 'PTR', 'SRV', 'TXT'].includes(normalizedRecordType)) {
+      const upper = normalizedRecordType + 'Records', lower = normalizedRecordType.toLowerCase() + 'Records';
+      if (Array.isArray(properties[upper]) && !properties[upper].length && Array.isArray(properties[lower])) {
+        properties = { ...properties, [upper]: properties[lower] };
+      }
+    }
     this.records.set(recordKey({
       privateZone,
       zoneName: normalizedZoneName,
@@ -177,6 +184,7 @@ export class DnsRegistry {
   }
 
   listVirtualNetworkLinks(zoneName) {
+    this.beforeRead();
     return [...(this.privateZoneLinks.get(normalizeZoneName(zoneName))?.values() ?? [])].map(deepClone);
   }
 
@@ -201,6 +209,7 @@ export class DnsRegistry {
   }
 
   resolvePrivateDns({ fqdn, vnetId = null, recordType = 'A' }) {
+    this.beforeRead();
     const normalizedFqdn = normalizeFqdn(fqdn);
     const normalizedVnetId = normalizeVnetId(vnetId);
     const matches = [...this.records.values()].filter(record =>
@@ -243,6 +252,6 @@ export class DnsRegistry {
   }
 }
 
-export function createDnsRegistry() {
-  return new DnsRegistry();
+export function createDnsRegistry(options) {
+  return new DnsRegistry(options);
 }

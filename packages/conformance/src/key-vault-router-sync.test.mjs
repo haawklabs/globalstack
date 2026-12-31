@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
+import { createDataPlaneContents } from '../../azure-data-plane/src/data-plane-contents.mjs';
 import { createKeyVaultRouter, createKeyVaultRouterServer } from '../../azure-data-plane/src/key-vault-router.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
@@ -274,6 +275,14 @@ test('key vault data-plane secret versions and recoverable delete use local vers
     assert.equal(reserved.body.error.code, 'Conflict');
     assert.equal((await httpJson(port, 'GET', '/secrets/versioned?api-version=7.5')).status, 404);
 
+    const vault = router.vaults.get('vaultsync');
+    router.setSecret({ vaultName: 'vaultsync', secretName: 'versioned', value: crypto.randomUUID() });
+    const live = vault.secrets.get('versioned');
+    assert.equal((await httpJson(port, 'POST', '/deletedsecrets/VERSIONED/recover?api-version=7.5')).status, 409);
+    assert.equal(vault.secrets.get('versioned'), live);
+    assert.deepEqual((await httpJson(port, 'GET', '/deletedsecrets/versioned?api-version=7.5')).body, tombstone.body);
+    vault.secrets.delete('versioned');
+
     const recover = await httpJson(port, 'POST', '/deletedsecrets/versioned/recover?api-version=7.5', {});
     assert.equal(recover.status, 200);
     assert.equal(Object.hasOwn(recover.body, 'value'), false);
@@ -327,4 +336,50 @@ test('secret metadata updates target one version and never return the value', as
   assert.equal((await call('GET', path + '/versions')).body.value.length, 2);
   assert.equal((await call('PATCH', first, { attributes: { enabled: true } })).status, 200);
   assert.equal((await call('GET', first)).body.value, 'first');
+});
+
+test('secret dates follow the current version through updates and recovery', async t => {
+  const changes = [];
+  const router = createKeyVaultRouter({ onSecretSet: change => changes.push(change.attributes) });
+  router.registerVault({ vaultName: 'vaultsync' });
+  const server = createKeyVaultRouterServer(router);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const call = (method, path, body) => httpJson(server.address().port, method, path + '?api-version=7.5', body);
+  const path = '/secrets/example', deleted = '/deletedsecrets/example';
+  const exp = Date.parse('2030-06-30T23:59:59Z') / 1000;
+  assert.equal((await call('PATCH', path, { attributes: { exp } })).status, 404);
+  const old = await call('PUT', path, { value: 'old', attributes: { exp: 0 } });
+  const first = new URL(old.body.id).pathname;
+  const dates = { exp: Date.parse('2029-06-30T23:59:59Z') / 1000, nbf: 0 };
+  const set = await call('PUT', path, { value: 'current', attributes: dates });
+  assert.deepEqual(changes.at(-1), { enabled: true, ...dates });
+  const update = await call('PATCH', path + '/', { attributes: { exp } });
+  assert.equal(update.status, 200);
+  assert.equal(update.body.id, set.body.id);
+  assert.equal(Object.hasOwn(update.body, 'value'), false);
+  const current = (await call('GET', path)).body;
+  assert.equal(current.attributes.exp, exp);
+  assert.equal(current.attributes.nbf, 0);
+  for (const [method, body] of [['PUT', { value: 'bad', attributes: { exp: -1 } }],
+    ['PATCH', { attributes: { enabled: false, nbf: 1.5 } }]]) {
+    const rejected = await call(method, path, body);
+    assert.deepEqual([rejected.status, rejected.body.error.code], [400, 'BadParameter']);
+    assert.deepEqual((await call('GET', path)).body, current);
+  }
+  assert.equal(changes.length, 3);
+  assert.equal((await call('PATCH', path, { attributes: { enabled: false } })).status, 200);
+  assert.equal((await call('GET', '/secrets')).body.value[0].attributes.enabled, false);
+  assert.equal((await call('PATCH', first, { attributes: { nbf: 1 } })).status, 200);
+  assert.equal((await call('GET', first)).body.attributes.nbf, 1);
+  assert.equal((await call('GET', first)).body.value, 'old');
+  assert.deepEqual((await call('GET', path + '/versions')).body.value.map(v => v.attributes.exp), [0, exp]);
+  await call('DELETE', path);
+  const state = createDataPlaneContents({ keyVaultRouter: router });
+  const saved = state.export();
+  router.vaults.get('vaultsync').deletedSecrets.clear();
+  state.import(saved);
+  assert.equal((await call('GET', deleted)).body.attributes.exp, exp);
+  assert.equal((await call('POST', deleted + '/recover')).body.attributes.nbf, 0);
+  assert.deepEqual(changes.at(-1), { enabled: false, exp, nbf: 0 });
 });

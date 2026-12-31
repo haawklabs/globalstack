@@ -23,28 +23,26 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | Local PostgreSQL | postgresql-data-plane | pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f | Not an Azure emulator. Used behind an Azure Database for PostgreSQL control-plane facade. |
 | Local MySQL | mysql-data-plane | mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5 | Not an Azure emulator. Used behind an Azure Database for MySQL control-plane facade. |
 | Local Redis | redis-data-plane | redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe | Not an Azure emulator. Used behind an Azure Cache for Redis control-plane facade. |
-| Local File Share | azure-files-data-plane | local tool | Not an Azure emulator. Used for Azure Files metadata and POSIX-like local file persistence only. |
-| Local Analytics Store | synapse-redshift-analogue-data-plane | local tool | Not an Azure emulator. Used for lightweight warehouse metadata and future DuckDB/PostgreSQL-backed query smoke tests. |
-| Local OCI Registry | container-registry-data-plane | registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 | Not an Azure emulator. Used behind an Azure Container Registry metadata facade. |
+| Local OCI Registry | container-registry-data-plane | registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 | Not an Azure emulator. The hybrid Compose file can run it beside GlobalStack for comparison. |
 
 ## Tier 1 Capabilities
 
 | Capability | AWS Analogue | Azure Equivalent | Implementation Kind | Cloud Validated | Known Gaps |
 |---|---|---|---|---|---|
-| blob-storage | S3 | Azure Blob Storage / Storage Account | official-emulator-backed-local | no | 3 |
-| azure-functions | Lambda | Azure Functions / Function Apps | official-emulator-backed-local | no | 5 |
+| blob-storage | S3 | Azure Blob Storage / Storage Account | facade-plus-local-runtime | no | 6 |
+| azure-functions | Lambda | Azure Functions / Function Apps | facade-plus-local-runtime | no | 10 |
 | api-management | API Gateway | Azure API Management | facade-plus-local-runtime | no | 2 |
 | identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 3 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | facade-plus-local-runtime | no | 2 |
 | key-vault-keys | KMS | Key Vault keys / Managed HSM | facade-plus-local-runtime | no | 1 |
 | postgresql-flexible-server | RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | facade-plus-local-runtime | no | 3 |
-| cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | official-emulator-backed-local | no | 2 |
-| service-bus-topics | SNS | Service Bus topics / Event Grid topics | official-emulator-backed-local | no | 2 |
+| cosmos-nosql-table | DynamoDB | Cosmos DB for NoSQL / Table Storage | facade-plus-local-runtime | no | 5 |
+| service-bus-topics | SNS | Service Bus topics / Event Grid topics | facade-plus-local-runtime | no | 4 |
 | event-grid | EventBridge | Event Grid | facade-plus-local-runtime | no | 4 |
-| container-registry | ECR | Azure Container Registry | facade-plus-local-runtime | no | 1 |
+| container-registry | ECR | Azure Container Registry | facade-plus-local-runtime | no | 4 |
 | aks-metadata | EKS | Azure Kubernetes Service | facade-plus-local-runtime | no | 2 |
-| monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | facade-plus-local-runtime | no | 1 |
-| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | facade-plus-local-runtime | no | 1 |
+| monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | facade-plus-local-runtime | no | 2 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | facade-plus-local-runtime | no | 2 |
 | virtual-network | VPC | Virtual Network / Private Endpoint / Private DNS | facade-plus-local-runtime | no | 2 |
 
 ## Tier 2 Capabilities
@@ -53,20 +51,20 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 |---|---|---|---|---|---|
 | controlled-sql-egress | NAT Gateway | Azure NAT Gateway | facade-plus-local-runtime | no | 4 |
 | mysql-flexible-server | RDS MySQL | Azure Database for MySQL Flexible Server | facade-plus-local-runtime | no | 2 |
-| queue-storage | SQS | Azure Queue Storage / Service Bus queues | official-emulator-backed-local | no | 2 |
+| queue-storage | SQS | Azure Queue Storage / Service Bus queues | facade-plus-local-runtime | no | 3 |
 | redis-cache | ElastiCache Redis | Azure Cache for Redis | facade-plus-local-runtime | no | 2 |
 | logic-workflows | Step Functions | Azure Logic Apps / Durable Functions | facade-plus-local-runtime | no | 2 |
 | dns-zones | Route 53 | Azure DNS / Private DNS Zones | facade-plus-local-runtime | no | 2 |
 | load-balancing | ALB/NLB | Azure Application Gateway / Load Balancer | facade-plus-local-runtime | no | 3 |
 | front-door-cdn | CloudFront | Azure Front Door / Azure CDN | facade-plus-local-runtime | no | 2 |
 | waf-policy | WAF | Azure Web Application Firewall policy | facade-plus-local-runtime | no | 2 |
-| activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | facade-plus-local-runtime | no | 2 |
-| azure-files | EFS | Azure Files / Azure NetApp Files | facade-plus-local-runtime | no | 2 |
-| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | official-emulator-backed-local | no | 2 |
-| synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | facade-plus-local-runtime | no | 2 |
-| app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | official-emulator-backed-local | no | 2 |
+| activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | facade-plus-local-runtime | no | 3 |
+| azure-files | EFS | Azure Files / Azure NetApp Files | metadata-only-control-plane | no | 3 |
+| event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | facade-plus-local-runtime | no | 5 |
+| synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | metadata-only-control-plane | no | 2 |
+| app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | facade-plus-local-runtime | no | 3 |
 | database-migration-service | DMS | Azure Database Migration Service | facade-plus-local-runtime | no | 2 |
-| service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | facade-plus-local-runtime | no | 3 |
+| service-discovery | Service Discovery / Cloud Map | Azure Private DNS / Container Apps service discovery | facade-plus-local-runtime | no | 4 |
 
 ## Real Azure Capture Rule
 

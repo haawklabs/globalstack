@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
+import { createReplayTransport } from './arm-replay-transport.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createDigitalTwinsRouterServer } from '../../azure-data-plane/src/digital-twins-router.mjs';
 import { createEdgeRouterServer } from '../../azure-data-plane/src/edge-router.mjs';
-import { createIotHubRouterServer } from '../../azure-data-plane/src/iot-hub-router.mjs';
+import { createIotHubRouterServer, createSasToken } from '../../azure-data-plane/src/iot-hub-router.mjs';
 import { createKubernetesRouterServer } from '../../azure-data-plane/src/kubernetes-router.mjs';
 import { createSearchRouterServer } from '../../azure-data-plane/src/search-router.mjs';
 
@@ -280,7 +281,7 @@ test('dns registry follows private zone record and vnet link lifecycle', async (
         },
       },
     );
-    assert.equal(link.status, 201);
+    assert.equal(link.status, 202);
 
     const resolved = runtime.dnsRegistry.resolvePrivateDns({
       fqdn: 'api.sync.internal.test',
@@ -294,12 +295,15 @@ test('dns registry follows private zone record and vnet link lifecycle', async (
       'DELETE',
       `${subscriptionPath}/resourceGroups/rg-dns-sync/providers/Microsoft.Network/privateDnsZones/sync.internal.test/virtualNetworkLinks/default-link?api-version=2020-06-01`,
     );
-    assert.equal(deleteLink.status, 200);
-
-    const unresolved = runtime.dnsRegistry.resolvePrivateDns({
+    assert.equal(deleteLink.status, 202);
+    const lookup = () => runtime.dnsRegistry.resolvePrivateDns({
       fqdn: 'api.sync.internal.test',
       vnetId: `${subscriptionPath}/resourceGroups/rg-dns-sync/providers/Microsoft.Network/virtualNetworks/vnet-sync`,
     });
+    assert.equal(lookup().status, 'NOERROR');
+    // No management request follows, so the lookup itself has to see that the time has passed.
+    for (const end = Date.now() + 5000; lookup().status === 'NOERROR' && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+    const unresolved = lookup();
     assert.equal(unresolved.status, 'NXDOMAIN');
     assert.equal(unresolved.reason, 'ZONE_NOT_LINKED');
   });
@@ -368,6 +372,25 @@ test('azure ai search data-plane follows ARM search service lifecycle', async ()
       await new Promise(resolve => server.close(resolve));
     }
   });
+});
+
+test('IoT Hub authenticates a device with a named policy from the sync store', async t => {
+  const runtime = createEmulatorRuntime({ store: new ResourceStore() });
+  t.after(() => runtime.dispose());
+  const send = createReplayTransport({ store: new ResourceStore(), onResourcePut: runtime.syncResource });
+  const group = `${subscriptionPath}/resourceGroups/rg-iot-sync`;
+  const path = `${group}/providers/Microsoft.Devices/IotHubs/iot-sync`;
+  await send('PUT', `${group}?api-version=2021-04-01`, { location: 'eastus' });
+  await send('PUT', `${path}?api-version=2023-06-30`, {
+    location: 'eastus', sku: { name: 'S1', tier: 'Standard', capacity: 1 },
+    properties: { authorizationPolicies: [{ keyName: 'sensors', rights: 'DeviceConnect' }] },
+  });
+  const { body } = await send('POST', `${path}/listkeys?api-version=2023-06-30`);
+  const hub = runtime.iotHubRouter.hub('iot-sync');
+  hub.devices.set('sensor', { status: 'enabled' });
+  const sasToken = createSasToken({ resourceUri: hub.hostName, keyName: 'sensors', key: body.value[0].primaryKey });
+  const result = runtime.iotHubRouter.authenticateDevice({ clientId: 'sensor', username: `${hub.hostName}/sensor/`, sasToken });
+  assert.equal(result.deviceId, 'sensor');
 });
 
 test('iot hub data-plane follows ARM hub lifecycle', async () => {
@@ -585,7 +608,7 @@ test('metric store follows alert lifecycle and evaluates bounded alert transitio
         },
       },
     );
-    assert.equal(alert.status, 201);
+    assert.equal(alert.status, 200);
 
     runtime.metricStore.ingestMetric({
       scope: `${subscriptionPath}/resourceGroups/rg-metrics-sync`,
@@ -649,7 +672,7 @@ test('kubernetes router follows managed cluster lifecycle and serves a real AKS-
         },
       },
     );
-    assert.equal(created.status, 202);
+    assert.equal(created.status, 201);
 
     const cluster = await httpJson(
       armPort,
@@ -1175,7 +1198,8 @@ test('kubernetes router follows managed cluster lifecycle and serves a real AKS-
       'DELETE',
       `${subscriptionPath}/resourceGroups/rg-aks-sync/providers/Microsoft.ContainerService/managedClusters/aks-sync?api-version=2024-02-01`,
     );
-    assert.equal(deleted.status, 200);
+    assert.equal(deleted.status, 202);
+    assert.equal(deleted.body, null);
 
     const afterDelete = await kubeJson(kubePort, '/version', { host });
     assert.equal(afterDelete.status, 404);
@@ -1487,7 +1511,7 @@ test('activity log store records resource write and delete events through runtim
         },
       },
     );
-    assert.equal(diagnostic.status, 201);
+    assert.equal(diagnostic.status, 200);
 
     const updated = await httpJson(
       port,
@@ -1708,3 +1732,36 @@ test('load balancing runtime registers and removes bounded public ingress hosts'
     }
   });
 });
+
+for (const [type, version, body, contents] of [
+  ['Microsoft.AppConfiguration/configurationStores', '2023-03-01', { sku: { name: 'standard' } },
+    runtime => runtime.appConfigurationRouter.stores.get('syncstore').keyValues],
+  ['Microsoft.DigitalTwins/digitalTwinsInstances', '2023-01-31', {},
+    runtime => runtime.digitalTwinsRouter.instances.get('syncstore').models],
+]) {
+  test(`${type} keeps data on update and starts empty in another group`, async t => {
+    const store = new ResourceStore();
+    const runtime = createEmulatorRuntime({ store });
+    t.after(() => runtime.dispose());
+    const send = createReplayTransport({ store, onResourcePut: runtime.syncResource });
+    const group = name => `${subscriptionPath}/resourceGroups/${name}`;
+    for (const name of ['first', 'second']) {
+      assert.equal((await send('PUT', group(name) + '?api-version=2021-04-01', { location: 'eastus' })).status, 201);
+    }
+    const put = name => send('PUT', `${group(name)}/providers/${type}/syncstore?api-version=${version}`,
+      { location: 'eastus', properties: {}, ...body });
+    assert.equal((await put('first')).status, 201);
+    contents(runtime).set('sample', { value: 'private' });
+    if (type.includes('configurationStores')) {
+      const path = `${group('first')}/providers/${type}/syncstore?api-version=${version}`;
+      await send('GET', path);
+      assert.equal((await send('PATCH', path,
+        { properties: { encryption: { keyVaultProperties: {} } }, tags: { team: 'core' } })).status, 200);
+      assert.equal(contents(runtime).get('sample').value, 'private');
+    }
+    assert.equal((await put('first')).status, 200);
+    assert.equal(contents(runtime).get('sample').value, 'private');
+    assert.equal((await put('second')).status, 201);
+    assert.equal(contents(runtime).size, 0);
+  });
+}

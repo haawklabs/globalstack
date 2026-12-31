@@ -1,6 +1,7 @@
+import { sqlAudit, validAudit, validVirtualNetworkRule, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
-import { validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
 import { redisPreflight } from './redis-validation.mjs';
 import { aksPreflight, isAksPreflight } from './aks-preflight.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
@@ -8,16 +9,70 @@ import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
-  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference,
-  parameterContext, providerNamespaces, suppliedParameters, templateParameterViolation,
+  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
+  invalidNamespace, parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
+  deployerKey, guardKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
-import { capturedProviderValidation } from './provider-validation.mjs';
-import { invalidResourceLocation, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
-import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
+import { isFunctionAppKind, capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
+import { envelopedError, invalidResourceLocation, locationRequired, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
+import { isGatewayPreflight, validateGateway } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
+
+export const webhookType = 'Microsoft.ContainerRegistry/registries/webhooks';
+export const replicationType = 'Microsoft.ContainerRegistry/registries/replications';
+const webhookActions = ['push', 'delete', 'quarantine', 'chart_push', 'chart_delete'];
+export const regionName = location => String(location).toLowerCase().replaceAll(' ', '');
+export const registryError = (code, message, status = 400) => ({ status, body: { error: { code, message }, status: 'Failed' } });
+
+/** Checks the body of a registry webhook or replication. Returns an error answer, or the body with the known fields and their defaults. */
+export function validateRegistryChild(type, id, body, deferred = () => false) {
+  const valid = (value, test) => value == null || deferred(value) || test(value);
+  const texts = value => object(value) && Object.values(value).every(item => deferred(item) || typeof item === 'string');
+  const text = value => typeof value === 'string';
+  const fieldError = (name, message) => ({ status: 400, body: { errors: { [name]: [message] },
+    title: 'One or more validation errors occurred.', status: 400 } });
+  if (!object(body) || !valid(body.tags, texts) || !valid(body.properties, object)) {
+    return envelopedError(400, 'InvalidResource', 'The resource definition is invalid.');
+  }
+  if (body.location == null || !valid(body.location, value => typeof value === 'string' && value.trim())) return locationRequired();
+  if (!/^[a-z0-9]{5,50}$/i.test(id.split('/').at(-1))) return registryError('ResourceNameInvalid', 'Use 5 to 50 letters or digits for the resource name.');
+  const { location, tags } = body;
+  if (type === webhookType) {
+    if (body.properties == null) return registryError('MissingRequiredParameter', 'Missing property Properties for the webhook.');
+    if (deferred(body.properties)) return {};
+    const { serviceUri, customHeaders, actions, status, scope } = body.properties;
+    if (serviceUri == null) return fieldError('Properties.ServiceUri', 'The ServiceUri field is required.');
+    if (actions == null) return fieldError('Properties.Actions', 'The Actions field is required.');
+    if (!valid(serviceUri, text)) return fieldError('properties.serviceUri', 'Expected a string.');
+    if (!valid(actions, Array.isArray)) return fieldError('properties.actions', 'Expected an array of strings.');
+    if (!valid(customHeaders, texts)) return fieldError('properties.customHeaders', 'Expected an object of string values.');
+    // Answers and exported state leave out members with these names.
+    if (['globalstack', 'globalstackDeploymentSteps'].some(name => Object.hasOwn(customHeaders ?? {}, name))) return fieldError('properties.customHeaders', 'This header name is reserved locally.');
+    if (!valid(status, text)) return fieldError('properties.status', 'Expected a string.');
+    if (!valid(scope, value => text(value) || typeof value === 'number')) return fieldError('properties.scope', 'Expected a string.');
+    if (!actions.length) return registryError('MissingRequiredParameter', 'Missing property Actions for the webhook.');
+    if (!valid(actions, list => list.every(item => deferred(item) || webhookActions.includes(item)))) {
+      return registryError('InvalidEnumPropertyValue', `Property value Actions is invalid. Expected values are ${webhookActions.join(', ')}.`);
+    }
+    if (!valid(serviceUri, value => /^https?:\/\/[^\s\p{Cc}\\/][^\s\p{Cc}\\]*$/iu.test(value) && URL.canParse(value))) {
+      return registryError('InvalidServiceUri', 'The service URI must be an absolute URI that uses the http or https scheme.');
+    }
+    return { location, tags, properties: { status: status === 'disabled' ? status : 'enabled', scope: String(scope ?? ''), actions, serviceUri, customHeaders: customHeaders ?? {} } };
+  }
+  if (!valid(body.location, value => azureResourceType('Microsoft.ContainerRegistry', 'registries/replications').locations.includes(regionName(value)))) {
+    return envelopedError(400, 'LocationNotAvailableForResourceType', 'The provided location is not available for registry replications.');
+  }
+  if (deferred(body.properties)) return {};
+  const { regionEndpointEnabled, zoneRedundancy } = body.properties ?? {};
+  if (!valid(regionEndpointEnabled, value => typeof value === 'boolean')) return fieldError('properties.regionEndpointEnabled', 'Expected a JSON boolean (true or false).');
+  if (!valid(zoneRedundancy, value => ['Enabled', 'Disabled'].includes(value))) {
+    return registryError('InvalidZoneRedundancyValue', 'Zone redundancy is invalid. Expected values are Enabled and Disabled.');
+  }
+  return { location, tags, properties: { regionEndpointEnabled: regionEndpointEnabled ?? true, zoneRedundancy: zoneRedundancy ?? 'Disabled' } };
+}
 
 function vaultPreflight(type, version) {
   return version === '2024-11-01' && /^Microsoft\.KeyVault\/(vaults|managedHSMs)$/i.test(type);
@@ -86,8 +141,9 @@ function validateDocumentPostgres(type, route, body) {
 
 function checkParameters(template, supplied, context, path) {
   if (object(supplied)) supplied = suppliedParameters(template, supplied);
+  const defaults = { ...context, __parameterDefault: true };
   const violation = templateParameterViolation(template, supplied,
-    (name, definition) => has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, context));
+    (name, definition) => has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, defaults));
   if (!violation) return;
   // Azure's paths: an undeclared parameter has none; a type mismatch points at the parameter's type.
   const at = violation.at ? `${path}.${violation.at}` : violation.at;
@@ -165,14 +221,18 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
   }
   // An output that reads a resource through reference() has no value before the deployment runs; Azure accepts it at validation.
   for (const output of Object.values(template.outputs ?? {})) {
-    try { evaluateArmValue(output, context); }
+    try {
+      if (output?.copy !== undefined) {
+        for (const iteration of copyContexts(output.copy, context)) evaluateArmValue(output.copy.input, iteration);
+      } else evaluateArmValue(output, context);
+    }
     catch (error) { if (error.message !== deferredReferenceMessage && !(depth === 0 && scope.__resourceGroupName && error.evaluationFailed)) throw error; }
   }
 }
 
 function copyIterations(copy, context, path) {
   try {
-    return copyContexts(copy, context, true);
+    return copyContexts(resourceCopy(copy), context, 'resource');
   } catch (error) {
     if (error.code === 'GlobalStackCopyNotImplemented') unsupported(error.message, path);
     if (error.code === 'InvalidTemplate') invalid(error.message, path);
@@ -214,6 +274,10 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
       __deployment: deploymentFunctionValue({ name, template: resource.properties?.template, parameters: nestedParameters, mode: resource.properties?.mode }),
     }, `${resourcePath}.properties.template`, depth + 1);
     return;
+  }
+  const policies = resource.properties?.accessPolicies;
+  if (resource.type.toLowerCase() === 'microsoft.keyvault/vaults' && typeof policies === 'string' && hasDeferredExpression(policies)) {
+    resource.properties = { ...resource.properties, accessPolicies: undefined };
   }
   const evaluated = evaluateArmValue(resource, context);
   if (isAksPreflight(resource.type, resource.apiVersion)) {
@@ -264,7 +328,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
-  if (isGatewayPreflight(resource.type, resource.apiVersion)) {
+  if (isGatewayPreflight(resource.type)) {
     const flags = templateIdentityFlags(evaluated.identity);
     if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
     // ARM disallows system-assigned and reserved flags before provider validation.
@@ -285,6 +349,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
 
 const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(key => keys.includes(key));
+const expression = value => typeof value === 'string' && /^\s*\[.*\]\s*$/s.test(value);
 // Deployment expansion keeps reference() expressions as text, which cannot be
 // told apart from an escaped literal such as '[[reference(x)]'. Fields that may
 // hold a reference are therefore checked here, where it is an opaque value, and
@@ -416,7 +481,9 @@ function registeredType(type) {
   const [namespace, ...types] = type.split('/');
   const provider = providerNamespaces().find(item => item.namespace.toLowerCase() === namespace.toLowerCase());
   const declared = new Set((provider?.resourceTypes ?? []).map(item => item.resourceType.toLowerCase()));
-  return declared.has(types.join('/').toLowerCase()) || declared.has(String(types[0]).toLowerCase());
+  const parent = String(types[0]).toLowerCase();
+  // The other children of a Monitor scope are read-only.
+  return declared.has(types.join('/').toLowerCase()) || (parent !== 'privatelinkscopes' && declared.has(parent));
 }
 
 // Provider validation matches canonical casing, while ARM accepts any casing in a template.
@@ -450,7 +517,7 @@ export function validateDeployment(request) {
   return withTemplateMeter(() => validateMeteredDeployment(request), request.evaluationMode);
 }
 
-function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false }) {
+function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false, storedResource = () => undefined }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -469,11 +536,11 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, parameters, { __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
+    checkTemplate(template, parameters, { [deployerKey]: deployer, [guardKey]: guard, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
-      inheritedParameters: { __strictValidation: true },
+      inheritedParameters: { __strictValidation: true, [deployerKey]: deployer, [guardKey]: guard },
       deferOutputFailures: Boolean(resourceGroupName),
     });
     const validatedResources = [];
@@ -488,6 +555,8 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
       const id = resourceId(operation.providerRoute);
       if (declaredIds.has(id.toLowerCase())) invalid(`The resource '${id}' is defined multiple times in a template.`, 'properties.template.resources');
       declaredIds.add(id.toLowerCase());
+      const unknown = level !== 'Template' && invalidNamespace(operation.providerRoute.providerNamespace);
+      if (unknown) return unknown;
       if (/\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(id)) plans.set(id.toLowerCase(), operation.body);
     }
     for (const operation of expanded.operations) {
@@ -519,7 +588,24 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
       }
       if (level !== 'Template') {
         const { location, tags } = operation.body;
-        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        const monitorScope = type.startsWith('Microsoft.Insights/privateLinkScopes');
+        if (!monitorScope && !isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (type === webhookType || type === replicationType) {
+          const { status, body: refused } = validateRegistryChild(type, id, operation.body, value => typeof value === 'string' && hasDeferredExpression(value));
+          if (status) return providerFailure(refused.error ?? { code: 'InvalidRequestContent', message: Object.values(refused.errors)[0][0] });
+        }
+        if (type === 'Microsoft.Sql/servers/virtualNetworkRules' && !validVirtualNetworkRule(operation.body, expression)) {
+          return providerFailure({ code: 'BadRequest', message: 'Invalid virtual network rule properties.' });
+        }
+        if (sqlAudit[type] && !validAudit(type, route.typePath.split('/').at(-1), operation.body, expression)) {
+          return providerFailure({ code: 'BadRequest', message: 'Invalid SQL audit setting name or properties.' });
+        }
+        const setting = databaseSetting(route);
+        if (setting && (!validDatabaseSettingName(setting, route.typePath.split('/').at(-1))
+          || !onlyKeys(operation.body, ['properties'])
+          || !databaseSettingProperties(setting, 'PUT', operation.body.properties, undefined, expression))) {
+          return providerFailure({ code: 'BadRequest', message: 'Invalid database setting name or properties.' });
+        }
         const zoneError = computeZoneError(type, operation.apiVersion, location, operation.zones);
         if (zoneError) return providerFailure(zoneError);
         if (type.toLowerCase() === 'microsoft.authorization/locks') {
@@ -541,7 +627,7 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
             });
           }
         }
-        const tagError = validateTagShape(type, tags);
+        const tagError = !monitorScope && validateTagShape(type, tags);
         if (tagError) return providerFailure(tagError.body.error);
         if (isAksPreflight(type, operation.apiVersion)) {
           const rejected = aksPreflight(route, operation, providerFailure);
@@ -586,12 +672,12 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
           recordResource(id, type, operation);
           continue;
         }
-        if (isGatewayPreflight(type, operation.apiVersion)) {
+        if (isGatewayPreflight(type)) {
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
-            apiVersion: operation.apiVersion, body: operation.body });
+            apiVersion: operation.apiVersion, body: operation.body, findResource: parent => storedResource(resourceId(parent)) });
           if (rejected) return rejected;
-          const error = gatewayPreflight(operation);
-          if (error) return providerFailure(error);
+          const error = validateGateway(null, route, operation.body, id);
+          if (error) return providerFailure(error.body.error);
           recordResource(id, type, operation);
           continue;
         }
@@ -635,9 +721,23 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
           recordResource(id, type, operation);
           continue;
         }
+        const isSite = type.toLowerCase() === 'microsoft.web/sites';
+        const planId = isSite ? operation.body?.properties?.serverFarmId : null;
+        const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
+        const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
+        const isDeferred = value => typeof value === 'string' && hasDeferredExpression(value);
+        // A Function App without a plan makes the regional one, which a later app can name.
+        const regional = isSite && !storedResource(id) && regionalFunctionPlan(route, operation.body, isDeferred);
+        if (regional && !plans.has(regional.id.toLowerCase()) && !storedResource(regional.id)) {
+          plans.set(regional.id.toLowerCase(), { location, kind: 'functionapp', sku: { name: 'Y1', tier: 'Dynamic' }, properties: { reserved: regional.linux } });
+        }
+        if (isSite && operation.apiVersion === '2023-12-01' && operation.body.kind === undefined
+          && typeof serverFarm?.sku?.name === 'string' && /^[BSP]/i.test(serverFarm.sku.name) && serverFarm.properties?.reserved !== true) {
+          operation.body = { ...operation.body, kind: 'app' };
+        }
         // Azure checks the ARM dependency graph here, but defers site and plan
         // compatibility to provisioning. Keep direct PUT validation independent.
-        if (type.toLowerCase() === 'microsoft.web/sites' && operation.apiVersion === '2023-12-01'
+        if (isSite && operation.apiVersion === '2023-12-01'
           && /^(?:app|functionapp)(?:,linux)?$/i.test(operation.body.kind)
           && onlyKeys(operation.body.properties, ['serverFarmId', 'httpsOnly', 'reserved', 'siteConfig',
             'virtualNetworkSubnetId', 'publicNetworkAccess', 'clientCertMode'])
@@ -654,17 +754,25 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
         if (type.toLowerCase() === 'microsoft.web/serverfarms') {
           const planName = route.typePath.split('/').at(-1);
           if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$/.test(planName)) unsupported('Hosting plan name validation is outside the supported subset.', 'properties.template.resources');
+          if (operation.body.sku?.name != null && typeof operation.body.sku.name !== 'string') invalid('The plan SKU name must be a string.', 'properties.template.resources');
           const preflight = preflightWebPlanSku(operation);
           if (preflight?.error) return providerFailure(preflight.error);
           if (preflight) {
             recordResource(id, type, operation);
             continue;
           }
-          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route });
+          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route,
+            isDeferred: value => typeof value === 'string' && hasDeferredExpression(value) });
+          if (planError?.status === 400 && planError.body.error) return providerFailure(planError.body.error);
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
           }
           if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A hosting plan requires a location.', 'properties.template.resources');
+          recordResource(id, type, operation);
+          continue;
+        }
+        // The deployment checks the policy, once its references have a value.
+        if (type === 'Microsoft.Storage/storageAccounts/managementPolicies') {
           recordResource(id, type, operation);
           continue;
         }
@@ -680,18 +788,21 @@ function validateMeteredDeployment({ checkComputeAvailability, isOpenAiRestricte
           if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
             return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
           }
-          const isSite = type.toLowerCase() === 'microsoft.web/sites';
-          const planId = isSite ? operation.body?.properties?.serverFarmId : null;
-          const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
-          const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
           const properties = operation.body?.properties;
-          const providerBody = isContainerApp && properties?.environmentId && !properties.managedEnvironmentId
-            ? { ...operation.body, properties: { ...properties, managedEnvironmentId: properties.environmentId } }
-            : operation.body ?? {};
           const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
-          const rejected = capturedProviderValidation({ method: 'PUT', resourceType, body: providerBody, providerRoute: route,
-            serverFarm, referencesExistingServerFarm: Boolean(serverFarm) || (validId && resourceExists(planId)) });
+          // A write that names no plan keeps the plan of an existing Function App.
+          const site = isSite && [undefined, null, ''].includes(properties?.serverFarmId) && storedResource(id);
+          const kind = operation.body.kind === undefined ? site?.kind : operation.body.kind;
+          const kept = site && isFunctionAppKind(site.kind) && typeof kind === 'string' && isFunctionAppKind(kind) && canTakePlan(operation.body, isDeferred) && site.properties?.serverFarmId;
+          const invalidSite = kept && functionAppPropertiesError(properties, isDeferred);
+          if (invalidSite) return providerFailure({ code: 'ValidationError', message: invalidSite });
+          const plan = kept || regional?.id;
+          const body = plan ? { ...operation.body, kind, properties: { ...properties, serverFarmId: plan } } : operation.body;
+          const share = type.toLowerCase() === 'microsoft.storage/storageaccounts/fileservices/shares';
+          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred) || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
+            apiVersion: monitorScope ? operation.apiVersion : undefined,
+            isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
           // Metric alert PUT errors carry the code and message directly on the response body.
           if (metricAlert && rejected?.body?.code) return providerFailure(rejected.body);
           if (isContainerApp) {

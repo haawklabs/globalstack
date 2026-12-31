@@ -83,8 +83,8 @@ Auth conformance expectations:
 
 | Listener | Verified by default | Not verified by default |
 | --- | --- | --- |
-| Management API | The local bearer token and the subscription in the path | Role assignments. They are evaluated only when the embedding program passes token trusts; no command-line switch exists. |
-| Blob, Queue, Table | Shared key signatures; service SAS on Blob | Bearer tokens are refused until `GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE` or `GLOBALSTACK_ENTRA_DATA_PLANE_TRUST=true` is set; roles are then evaluated. |
+| Management API | The local bearer token and the subscription in the path | Role assignments. They are evaluated with [`GLOBALSTACK_ROLE_CHECKS=true`](evaluation/role-checks.md), or when the embedding program passes token trusts. |
+| Blob, Queue, Table | Shared key signatures; service and account SAS and the public access level on Blob. Table ACLs require a shared key and store signed identifiers for retrieval only. A table access list that contains a `<!DOCTYPE` is refused. Table SAS cannot use them. | Bearer tokens are refused until `GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE` or `GLOBALSTACK_ENTRA_DATA_PLANE_TRUST=true` is set; roles are then evaluated. |
 | Key Vault | The local bearer token | Roles, until `GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE` or the Entra switch is set, and then only for vaults with `enableRbacAuthorization`. |
 | App Configuration | That a bearer token is present | The token itself. Any non-empty bearer token is accepted. HMAC credentials are not supported. |
 | Functions HTTP triggers | The function key, unless the trigger is anonymous | Tokens. |
@@ -92,7 +92,7 @@ Auth conformance expectations:
 | API Management gateway | The subscription key, for an API that requires one | Tokens. |
 | AI Search | The admin or query key of a service created through the management API | Bearer tokens, until `GLOBALSTACK_SEARCH_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
 | Azure OpenAI, Content Safety, Language | The account key | Bearer tokens are refused until `GLOBALSTACK_COGNITIVE_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
-| Cosmos DB (when started) | Nothing by default: only Entra tokens are accepted | Tokens, until `GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
+| Cosmos DB (when started) | The account key, unless the account has `disableLocalAuth: true`. A read-only key cannot write. | Bearer tokens are refused until `GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE` or the Entra switch is set. |
 | IoT Hub | Device and policy SAS on MQTT | The HTTP surface accepts any bearer or SAS header without checking it. |
 
 ## Known Limits of the Management API

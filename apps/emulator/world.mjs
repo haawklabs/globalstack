@@ -6,6 +6,8 @@ import { parseProviderRoute } from '../../packages/azure-control-plane/src/serve
 import { unaddressableGroups } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { guardRequests } from './request-guard.mjs';
+import { protectLocalKeys } from '../../packages/core/src/local-keys.mjs';
+import { createActivityLog } from '../../packages/azure-control-plane/src/activity-log.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
 import { createAppConfigurationRouterServer } from '../../packages/azure-data-plane/src/app-configuration-router.mjs';
 import { createEdgeRouterServer } from '../../packages/azure-data-plane/src/edge-router.mjs';
@@ -29,14 +31,14 @@ import { createStaticWebAppsServer } from '../../packages/azure-data-plane/src/s
 import { createEntraAuthority, withEntraTrust } from '../../packages/azure-data-plane/src/entra-authority.mjs';
 import { createGraphHandler } from '../../packages/azure-data-plane/src/entra-graph.mjs';
 import { graphApplicationPermissions } from '../../packages/azure-data-plane/src/entra-directory.mjs';
-import { localIdentity } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { localIdentity, roleChecks } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { createComputeControlPlane } from '../../packages/azure-control-plane/src/compute-control-plane.mjs';
 import { createImdsHandler, createImdsServer } from '../../packages/azure-data-plane/src/imds-server.mjs';
 import { createManagedIdentityService } from '../../packages/azure-data-plane/src/managed-identity-service.mjs';
 import { createIotHubRouterServer } from '../../packages/azure-data-plane/src/iot-hub-router.mjs';
 import { createIotHubMqttServer } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
 import { join } from 'node:path';
-import { createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
+import { databricksResourceAppId, createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
 import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
 import { createDefaultWorkloads } from '../../packages/azure-data-plane/src/default-workloads.mjs';
 import { dockerWorkloadsEnabled } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
@@ -49,6 +51,23 @@ const imdsAudiences = ['https://management.azure.com', 'https://management.azure
   'https://storage.azure.com', 'https://storage.azure.com/', 'https://vault.azure.net', 'https://vault.azure.net/', 'https://database.windows.net/',
   'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
   'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
+
+// Tokens for the data planes that check them only with role checks on.
+const queryResources = [
+  { appId: 'f5c26e74-f226-4ae8-85f0-b4af0080ac9e', displayName: 'Application Insights API', uris: ['https://api.applicationinsights.io'] },
+  { appId: 'ca7f3f0b-7d91-482c-8e09-c5d840d0eac5', displayName: 'Log Analytics API', uris: ['https://api.loganalytics.io'] },
+  { appId: databricksResourceAppId, displayName: 'AzureDatabricks', uris: [databricksResourceAppId] },
+];
+
+function administratorOnly(server, isAdministrator) {
+  const [handler] = server.listeners('request');
+  server.off('request', handler);
+  server.on('request', function checked(req, res) {
+    if (isAdministrator(req)) return handler.call(this, req, res);
+    const body = JSON.stringify({ error: { code: 'GlobalStackAdministratorOnly', message: 'This service does not check roles, so with GLOBALSTACK_ROLE_CHECKS on it answers only the administrator.' } });
+    return void res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body), connection: 'close' }).end(body);
+  });
+}
 
 /** A setting or a state file that keeps a world from starting. The message is written for the person who starts the emulator. */
 export class WorldStartError extends Error {}
@@ -63,33 +82,39 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
     stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
     tlsListener = () => null, tlsDescription = () => null, started = () => true } = context;
+  let checksRoles;
+  try { checksRoles = roleChecks(env); } catch (error) { throw new WorldStartError(error.message, { cause: error }); }
+  protectLocalKeys(checksRoles ? localIdentity.clientSecret : null);
+  const isAdministrator = req => /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1] === localIdentity.accessToken;
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
-  const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random, maxRecordBytes });
+  const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random, maxRecordBytes, issueIdentities: checksRoles });
   const deferIdentity = canDeferIdentity({ initial, grader, workloads: dockerWorkloadsEnabled(env), env });
   const directory = episodeIdentity(() => createEntraAuthority({
     tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
     publicUrl: env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,
     localUser: { userPrincipalName: env.GLOBALSTACK_ENTRA_LOCAL_USER ?? `localdev@${entraDomain}` },
     clients: [{ appId: localIdentity.clientId, objectId: localIdentity.objectId, clientSecret: localIdentity.clientSecret, displayName: 'GlobalStack local identity', graphRoles: graphApplicationPermissions }],
-    externalIssuers,
+    externalIssuers, interactive: !checksRoles, resources: checksRoles ? queryResources : [],
   }));
   const entra = deferIdentity ? null : await directory.get();
-  // Data planes accept tokens from the local authority only when this is set.
-  const entraTrust = trusts => env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
+  const broker = episodeIdentity(() => createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
+    audiences: checksRoles ? [...imdsAudiences, ...queryResources.flatMap(({ uris }) => uris).filter(uri => uri !== databricksResourceAppId)] : imdsAudiences,
+    applicationAudiences: checksRoles ? [databricksResourceAppId] : [], tokenLifetimeSeconds: 3600 }));
+  const imdsIdentity = deferIdentity ? null : await broker.get();
+  // Data planes accept tokens from the local authority only when one of these is set. Role checks add those of managed identities.
+  const entraTrust = trusts => checksRoles ? [...withEntraTrust(trusts, entra), imdsIdentity.trust]
+    : env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true' ? withEntraTrust(trusts, entra) : trusts;
   const storageTokenTrusts = entraTrust(trustFiles.storage);
   const flow = createFlowRecorder();
   const servers = {};
   // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
   const functionsOrigin = () => servers.functions?.listening ? `http://${loopbackHost(env.GLOBALSTACK_HOST)}:${servers.functions.address().port}` : null;
-  const broker = episodeIdentity(() => createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
-    audiences: imdsAudiences, tokenLifetimeSeconds: 3600 }));
-  const imdsIdentity = deferIdentity ? null : await broker.get();
   const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
   // Microsoft's Service Bus and Event Hubs emulators, started per namespace when one is created. The AMQPS listener signs with the local certificate.
   const messaging = createMessagingEngine({ store, directory: workloadDirectory ? join(workloadDirectory, 'messaging') : null, host: configuredHost('amqps'),
     signingKey: () => tlsListener()?.material.key ?? null });
-  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, storageTokenTrusts: workloads ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
+  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, storageTokenTrusts: workloads && !checksRoles ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
     keyVaultTokenTrusts: entraTrust(trustFiles.keyVault), searchTokenTrusts: entraTrust(trustFiles.search), cognitiveTokenTrusts: entraTrust(trustFiles.cognitive),
     apiManagementOptions: {
       resolveBackend(target) {
@@ -108,6 +133,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         return url;
       },
     },
+    ...(checksRoles ? { appServiceOptions: { verifyScmBearer: token => token === localIdentity.accessToken } } : {}),
     flow, functionsOrigin, evaluationLimits: Boolean(grader), ...workloads });
 
   profile?.limitBlob(runtime.storageRouter);
@@ -116,6 +142,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const reported = new Set();
   let collected = null;
   runtime.deploymentRecovery = deploymentRecoverySnapshots(store);
+  runtime.managementEvents = createActivityLog();
   const stateContents = createDataPlaneContents(runtime, { onWarning: message => {
     collected?.push(message);
     if (!reported.has(message)) { reported.add(message); console.error(`State: ${message}`); }
@@ -196,6 +223,9 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
     recordDeploymentBodies: Boolean(grader),
+    authorization: checksRoles ? { trusts: [entra.trust, imdsIdentity.trust], publicToken: null, signIn: entra.handler(),
+      administrator: { objectId: localIdentity.objectId, clientId: localIdentity.clientId } } : null,
+    activityLog: runtime.managementEvents,
   });
   servers.blob = createBlobStorageServer(runtime.storageRouter);
   servers.queue = createQueueStorageServer(runtime.storageRouter);
@@ -212,14 +242,15 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // Read-only local portal: resources, deployments, activity and live data-plane flow.
   servers.portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
   // Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
-  servers.appInsights = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: trustFiles.appInsights ? entraTrust(trustFiles.appInsights) : null, resourceStore: store });
+  servers.appInsights = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: trustFiles.appInsights || checksRoles ? entraTrust(trustFiles.appInsights) : null, resourceStore: store });
   servers.staticWebApps = createStaticWebAppsServer(runtime.staticWebAppsRouter);
   servers.entra = createServer(entra ? entra.handler() : directory.handler(authority => authority.handler()));
-  const graph = authority => createGraphHandler({ authority, publicUrl: env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null });
+  const graph = authority => createGraphHandler({ authority, publicUrl: env.GLOBALSTACK_GRAPH_PUBLIC_URL ?? null, userChanges: !checksRoles });
   servers.graph = createServer(entra ? graph(entra) : directory.handler(graph));
   // Instance metadata for VMs. 169.254.169.254 cannot be bound locally, so VM containers get
   // AZURE_POD_IDENTITY_AUTHORITY_HOST and GLOBALSTACK_IMDS_ENDPOINT pointing at host.docker.internal on this port.
-  const imds = identity => ({ compute, identity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null });
+  const imds = identity => ({ compute, identity, callerFor: address => runtime.computeRuntime?.callerFor(address) ?? null,
+    ...(checksRoles ? { headerAllowed: isAdministrator } : {}) });
   servers.imds = imdsIdentity ? createImdsServer(imds(imdsIdentity)) : createServer(broker.handler(identity => createImdsHandler(imds(identity))));
   // Names clients use that the default check does not know: the public URLs set for the directory, and the name VM containers are given.
   const publicHost = url => (URL.canParse(url ?? '') ? new URL(url).host : null);
@@ -228,7 +259,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   ensureHostAllowlist(servers.imds, { allowedHosts: [env.GLOBALSTACK_IMDS_HOST, 'host.docker.internal'] });
   servers.iotHub = createIotHubRouterServer(runtime.iotHubRouter);
   // Databricks workspace REST API, routed by the workspaceUrl host of ARM-deployed workspaces.
-  const databricks = createDatabricksWorkspaceService({ store, trusts: trustFiles.databricks,
+  const databricks = createDatabricksWorkspaceService({ store, trusts: checksRoles ? entraTrust(trustFiles.databricks) : trustFiles.databricks,
     runTask: createDatabricksRunExecutor({ image: env.GLOBALSTACK_DATABRICKS_SPARK_IMAGE || undefined }) });
   servers.databricks = createDatabricksWorkspaceServer(databricks);
   // Cosmos SQL items need a PostgreSQL backend, so the data plane starts only when one is configured.
@@ -244,12 +275,14 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const hostedListener = req => {
     if (runtime.registry.handler(req)) return null;
     const service = runtime.keyVaultRouter.loopbackHostHandler(req) ? 'keyVault' : storageServiceFromHost(req.headers.host, runtime.storageRouter.endpointSuffix);
-    return ['keyVault', 'blob', 'queue', 'table'].includes(service) ? service : null;
+    return ['keyVault', 'blob', 'queue', 'table', 'file', 'dfs'].includes(service) ? service : null;
   };
+  // These answer without checking who asks.
+  if (checksRoles) for (const name of ['portal', 'appConfiguration', 'iotHub']) if (servers[name]) administratorOnly(servers[name], isAdministrator);
   for (const [name, server] of Object.entries(servers)) {
     // A listener that brings no Host and Origin check of its own gets the default one.
     ensureHostAllowlist(server);
-    guardRequests(server, gate);
+    guardRequests(server, gate, { listener: name, rethrow: Boolean(grader) });
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
     gate?.track(server);
   }
@@ -264,5 +297,5 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     await runtime.dispose?.();
     if (entra) entra.dispose();
   }
-  return { store, runtime, stateContents, stateDirectory, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
+  return { store, runtime, directory: checksRoles ? entra.directory : null, stateContents, stateDirectory, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
 }

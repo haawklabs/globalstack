@@ -102,6 +102,8 @@ test('signed Key Vault secret reads follow deployed scopes and role removal', as
   assert.equal(response.status, 200); assert.equal(response.body.value, 'synthetic-test-value');
   const versionPath = new URL(response.body.id).pathname + '?api-version=7.4';
   assert.equal((await f.send(versionPath, token)).status, 200);
+  assert.equal((await f.send('///secrets/database-password/?api-version=7.4', token)).status, 200);
+  assert.equal((await f.send('//secrets/unrelated/?api-version=7.4', token)).status, 403);
   assert.equal((await f.send('/secrets/unrelated?api-version=7.4', token)).status, 403);
   assert.equal((await f.send(path, token, { host: 'tokenvaultother.vault.azure.net' })).status, 403);
   await f.management('DELETE', role, undefined, '2022-04-01');
@@ -178,12 +180,18 @@ test('signed secret permissions distinguish metadata reads from mutations and pr
   for (const method of ['PUT', 'DELETE']) {
     assert.equal((await f.send(path, token, { method, body: { value: 'synthetic-updated-value' } })).status, 403);
   }
+  const id = vaultId + '/secrets/database-password';
+  await f.management('PUT', id, { properties: { value: 'current', attributes: { exp: 1, nbf: 0 } } });
+  assert.equal((await f.send(path, token)).body.attributes.exp, 1);
   const metadataPath = new URL((await f.send(path, token)).body.id).pathname + '?api-version=7.4';
   const patch = { method: 'PATCH', body: { tags: { stage: 'updated' } } };
   assert.equal((await f.send(metadataPath, token, patch)).status, 403);
+  assert.equal((await f.send(path, token, patch)).status, 403);
   const officer = await f.role(undefined, {
     roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${keyVaultSecretsOfficerRole}`,
   });
+  assert.equal((await f.send(path, token, { method: 'PATCH', body: { attributes: { exp: 2 } } })).status, 200);
+  assert.deepEqual((await f.management('GET', id)).properties.attributes, { enabled: true, exp: 2, nbf: 0 });
   const updated = await f.send(metadataPath, token, patch);
   assert.equal(updated.status, 200);
   assert.equal(Object.hasOwn(updated.body, 'value'), false);
@@ -300,4 +308,16 @@ test('a slow secret PATCH rechecks authorization after role revocation', async t
   assert.equal((await pending.response).status, 403);
   assert.equal(secret.attributes.enabled, true);
   assert.equal(secret.versions.get(secret.version).attributes.enabled, true);
+});
+
+test('a custom group reader cannot read secrets', async t => {
+  const { management, role, send, token } = await fixture(t);
+  const guid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const definition = `/providers/Microsoft.Authorization/roleDefinitions/${guid}`;
+  const action = 'Microsoft.Resources/subscriptions/resourceGroups/read';
+  await management('PUT', group + definition, { properties: { roleName: 'Group reader',
+    permissions: [{ actions: [action] }], assignableScopes: [group] } }, '2022-04-01');
+  await role(group, { roleDefinitionId: `/subscriptions/${sub}${definition}` });
+  await role(vaultId, { roleDefinitionId: `/subscriptions/${sub}${definition}` });
+  assert.equal((await send('/secrets/database-password?api-version=7.4', await token())).status, 403);
 });

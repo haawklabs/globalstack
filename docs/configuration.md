@@ -82,9 +82,27 @@ State is kept in memory unless a state directory is set. See [State format](stat
 | `GLOBALSTACK_STATE_DIR` | unset | Directory for `state.json`. When set, the file is loaded at start, before any port listens, and written at intervals and on `SIGTERM` or `SIGINT`. The directory is created if it is missing. |
 | `GLOBALSTACK_STATE_SAVE_INTERVAL_SECONDS` | `30` | Seconds between saves. A save is skipped when nothing changed. `0` saves only at shutdown. |
 
-Control-plane state is saved: resource groups, resources, deployments and soft-deleted vaults. So are the contents of Blob, Queue and Table Storage, Key Vault secrets, keys and certificates, App Configuration key-values, committed registry objects, Search indexes and documents, and Digital Twins graphs. The contents of other services, such as Service Bus messages or Event Hubs events, start empty after a restart. Cosmos DB documents are not in the file; they stay in the PostgreSQL backend. Resources backed by a container are started again at load. All state saved to `state.json` is in that one file, so large blobs make each save slower.
+Control-plane state is saved: resource groups, resources, deployments, soft-deleted vaults and deleted API Management services. So are the contents of Blob, Queue and Table Storage, Key Vault secrets, keys and certificates, App Configuration key-values, committed registry objects, Search indexes and documents, and Digital Twins graphs. The contents of other services, such as Service Bus messages or Event Hubs events, start empty after a restart. Cosmos DB documents are not in the file; they stay in the PostgreSQL backend. Resources backed by a container are started again at load. All state saved to `state.json` is in that one file, so large blobs make each save slower.
 
 The start stops with an error when the directory cannot be created or written. A state file from a newer format version stops the start with an error and is left as it is. Changes made after the last save are lost if the process is killed.
+
+## Compile cache
+
+`globalstack start` keeps the code that Node.js compiled in `~/.globalstack/compile-cache`, so that later starts are faster. The folder holds no state and no request data, and you can delete it at any time. The other commands, the container image, `npm start` and `npm run hybrid:emulator` do not write it.
+
+Node.js runs what it finds there, so GlobalStack creates the folder for your user only. It starts without the cache, and says nothing, when:
+
+- `HOME` is not set, or the folder cannot be created or written,
+- your home directory, `~/.globalstack` or the folder belongs to another user or can be written by the group or by others,
+- `~/.globalstack` or the folder is a symbolic link,
+- it runs on Windows.
+
+Tools such as the Azure CLI can create `~/.globalstack` first, with group write access on some systems. `chmod go-w ~/.globalstack` turns the cache on again.
+
+| Variable | Effect |
+|---|---|
+| `NODE_DISABLE_COMPILE_CACHE=1` | No cache and no folder. |
+| `NODE_COMPILE_CACHE=<directory>` | Node.js uses this directory instead, without the checks above. |
 
 ## Grader interface
 
@@ -251,7 +269,82 @@ Without it, Service Bus and Event Hubs namespaces in `globalstack start` are man
 | `GLOBALSTACK_OPENAI_PROXY_ACCOUNTS` | `{}` | JSON object that maps an account subdomain to its own proxy settings. |
 | `GLOBALSTACK_OPENAI_CASSETTE_DIR` | not set | Directory of recorded responses. Setting it turns recording or replay on. |
 | `GLOBALSTACK_OPENAI_CASSETTE_MODE` | `replay` | `record`, `replay` or `off`. |
+| `GLOBALSTACK_OPENAI_SCRIPT` | not set | JSON file of [scripted answers](#scripted-answers). They are part of replay, so the start is refused together with a proxy endpoint or `record` mode. |
 | `GLOBALSTACK_OPENAI_EXTRA_API_VERSIONS` | empty | Comma-separated API versions to accept in addition to the built-in list. |
+
+Locally generated chat completions report zero cached tokens, and cassette replay preserves the recorded count.
+
+#### Rate limits
+
+A deployment allows 1,000 tokens and 6 requests per minute for each unit of `sku.capacity`, measured over the last 60 seconds. A request over a limit gets `429` with `retry-after` in seconds and `retry-after-ms` in milliseconds.
+
+- As [Microsoft documents](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota), used tokens count and a high `max_tokens` reserves nothing. A request is admitted while the use is below the limit, so one large request passes and the next ones wait. Requests that run at the same time can pass the limit together.
+- The prompt counts from admission and stays counted when the request fails later. Generated tokens count from the moment the answer is known, with all choices of `n`. A client that disconnects changes nothing.
+- In proxy mode, the `usage` of the real answer counts. A streamed answer without `usage` counts by the text and tool calls it shows, so hidden reasoning tokens are missed. An answer with neither, or a single one above 128 MiB, counts its prompt only. For embeddings, GlobalStack counts the input itself.
+- `x-ratelimit-remaining-tokens` includes the tokens of the answer itself, except in proxy mode for a stream or an answer above 128 MiB, whose headers are sent first.
+- `x-ratelimit-reset-requests` and `x-ratelimit-reset-tokens` give the time until everything counted has left the 60 seconds, in whole seconds. Microsoft does not state the unit or the exact meaning. Whole seconds fit its examples.
+- A deployment that is deleted and created again under the same name keeps its use of the last 60 seconds.
+
+#### Request settings with a local model
+
+A local model does not have every setting of an Azure model. A setting that would change the answer is passed to the model server or refused with `400` and code `GlobalStackLocalModelLimit`. GlobalStack cannot see whether the model server applies the penalties and `tool_choice`, so check that yours does. Proxy mode does not have these limits.
+
+A chat answer of a local model and a recorded answer hold at most 128 MiB. A larger one gets `502`.
+
+| Setting | With a local model |
+|---|---|
+| `frequency_penalty`, `presence_penalty` | Passed to the model server. |
+| `logprobs`, `top_logprobs` in chat | Passed to the model server and returned, also when streaming. The values are those of the local model. Refused when the model server returns none, also for an empty answer or a tool call. |
+| `n` from 2 to 128 | One call to the local model per choice, at most 4 at a time. A `seed` is raised by one for each further choice, or lowered by one when it is too close to the largest integer (2^53 - 1). The deployment's rate limit counts the generated tokens of every choice. |
+| `parallel_tool_calls` | Passed to the model server. With `false`, only the first tool call is returned. The Responses API skips calls of functions that the request does not declare. |
+| `logit_bias` | Refused unless empty: token numbers belong to the Azure model. |
+| `functions`, `function_call`, `reasoning_effort`, `modalities`, `prediction`, `audio`, `data_sources`, `web_search_options`, `verbosity` | Refused, except for a default value such as `modalities: ["text"]` or `verbosity: "medium"`. |
+| Responses API: `top_logprobs`, `include`, `background`, `reasoning`, `truncation`, `max_tool_calls`, `prompt`, `conversation`, `context_management`, `text.verbosity` | Refused, except for a default value such as `truncation: "disabled"`. |
+| `encoding_format` in embeddings | `float` (the default) gives numbers and `base64` gives base64 of little-endian float32 values, whichever of the two the model server sends. |
+| `user`, `store`, `metadata`, `service_tier`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention` (Responses API), `user_security_context`, `include_obfuscation` in `stream_options` | Accepted. They do not change the generated answer. |
+
+#### Recorded answers
+
+- Recording the same request again adds its answer to the list of that request. Replay gives the answers in the order they were recorded and starts over after the last one. The position is counted per running emulator, and parallel requests each take the next answer.
+- The first time a request is recorded after the emulator starts, its answer replaces those of an earlier session. Files of requests that are not sent again stay as they are, so use an empty directory for a clean recording. Let only one emulator record into a directory at a time.
+- Each answer is a file of its own: `<key>.json` for the first, then `<key>.<session>.2.json` and so on, with the ID of the recording session. The first file names the session, so replay never reads repeats of another one.
+- A file that was not written in the current recording format, version 1, is refused as `not a valid recording`.
+- Errors of GlobalStack itself (codes that start with `GlobalStack`), `429` and `5xx` answers are not recorded.
+- The rate limits of the deployment do not apply in replay, and the `x-ratelimit-*` headers are left out.
+
+#### Scripted answers
+
+`GLOBALSTACK_OPENAI_SCRIPT` names a file of rules that answer requests without a model, for example to test how an evaluation handles a wrong answer, malformed JSON or a `429`:
+
+```json
+{
+  "rules": [
+    {
+      "when": { "deployment": "chat", "operation": "chat/completions", "contains": ["refund", "order 17"] },
+      "answers": [
+        { "text": "The refund is on its way." },
+        { "json": { "score": 5 }, "delayMs": 200 },
+        { "toolCalls": [{ "name": "find_order", "arguments": { "id": 17 } }] },
+        { "status": 429, "retryAfter": 2 }
+      ]
+    },
+    { "when": { "operation": "embeddings" }, "answers": [{ "text": "" }] }
+  ]
+}
+```
+
+- A scripted Responses answer can only continue a scripted response. With the `previous_response_id` of a recorded one it gets `400 previous_response_not_found`, so script or record a whole conversation.
+- A request is looked up in the script first, then in the recordings if `GLOBALSTACK_OPENAI_CASSETTE_DIR` is set. Otherwise it gets `404 GlobalStackCassetteMiss`.
+- The first rule that matches answers. Its answers go in order and start over after the last one. Requests sent at the same time each take one, in no fixed order. A request that fails validation takes no answer.
+- Every part of `when` is optional, and `{}` matches every request. `operation` is `chat/completions`, `embeddings` or `responses`. `contains` is a text of at most 1,000 characters, or a list of at most 16 of them that must all occur in `messages` or `input`, each within one message or one embeddings input. The arguments and outputs of earlier tool calls count too; an output that is not a text is searched as JSON. Case counts, and there are no patterns. The `instructions` of a Responses request are not searched.
+- An answer is at most 131,072 characters long as JSON, and the file is nested at most 128 levels deep and holds at most 250,000 objects, lists and texts together, and as many numbers and literals.
+- An answer has exactly one of `text`, `json`, `toolCalls` or `status` (`429`, `500` or `503`, with an optional `retryAfter` in seconds). Each can have a `delayMs` of up to 60000. `arguments` is an object, or a string that is sent as written.
+- Answers are sent as written: `max_tokens`, `stop`, `tools`, the response format and settings such as `reasoning_effort` do not change them. A request that asks for more than a script holds gets `400 GlobalStackLocalModelLimit` and takes no answer: `n` above 1 or `logprobs` in chat, and `top_logprobs`, `include` or `background` in the Responses API.
+- An embeddings request gets a unit vector, with the requested or default number of dimensions, made from a hash of its text, whatever the `text`, `json` or `toolCalls` of the answer. Equal texts get equal vectors. The distance between two vectors says nothing about their texts.
+- Ids, token usage and streaming are built as for a local model. No content filter runs: its fields always say `safe` and not filtered. Every scripted answer has the header `x-globalstack-backend: script`. A request that is refused before it takes an answer does not. The `model` field names the model of the deployment, but no model was called.
+- A number in `json` or `arguments` that JavaScript cannot hold as written, such as `1e400` or `9007199254740993`, stops the start. Write such an answer as `text`, or `arguments` as a string.
+- As usual in JSON, the last of two properties with the same name counts.
+- The file is read once, at start. A mistake in it stops the start with a message that names the rule, such as `rules[1].answers[0]`, counted from 0.
 
 The exact shape of the two JSON proxy variables is not yet verified here; see `packages/azure-data-plane/src/openai-backends.mjs`.
 
@@ -265,6 +358,7 @@ The exact shape of the two JSON proxy variables is not yet verified here; see `p
 | `GLOBALSTACK_GRAPH_PUBLIC_URL` | not set | Public URL of the Graph listener, for the same case. |
 | `GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE` | not set | JSON file with federated issuers: `[{"issuer": "...", "jwks": {...}}]`. |
 | `GLOBALSTACK_ENTRA_DATA_PLANE_TRUST` | off | `true` makes the data planes accept tokens issued by the local authority. |
+| `GLOBALSTACK_ROLE_CHECKS` | off | `true` checks every management request against role assignments, and makes the data planes accept tokens of the local authority. It needs `GLOBALSTACK_AZURE_CLIENT_SECRET` with at least 32 random characters: this is the administrator, and the start fails without it. `globalstack-local-token` is refused. See [Role checks and limited identities](evaluation/role-checks.md). |
 
 ## Token trust files
 
@@ -317,6 +411,10 @@ You do not need these to use GlobalStack. They are listed so that you can recogn
 - **Generated Compose file for Microsoft's own emulators** (`npm run hybrid:render`): `GLOBALSTACK_MSSQL_PASSWORD`, `GLOBALSTACK_SERVICEBUS_*`, `GLOBALSTACK_POSTGRES_USER`, `GLOBALSTACK_POSTGRES_PASSWORD`, `GLOBALSTACK_POSTGRES_DB`, `GLOBALSTACK_MYSQL_USER`, `GLOBALSTACK_MYSQL_PASSWORD`, `GLOBALSTACK_MYSQL_DATABASE`.
 - **Set by the runner inside its container** for your stage commands and for its own proxies: `GLOBALSTACK_TASK_DIR`, `GLOBALSTACK_WORK_DIR`, `GLOBALSTACK_REPORT_DIR`, `GLOBALSTACK_PLATFORM_ID`, `GLOBALSTACK_TEST_STAGE`, `GLOBALSTACK_RESOURCE_GROUP_NAME`, `GLOBALSTACK_STORAGE_ACCOUNT_NAME`, `GLOBALSTACK_LOCATION`, `GLOBALSTACK_TARGET_PROVIDER`, `GLOBALSTACK_AZURE_HOST`, `GLOBALSTACK_AZURE_ENDPOINT`, `GLOBALSTACK_WAIT_TIMEOUT`, and the `GLOBALSTACK_NATIVE_*` and `GLOBALSTACK_TRANSPARENT_*` proxy variables.
 - **Set by the emulator inside containers it starts**: `GLOBALSTACK_IMDS_ENDPOINT`, `GLOBALSTACK_IDENTITY_ISSUER`.
+
+## Local client compatibility
+
+Redis and managed clusters return 201 with the resource and polling headers on creation. Managed cluster deletion returns 202 with no body. Disks and diagnostic settings return 200 on creation. PostgreSQL flexible servers and their databases return 202 with polling headers on creation and 202 with no body on deletion.
 
 ## Captured create responses
 

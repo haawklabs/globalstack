@@ -1,10 +1,12 @@
 # Bicep
 
-GlobalStack does not read `.bicep` files. Bicep is compiled to an ARM template first, and the template is deployed through the management API. This is also what Azure does.
+Azure CLI 2.92.0 compiles Bicep locally and sends the resulting ARM template to GlobalStack.
 
 ## Without the runner
 
-You need the Bicep CLI, either standalone (`bicep`) or through the Azure CLI (`az bicep`).
+After [registering the local cloud and signing in](azure-cli.md#registered-cloud), use `az deployment group what-if` to preview changes and `az deployment group create` to deploy. Both accept `--template-file main.bicep` or `--template-file main.json`.
+
+To compile separately, use the standalone Bicep CLI or `az bicep`.
 
 ```bash
 bicep build main.bicep --outfile main.json
@@ -18,7 +20,7 @@ az bicep build --file main.bicep --outfile main.json
 
 Then deploy `main.json` as shown in [ARM templates](arm-templates.md). If `main.bicep` has `targetScope = 'subscription'`, use the subscription-scope deployment URL and add a `location` to the request body.
 
-`az deployment group create` and `az deployment sub create` need the Azure CLI to be logged in to a registered cloud. Using them against GlobalStack is not yet verified. Use `az rest` or `curl` to send the compiled template.
+To send the compiled template directly, use `az rest` or `curl`. The `az deployment sub create` command requires a registered cloud and sign-in.
 
 ## Runner
 

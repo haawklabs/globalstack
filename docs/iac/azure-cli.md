@@ -32,13 +32,13 @@ Then use the CLI as usual:
 az group create --name rg-example --location eastus
 ```
 
-Verified with Azure CLI 2.92.0, with no request leaving the machine. `scripts/e2e/azure-cli-smoke.sh` runs these in CI in the merge queue and once a day:
+Azure CLI 2.92.0 worked with the commands below and with commands in `az network`, `az cosmosdb` and `az acr`. Coverage varies by command. If a route is missing, GlobalStack returns HTTP 501. Example error codes include `GlobalStackRouteNotImplemented` and `GlobalStackResourceTypeNotEmulated`.
 
 | Area | Commands |
 |---|---|
 | Account | `az cloud show`, `az account show`, `az account list-locations` |
 | Resource groups | `az group create`, `list`, `show`, `exists`, `update`, `delete`; `az resource list`; `az tag create`, `az tag update` |
-| Deployments | `az deployment group validate`, `create`, `show`, `list` with an ARM template file. A Bicep file also needs the Bicep CLI, which `az` downloads from Microsoft. |
+| Deployments | `az deployment group create` and `az deployment group what-if` with Bicep files or JSON templates. The CLI downloads Bicep if needed and compiles the file locally. `validate`, `show` and `list` also worked with JSON deployments. |
 | Storage | `az storage account check-name`, `create`, `show`, `list`, `update`, `keys list`, `show-connection-string`, `delete`; `az storage container create`; `az storage container-rm create`; `az storage blob upload`, `list` |
 | Key Vault | `az keyvault create`, `show`, `list`, `delete`, `purge`, `list-deleted`; `az keyvault secret set`, `show`, `list`, `delete` |
 | App Service | `az appservice plan create`, `list`, `delete`; `az webapp create`, `show`, `list`, `delete`, `list-runtimes`; `az webapp config appsettings set`, `list` |
@@ -49,10 +49,10 @@ How the data-plane commands reach the emulator: for the Azure CLI, a storage acc
 
 Notes:
 
+- Dedicated plans support `az appservice plan update --number-of-workers` for capacities from 1 to 30. The CLI smoke test does not cover this update.
 - Pass `--disable-app-insights` to `az functionapp create`. Without it the CLI downloads a region list from Microsoft before it creates the app.
-- A Linux Function App created without a plan gets the consumption plan Azure would create, named `<Region>LinuxDynamicPlan`. Deleting the app leaves that plan in place; Azure removes it with the last app.
+- Function Apps created without a plan share a Consumption plan in the same resource group and region. For example, North Europe uses `NorthEuropePlan` for Windows and `NorthEuropeLinuxDynamicPlan` for Linux. Deleting the last app leaves the plan in place locally. Azure removes the Linux plan with it.
 - `az webapp list-runtimes` and the runtime checks in `az webapp create` read the stack catalog Azure published on 2026-12-09.
-- A command that needs a route GlobalStack does not have fails with `GlobalStackRouteNotImplemented` or `GlobalStackResourceTypeNotEmulated` and names what is missing.
 
 ## `az rest`
 

@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { forwardedHost, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { invalidRequest } from './service-errors.mjs';
 import { createEventHubsRouter } from './event-hubs-router.mjs';
@@ -68,7 +68,7 @@ function hubFromHost(host) {
 }
 
 function requestHost(req) {
-  return req.headers['x-forwarded-host'] ?? req.headers.host;
+  return forwardedHost(req.headers) ?? req.headers.host;
 }
 
 function requireApiVersion(url) {
@@ -276,7 +276,7 @@ export class IotHubRouter {
     this.serviceBusSend = serviceBusSend;
   }
 
-  registerHub({ hubName, hostName, properties = {} }) {
+  registerHub({ hubName, hostName, properties = {}, policies }) {
     const name = String(hubName);
     const existing = this.hubs.get(hubKey(name));
     const hub = existing ?? {
@@ -295,6 +295,7 @@ export class IotHubRouter {
       storageBatches: new Map(),
       sequence: 0,
     };
+    hub.policies = policies;
     hub.hubName = name;
     hub.hostName = hostName ?? `${name}.azure-devices.net`;
     hub.properties = structuredClone(properties ?? {});
@@ -395,7 +396,7 @@ export class IotHubRouter {
     const deviceResource = `${hub.hostName}/devices/${deviceId}`.toLowerCase();
     let keys = [];
     if (fields.skn) {
-      const policy = (hub.properties.authorizationPolicies ?? []).find(item => item.keyName === safeDecode(fields.skn));
+      const policy = (hub.policies?.() ?? hub.properties.authorizationPolicies ?? []).find(item => item.keyName === safeDecode(fields.skn));
       if (policy && /DeviceConnect/i.test(String(policy.rights ?? '')) && [hub.hostName.toLowerCase(), deviceResource].includes(resource)) {
         keys = [policy.primaryKey, policy.secondaryKey];
       }

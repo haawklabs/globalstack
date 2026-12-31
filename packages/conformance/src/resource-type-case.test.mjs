@@ -18,6 +18,9 @@ async function world(t) {
     const response = await fetch(`${base}${path}${path.includes('api-version=') ? '' : `${path.includes('?') ? '&' : '?'}api-version=2023-01-01`}`, { method,
       headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const text = await response.text();
+    if (method === 'PUT' && path.includes('/deployments/') && response.headers.has('azure-asyncoperation')) {
+      return { status: response.status, body: (await call('GET', path)).body };
+    }
     return { status: response.status, body: text ? JSON.parse(text) : null };
   };
   assert.equal((await call('PUT', `/resourceGroups/${group}`, { location: 'eastus' })).status, 201);
@@ -125,6 +128,11 @@ test('a resource named like a type word keeps its name and its place', () => {
     ['Microsoft.DocumentDB', 'databaseAccounts/sqldatabases/SQLDATABASES/db/CONTAINERS/c', 'databaseAccounts/sqldatabases/sqlDatabases/db/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/containers/containers/c', 'databaseAccounts/a/sqlDatabases/containers/containers/c'],
     ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/a/db/containers/a/db/c', 'databaseAccounts/a/sqlDatabases/db/containers/c'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/acct/sqlDatabases/storedProcedures/containers/acct/storedProcedures/items', 'databaseAccounts/acct/sqlDatabases/storedProcedures/containers/acct/storedProcedures/items'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/acct/sqlDatabases/userDefinedFunctions/containers/acct/userDefinedFunctions/items', 'databaseAccounts/acct/sqlDatabases/userDefinedFunctions/containers/acct/userDefinedFunctions/items'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/acct/sqlDatabases/triggers/containers/acct/triggers/items', 'databaseAccounts/acct/sqlDatabases/triggers/containers/acct/triggers/items'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures'],
+    ['Microsoft.DocumentDB', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures/readSettings', 'databaseAccounts/a/sqlDatabases/app/containers/app/storedProcedures/readSettings'],
     ['Microsoft.Storage', 'storageAccounts/blobservices/blobServices/default/containers/c', 'storageAccounts/blobservices/blobServices/default/containers/c'],
     ['microsoft.web', 'SITES/Sites/SLOTS/Slots', 'sites/Sites/slots/Slots'],
   ];
@@ -227,7 +235,7 @@ test('an extension resource is read and stored in the listed spelling, whatever 
   const parent = odd => `/resourceGroups/${group}/providers/${odd ? 'microsoft.storage/STORAGEACCOUNTS' : 'Microsoft.Storage/storageAccounts'}/extcase01`;
   const role = `/subscriptions/${store.subscriptionId}/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7`;
   const kinds = [
-    { type: 'Microsoft.Insights/diagnosticSettings', version: '2021-05-01-preview', name: index => `d${index}`,
+    { status: 200, type: 'Microsoft.Insights/diagnosticSettings', version: '2021-05-01-preview', name: index => `d${index}`,
       body: { properties: { logs: [], metrics: [{ category: 'Transaction', enabled: true }], storageAccountId: accountId } } },
     { type: 'Microsoft.Authorization/locks', version: '2020-05-01', name: index => `l${index}`, body: { properties: { level: 'CanNotDelete' } } },
     { type: 'Microsoft.Authorization/roleAssignments', version: '2022-04-01', name: index => `11111111-2222-4333-8444-55555555555${index}`,
@@ -243,7 +251,7 @@ test('an extension resource is read and stored in the listed spelling, whatever 
         const path = `${parent(oddParent)}/providers/${sentType}/${name}?api-version=${kind.version}`;
         const label = `${sentType} under ${oddParent ? 'an odd-case' : 'the listed'} parent`;
         const created = await call('PUT', path, kind.body);
-        assert.equal(created.status, 201, `${label}: ${JSON.stringify(created.body).slice(0, 200)}`);
+        assert.equal(created.status, kind.status ?? 201, `${label}: ${JSON.stringify(created.body).slice(0, 200)}`);
         assert.equal(created.body.id, `${accountId}/providers/${kind.type}/${name}`, label);
         assert.equal(created.body.type, kind.type, label);
         assert.equal((await call('GET', path)).body.id, created.body.id, label);

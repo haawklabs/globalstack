@@ -92,8 +92,25 @@ export function parseFilter(text) {
   return predicate;
 }
 
-/** Microsoft Graph v1.0 subset over the local authority's directory. */
-export function createGraphHandler({ authority, publicUrl = null }) {
+function selectFields(object, select, defaults = null) {
+  if (select) return Object.fromEntries(select.filter(field => field in object).map(field => [field, object[field]]));
+  return defaults ? Object.fromEntries(defaults.filter(field => field in object).map(field => [field, object[field]])) : object;
+}
+function parseSelect(url) {
+  const value = url.searchParams.get('$select');
+  if (value === null) return null;
+  const fields = value.split(',').map(item => item.trim()).filter(Boolean);
+  if (!fields.length || fields.some(field => !/^[A-Za-z_@][A-Za-z0-9_.]*$/.test(field))) throw new GraphError(400, 'BadRequest', 'Invalid $select clause.');
+  return fields;
+}
+
+export function single(url, context, object, defaults = null) {
+  for (const key of url.searchParams.keys()) if (key.startsWith('$') && key !== '$select') throw unsupportedQuery();
+  return { '@odata.context': `${contextBase}#${context}`, ...selectFields(object, parseSelect(url), defaults) };
+}
+
+/** Microsoft Graph v1.0 subset over the local authority's directory. User tokens get every permission they ask for; without `userChanges` they only read. */
+export function createGraphHandler({ authority, publicUrl = null, userChanges = true }) {
   const { directory } = authority;
 
   function reply(res, status, body, headers = {}) {
@@ -142,17 +159,6 @@ export function createGraphHandler({ authority, publicUrl = null }) {
 
   const origin = req => publicUrl ?? (/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(String(req.headers.host ?? '')) ? `http://${req.headers.host}` : graphResource);
 
-  function selectFields(object, select, defaults = null) {
-    if (select) return Object.fromEntries(select.filter(field => field in object).map(field => [field, object[field]]));
-    return defaults ? Object.fromEntries(defaults.filter(field => field in object).map(field => [field, object[field]])) : object;
-  }
-  function parseSelect(url) {
-    const value = url.searchParams.get('$select');
-    if (value === null) return null;
-    const fields = value.split(',').map(item => item.trim()).filter(Boolean);
-    if (!fields.length || fields.some(field => !/^[A-Za-z_@][A-Za-z0-9_.]*$/.test(field))) throw new GraphError(400, 'BadRequest', 'Invalid $select clause.');
-    return fields;
-  }
   const decodeToken = value => {
     try {
       const offset = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')).offset;
@@ -203,10 +209,6 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     }
     body.value = page.map(item => selectFields(item, select, defaults));
     return body;
-  }
-  function single(url, context, object, defaults = null) {
-    for (const key of url.searchParams.keys()) if (key.startsWith('$') && key !== '$select') throw unsupportedQuery();
-    return { '@odata.context': `${contextBase}#${context}`, ...selectFields(object, parseSelect(url), defaults) };
   }
 
   const applicationView = (app, url) => {
@@ -421,6 +423,7 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     return (async () => {
       const url = new URL(req.url, 'http://localhost');
       const who = await caller(req);
+      if (who.delegated && !userChanges && req.method !== 'GET') throw denied();
       await route(req, res, url, who);
     })().catch(error => {
       if (res.headersSent) { res.destroy(); return; }

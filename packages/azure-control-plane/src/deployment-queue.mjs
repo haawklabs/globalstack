@@ -1,4 +1,6 @@
-// This window is for interruption tests. No template or in-flight job goes into durable state.
+import { publicDeployment } from '../../core/src/resource-store.mjs';
+
+// Pending jobs stay in memory until they start or are canceled.
 export function deploymentQueue(store, delay) {
   if (!Number.isInteger(delay) || delay < 0 || delay > 30000) throw new Error('Invalid GLOBALSTACK_DEPLOYMENT_QUEUE_MS (0..30000).');
   const pending = new Map();
@@ -10,7 +12,7 @@ export function deploymentQueue(store, delay) {
       for (const { owner, record } of pending.values()) {
         if (store.resourceGroups.get(owner.id.toLowerCase()) === owner) records.set(record.id.toLowerCase(), record);
       }
-      return [...records].filter(([id]) => id.startsWith(prefix)).map(([, entry]) => structuredClone(entry));
+      return [...records].filter(([id]) => id.startsWith(prefix)).map(([, entry]) => publicDeployment(entry));
     },
     current(scope) {
       const item = pending.get(key(scope));

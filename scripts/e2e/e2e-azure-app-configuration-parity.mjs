@@ -322,13 +322,19 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
-    for (const [name, method, path] of [
-      ['unsupported key-values route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.AppConfiguration', `configurationStores/${storeName}/keyValues/app:setting`, '2023-03-01')],
-      ['unsupported feature flags route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.AppConfiguration', `configurationStores/${storeName}/featureFlags/myFeature`, '2023-03-01')],
-      ['unsupported list keys action fails closed', 'POST', providerPath(resourceGroup, 'Microsoft.AppConfiguration', `configurationStores/${storeName}/listKeys`, '2023-03-01')],
+    await record('configuration store lists four keys', async () => {
+      const result = await httpJson(armPort, 'POST', providerPath(resourceGroup, 'Microsoft.AppConfiguration', `configurationStores/${storeName}/listKeys`, '2023-03-01'), {});
+      assert.equal(result.status, 200);
+      assert.equal(result.body.value.length, 4);
+      return { status: result.status };
+    });
+
+    for (const [name, path] of [
+      ['unsupported key-values route fails closed', providerPath(resourceGroup, 'Microsoft.AppConfiguration', `configurationStores/${storeName}/keyValues/app:setting`, '2023-03-01')],
+      ['unsupported feature flags route fails closed', providerPath(resourceGroup, 'Microsoft.AppConfiguration', `configurationStores/${storeName}/featureFlags/myFeature`, '2023-03-01')],
     ]) {
       await record(name, async () => {
-        const result = await httpJson(armPort, method, path, method === 'POST' ? {} : undefined);
+        const result = await httpJson(armPort, 'GET', path);
         assert.equal(result.status, 501);
         assert.equal(errorCode(result), 'GlobalStackResourceTypeNotEmulated');
         return { status: result.status, errorCode: errorCode(result) };
