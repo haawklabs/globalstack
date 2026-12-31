@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deserialize, serialize } from 'node:v8';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
 import { withEntraTrust } from '../../azure-data-plane/src/entra-authority.mjs';
@@ -108,6 +109,10 @@ test('certificate client assertions authenticate through application key credent
   const audience = `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`;
   const exchange = async (assertion, extra = {}) => f.token({ grant_type: 'client_credentials', client_id: app.appId, scope: 'https://storage.azure.com/.default',
     client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: assertion, ...extra });
+  // A snapshot of the directory brings the certificates back.
+  const saved = serialize(f.authority.directory.captureSnapshot());
+  await f.admin('DELETE', `/applications/${app.id}`);
+  f.authority.directory.restoreSnapshot(deserialize(saved));
   const issued = await exchange(await certificateAssertion(certificate, app.appId, audience));
   assert.equal(issued.status, 200, JSON.stringify(issued.body));
   const claims = decode(issued.body.access_token);

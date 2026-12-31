@@ -58,7 +58,7 @@ const decode = value => { try { return decodeURIComponent(value); } catch { thro
  * and a trust ({ issuer, tenantId, subscriptionIds, jwks }) that workload token verifiers accept.
  */
 export async function createEntraAuthority({ tenantId, subscriptionIds, tenantDomain = 'globalstack.onmicrosoft.com', issuer = `https://login.microsoftonline.com/${tenantId}/v2.0`,
-  publicUrl = null, tokenLifetimeSeconds = 3600, refreshTokenLifetimeSeconds = 90 * 24 * 3600, localUser = null, clients = [], externalIssuers = [] } = {}) {
+  publicUrl = null, tokenLifetimeSeconds = 3600, refreshTokenLifetimeSeconds = 90 * 24 * 3600, localUser = null, clients = [], externalIssuers = [], resources = [], interactive = true } = {}) {
   assert.ok(uuid.test(tenantId ?? ''), 'A tenant UUID is required');
   assert.ok(Array.isArray(subscriptionIds) && subscriptionIds.length && subscriptionIds.every(id => uuid.test(id)), 'Subscription UUIDs are required for the token trust');
   assert.ok(typeof tenantDomain === 'string' && /^[a-z0-9.-]+\.[a-z]+$/i.test(tenantDomain), 'A tenant domain is required');
@@ -67,7 +67,7 @@ export async function createEntraAuthority({ tenantId, subscriptionIds, tenantDo
     'External issuers need an HTTPS issuer and a JWKS');
   assert.ok(publicUrl === null || /^https?:\/\/[^/?#]+$/.test(publicUrl), 'publicUrl must be an origin');
   const tenant = lower(tenantId);
-  const directory = createDirectory({ tenantId: tenant, domains: [tenantDomain] });
+  const directory = createDirectory({ tenantId: tenant, domains: [tenantDomain], resources });
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const kid = randomBytes(20).toString('base64url');
   const jwk = { ...await exportJWK(publicKey), kid, alg: 'RS256', use: 'sig' };
@@ -501,6 +501,10 @@ export async function createEntraAuthority({ tenantId, subscriptionIds, tenantDo
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { throw oauth(400, 'invalid_request', 90014, 'Malformed request URL.'); }
     if (url.pathname === '/discovery/v2.0/keys' || url.pathname === '/discovery/keys') return reply(res, 200, structuredClone(trust.jwks), { 'access-control-allow-origin': '*' });
+    // These sign in any user without a password.
+    if (!interactive && /\/(devicelogin|authorize|devicecode)$/i.test(url.pathname)) {
+      throw oauth(501, 'unsupported_response_type', null, 'Interactive sign-in is off, because role checks are on. Use a client credential or a password.');
+    }
     if (url.pathname === '/globalstack/devicelogin') return deviceLogin(req, res);
     const match = /^\/([^/]+)(\/.*)$/.exec(url.pathname);
     if (!match) throw oauth(404, 'invalid_request', 90002, 'Unknown endpoint.');

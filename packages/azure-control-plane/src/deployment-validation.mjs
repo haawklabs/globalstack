@@ -11,7 +11,7 @@ import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
   parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
-  deployerKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
+  deployerKey, guardKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
@@ -517,7 +517,7 @@ export function validateDeployment(request) {
   return withTemplateMeter(() => validateMeteredDeployment(request), request.evaluationMode);
 }
 
-function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false, storedResource = () => undefined }) {
+function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false, storedResource = () => undefined }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -536,11 +536,11 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, parameters, { [deployerKey]: deployer, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
+    checkTemplate(template, parameters, { [deployerKey]: deployer, [guardKey]: guard, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
-      inheritedParameters: { __strictValidation: true, [deployerKey]: deployer },
+      inheritedParameters: { __strictValidation: true, [deployerKey]: deployer, [guardKey]: guard },
       deferOutputFailures: Boolean(resourceGroupName),
     });
     const validatedResources = [];

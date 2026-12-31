@@ -4,6 +4,7 @@ import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { nativeWorkerBindings, forwardNativeFunction, readNativeHostKeys, deliverNativeEventGrid } from './native-functions-worker.mjs';
 import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
+import { keyHash } from '../../core/src/local-keys.mjs';
 
 async function readRawBody(req) {
   const chunks = [];
@@ -82,14 +83,14 @@ function normalizeRoute(route) {
 }
 
 function functionKey(appName, functionName) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:functions:${String(appName).toLowerCase()}:${String(functionName).toLowerCase()}`)
     .digest('base64url')
     .slice(0, 44);
 }
 
 function hostKey(appName, slot = 'default') {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:functions:host:${String(appName).toLowerCase()}:${String(slot).toLowerCase()}`)
     .digest('base64url')
     .slice(0, 44);
@@ -100,7 +101,7 @@ function publishingUsername(appName) {
 }
 
 function publishingPassword(appName) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:functions:publishing:${String(appName).toLowerCase()}`)
     .digest('base64url')
     .slice(0, 32);

@@ -83,7 +83,7 @@ Auth conformance expectations:
 
 | Listener | Verified by default | Not verified by default |
 | --- | --- | --- |
-| Management API | The local bearer token and the subscription in the path | Role assignments. They are evaluated only when the embedding program passes token trusts; no command-line switch exists. |
+| Management API | The local bearer token and the subscription in the path | Role assignments. They are evaluated with [`GLOBALSTACK_ROLE_CHECKS=true`](evaluation/role-checks.md), or when the embedding program passes token trusts. |
 | Blob, Queue, Table | Shared key signatures; service SAS on Blob. Table ACLs require a shared key and store signed identifiers for retrieval only. A table access list that contains a `<!DOCTYPE` is refused. Table SAS cannot use them. | Bearer tokens are refused until `GLOBALSTACK_STORAGE_TOKEN_TRUSTS_FILE` or `GLOBALSTACK_ENTRA_DATA_PLANE_TRUST=true` is set; roles are then evaluated. |
 | Key Vault | The local bearer token | Roles, until `GLOBALSTACK_KEY_VAULT_TOKEN_TRUSTS_FILE` or the Entra switch is set, and then only for vaults with `enableRbacAuthorization`. |
 | App Configuration | That a bearer token is present | The token itself. Any non-empty bearer token is accepted. HMAC credentials are not supported. |

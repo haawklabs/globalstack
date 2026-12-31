@@ -20,7 +20,7 @@ function reply(res, status, body, type = 'application/json; charset=utf-8') {
  * Azure Instance Metadata Service at a local port. The calling machine is resolved from the request's source
  * address (a VM container), or from the x-globalstack-imds-caller header on loopback for host-side testing.
  */
-export function createImdsHandler({ compute, identity = null, callerFor = () => null }) {
+export function createImdsHandler({ compute, identity = null, callerFor = () => null, headerAllowed = () => true }) {
   // The signing trust for issued tokens, so local data planes can be configured to accept them. Loopback only.
   const trust = identity?.trust ?? null;
   return async (req, res) => {
@@ -43,7 +43,7 @@ export function createImdsHandler({ compute, identity = null, callerFor = () => 
         : reply(res, 400, { error: 'Bad request. api-version is invalid or was not specified in the request. For more information refer to aka.ms/azureimds', 'newest-versions': newest });
     }
     const caller = callerFor(req.socket.remoteAddress)
-      ?? (loopback(req.socket.remoteAddress) && typeof req.headers['x-globalstack-imds-caller'] === 'string' ? req.headers['x-globalstack-imds-caller'] : null);
+      ?? (loopback(req.socket.remoteAddress) && headerAllowed(req) && typeof req.headers['x-globalstack-imds-caller'] === 'string' ? req.headers['x-globalstack-imds-caller'] : null);
     const document = caller ? compute.instanceMetadata(caller) : null;
     if (!document) {
       return reply(res, 404, { error: 'Not found', globalstack: 'The caller is not a GlobalStack VM. Requests must come from a VM container, or from loopback with x-globalstack-imds-caller set to a VM resource ID.' });

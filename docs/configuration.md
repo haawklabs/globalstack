@@ -267,6 +267,7 @@ The exact shape of the two JSON proxy variables is not yet verified here; see `p
 | `GLOBALSTACK_GRAPH_PUBLIC_URL` | not set | Public URL of the Graph listener, for the same case. |
 | `GLOBALSTACK_ENTRA_EXTERNAL_ISSUERS_FILE` | not set | JSON file with federated issuers: `[{"issuer": "...", "jwks": {...}}]`. |
 | `GLOBALSTACK_ENTRA_DATA_PLANE_TRUST` | off | `true` makes the data planes accept tokens issued by the local authority. |
+| `GLOBALSTACK_ROLE_CHECKS` | off | `true` checks every management request against role assignments, and makes the data planes accept tokens of the local authority. It needs `GLOBALSTACK_AZURE_CLIENT_SECRET` with at least 32 random characters: this is the administrator, and the start fails without it. `globalstack-local-token` is refused. See [Role checks and limited identities](evaluation/role-checks.md). |
 
 ## Token trust files
 

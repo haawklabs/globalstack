@@ -1,7 +1,7 @@
 // Trust consumers need both authorities before serving traffic.
 export function canDeferIdentity({ initial, grader, workloads, env }) {
   return !initial && Boolean(grader) && !workloads &&
-    env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST !== 'true' &&
+    env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST !== 'true' && env.GLOBALSTACK_ROLE_CHECKS !== 'true' &&
     (env.GLOBALSTACK_GRADER_DEFER_IDENTITY ?? '1') === '1';
 }
 

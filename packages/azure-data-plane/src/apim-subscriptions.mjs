@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { keyHash } from '../../core/src/local-keys.mjs';
 
 // Keys of an APIM subscription: the ones given on PUT, otherwise derived from the resource ID so the
 // control plane's listSecrets and the gateway agree without sharing state.
 export function apimSubscriptionKeys(resourceId, properties = {}) {
-  const derive = slot => createHash('sha256').update(`globalstack:apim-subscription:${slot}:${String(resourceId).toLowerCase()}`).digest('hex').slice(0, 32);
+  const derive = slot => keyHash().update(`globalstack:apim-subscription:${slot}:${String(resourceId).toLowerCase()}`).digest('hex').slice(0, 32);
   return { primaryKey: properties.primaryKey || derive('primary'), secondaryKey: properties.secondaryKey || derive('secondary') };
 }
 

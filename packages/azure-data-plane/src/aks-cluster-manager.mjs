@@ -10,6 +10,7 @@ import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { relayHead } from '../../core/src/relay-head.mjs';
+import { keyHash } from '../../core/src/local-keys.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
 const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
@@ -97,7 +98,7 @@ function clusterNetworkName(resource) {
 }
 
 function clusterJoinToken(resource) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:aks:join:${String(resource.id ?? '').toLowerCase()}`)
     .digest('hex');
 }

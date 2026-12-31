@@ -76,7 +76,8 @@ const notReset = () => [
 ];
 // A snapshot is the state document plus private in-memory stores. What a reset clears and a snapshot does not hold is named here.
 const notCaptured = () => [
-  'Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys',
+  world.directory ? 'Issued Entra tokens and signing keys: a restore starts with new keys'
+    : 'Entra directory objects created through Microsoft Graph, issued tokens and signing keys: a restore starts a new directory with new keys',
   ...runtimeSnapshots(world.runtime).missing,
   'Databricks workspace contents',
   'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
@@ -97,7 +98,7 @@ const grader = graderConfig ? createGrader({
   settings: graderConfig, profile: profile?.name ?? null, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
   closeIdle: () => { for (const server of [...Object.values(world.servers), world.tlsServer]) server?.closeIdleConnections?.(); },
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
-    cosmos: Boolean(cosmosItems), entraDataPlaneTrust: process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
+    cosmos: Boolean(cosmosItems), entraDataPlaneTrust: Boolean(world.directory) || process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),
   reset: { notReset, run: restartLog => replaceWorld({ restartLog }) },
   snapshots: {
     notCaptured,
@@ -108,7 +109,8 @@ const grader = graderConfig ? createGrader({
       world.store.endDeletions();
       const dataPlanes = world.collectWarnings(warnings, () => world.stateContents.export());
       const data = serialize({ document: serializePrivateState(world.store, { generator: stateGenerator, dataPlanes }), policy: exportPolicyState(world.store),
-        sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records });
+        sections: runtimeSnapshots(world.runtime).capture(warnings), activityLog: world.runtime.activityLogStore.records,
+        directory: world.directory?.captureSnapshot() });
       snapshotPairs.set(data, world.runtime.keyVaultRouter.pendingPairs(message => warnings.push(message)));
       return { data, resources: world.store.resourceGroups.size + world.store.resources.size + world.store.deployments.size, warnings };
     },
@@ -239,6 +241,7 @@ async function replaceWorld({ restartLog, saved = null, pairs }) {
     importPolicyState(next.store, saved.policy);
     runtimeSnapshots(next.runtime).restore(saved.sections, warnings);
     next.runtime.keyVaultRouter.restorePendingPairs(pairs);
+    next.directory?.restoreSnapshot(saved.directory);
   }
   await next.stateDirectory?.save();
   for (const [name, entry] of retained) {

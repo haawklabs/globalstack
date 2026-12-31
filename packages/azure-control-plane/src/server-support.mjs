@@ -6,7 +6,7 @@ import { within } from './management-locks.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
 import { loopbackKeyVaultSuffix } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
@@ -14,6 +14,7 @@ import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } fr
 import { listActionResultForResourceId, listKeysResultForResourceId, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { keyHash } from '../../core/src/local-keys.mjs';
 import { assembling, checkTemplateCounts, checkValue, cloned, copied, examined, exceed, expandedPart, expressionLimit, hasTemplateMeter, kept, keysOf, makingText, nesting, produced, producingItems,
   step, templateLimits, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
 import { textIndexOf, textReplace, textSplit } from './arm-text-search.mjs';
@@ -87,6 +88,11 @@ export function sendJson(res, status, body, headers = {}) {
     const message = azureErrorText({ method: res.req.method, url: res.req.url, rawBody: rawBodies.get(res.req), error: body.error, resourceExists: res.req.armResourceExists });
     if (message !== body.error.message) body = { ...body, error: { ...body.error, message } };
   }
+  if (status === 200 && res.req?.readableList) {
+    const answer = res.req.readableList(body);
+    delete res.req.readableList;
+    return sendJson(res, answer.status, answer.body, headers);
+  }
   const payload = body === undefined ? '' : JSON.stringify(hiddenResponse(resourceResponse(body), res.req?.method === 'GET'), responseReplacers.get(res) ?? armResponseReplacer, 2);
   res.writeHead(status, {
     'content-type': 'application/json',
@@ -158,6 +164,28 @@ function deterministicJwtAccessToken() {
 }
 
 localIdentity.accessToken = deterministicJwtAccessToken();
+
+const printable = /^[\x21-\x7e]{32,}$/;
+
+/**
+ * True when GLOBALSTACK_ROLE_CHECKS is on. The local identity is then the administrator: its secret must be given, and its
+ * token is random unless one is given. Throws for a setting under which a public value would be an administrator credential.
+ */
+export function roleChecks(env = process.env) {
+  const value = env.GLOBALSTACK_ROLE_CHECKS ?? '';
+  if (['', 'off', 'false'].includes(value)) return false;
+  if (value !== 'true') throw new Error('GLOBALSTACK_ROLE_CHECKS must be "true" or "off".');
+  if (!printable.test(process.env.GLOBALSTACK_AZURE_CLIENT_SECRET ?? '')) {
+    throw new Error('GLOBALSTACK_ROLE_CHECKS is on, so GLOBALSTACK_AZURE_CLIENT_SECRET must hold an administrator secret of at least 32 printable characters without spaces. '
+      + 'Generate one with "openssl rand -hex 32", and keep it from the agent.');
+  }
+  if (!process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN) {
+    if (localIdentity.accessToken.endsWith('.')) localIdentity.accessToken += randomBytes(32).toString('base64url');
+  } else if (!printable.test(localIdentity.accessToken) || localIdentity.accessToken.endsWith('.')) {
+    throw new Error('GLOBALSTACK_ROLE_CHECKS is on, so GLOBALSTACK_AZURE_ACCESS_TOKEN must hold a secret of at least 32 printable characters that does not end with a period, or be unset.');
+  }
+  return true;
+}
 
 function activeSubscriptionId() {
   return process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID
@@ -521,11 +549,25 @@ function stripParentQualifiedName(name, parentName) {
  * whatever case they were sent in, and the type-words-first and parent-qualified shapes rewritten to alternate type
  * and name. Resource names are never changed. Null when the route names no provider.
  */
+// The resources that attach to others. They are listed, because the name of a resource can also read `providers` or `Microsoft.x`.
+const extensionTypes = new Set(['locks', 'roleassignments', 'roledefinitions', 'policyassignments', 'policydefinitions', 'policysetdefinitions', 'policyexemptions']
+  .map(type => `microsoft.authorization/${type}`).concat('microsoft.eventgrid/eventsubscriptions', 'microsoft.insights/diagnosticsettings', 'microsoft.insights/metrics',
+    'microsoft.policyinsights/policystates', 'microsoft.resources/tags'));
+
+/** True where a section such as `providers/Microsoft.Authorization/locks/l` starts. A parent-qualified name before it can shift its place. */
+export function startsExtension(parts, index) {
+  return index + 2 < parts.length && parts[index].toLowerCase() === 'providers' && extensionTypes.has(`${parts[index + 1]}/${parts[index + 2]}`.toLowerCase());
+}
+
 export function normalizeProviderRoute(providerRoute) {
   // A namespace with a slash in it, which only a decoded %2F produces, names no provider.
   if (!providerRoute || String(providerRoute.providerNamespace).includes('/')) return null;
   const named = { ...providerRoute, providerNamespace: canonicalResourceType(providerRoute.providerNamespace).type };
-  const shaped = reshapeProviderRoute(named);
+  // Only the parent of an extension resource, which names a namespace such as Microsoft.Authorization, is reshaped: a parent and child with one name would swallow what follows them.
+  const parts = String(named.typePath ?? '').split('/');
+  const extension = parts.findIndex((_, i) => i > 1 && startsExtension(parts, i));
+  const shaped = extension < 0 ? reshapeProviderRoute(named) : reshapeProviderRoute({ ...named, typePath: parts.slice(0, extension).join('/') });
+  if (extension > 0) shaped.typePath = [shaped.typePath, ...parts.slice(extension)].join('/');
   if (!shaped.typePath) return canonicalProviderRoute(shaped).route;
   // An extension resource adds a `providers` section of its own to the path; each section is resolved by itself.
   const [, providerNamespace, ...path] = canonicalResourceId(`providers/${shaped.providerNamespace}/${shaped.typePath}`).split('/');
@@ -1692,10 +1734,12 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
 
 // The caller of a deployment travels with the parameters under a key that no template can name.
 export const deployerKey = Symbol('deployer');
+// So does the check of what the template reads: (resource ID, action) => throws when the caller may not.
+export const guardKey = Symbol('guard');
 
 /** What an inner template or a template function sees of its surroundings: the deployment, not its parameters and variables. */
 function scopeOf(context) {
-  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey] };
+  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey] };
 }
 
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
@@ -2404,6 +2448,7 @@ function evaluateArmExpressionText(expression, parameters) {
   if (referenceMatch && typeof parameters.__resourceLookup === 'function') {
     const [target, , mode] = splitArmArgs(referenceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     const id = symbolicResourceId(target, parameters);
+    parameters[guardKey]?.(id, 'read');
     let resource = parameters.__resourceLookup(id);
     const outputs = !resource && /\/providers\/Microsoft\.Resources\/deployments\/[^/]+$/i.test(String(id)) ? referencedDeploymentOutputs(id, parameters) : null;
     if (outputs) {
@@ -2442,10 +2487,11 @@ function evaluateArmExpressionText(expression, parameters) {
   const listKeysMatch = text.match(/^listKeys\((.*)\)$/s);
   if (listKeysMatch) {
     const id = symbolicResourceId(splitArmArgs(listKeysMatch[1]).map(arg => evaluateArmArgument(arg, parameters))[0], parameters);
+    parameters[guardKey]?.(id, 'listKeys');
     const result = listKeysResultForResourceId(id);
     // Workspace templates could use the fallback aliases before shared keys were available.
     if (result && !result.primarySharedKey) return result;
-    const key = slot => createHash('sha256').update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
+    const key = slot => keyHash().update(`globalstack-listkeys:${String(id).toLowerCase()}:${slot}`).digest('base64').slice(0, 44);
     return { ...result, primaryKey: key(1), secondaryKey: key(2), key1: key(1), key2: key(2) };
   }
 
@@ -2454,6 +2500,7 @@ function evaluateArmExpressionText(expression, parameters) {
   const listActionMatch = text.match(/^(listCredentials|listConnectionStrings)\((.*)\)$/is);
   if (listActionMatch) {
     const id = symbolicResourceId(splitArmArgs(listActionMatch[2]).map(arg => evaluateArmArgument(arg, parameters))[0], parameters);
+    parameters[guardKey]?.(id, listActionMatch[1]);
     const stored = typeof parameters.__resourceLookup === 'function' && typeof id === 'string' ? parameters.__resourceLookup(id) : null;
     if (stored?.type === 'Microsoft.ContainerRegistry/registries' && stored.properties?.adminUserEnabled !== true) {
       throw invalid(`Cannot perform credential operations for ${stored.id} as admin user is disabled.`);
@@ -2468,7 +2515,9 @@ function evaluateArmExpressionText(expression, parameters) {
   const genericListMatch = text.match(/^(list[A-Za-z0-9]*)\((.*)\)$/s);
   if (genericListMatch && typeof parameters.__listAction === 'function') {
     const [target, apiVersion, functionValues] = splitArmArgs(genericListMatch[2]).map(arg => evaluateArmArgument(arg, parameters));
-    const result = parameters.__listAction(symbolicResourceId(target, parameters), genericListMatch[1], apiVersion, functionValues);
+    const id = symbolicResourceId(target, parameters);
+    parameters[guardKey]?.(id, genericListMatch[1]);
+    const result = parameters.__listAction(id, genericListMatch[1], apiVersion, functionValues);
     if (result !== null && result !== undefined) return copied(result);
   }
 
