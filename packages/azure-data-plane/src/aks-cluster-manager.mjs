@@ -5,7 +5,6 @@ import { request as httpsRequest } from 'node:https';
 import { hostname as localHostname } from 'node:os';
 import { checkServerIdentity } from 'node:tls';
 import { once } from 'node:events';
-import Docker from 'dockerode';
 import YAML from 'yaml';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
@@ -438,6 +437,8 @@ function overlayNode(entry, node) {
   };
 }
 
+let dockerModule;
+
 export class AksClusterManager {
   constructor({
     dockerSocketPath = DEFAULT_DOCKER_SOCKET,
@@ -447,7 +448,7 @@ export class AksClusterManager {
   } = {}) {
     this.dockerWorkloads = dockerWorkloads;
     this.dockerSocketPath = dockerSocketPath;
-    this.docker = new Docker({ socketPath: dockerSocketPath });
+    this.docker = null;
     this.mode = null;
     this.networkName = null;
     this.ready = false;
@@ -457,13 +458,22 @@ export class AksClusterManager {
     this.clustersById = new Map();
   }
 
+  async getDockerClient() {
+    if (!this.docker) {
+      const { default: Docker } = await (dockerModule ??= import('dockerode'));
+      this.docker ??= new Docker({ socketPath: this.dockerSocketPath });
+    }
+    return this.docker;
+  }
+
   async initialize() {
     if (!this.dockerWorkloads) throw new DockerWorkloadsDisabledError('The local AKS cluster runtime');
     if (this.ready) return;
-    await this.docker.ping();
+    const docker = await this.getDockerClient();
+    await docker.ping();
     const selfName = localHostname();
     try {
-      const self = await this.docker.getContainer(selfName).inspect();
+      const self = await docker.getContainer(selfName).inspect();
       const networks = Object.keys(self?.NetworkSettings?.Networks ?? {});
       if (networks.length > 0) {
         this.mode = 'container-network';
@@ -658,6 +668,7 @@ export class AksClusterManager {
     if (entry.disposed !== true) {
       await Promise.resolve(entry.readyPromise).catch(() => {});
     }
+    try { await this.getDockerClient(); } catch { return; }
     await this.removeContainersForResource(entry.id).catch(() => {});
     await this.removeNetwork(entry.networkName, { owned: entry.ownedNetwork }).catch(() => {});
   }
@@ -1767,10 +1778,11 @@ export class AksClusterManager {
   }
 
   async executeRunCommand(entry, commandId, command) {
-    const container = this.docker.getContainer(entry.serverContainerName);
     const commandResult = entry.commandResults.get(commandId);
     if (!commandResult) return;
     try {
+      const docker = await this.getDockerClient();
+      const container = docker.getContainer(entry.serverContainerName);
       const execution = await this.execCommand(container, [
         'sh',
         '-lc',
