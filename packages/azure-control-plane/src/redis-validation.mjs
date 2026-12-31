@@ -1,4 +1,5 @@
 import { templateIdentityFlags } from './template-identity.mjs';
+import { changes } from './documented-values.mjs';
 import { hasDeferredExpression, isDeferredArmReference } from './server-support.mjs';
 
 // Microsoft.Cache/redisEnterprise 2025-04-01. Regional capacity is dynamic.
@@ -14,7 +15,8 @@ const tiers = new Set([
 const deferred = value => isDeferredArmReference(value) || (typeof value === 'string' && hasDeferredExpression(value));
 const badRequest = message => ({ code: 'BadRequest', message });
 
-export function redisPreflight({ body: { sku, properties, identity }, providerRoute, zones }, exists) {
+export function redisPreflight({ body, providerRoute, zones }, stored, exists) {
+  const { sku, properties, identity } = body;
   const name = providerRoute.typePath.split('/').at(-1);
   if (!/^[a-z0-9-]{1,55}$/i.test(name) || name.startsWith('-') || name.endsWith('-') || name.includes('--')) {
     return { code: 'InvalidResourceName', message: 'Invalid Redis cluster name.' };
@@ -27,7 +29,7 @@ export function redisPreflight({ body: { sku, properties, identity }, providerRo
     }
   }
   if (deferred(sku) || deferred(sku?.name)) return null;
-  if (!tiers.has(sku?.name)) return { code: 'InvalidRequestBody', message: 'Specify a valid Redis SKU.' };
+  if (!tiers.has(sku?.name) && (!sku?.name || changes(body, stored, 'sku.name'))) return { code: 'InvalidRequestBody', message: 'Specify a valid Redis SKU.' };
   if (sku.name.startsWith('Enterprise')) {
     // Azure still accepts the largest tiers at preflight. Existing clusters can be updated.
     if (!exists && !['Enterprise_E400', 'EnterpriseFlash_F1500'].includes(sku.name)) {

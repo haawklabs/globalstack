@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import { staticSiteSkus } from '../../core/src/static-web-apps.mjs';
+import { cognitiveAccountKinds } from '../../core/src/cognitive-models.mjs';
 import { envelopedError } from './provider-validation-support.mjs';
 
 // Clients send an empty text for a setting they leave open.
@@ -10,6 +12,17 @@ const managementUnits = { consumption: { min: 0, max: 0 }, developer: { min: 1, 
   premium: { min: 1 }, basicv2: { min: 1, max: 10 }, standardv2: { min: 1, max: 10 }, premiumv2: { min: 1, max: 30 } };
 const gatewayRuleSets = { owasp: ['2.2.9', '3.0', '3.1', '3.2'], microsoft_defaultruleset: ['2.1', '2.2'],
   microsoft_botmanagerruleset: ['0.1', '1.0', '1.1'], microsoft_httpddosruleset: ['1.0'] };
+
+// The recorded API version, 2025-05-01. A later one adds serverless.
+export const searchTiers = ['free', 'basic', 'standard', 'standard2', 'standard3', 'storage_optimized_l1', 'storage_optimized_l2'];
+export const diskSkuTiers = { Standard_LRS: 'Standard', Premium_LRS: 'Premium', StandardSSD_LRS: 'StandardSSD', UltraSSD_LRS: 'Ultra', Premium_ZRS: 'Premium',
+  StandardSSD_ZRS: 'StandardSSD', PremiumV2_LRS: 'PremiumV2' };
+// The editions of azure/templates/microsoft.sql/2014-04-01/servers/databases. Azure also returns them as SKU names.
+const sqlEditions = ['Basic', 'Business', 'BusinessCritical', 'DataWarehouse', 'Free', 'GeneralPurpose', 'Hyperscale', 'Premium', 'PremiumRS', 'Standard',
+  'Stretch', 'System', 'System2', 'Web'];
+// The objectives of the same page, and the vCore names of sql/t-sql/statements/create-database-transact-sql with or without a size.
+// New sizes and hardware appear without notice, so this is a pattern.
+const sqlObjective = /^(?:ElasticPool|System\dL?|(?:S|P|PRS)\d{1,2}|D[SW]\d{3,5}c?|(?:GP|BC|HS)(?:_[A-Z0-9]+)+)$/i;
 
 /**
  * Settings that Microsoft documents as a closed list or range: type, path (`*` is each list item), allowed values, and error code.
@@ -39,6 +52,8 @@ export const documentedValues = [
   ])),
   ['Microsoft.Sql/servers', 'properties.publicNetworkAccess', perimeterAccess, 'InvalidRequestContent'],
   ['Microsoft.Sql/servers', 'properties.minimalTlsVersion', ['None', ...tls13], 'InvalidRequestContent'],
+  ['Microsoft.Sql/servers/databases', 'sku.name', [...sqlEditions, sqlObjective], 'InvalidRequestContent'],
+  ['Microsoft.Sql/servers/databases', 'sku.tier', ['', ...sqlEditions], 'InvalidRequestContent'],
   // azure/azure-monitor/logs/cost-logs: 7 days on the Free tier, 30 to 730 on the others.
   ['Microsoft.OperationalInsights/workspaces', 'properties.retentionInDays', ({ sku }) => [...(/^free$/i.test(sku?.name) ? ['7'] : []), { min: 30, max: 730 }], 'InvalidRequestContent'],
   ['Microsoft.OperationalInsights/workspaces', 'properties.publicNetworkAccessForIngestion', perimeterAccess, 'InvalidRequestContent'],
@@ -77,14 +92,34 @@ export const documentedValues = [
     [`Microsoft.Web/sites${slot}`, 'properties.siteConfig.scmMinTlsVersion', tls13, 'InvalidRequestContent'],
   ]),
   ['Microsoft.Search/searchServices', 'properties.publicNetworkAccess', perimeterAccess, 'InvalidRequestContent'],
+  ['Microsoft.Search/searchServices', 'sku.name', [...searchTiers, 'serverless'], 'InvalidSkuName'],
+  // The page has no list, only "typically a letter+number code".
+  ['Microsoft.CognitiveServices/accounts', 'sku.name', /^[A-Z]{1,3}\d{0,3}$/i, 'InvalidSkuId'],
+  // The kinds that GlobalStack serves, not all of Azure.
+  ['Microsoft.CognitiveServices/accounts', 'kind', [...cognitiveAccountKinds], 'InvalidResourceProperties'],
   ['Microsoft.CognitiveServices/accounts', 'properties.publicNetworkAccess', perimeterAccess, 'InvalidResourceProperties'],
   ...['Microsoft.DataFactory/factories', 'Microsoft.Devices/IotHubs', 'Microsoft.App/managedEnvironments', 'Microsoft.DigitalTwins/digitalTwinsInstances']
     .map(type => [type, 'properties.publicNetworkAccess', access, 'InvalidRequestContent']),
+  // GEN2 is on the page of version 2025-08-01-preview only.
+  ['Microsoft.Devices/IotHubs', 'sku.name', ['B1', 'B2', 'B3', 'F1', 'S1', 'S2', 'S3', 'GEN2'], 'InvalidRequestContent'],
+  ['Microsoft.DurableTask/schedulers', 'properties.sku.name', ['Consumption', 'Dedicated'], 'InvalidRequestContent'],
+  ['Microsoft.Compute/disks', 'sku.name', Object.keys(diskSkuTiers), 'InvalidParameter'],
+  // The page says that more sizes can follow, so only the families are fixed.
+  ['Microsoft.Cache/redisEnterprise', 'sku.name', /^(?:Balanced_B|MemoryOptimized_M|ComputeOptimized_X|FlashOptimized_A|Enterprise_E|EnterpriseFlash_F)\d{1,5}$/i, 'InvalidRequestBody'],
+  ...['publicIPAddresses', 'loadBalancers'].map(type => [`Microsoft.Network/${type}`, 'sku.tier', ['', 'Regional', 'Global'], 'InvalidRequestFormat']),
+  // azure/static-web-apps/plans
+  ['Microsoft.Web/staticSites', 'sku.name', staticSiteSkus, 'InvalidSku'],
+  ['Microsoft.Web/staticSites', 'sku.tier', ['', ...staticSiteSkus], 'InvalidSku'],
+  ['Microsoft.Databricks/workspaces', 'sku.name', ['standard', 'premium', 'trial'], 'InvalidSkuName'],
   ['Microsoft.Synapse/workspaces', 'properties.publicNetworkAccess', access, 'ValidationFailed'],
 ];
 
+const supportedSkus = (path, value, list) => `The SKU '${value}' is not supported. Supported SKUs: ${list.filter(Boolean).join(', ')}.`;
 const messages = {
+  InvalidSku: supportedSkus,
+  InvalidSkuName: supportedSkus,
   InvalidRequestFormat: () => 'Cannot parse the request.',
+  InvalidResourceProperties: (path, value) => (path === 'kind' ? `The account kind '${value}' is not supported by this local Cognitive Services surface.` : null),
   InvalidParameterValue: path => `Invalid value given for parameter ${path.replace('properties.', '').replace(/^./, first => first.toUpperCase())}. Specify a valid parameter value.`,
   InvalidValuesForRequestParameters: path => `Values for request parameters are invalid: ${path.split('.').at(-1)}.`,
 };
@@ -119,7 +154,7 @@ export function validateDocumentedValues(resourceType, body, stored) {
       const rules = rulesOf(body);
       if (!changes(body, stored, path) && isDeepStrictEqual(rules, rulesOf(stored))) continue;
       if (!rules || [rules].flat().some(rule => matches(rule, value))) continue;
-      return envelopedError(400, code, messages[code]?.(pattern) ?? `The value of the parameter '${pattern}' is invalid.`);
+      return envelopedError(400, code, messages[code]?.(pattern, value, rules) ?? `The value of the parameter '${pattern}' is invalid.`);
     }
   }
   return null;

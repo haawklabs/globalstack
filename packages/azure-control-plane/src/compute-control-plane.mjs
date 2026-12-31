@@ -5,6 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
+import { diskSkuTiers, validateDocumentedValues } from './documented-values.mjs';
+import { validateNameAndLocation } from './provider-validation.mjs';
 import { envelopedError } from './provider-validation-support.mjs';
 import { checkTags } from '../../core/src/stored-records.mjs';
 
@@ -51,8 +53,6 @@ const reservedUsernames = new Set(['administrator', 'admin', 'user', 'user1', 't
 const passwordRules = '1) Contains an uppercase character\r\n2) Contains a lowercase character\r\n3) Contains a numeric digit\r\n4) Contains a special character\r\n5) Control characters are not allowed';
 const nameCharacters = "` ~ ! @ # $ % ^ & * ( ) = + _ [ ] { } \\ | ; : . ' \" , < > / ?";
 const powerLabels = { starting: 'VM starting', running: 'VM running', stopping: 'VM stopping', stopped: 'VM stopped', deallocating: 'VM deallocating', deallocated: 'VM deallocated' };
-const diskSkuTiers = { Standard_LRS: 'Standard', Premium_LRS: 'Premium', StandardSSD_LRS: 'StandardSSD', UltraSSD_LRS: 'Ultra', Premium_ZRS: 'Premium',
-  StandardSSD_ZRS: 'StandardSSD', PremiumV2_LRS: 'PremiumV2' };
 
 /** Maps a Canonical Ubuntu 22.04 or 24.04 image reference to a runtime image key, or null when it only has metadata. */
 export function runtimeImageFor(reference) {
@@ -241,6 +241,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
   function putNetworkInterface(route, name, body, apiVersion) {
     const typePath = `networkInterfaces/${name}`, id = resourceId(route, typePath), existing = stored(id);
     if (!body.location && !existing) return fail(400, 'LocationRequired', 'The location property is required for this definition.');
+    const refused = body.location ? validateNameAndLocation('Microsoft.Network/networkInterfaces', body.location, route, existing) : null;
+    if (refused) return refused;
     const configs = body.properties?.ipConfigurations;
     if (!Array.isArray(configs) || configs.length === 0) return fail(400, 'InvalidRequestFormat', `Network interface ${id} must have at least one IP configuration.`);
     const missingGroup = applicationGroupError(store, 'Microsoft.Network/networkInterfaces', id, body.properties);
@@ -345,6 +347,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
   function putDisk(route, name, body, apiVersion) {
     const typePath = `disks/${name}`, id = resourceId(route, typePath), existing = stored(id);
     if (!body.location && !existing) return fail(400, 'LocationRequired', 'The location property is required for this definition.');
+    const refused = (body.location ? validateNameAndLocation('Microsoft.Compute/disks', body.location, route, existing) : null) ?? validateDocumentedValues('Microsoft.Compute/disks', body, existing);
+    if (refused) return refused;
     const createOption = body.properties?.creationData?.createOption ?? existing?.properties?.creationData?.createOption;
     if (!createOption) return missing('disk.creationData.createOption');
     if (!existing && lower(createOption) !== 'empty') {
@@ -389,6 +393,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
     const typePath = `virtualMachines/${name}`, id = resourceId(route, typePath), existing = stored(id);
     const location = body.location ?? existing?.location;
     if (!location) return fail(400, 'LocationRequired', 'The location property is required for this definition.');
+    const refused = validateNameAndLocation('Microsoft.Compute/virtualMachines', location, route, existing);
+    if (refused) return refused;
     const secrets = { ...state.secrets.get(lower(id)) };
     const model = mergeModel(existing, body);
     const vmSize = model.hardwareProfile?.vmSize;
@@ -795,6 +801,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
     const typePath = `virtualMachineScaleSets/${name}`, id = resourceId(route, typePath), existing = stored(id);
     const location = body.location ?? existing?.location;
     if (!location) return fail(400, 'LocationRequired', 'The location property is required for this definition.');
+    const refused = validateNameAndLocation('Microsoft.Compute/virtualMachineScaleSets', location, route, existing);
+    if (refused) return refused;
     const model = mergeModel(existing, body);
     const profile = model.virtualMachineProfile;
     const mode = model.orchestrationMode ?? existing?.properties?.orchestrationMode ?? 'Uniform';

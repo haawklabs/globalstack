@@ -90,15 +90,16 @@ test('tag PATCH, internal virtual network writes and state reloads preserve subn
   await f.ok('GET', subnetId, undefined, apiVersion);
 });
 
-test('interface writes accept unusual locations and deletion uses a safe polling path', async t => {
+test('interface writes refuse unusual locations and deletion of a stored one uses a safe polling path', async t => {
   const f = await computeFixture(t);
   const id = network + '/networkInterfaces/api';
   const write = location => f.call('PUT', id, { location, properties: {
     ipConfigurations: [{ name: 'ip', properties: { subnet: { id: subnetId } } }] } }, apiVersion);
   for (const location of ['eastus/other', 'operation\tStatuses', { toString: 1 }, '  ', 'a'.repeat(20_000)]) {
-    // A write refuses the last two; only a stored interface can have them.
-    if (location === '  ' || location.length > 1000) { await write('eastus'); f.store.resources.get(id.toLowerCase()).location = location; }
-    else assert.deepEqual((await write(location)).body.location, location);
+    // Only an interface of an earlier version can have these.
+    assert.equal((await write(location)).status, 400);
+    await write('eastus');
+    f.store.resources.get(id.toLowerCase()).location = location;
     restoreState(f.store, serializeState(f.store));
     const deletion = await f.ok('DELETE', id, undefined, apiVersion);
     assert.equal(deletion.status, 200);

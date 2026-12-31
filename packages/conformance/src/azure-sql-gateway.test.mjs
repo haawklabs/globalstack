@@ -87,7 +87,7 @@ test('SQL database PATCH keeps what is not sent and replaces a SKU by name', asy
     [{ name: 'S0', capacity: 20 }, 'S0', { name: 'Standard', tier: 'Standard', capacity: 10 }],
     [{ name: 'Standard', tier: 'Standard', capacity: 20 }, 'S1', { name: 'Standard', tier: 'Standard', capacity: 20 }],
     [{ name: 'P15' }, 'P15', { name: 'Premium', tier: 'Premium', capacity: 4000 }],
-    [{ name: 'GP_Gen5_1000' }, 'GP_Gen5_1000', { name: 'GP_Gen5_1000' }], [{ name: 'GP_Gen5', capacity: 1000 }, 'GP_Gen5', { name: 'GP_Gen5', capacity: 1000 }], [{ name: 'Other' }, 'Other', { name: 'Other' }],
+    [{ name: 'GP_Gen5_1000' }, 'GP_Gen5_1000', { name: 'GP_Gen5_1000' }], [{ name: 'GP_Gen5', capacity: 1000 }, 'GP_Gen5', { name: 'GP_Gen5', capacity: 1000 }],
   ]) {
     for (const change of [{ sku }, { tags: {} }]) assert.equal((await call('PATCH', db, change)).status, 200);
     const { body } = await call('GET', db);
@@ -101,14 +101,12 @@ test('SQL database PATCH keeps what is not sent and replaces a SKU by name', asy
   const same = await call('PATCH', db, { sku: { name: 'GP_Gen5_2' } });
   assert.deepEqual(same.body.sku, { name: 'GP_Gen5', tier: 'GeneralPurpose', family: 'Gen5', capacity: 2, size: '2' });
   assert.deepEqual(same.body.properties.currentSku, same.body.sku);
-  for (const [method, change] of [['PUT', { location, sku: { name: ['S0'] } }], ['PATCH', { tags: {} }]]) {
-    const { body } = await call(method, db, change);
-    assert.deepEqual([body.sku, body.properties.currentServiceObjectiveName], [{ name: ['S0'] }, ['S0']]);
-  }
+  assert.equal((await call('PUT', db, { location, sku: { name: ['S0'] } })).status, 400);
   await call('PATCH', db, { sku: { name: 'S0' } });
   assert.deepEqual((await call('PATCH', db, { sku: { name: 'Standard' } })).body.sku, { name: 'Standard', tier: 'Standard', capacity: 10 });
   assert.deepEqual(scaled.body.tags, { team: 'core' });
   assert.equal((await call('PATCH', db, { sku: { name: 42 } })).status, 400);
+  assert.equal((await call('PATCH', db, { sku: { name: 'Other' } })).status, 400);
   assert.equal((await call('PATCH', db, { sku: { bogus: true } })).status, 501);
   const pool = await call('PUT', server + '/elasticPools/pool', { location, sku: { name: 'StandardPool', tier: 'Standard', capacity: 50 } });
   const elasticPoolId = pool.body.id, leave = { properties: { elasticPoolId: '' } };

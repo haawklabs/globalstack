@@ -366,3 +366,23 @@ test('a failure inside a resource plane returns 500 and leaves the server runnin
   assert.ok(body.error.message);
   assert.equal((await get(group, '2022-09-01')).status, 200);
 });
+
+test('a network interface, a virtual machine and a scale set refuse an unknown region and keep a stored one', async t => {
+  const f = await computeFixture(t);
+  await f.nic('nic1');
+  const nicBody = { location: 'westus2', properties: { ipConfigurations: [{ name: 'ipconfig1', properties: { subnet: { id: subnetId } } }] } };
+  for (const [id, body, version] of [[`${group}/providers/Microsoft.Network/networkInterfaces/nic2`, nicBody, '2023-09-01'], [f.vm('vm1'), vmBody()], [f.vmss('set1'), scaleSetBody({ capacity: 0 })]]) {
+    const [, type, name] = /providers\/(.+)\/([^/]+)$/.exec(id), apiVersion = version ?? '2024-03-01';
+    const validate = location => f.call('POST', `${group}/providers/Microsoft.Resources/deployments/d/validate`, { properties: { mode: 'Incremental', template: {
+      $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [{ type, apiVersion, name, ...body, location }] } } }, '2025-04-01');
+    for (const location of ['zz_x', 'nowhere']) {
+      assert.equal((await f.call('PUT', id, { ...body, location }, apiVersion)).status, 400, `${type} ${location}`);
+      assert.equal((await validate(location)).status, 400, `${type} ${location}`);
+    }
+    const good = await validate('West US 2');
+    assert.equal(good.status, 200, `${type} ${JSON.stringify(good.body)}`);
+    await f.ok('PUT', id, body, apiVersion);
+    f.store.resources.get(id.toLowerCase()).location = 'old_1';
+    await f.ok('PUT', id, { ...body, location: 'old_1' }, apiVersion);
+  }
+});
