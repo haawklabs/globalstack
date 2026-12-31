@@ -72,10 +72,11 @@ try {
     // A CPU-served local model can be far slower than Azure; the template parameter, not the template, changes.
     ...(process.env.LOCAL_MODEL_TIMEOUT_MS ? { modelTimeoutMs: Number(process.env.LOCAL_MODEL_TIMEOUT_MS) } : {}) };
   // The shared model account exists before any run, on both targets.
+  // A smaller quota postpones part of the batch, and a duplicate can then be processed before its original.
   await arm('PUT', `${base}/providers/Microsoft.CognitiveServices/accounts/gsscenarioopenai`, { location: 'swedencentral', kind: 'OpenAI', sku: { name: 'S0' },
     properties: { customSubDomainName: 'gsscenarioopenai' } }, '2024-10-01');
   for (const [name, model, version] of [['chat', 'gpt-4.1-mini', '2025-04-14'], ['embed', 'text-embedding-3-small', '1']]) {
-    await arm('PUT', `${base}/providers/Microsoft.CognitiveServices/accounts/gsscenarioopenai/deployments/${name}`, { sku: { name: 'GlobalStandard', capacity: 10 },
+    await arm('PUT', `${base}/providers/Microsoft.CognitiveServices/accounts/gsscenarioopenai/deployments/${name}`, { sku: { name: 'GlobalStandard', capacity: 100 },
       properties: { model: { format: 'OpenAI', name: model, version } } }, '2024-10-01');
   }
   const main = await deploy('main', mainParameters);
