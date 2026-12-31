@@ -256,6 +256,7 @@ flowchart TD
 - `packages/azure-data-plane/src/openai-responses.mjs`
 - `packages/azure-data-plane/src/openai-tokens.mjs`
 - `packages/azure-data-plane/src/openai-usage.mjs`
+- `packages/azure-data-plane/src/optional-modules.mjs`
 - `packages/azure-data-plane/src/outbound-policy.mjs`
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`
@@ -389,6 +390,7 @@ flowchart TD
 - `packages/conformance/src/cognitive-malformed-uri.test.mjs`
 - `packages/conformance/src/cognitive-services-arm.test.mjs`
 - `packages/conformance/src/cognitive-services-router.test.mjs`
+- `packages/conformance/src/compile-cache.test.mjs`
 - `packages/conformance/src/compute-availability.test.mjs`
 - `packages/conformance/src/compute-control-plane.test.mjs`
 - `packages/conformance/src/compute-fixture.mjs`
@@ -532,6 +534,7 @@ flowchart TD
 - `packages/conformance/src/openai-contract.test.mjs`
 - `packages/conformance/src/openai-eligibility.test.mjs`
 - `packages/conformance/src/openai-responses.test.mjs`
+- `packages/conformance/src/optional-modules.test.mjs`
 - `packages/conformance/src/outbound-policy-features.test.mjs`
 - `packages/conformance/src/outbound-policy.test.mjs`
 - `packages/conformance/src/peering-state.test.mjs`

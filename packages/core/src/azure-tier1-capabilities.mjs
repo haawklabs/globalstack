@@ -1818,15 +1818,19 @@ const handledResourceTypeNames = [
 export const resourceTypeNames = Object.freeze([...new Set([
   ...supportedCapabilities.flatMap(capability => capability.resourceTypes), ...storedChildResourceTypeNames, ...handledResourceTypeNames])]);
 
+// The first capability that lists a type wins, so the entries go in from last to first.
+const capabilityByType = new Map(supportedCapabilities
+  .flatMap(capability => capability.resourceTypes.map(resourceType => [resourceType.toLowerCase(), capability])).reverse());
+const longestType = Math.max(...[...capabilityByType.keys()].map(type => type.length));
+
+/** The capability of a type, or of its nearest listed parent type. */
 export function capabilityForResourceType(type) {
   const normalized = String(type ?? '').toLowerCase();
-  const matches = supportedCapabilities.flatMap(capability =>
-    capability.resourceTypes
-      .filter(resourceType => normalized === resourceType.toLowerCase() || normalized.startsWith(`${resourceType.toLowerCase()}/`))
-      .map(resourceType => ({ capability, resourceType }))
-  );
-  matches.sort((a, b) => b.resourceType.length - a.resourceType.length);
-  return matches[0]?.capability ?? null;
+  for (let end = normalized.length; end > 0; end = normalized.lastIndexOf('/', Math.min(end - 1, longestType))) {
+    const capability = end <= longestType && capabilityByType.get(normalized.slice(0, end));
+    if (capability) return capability;
+  }
+  return null;
 }
 
 export function officialEmulatorById(id) {

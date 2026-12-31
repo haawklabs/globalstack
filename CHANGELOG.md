@@ -6,6 +6,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ### Changed
 
+- The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
 
 ### Fixed
