@@ -1560,7 +1560,7 @@ export const extendedCapabilities = [
       'Data-plane policy modes (Microsoft.KeyVault.Data, Microsoft.Kubernetes.Data and others) are accepted but never evaluated; denyAction, manual, mutate and addToNetworkGroup effects are accepted and not enforced.',
       'Indexed mode is approximated as every resource whose request carries a location, excluding resource groups.',
       'Compliance is computed from the current resources when policy states are queried; there is no scan schedule, history, policy events or remediation task resource. deployIfNotExists runs on the first request after the resource finishes provisioning, without Azure\'s further delay of several minutes.',
-      'Policy role assignments are not checked: deployIfNotExists deployments run with emulator authority regardless of roleDefinitionIds.',
+      'With role checks off, deployIfNotExists deployments run with the authority of the emulator. With GLOBALSTACK_ROLE_CHECKS=true they have only the roles assigned to the identity of the policy assignment. The roleDefinitionIds of a definition are never compared with those roles.',
     ],
   },
   {

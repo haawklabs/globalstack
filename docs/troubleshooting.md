@@ -116,7 +116,7 @@ Loopback names, IP addresses and Azure service hostnames need no entry. A browse
 
 ## `501 GlobalStackResourceTypeNotEmulated`
 
-The template or request uses a resource type GlobalStack does not emulate. It refuses instead of pretending. Check [Services](services/README.md) and [service scope](SERVICE-SCOPE.md) for the supported types. For a deployment, the failing type is in the error message; remove that resource or put it behind a condition for local runs.
+The template or request uses a resource type GlobalStack does not emulate. It refuses instead of pretending. Check [Services](services/README.md) and [service scope](SERVICE-SCOPE.md) for the supported types. For a deployment, the failing type is in the error message; remove that resource or put it behind a condition for local runs. A direct request under a resource group for an unknown provider namespace outside `Microsoft.` answers `404 InvalidResourceNamespace`.
 
 ## Terraform or OpenTofu: provider errors
 

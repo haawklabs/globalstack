@@ -132,7 +132,7 @@ export function createActivityLog({ maxRequests = 5000, maxCharacters = 8 * 1024
   let entries = [], characters = 0, sequence = 0;
 
   function record(req, res, { method, pathname, startedAt }) {
-    if (!['PUT', 'PATCH', 'POST', 'DELETE'].includes(method) || !res.headersSent || [401, 501].includes(res.statusCode) || isPublicRoute(method, pathname)) return;
+    if (!['PUT', 'PATCH', 'POST', 'DELETE'].includes(method) || !res.headersSent || [401, 501].includes(res.statusCode) || req.armErrorCode === 'InvalidResourceNamespace' || isPublicRoute(method, pathname)) return;
     let target = null, path = pathname;
     try {
       // The segment after this operation is the query key itself.

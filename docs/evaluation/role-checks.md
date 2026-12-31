@@ -95,7 +95,8 @@ These are closed, because they would give more than a role does:
 
 - Built-in roles on the management API other than Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator and Locks Contributor grant nothing there. A custom role can hold explicit read actions, for one resource group.
 - A role assigned to a group gives its members nothing on the management API.
-- `Microsoft.Authorization/permissions`, which lists the caller's own rights, and listing the containers of a storage account with a token both answer `501`.
+- `Microsoft.Authorization/permissions`, which lists the caller's own rights, is not emulated. It answers `404 InvalidResourceType` for the subscription and `501` for a resource group. For a resource the answer depends on its type, and an empty list there says nothing about the caller's rights.
+- Listing the containers of a storage account with a token answers `501`.
 - Validating a template checks what it reads. Writes and attached identities are checked when it is deployed, so a template can validate and then fail with `403`.
 - What-if needs the owner, and so does an action the emulator cannot name.
 - The activity log is a subscription read: a role on one resource group gives `403`, where Azure returns the entries of that group.

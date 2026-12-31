@@ -3181,10 +3181,10 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
     return envelopedError(400, 'InvalidRequestFormat', 'zones must be an array of strings.');
   }
   // Deserialize the request envelope before checking service-specific properties.
-  const tagError = method === 'PUT' && validateTagShape(resourceType, body.tags);
+  const tagError = method === 'PUT' && validateTagShape(resourceType, body?.tags);
   if (tagError) return tagError;
   if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
-    if (method === 'PUT' && (!body.properties || emptyObject(body))) {
+    if (method === 'PUT' && (!body?.properties || emptyObject(body))) {
       return topLevelError(400, 'BadRequest', "Missing 'properties'");
     }
     const { workspaceId, logs, metrics } = body.properties ?? {};

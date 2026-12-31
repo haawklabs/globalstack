@@ -75,6 +75,15 @@ export function parseState(input) {
       throw new StateFormatError('InvalidStateFile', `The state file section '${section}' has an entry whose value is not an object.`);
     }
   }
+  // Listings read these fields of every record.
+  for (const section of ['resourceGroups', 'resources']) {
+    const broken = document[section]?.find(({ value }) => ['id', 'name', ...(section === 'resources' ? ['type'] : [])].some(field => typeof value[field] !== 'string')
+      || section === 'resources' && (value.properties === null || typeof value.properties !== 'object' || Array.isArray(value.properties)));
+    if (broken) {
+      throw new StateFormatError('InvalidStateFile', `The state file section '${section}' has an invalid entry '${broken.key}': `
+        + (section === 'resources' ? 'id, name and type must be strings, and properties an object.' : 'id and name must be strings.'));
+    }
+  }
   if (document.managementLocks?.some(({ key, value }) => typeof value?.id !== 'string' || value.id.toLowerCase() !== key
     || typeof value.name !== 'string' || !value.name || !value.id.endsWith('/providers/Microsoft.Authorization/locks/' + value.name)
     || !['CanNotDelete', 'ReadOnly'].includes(value.properties?.level))) {

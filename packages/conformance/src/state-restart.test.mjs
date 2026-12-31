@@ -125,6 +125,17 @@ test('a state file from a newer format stops the start with a message and is lef
   assert.equal(await readFile(join(directory, 'state.json'), 'utf8'), text);
 });
 
+test('a state file with a malformed resource stops the start with a message and is left untouched', { timeout: 30000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const text = JSON.stringify({ format: 'globalstack-state', version: 1, resources: [{ key: account.toLowerCase(), value: { id: account, name: 'restartcheck01', type: 7, properties: {} } }] });
+  await writeFile(join(directory, 'state.json'), text);
+  const started = await start(t, directory);
+  assert.equal(started.exit?.code, 1);
+  assert.match(started.exit.stderr, /Could not load .*state\.json: The state file section 'resources' has an invalid entry '.*restartcheck01'/);
+  assert.equal(await readFile(join(directory, 'state.json'), 'utf8'), text);
+});
+
 test('saving writes only when something changed and never leaves a temporary file', async t => {
   const directory = join(await mkdtemp(join(tmpdir(), 'gs-state-')), 'nested');
   t.after(() => rm(join(directory, '..'), { recursive: true, force: true }));

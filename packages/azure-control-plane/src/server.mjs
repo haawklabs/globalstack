@@ -460,7 +460,7 @@ export function createArmRequestHandler({
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
   function policyGate({ id, type, name, body, kept, apiVersion = null, dryRun = false }) {
-    if (type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
+    if (body && type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
     if (type === 'Microsoft.App/containerApps' && (body?.properties?.environmentId || body?.properties?.managedEnvironmentId)) {
       const { environmentId, managedEnvironmentId } = body.properties;
       body = { ...body, properties: { ...body.properties, environmentId: environmentId || managedEnvironmentId, managedEnvironmentId: managedEnvironmentId || environmentId } };
@@ -992,6 +992,9 @@ export function createArmRequestHandler({
       return { status: 501, body: { error: { code: 'GlobalStackResourceTypeNotEmulated',
         message: `GlobalStack does not emulate Azure resource type ${resourceType}.` } } };
     }
+    // Returned below, after the types that have their own error for it, but before a policy can turn the body into an object.
+    const malformed = plain(body) ? null : envelopedError(400, resourceType.startsWith('Microsoft.Network/') ? 'InvalidRequestFormat'
+      : /^Microsoft\.(EventHub|ServiceBus)\/namespaces\//.test(resourceType) ? 'RequestJsonDeserializationFailure' : 'InvalidRequestContent', 'The request body must be an object.');
     if (providerRoute.scopeId) {
       const scopeRoute = providerRouteFromResourceId(providerRoute.scopeId);
       if (!scopeRoute || !(store.getResource(scopeRoute)
@@ -999,17 +1002,17 @@ export function createArmRequestHandler({
         return { status: 404, body: { error: { code: 'ResourceNotFound', message: 'The extension resource scope was not found.', details: [] } } };
       }
       if (resourceType === 'Microsoft.EventGrid/eventSubscriptions') {
-        body = { ...body, properties: { ...body.properties, scope: providerRoute.scopeId } };
+        body = { ...body, properties: { ...body?.properties, scope: providerRoute.scopeId } };
       }
       if (resourceType === 'Microsoft.Authorization/roleAssignments') {
-        body = { ...body, properties: { ...body.properties, scope: providerRoute.scopeId } };
+        body = { ...body, properties: { ...body?.properties, scope: providerRoute.scopeId } };
         const existing = store.getResource(providerRoute);
         if (existing && ['principalId', 'roleDefinitionId'].some(name => String(existing.properties?.[name]).toLowerCase() !== String(body.properties?.[name]).toLowerCase())) {
           return { status: 400, body: { error: { code: 'RoleAssignmentUpdateNotPermitted', message: 'The principal, role and scope of an existing role assignment cannot be changed.' } } };
         }
       }
     }
-    if (resourceType === 'Microsoft.Authorization/roleAssignments' && !providerRoute.scopeId && body.properties) {
+    if (resourceType === 'Microsoft.Authorization/roleAssignments' && !providerRoute.scopeId && body?.properties) {
       const scope = `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`;
       body = { ...body, properties: { ...body.properties, scope } };
       const existing = store.getResource(providerRoute);
@@ -1207,7 +1210,7 @@ export function createArmRequestHandler({
     if (!webConfig) write = withKeptSettings(store, providerRoute, write);
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
-      const { dataEndpointHostNames: supplied, ...properties } = write.body.properties ?? {};
+      const { dataEndpointHostNames: supplied, ...properties } = write.body?.properties ?? {};
       if (supplied !== undefined) write.body = { ...write.body, properties };
     }
     const tagsOnly = policyBase && (resourceType === 'Microsoft.ContainerService/managedClusters' || resourceType.startsWith('Microsoft.Network/')
@@ -1226,6 +1229,7 @@ export function createArmRequestHandler({
     const namesNoPlan = [undefined, null, ''].includes(body?.properties?.serverFarmId);
     const gate = webConfig ? {} : policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
+    if (gate.changed && malformed) return malformed;
     if (gate.changed) {
       if (resourceType === monitorScopeType || resourceType === monitorLinkType) {
         if (resourceType === monitorLinkType || !isDeepStrictEqual({ ...policy.viewForWrite(write), tags: null }, { ...gate.view, tags: null })) {
@@ -1390,6 +1394,7 @@ export function createArmRequestHandler({
       if (prepared.error) return prepared.error;
       ({ providerRoute, body } = prepared);
     }
+    if (malformed && !throughputSetting && !supportsThroughput) return malformed;
 
     let keepRevision;
     const validationBeforeParentTypes = new Set([
@@ -3436,7 +3441,7 @@ export function createArmRequestHandler({
         }
         // Invalid linked IDs and missing storage parents are rejected before version negotiation.
         if (resourceType === 'Microsoft.Cdn/profiles/securityPolicies' && method === 'PUT') {
-          const linkedId = envelope.properties?.parameters?.wafPolicy?.id;
+          const linkedId = envelope?.properties?.parameters?.wafPolicy?.id;
           if (linkedId && !/^\/(subscriptions|providers)\//i.test(linkedId)) {
             return sendError(res, 400, 'LinkedInvalidPropertyId', `Property id '${linkedId}' at path 'properties.parameters.wafPolicy.id' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'.`);
           }
@@ -3540,7 +3545,7 @@ export function createArmRequestHandler({
         // Diagnostic settings are extension resources attached to a supported resource scope.
         if (resourceType === 'Microsoft.Insights/diagnosticSettings') {
           if (method === 'PUT') {
-            if (!envelope.properties) return sendError(res, 400, 'BadRequest', "Missing 'properties'");
+            if (!envelope?.properties) return sendError(res, 400, 'BadRequest', "Missing 'properties'");
             if ((envelope.tags != null && (typeof envelope.tags !== 'object' || Array.isArray(envelope.tags)))
               || (envelope.properties.logs != null && !Array.isArray(envelope.properties.logs))) {
               return sendError(res, 400, 'UnsupportedRequestContent', 'Request content is not well formed or supported.');
@@ -3941,6 +3946,7 @@ export function createArmRequestHandler({
           const capability = exactCapabilityForResourceType('Microsoft.EventGrid/eventSubscriptions');
           if (method === 'PUT') {
             const body = await readBody(req);
+            if (!plain(body)) return sendError(res, 400, 'InvalidRequestContent', 'The request body must be an object.');
             const validation = capturedProviderValidation({
               method,
               resourceType: 'Microsoft.EventGrid/eventSubscriptions',
@@ -4626,6 +4632,10 @@ export function createArmRequestHandler({
           if (webAppConfig && method === 'GET') {
             return sendJson(res, 200, webAppConfig);
           }
+          // The catalogue lacks many real Microsoft namespaces, and those are not invalid.
+          if (!/^microsoft\./i.test(providerRoute.providerNamespace) && !providerNamespaces().some(item => item.namespace.toLowerCase() === providerRoute.providerNamespace.toLowerCase())) {
+            return sendError(res, 404, 'InvalidResourceNamespace', `The resource namespace '${providerRoute.providerNamespace}' is invalid.`);
+          }
           return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated', `GlobalStack does not emulate Azure resource type ${resourceType}.`, [
             {
               code: 'ExplicitGap',
@@ -5018,6 +5028,7 @@ export function createArmRequestHandler({
             const vaultRoute = { ...providerRoute, typePath: `vaults/${vaultName}` };
             const vault = store.getResource(vaultRoute);
             if (!vault) return sendJson(res, 404, { error: { code: 'ResourceNotFound', message: `The Resource 'Microsoft.KeyVault/vaults/${vaultName}' under resource group '${providerRoute.resourceGroupName}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix` } });
+            if (!plain(body)) return sendError(res, 400, 'InvalidRequestContent', 'The request body must be an object.');
             const policies = updatedAccessPolicies(vault.properties?.accessPolicies, operation, body.properties?.accessPolicies);
             if (!policies) return sendJson(res, accessPoliciesOperationNotPermitted.status, accessPoliciesOperationNotPermitted.body);
             store.setVaultAccessPolicies(vaultRoute, policies);

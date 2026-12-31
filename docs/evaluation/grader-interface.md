@@ -470,6 +470,8 @@ If a task depends on one of these, prepare it after each restore instead of befo
 
 When the instance already holds `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` snapshots, saving under a new name is answered `409` with code `SnapshotLimitReached` and changes nothing. Delete a snapshot, or save under a name that exists. There is no size limit on a snapshot, so the memory snapshots take is the limit times the size of the state.
 
+A snapshot that holds a malformed resource is not restored: the answer is `409` with code `InvalidSnapshot`, and nothing changes.
+
 ### `GET /grader/v1/snapshots`
 
 ```json

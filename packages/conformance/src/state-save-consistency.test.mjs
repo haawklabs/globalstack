@@ -11,7 +11,7 @@ test('the bytes saved and the change detector use the same point in time', async
   const directory = await mkdtemp(join(tmpdir(), 'gs-save-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const store = new ResourceStore();
-  const item = { id: 'a', properties: { label: 'quoted "雪" }' } };
+  const item = { id: 'a', name: 'a', type: 'Test.Provider/items', properties: { label: 'quoted "雪" }' } };
   store.resources.set('a', item);
   const planes = { storage: [{ name: 'one', contents: { value: 1 } }] };
   let first = true;

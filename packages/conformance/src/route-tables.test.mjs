@@ -56,7 +56,7 @@ test('inline and child routes share state and refused writes preserve the table'
     if (change.nextHopType === 'VirtualAppliance' && !change.nextHopIpAddress) assert.equal(result.body.error.code, 'MissingNextHopIpAddress');
   }
   for (const path of [child, table]) {
-    assert.equal((await call('DELETE', path, undefined, { 'x-forwarded-proto': 'bad\nvalue' })).status, 400);
+    assert.equal((await call('DELETE', path, undefined, { host: 'bad\nvalue' })).status, 400);
     assert.equal((await call('PATCH', path, { tags: { key: 'a'.repeat(257) } })).status, 400);
   }
   assert.deepEqual([...store.resources], before);
