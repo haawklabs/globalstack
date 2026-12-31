@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { JsonShapeError, checkJsonShape } from '../../core/src/json-limits.mjs';
 import { ResponsesEngine, openAiId } from './openai-responses.mjs';
+import { AnswerTokens } from './openai-usage.mjs';
 
 // Alternative Azure OpenAI backends: forwarding to a real deployment (proxy mode) and record/replay cassettes.
 // Neither path logs request bodies or credentials, and cassettes keep only a request hash and the responses.
@@ -77,7 +78,7 @@ export class CapturedResponse {
 
 export class OpenAiProxy {
   constructor(config, { fetchImpl = fetch, env = process.env, timeoutMs = 120000 } = {}) {
-    this.config = config; this.fetch = fetchImpl; this.env = env; this.timeoutMs = timeoutMs; this.tokens = new Map();
+    this.config = config; this.fetch = fetchImpl; this.env = env; this.timeoutMs = timeoutMs; this.tokens = new Map(); this.maxHeldBytes = maxAnswerBytes;
   }
 
   /** The proxy settings that apply to an account, or null when it is served locally. */
@@ -116,8 +117,8 @@ export class OpenAiProxy {
     return { authorization: `Bearer ${await this.managedIdentityToken(settings.clientId)}` };
   }
 
-  /** Forwards a validated request upstream and writes the upstream answer to `res`. */
-  async forward(res, settings, { method, url, body, deployment }) {
+  /** Forwards a validated request upstream, writes the upstream answer to `res` and gives its tokens to `count`. */
+  async forward(res, settings, { method, url, body, deployment, encoding, count }) {
     const upstreamName = settings.deployments?.[deployment] ?? deployment;
     const path = deployment ? url.pathname.replace(/^\/openai\/deployments\/[^/]+\//, `/openai/deployments/${encodeURIComponent(upstreamName)}/`) : url.pathname;
     const forwarded = body && typeof body === 'object' && !Array.isArray(body) && typeof body.model === 'string' ? { ...body, model: upstreamName } : body;
@@ -134,12 +135,27 @@ export class OpenAiProxy {
       return res.end(payload);
     }
     const headers = { 'x-globalstack-backend': 'proxy' };
-    for (const name of [...proxyResponseHeaders, ...(response.status === 429 ? ['retry-after'] : [])]) {
+    for (const name of [...proxyResponseHeaders, ...(response.status === 429 ? ['retry-after', 'retry-after-ms'] : [])]) {
       const value = response.headers.get(name);
       if (value !== null) headers[name] = value;
     }
-    res.writeHead(response.status, headers);
-    if (response.body) for await (const chunk of response.body) res.write(chunk);
+    // Without a limit, and for an error, nothing is counted. A stream is passed on as it arrives. Any other answer is held, so that its headers
+    // include its own tokens, unless it grows too large.
+    const meter = count && response.ok ? new AnswerTokens(encoding) : null;
+    let held = meter && !/^text\/event-stream/i.test(headers['content-type'] ?? '') ? [] : null, size = 0;
+    const streaming = meter && !held;
+    const release = () => { res.writeHead(response.status, headers); for (const chunk of held ?? []) res.write(chunk); held = null; };
+    if (!held) release();
+    try {
+      for await (const chunk of response.body ?? []) {
+        size += chunk.length;
+        if (held && size <= this.maxHeldBytes) { held.push(chunk); continue; }
+        if (held) release();
+        if (streaming) meter.write(chunk);
+        res.write(chunk);
+      }
+    } finally { if (streaming) count(...meter.total()); }
+    if (held) { meter.readWhole(Buffer.concat(held).toString('utf8')); count(...meter.total()); release(); }
     res.end();
   }
 }
