@@ -147,8 +147,10 @@ function send(res, status, body = '', headers = {}) {
   res.end(payload);
 }
 
-export function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router') {
-  const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message></Error>`;
+export function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router', authDetail) {
+  const safeDetail = authDetail?.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD');
+  const detail = safeDetail ? `<AuthenticationErrorDetail>${xmlEscape(safeDetail)}</AuthenticationErrorDetail>` : '';
+  const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message>${detail}</Error>`;
   // HEAD errors have no entity body. Advertising XML bytes that are not sent
   // makes native SDKs parse an empty stream instead of handling the error code.
   send(res, status, res.req?.method === 'HEAD' ? '' : body, {
@@ -334,7 +336,18 @@ function validateSharedKey(req, url, account, bodyLength = 0, preferredScheme = 
   return { ok: true };
 }
 
-function validateServiceSas(url, account, actualResource, method) {
+function sasTime(value) {
+  const match = /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.(\d{1,7}))?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(value);
+  if (!match) return NaN;
+  const [, date, fraction = '', zone] = match;
+  const day = new Date(date);
+  if (!Number.isFinite(day.getTime()) || !day.toISOString().startsWith(date)) return NaN;
+  const time = Date.parse(value === date || zone ? value : value + 'Z');
+  // Round up to the first router clock tick at or after a sub-millisecond boundary.
+  return time + (/[1-9]/.test(fraction.slice(3)) ? 1 : 0);
+}
+
+function validateServiceSas(url, account, actualResource, method, now) {
   const signature = url.searchParams.get('sig');
   if (!signature) return { ok: false };
   const fields = {
@@ -377,6 +390,17 @@ function validateServiceSas(url, account, actualResource, method) {
       status: 403,
       code: 'AuthenticationFailed',
       message: 'Server failed to authenticate the request. Make sure the value of Authorization header or SAS token is formed correctly.',
+    };
+  }
+  const start = url.searchParams.has('st') ? sasTime(fields.startTime) : -Infinity;
+  const expiry = sasTime(fields.expiryTime);
+  if (!(start <= now && now < expiry)) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'AuthenticationFailed',
+      message: 'Server failed to authenticate the request.',
+      detail: `Signature not valid in the specified time frame: Start [${fields.startTime}] - Expiry [${fields.expiryTime}] - Current [${new Date(now).toISOString()}]`,
     };
   }
   if ((protocol && protocol !== 'https' && protocol !== 'https,http') || (needsRead && !permissions.includes('r')) || (needsWrite && !permissions.includes('w') && !permissions.includes('d'))) {
@@ -710,8 +734,8 @@ export class StorageDataPlaneRouter {
       const auth = bearer ? await this.authorizeToken({ req, url, account, containerName, containerRequest })
         : String(req.headers.authorization ?? '').trim() !== ''
         ? validateSharedKey(req, url, account, Number(req.headers['content-length'] ?? 0), ['SharedKey', 'SharedKeyLite'])
-        : validateServiceSas(url, account, `/blob/${accountName}/${containerName}/${blobParts.join('/')}`, req.method);
-      if (!auth.ok) return sendXmlError(res, auth.status ?? 401, auth.code ?? 'NoAuthenticationInformation', auth.message ?? 'Server failed to authenticate the request.', requestId);
+        : validateServiceSas(url, account, `/blob/${accountName}/${containerName}/${blobParts.join('/')}`, req.method, this.now());
+      if (!auth.ok) return sendXmlError(res, auth.status ?? 401, auth.code ?? 'NoAuthenticationInformation', auth.message ?? 'Server failed to authenticate the request.', requestId, auth.detail);
       if (Object.keys(req.headers).some(name => name.startsWith('x-ms-meta-') && !/^[a-z_][a-z0-9_]*$/.test(name.slice(10)))) {
         return sendXmlError(res, 400, 'InvalidMetadata', 'Metadata names must be valid identifiers.', requestId);
       }
