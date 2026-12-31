@@ -328,7 +328,7 @@ export function validateKeyVaultName(resourceType, providerRoute) {
   }
 
   if (resourceType === 'Microsoft.KeyVault/vaults/keys') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'keys');
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (!/^[A-Za-z0-9-]{1,127}$/.test(name)) {
       return invalidKeyVaultName(
         resourceType,
@@ -339,7 +339,7 @@ export function validateKeyVaultName(resourceType, providerRoute) {
   }
 
   if (resourceType === 'Microsoft.KeyVault/vaults/secrets') {
-    const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'secrets');
+    const name = providerRoute?.typePath?.split('/')[3] ?? '';
     if (!/^[A-Za-z0-9-]{1,127}$/.test(name)) {
       return invalidKeyVaultName(
         resourceType,

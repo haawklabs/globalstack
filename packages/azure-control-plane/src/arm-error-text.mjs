@@ -24,15 +24,18 @@ function azureCasing(namespace, segments) {
   return { namespace: listed.namespace, segments: segments.map((segment, index) => index % 2 === 0 ? types[index / 2] : segment) };
 }
 
-// Position Azure's JSON reader reports: the column just past the closing quote of the tags string.
-function tagsValueEnd(raw) {
-  const match = /"tags"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(raw ?? '');
-  return match ? match.index + match[0].length : null;
+// Where the body gives `name` the string that the request has at `path`. A member further down can have the same name and another value.
+function ownText(raw, ...path) {
+  let body;
+  try { body = JSON.parse(raw); } catch { return undefined; }
+  const value = path.reduce((part, name) => part?.[name], body);
+  const found = typeof value === 'string' ? [...raw.matchAll(new RegExp(`"${path.at(-1)}"\\s*:\\s*("[^"\\\\]*(?:\\\\.[^"\\\\]*)*")`, 'g'))] : [];
+  return found.find(([, text]) => JSON.parse(text) === value);
 }
 
 export function azureErrorText({ method, url, rawBody, error, resourceExists = null }) {
   if (error?.code === 'InvalidRequestContent' && /\/providers\/Microsoft\.Authorization\/locks\/[^/]+$/i.test(String(url).split('?')[0])) {
-    const level = /"level"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(rawBody ?? '');
+    const level = ownText(rawBody, 'properties', 'level');
     if (level) {
       const lines = rawBody.slice(0, level.index + level[0].length).split('\n');
       return "The request content was invalid and could not be deserialized: 'Error converting value " + level[1] +
@@ -53,14 +56,14 @@ export function azureErrorText({ method, url, rawBody, error, resourceExists = n
     }
   }
   if (type === 'microsoft.logic/workflows' && error.code === 'InvalidRequestContent' && message.startsWith('Workflow state ')) {
-    const token = /"state"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(rawBody ?? '');
+    const token = ownText(rawBody, 'properties', 'state');
     if (token) {
       const lines = rawBody.slice(0, token.index + token[0].length).split('\n');
       return `The request content is not valid and could not be deserialized: 'Error converting value ${token[1]} to type 'System.Nullable\`1[Microsoft.Azure.Workflows.Data.Entities.FlowState]'. Path 'properties.state', line ${lines.length}, position ${lines.at(-1).length}.'.`;
     }
   }
   if (type === 'microsoft.eventgrid/topics' && error.code === 'InvalidRequest' && message === 'The inputSchema value is invalid.') {
-    const token = /"inputSchema"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(rawBody ?? '');
+    const token = ownText(rawBody, 'properties', 'inputSchema');
     if (token) {
       const lines = rawBody.slice(0, token.index + token[0].length).split('\n');
       return `Error converting value ${token[1]} to type 'System.Nullable\`1[Microsoft.Azure.Events.ResourceProvider.Common.Contracts.InputSchema]'. Path 'properties.inputSchema', line ${lines.length}, position ${lines.at(-1).length}.`;
@@ -103,12 +106,11 @@ export function azureErrorText({ method, url, rawBody, error, resourceExists = n
     return `Failed to perform '${actions[method] ?? 'read'}' on resource(s) of type '${typeName}', because the parent resource '${at.prefix}/${parent.join('/')}' could not be found.`;
   }
   if (error.code === 'InvalidRequestContent' && message === 'The tags property must be an object.') {
-    const tags = /"tags"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(rawBody ?? '')?.[1];
-    if (tags === undefined) return message;
-    const end = tagsValueEnd(rawBody);
+    const tags = ownText(rawBody, 'tags');
+    if (!tags) return message;
     return tagsPathTypes.has(`${at.namespace}/${at.type}`.toLowerCase())
-      ? `The request content was invalid and could not be deserialized: 'Error converting value "${tags}" to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position ${end}.'.`
-      : `The request content was invalid and could not be deserialized: 'Error converting value "${tags}" to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'.`;
+      ? `The request content was invalid and could not be deserialized: 'Error converting value ${tags[1]} to type 'Microsoft.WindowsAzure.ResourceStack.Common.Core.Definitions.Resources.TagsDictionary'. Path 'tags', line 1, position ${tags.index + tags[0].length}.'.`
+      : `The request content was invalid and could not be deserialized: 'Error converting value ${tags[1]} to type 'Microsoft.WindowsAzure.Governance.PolicyService.Models.Policy.TagsValidationDictionary'. Path ''.'.`;
   }
   return message;
 }
