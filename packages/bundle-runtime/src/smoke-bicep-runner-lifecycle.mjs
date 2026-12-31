@@ -1,8 +1,7 @@
 import { workspaceRoot } from '../../workspace-utils/src/index.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 const root = workspaceRoot(import.meta.url);
 const platformDir = join(root, 'dist', 'platform-images', 'azure-bicep');

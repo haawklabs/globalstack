@@ -8,7 +8,6 @@ This pack is the local acceptance suite for Azure DNS, Private DNS zones, public
 - Command: `npm run e2e:dns-zones-parity`
 - Output: `dist/e2e/azure-dns-zones-parity/results.json`
 - Report: `dist/e2e/azure-dns-zones-parity/report.md`
-- Validation gate: `npm run validate`
 
 ## Covered Behaviors
 

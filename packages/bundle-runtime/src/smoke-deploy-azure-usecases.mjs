@@ -1,8 +1,7 @@
 import { workspaceRoot } from '../../workspace-utils/src/index.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { smokeScenarios } from '../../platform-registry/src/index.mjs';
 

@@ -843,7 +843,6 @@ export class FunctionsRouter {
         instance.lastUpdatedTime = timestamp;
       }
     }
-    const stillPendingTimers = (instance.timerResults ?? []).filter(item => !item.fired);
     if (!instance.replayStages && pendingTimers.length === 0 && instance.waitingForEvents.length === 0) {
       instance.runtimeStatus = 'Completed';
       instance.output = {

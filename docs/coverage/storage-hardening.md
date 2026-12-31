@@ -50,13 +50,6 @@ It writes:
 - `dist/e2e/azure-storage-hardening/results.json`
 - `dist/e2e/azure-storage-hardening/report.md`
 
-It is now required by:
-
-```bash
-npm run smoke
-npm run validate
-```
-
 The current hardening pack includes Table Storage through Azurite as official-emulator evidence. It verifies table naming rejects, duplicate table creation, entity insert/get/delete, duplicate entity conflict, missing-auth rejection, and post-delete rejection. Table Storage still needs direct real Azure data-plane capture before any stronger parity claim.
 
 ## Live Azure Capture Wave 1
