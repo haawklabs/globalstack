@@ -18,7 +18,7 @@ async function readJson(path, fallback) {
 
 function implementationKind(capability) {
   if (capability.primaryModes.includes(supportLevels.OFFICIAL_EMULATOR)) return 'official-emulator-backed-local';
-  if ((capability.backingEngines ?? []).some(engine => /(runtime|router|registry|store|postgres|mysql|redis|file-share|analytics|token|crypto|dns|network-model|event-router|workflow-runner|kubernetes)/i.test(engine))) {
+  if ((capability.backingEngines ?? []).some(engine => /(runtime|router|registry|store|postgres|mysql|redis|token|crypto|dns|network-model|event-router|workflow-runner|kubernetes)/i.test(engine))) {
     return 'facade-plus-local-runtime';
   }
   if (capability.primaryModes.includes(supportLevels.GLOBALSTACK_FACADE)) return 'metadata-control-plane-facade';
