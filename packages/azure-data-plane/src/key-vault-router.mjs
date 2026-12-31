@@ -10,7 +10,7 @@ import {
 } from 'node:crypto';
 import { createServer } from 'node:http';
 import { vaultRetentionDays } from '../../core/src/resource-store.mjs';
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { forwardedProtocol, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { isLoopbackVaultHost, vaultFromHost } from '../../core/src/key-vault-endpoints.mjs';
 import { URL } from 'node:url';
 import { promisify } from 'node:util';
@@ -402,7 +402,7 @@ export class KeyVaultRouter {
       // The proxy maps Azure names to loopback for routing only. The TLS socket
       // records the original CONNECT destination independently of request headers.
       if (isLoopbackVaultHost(req.headers.host) && req.socket?.globalstackProxyHost !== `${vaultName}.vault.azure.net`) {
-        const scheme = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted ? 'https' : 'http';
+        const scheme = forwardedProtocol(req.headers) ?? (req.socket?.encrypted ? 'https' : 'http');
         res.vaultOrigins = { stored: vault.vaultUri.replace(/\/$/, ''), local: `${scheme}://${req.headers.host}` };
       }
       const authError = this.workloadAuthorization

@@ -40,6 +40,20 @@ export function hostnameFromHeader(value) {
   return name.endsWith('.') ? name.slice(0, -1) : name;
 }
 
+// Each proxy adds its own value. The first is the one the client used.
+const firstValue = value => String(value ?? '').split(',')[0].trim();
+
+/** The protocol the client used according to a proxy, or undefined. */
+export function forwardedProtocol(headers) {
+  const protocol = firstValue(headers['x-forwarded-proto']).toLowerCase();
+  return ['http', 'https'].includes(protocol) ? protocol : undefined;
+}
+
+/** The host the client used according to a proxy, or undefined. */
+export function forwardedHost(headers) {
+  return firstValue(headers['x-forwarded-host']) || undefined;
+}
+
 function parseAllowedEntries(values) {
   const exact = new Set();
   const suffixes = [];
