@@ -10,18 +10,20 @@ const services = [
   'identity-rbac', 'load-balancing', 'logic-workflows', 'monitor-logs', 'monitor-metrics-alerts',
   'service-discovery', 'storage', 'synapse-warehouse', 'waf-policy',
 ];
-const runScript = promisify(execFile);
+const runScript = promisify(execFile), limit = 120000;
 
 async function check(service) {
   try {
     const { stdout } = await runScript(process.execPath, [`scripts/e2e/e2e-azure-${service}-parity.mjs`, '--skip-platforms'], {
-      cwd: root, timeout: 120000, maxBuffer: 64 * 1024 * 1024,
+      cwd: root, timeout: limit, maxBuffer: 64 * 1024 * 1024,
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
     });
-    console.log(`PASS ${service} (${stdout.match(/^PASS /gm)?.length ?? 0} cases)`);
+    const cases = stdout.match(/^PASS /gm)?.length;
+    if (!cases) throw Object.assign(new Error('no case ran'), { stdout });
+    console.log(`PASS ${service} (${cases} cases)`);
   } catch (error) {
     process.exitCode = 1;
-    console.error(`FAIL ${service}: ${error.message}\n${error.stdout}`);
+    console.error(`FAIL ${service}: ${error.killed ? `stopped after ${limit / 1000} seconds` : error.message}\n${error.stdout}`);
   }
 }
 
