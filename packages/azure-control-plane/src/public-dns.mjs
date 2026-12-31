@@ -42,7 +42,7 @@ export function markDnsDeletion(store, route, deleted) {
   const group = dnsGroup(store, route);
   if (!group) return;
   if (!deleting.has(group)) deleting.set(group, new Map());
-  const zones = deleting.get(group), name = route.typePath.toLowerCase(), now = Date.now();
+  const zones = deleting.get(group), name = route.typePath.toLowerCase(), now = store.clock.now();
   // They share a lifetime and are inserted in the order in which it ends.
   zones.delete(name);
   for (const [zone, until] of zones) if (until <= now) zones.delete(zone); else break;
@@ -64,7 +64,7 @@ export function publicDnsRead(store, route) {
   const zone = store.getResource({ ...route, typePath: zones + '/' + name });
   if (!zone) {
     const until = deleting.get(group)?.get(`dnszones/${name}`.toLowerCase());
-    if (until > Date.now()) return missing('NotFound', 'The DNS zone was not found.');
+    if (until > store.clock.now()) return missing('NotFound', 'The DNS zone was not found.');
     if (child) return missing('ParentResourceNotFound', `The parent DNS zone '${name}' was not found.`);
     return null;
   }

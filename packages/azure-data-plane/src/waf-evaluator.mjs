@@ -1,7 +1,6 @@
 import { boundedCall } from '../../core/src/bounded-regex.mjs';
 import { linearIncludes, linearRegexTest, PatternRefusedError, stepBudget, StepLimitError, trigramsOf } from '../../core/src/linear-regex.mjs';
 import { isUtf8 } from 'node:buffer';
-import { isIP } from 'node:net';
 
 const million = 1e6;
 /** Steps the rules of a policy may take for one request, so that the same request always gets the same verdict. Not an Azure limit. */

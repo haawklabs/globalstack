@@ -2,6 +2,8 @@ import { sqlAudit, validAudit, validVirtualNetworkRule, databaseSettingPropertie
 import { computeZoneError } from './compute-zone-preflight.mjs';
 import { templateIdentityError, templateIdentityFlags } from './template-identity.mjs';
 import { azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { deploymentParameterValues } from './deployment-evidence.mjs';
+import { cosmosThroughputTypes } from './cosmos-throughput.mjs';
 import { redisPreflight } from './redis-validation.mjs';
 import { aksPreflight, isAksPreflight } from './aks-preflight.mjs';
 import { validateContainerAppDeployment } from './container-app-validation.mjs';
@@ -9,17 +11,18 @@ import { validateLockLevel } from './management-locks.mjs';
 import { randomUUID } from 'node:crypto';
 import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
-  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, deferredReferenceMessage, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
-  invalidNamespace, parameterContext, providerNamespaces, resourceCopy, suppliedParameters, templateParameterViolation,
+  addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
+  invalidNamespace, declaredGroupLocations, deferredArmReference, nestedResourceGroup, nestedScope, parameterContext, providerNamespaces, refuseLinks, resourceCopy, missingSiteKind, storedResourceType, templateParameterViolation,
   deployerKey, guardKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
-import { isFunctionAppKind, capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
+import { isFunctionAppKind, capturedProviderValidation, validateNameAndLocation, validateShareWrite, validateStorageAccountName } from './provider-validation.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { isGatewayPreflight, validateGateway } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
+import { validateAppSettings } from './app-service-web-apps.mjs';
 
 export const webhookType = 'Microsoft.ContainerRegistry/registries/webhooks';
 export const replicationType = 'Microsoft.ContainerRegistry/registries/replications';
@@ -139,11 +142,9 @@ function validateDocumentPostgres(type, route, body) {
   unsupported(`PostgreSQL provider validation for ${type} is not implemented.`, path);
 }
 
-function checkParameters(template, supplied, context, path) {
-  if (object(supplied)) supplied = suppliedParameters(template, supplied);
-  const defaults = { ...context, __parameterDefault: true };
-  const violation = templateParameterViolation(template, supplied,
-    (name, definition) => has(supplied, name) ? supplied[name].value : evaluateArmValue(definition.defaultValue, defaults));
+/** Without `context` only the presence of the values is checked. */
+function checkParameters(template, supplied, path, inherited, context) {
+  const violation = templateParameterViolation(template, supplied, context && (name => context[name]), inherited);
   if (!violation) return;
   // Azure's paths: an undeclared parameter has none; a type mismatch points at the parameter's type.
   const at = violation.at ? `${path}.${violation.at}` : violation.at;
@@ -186,39 +187,21 @@ function checkDocument(template, path) {
 function checkTemplate(template, parameters, scope, path, depth = 0) {
   if (!object(template)) invalid('Deployment request must include an inline template object.', path);
   if (depth === 0) checkDocument(template, path);
-  for (const feature of ['functions', 'imports', 'extensions', 'definitions']) {
+  for (const feature of ['imports', 'extensions']) {
     if (has(template, feature)) unsupported(`Template ${feature} validation is not implemented.`, `${path}.${feature}`);
   }
   if (!object(template.parameters ?? {}) || !object(parameters)) invalid('Template parameters must be objects.', `${path}.parameters`);
   for (const [name, definition] of Object.entries(template.parameters ?? {})) {
-    if (!object(definition) || typeof definition.type !== 'string') invalid(`Parameter '${name}' requires a type.`, `${path}.parameters.${name}`);
+    if (!object(definition) || typeof (definition.type ?? definition.$ref) !== 'string') invalid(`Parameter '${name}' requires a type.`, `${path}.parameters.${name}`);
   }
   const context = parameterContext(template, parameters, { ...scope, __strictValidation: true, __validationReferences: true });
-  checkParameters(template, parameters, context, path);
+  checkParameters(template, parameters, path, scope, context);
   if (!object(template.variables ?? {}) || !object(template.outputs ?? {})) invalid('Template variables and outputs must be objects.', path);
   addTemplateVariables(template, context);
-  for (const [key, resource] of resources(template, path)) {
-    const resourcePath = `${path}.resources.${key}`;
-    if (!object(resource)) invalid('A resource must be an object.', resourcePath);
-    if (has(resource, 'existing')) unsupported('Resource existing validation is not implemented.', resourcePath);
-    if (typeof resource.type !== 'string' || !resource.type.includes('/')) invalid('A resource requires its type.', resourcePath);
-    if (typeof resource.apiVersion !== 'string' || !resource.apiVersion) invalid('A resource requires its apiVersion.', resourcePath);
-    // Resource groups and nested deployments keep their own scope rules, so
-    // their loops remain outside this pass.
-    if (has(resource, 'copy') && ['microsoft.resources/deployments', 'microsoft.resources/resourcegroups'].includes(resource.type.toLowerCase())) {
-      unsupported('Resource copy validation is not implemented for this resource type.', resourcePath);
-    }
-    const iterations = has(resource, 'copy') ? copyIterations(resource.copy, context, resourcePath) : [context];
-    for (const iteration of iterations) {
-      if (has(resource, 'condition')) {
-        const enabled = evaluateArmValue(resource.condition, iteration);
-        if (typeof enabled !== 'boolean') invalid('A resource condition must evaluate to a boolean.', `${resourcePath}.condition`);
-        // Expansion still records disabled resources as valid dependency targets.
-        if (!enabled) continue;
-      }
-      checkResource(resource, iteration, scope, resourcePath, depth);
-    }
-  }
+  const entries = resources(template, path);
+  for (const [key, resource] of entries) if (!object(resource)) invalid('A resource must be an object.', `${path}.resources.${key}`);
+  context.__groupLocations = { ...scope.__groupLocations, ...declaredGroupLocations(template, context) };
+  checkResources(entries, context, path, depth);
   // An output that reads a resource through reference() has no value before the deployment runs; Azure accepts it at validation.
   for (const output of Object.values(template.outputs ?? {})) {
     try {
@@ -226,7 +209,31 @@ function checkTemplate(template, parameters, scope, path, depth = 0) {
         for (const iteration of copyContexts(output.copy, context)) evaluateArmValue(output.copy.input, iteration);
       } else evaluateArmValue(output, context);
     }
-    catch (error) { if (error.message !== deferredReferenceMessage && !(depth === 0 && scope.__resourceGroupName && error.evaluationFailed)) throw error; }
+    catch (error) { if (!(depth === 0 && scope.__resourceGroupName && error.evaluationFailed)) throw error; }
+  }
+}
+
+function checkResources(entries, context, path, depth, parentType = null) {
+  for (const [key, declared] of entries) {
+    const resourcePath = `${path}.resources.${key}`;
+    if (!object(declared)) invalid('A resource must be an object.', resourcePath);
+    if (typeof declared.type !== 'string' || (!parentType && !declared.type.includes('/'))) invalid('A resource requires its type.', resourcePath);
+    if (typeof declared.apiVersion !== 'string' || !declared.apiVersion) invalid('A resource requires its apiVersion.', resourcePath);
+    if (declared.existing === true) continue;
+    const { type } = declared;
+    const resource = !parentType || type.toLowerCase().startsWith(`${parentType.toLowerCase()}/`) ? declared : { ...declared, type: `${parentType}/${type}` };
+    const iterations = has(resource, 'copy') ? copyIterations(resource.copy, context, resourcePath) : [context];
+    for (const iteration of iterations) {
+      if (has(resource, 'condition')) {
+        const enabled = evaluateArmValue(resource.condition, iteration);
+        // The expansion refuses a reference() here, and it can read a secret that this pass does not.
+        if (isDeferredArmReference(enabled)) continue;
+        if (typeof enabled !== 'boolean') invalid('A resource condition must evaluate to a boolean.', `${resourcePath}.condition`);
+        // Expansion still records disabled resources as valid dependency targets.
+        if (!enabled) continue;
+      }
+      checkResource(resource, iteration, resourcePath, depth);
+    }
   }
 }
 
@@ -260,19 +267,21 @@ function regionOnlyPreflight(type, version) {
   return typeof version === 'string' && regionOnlyVersions.get(type.toLowerCase()) === version;
 }
 
-function checkResource(rawResource, context, scope, resourcePath, depth) {
+function checkResource(rawResource, context, resourcePath, depth) {
   const { copy, ...resource } = rawResource;
   const name = evaluateArmValue(resource.name, context);
-  if (typeof name !== 'string' || !name) invalid('A resource requires its name.', resourcePath);
+  if (!isDeferredArmReference(name) && (typeof name !== 'string' || !name)) invalid('A resource requires its name.', resourcePath);
   if (resource.type.toLowerCase() === 'microsoft.resources/deployments') {
-    if (resource.properties?.templateLink) unsupported('Linked templates are not fetched during local validation.', resourcePath);
-    if (resource.subscriptionId !== undefined || resource.scope !== undefined) unsupported('Cross-scope nested validation is not implemented.', resourcePath);
-    if (resource.properties?.expressionEvaluationOptions?.scope === 'outer') unsupported('Outer-scope nested expression validation is not implemented.', resourcePath);
-    const nestedParameters = evaluateArmValue(resource.properties?.parameters ?? {}, context);
-    checkTemplate(resource.properties?.template, nestedParameters, {
-      ...scope, __resourceGroupName: evaluateArmValue(resource.resourceGroup, context) ?? scope.__resourceGroupName,
-      __deployment: deploymentFunctionValue({ name, template: resource.properties?.template, parameters: nestedParameters, mode: resource.properties?.mode }),
-    }, `${resourcePath}.properties.template`, depth + 1);
+    const group = nestedResourceGroup(resource, context), scope = nestedScope(resource, context);
+    const { template, mode } = resource.properties ?? {};
+    const parameters = secretsDeferred(evaluateArmValue(resource.properties?.parameters ?? {}, context));
+    // Azure skips the content of a nested deployment with a parameter that it cannot evaluate yet.
+    const templatePath = `${resourcePath}.properties.template`;
+    if (hasDeferred(parameters)) return checkParameters(template, parameters, templatePath, scope);
+    checkTemplate(template, parameters, {
+      ...scope, __resourceGroupName: group, __resourceGroupLocation: context.__groupLocations[group?.toLowerCase()],
+      __deployment: deploymentFunctionValue({ name, template, parameters, mode, location: evaluateArmValue(resource.location, context), resourceGroupScoped: Boolean(group) }),
+    }, templatePath, depth + 1);
     return;
   }
   const policies = resource.properties?.accessPolicies;
@@ -339,17 +348,19 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
       throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
     }
   }
-  if (scope.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
-  if (resource.resources !== undefined) {
-    // Child-resource expansion is supported elsewhere; validation must not
-    // silently overlook constraints in a shape this pass does not inspect.
-    unsupported('Inline child-resource validation is not implemented.', resourcePath);
-  }
+  if (context.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
+  if (object(resource.resources) || Array.isArray(resource.resources)) checkResources(Object.entries(resource.resources), context, resourcePath, depth, resource.type);
 }
+
+const hasDeferred = value => isDeferredArmReference(value) || (value !== null && typeof value === 'object' && Object.values(value).some(hasDeferred));
+// The expansion reads the secrets that parameters refer to. The pass before it treats them as values that are not known yet.
+const secretsDeferred = parameters => !object(parameters) ? parameters : Object.fromEntries(Object.entries(parameters)
+  .map(([name, entry]) => [name, isDeferredArmReference(entry) || (object(entry) && !has(entry, 'value') && object(entry.reference)) ? { value: deferredArmReference } : entry]));
 
 const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(key => keys.includes(key));
 const expression = value => typeof value === 'string' && /^\s*\[.*\]\s*$/s.test(value);
+const isDeferred = value => typeof value === 'string' && hasDeferredExpression(value);
 // Deployment expansion keeps reference() expressions as text, which cannot be
 // told apart from an escaped literal such as '[[reference(x)]'. Fields that may
 // hold a reference are therefore checked here, where it is an opaque value, and
@@ -360,20 +371,20 @@ const runtimeGuid = value => isDeferredArmReference(value) || (typeof value === 
 // Account entitlement is subscription-specific. Only check the request fields here.
 function openAiPreflight({ sku, identity, properties }) {
   const identityType = identity?.type;
-  if (identityType != null && !isDeferredArmReference(identityType)
+  if (identityType != null && !isDeferred(identityType)
     && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identityType)) {
     invalid('Invalid account identity type.', 'properties.template.resources');
   }
   if (sku == null || sku.name === '') return { code: 'BadRequest', message: 'An account SKU is required.' };
-  if (sku.name != null && !isDeferredArmReference(sku.name) && !/^S0$/i.test(sku.name)) {
+  if (sku.name != null && !isDeferred(sku.name) && !/^S0$/i.test(sku.name)) {
     return { code: 'InvalidSkuId', message: 'The SKU is invalid for an OpenAI account.' };
   }
   const access = properties?.publicNetworkAccess;
   const acl = properties?.networkAcls;
-  if (access != null && access !== '' && !isDeferredArmReference(access) && !/^(Enabled|Disabled|SecuredByPerimeter)$/i.test(access)) {
+  if (access != null && access !== '' && !isDeferred(access) && !/^(Enabled|Disabled|SecuredByPerimeter)$/i.test(access)) {
     return { code: 'InvalidResourceProperties', message: 'Invalid publicNetworkAccess value.' };
   }
-  if (acl && has(acl, 'defaultAction') && !isDeferredArmReference(acl.defaultAction) && !/^(Allow|Deny)$/i.test(acl.defaultAction)) {
+  if (acl && has(acl, 'defaultAction') && !isDeferred(acl.defaultAction) && !/^(Allow|Deny)$/i.test(acl.defaultAction)) {
     return { code: 'InvalidResourceProperties', message: 'Invalid networkAcls.defaultAction value.' };
   }
   return null;
@@ -390,8 +401,8 @@ function checkRuntimeValues(type, evaluated, path) {
     unsupported('Registry identity IDs outside a GUID or reference() value are not validated locally.', path);
   }
   const settings = config.appSettings;
-  if (settings !== undefined && !(Array.isArray(settings) && settings.every(item => onlyKeys(item, ['name', 'value'])
-    && typeof item.name === 'string' && item.name.length > 0 && (typeof item.value === 'string' || isDeferredArmReference(item.value))))) {
+  if (settings !== undefined && !isDeferredArmReference(settings) && !(Array.isArray(settings) && settings.every(item => onlyKeys(item, ['name', 'value'])
+    && (isDeferredArmReference(item.name) || (typeof item.name === 'string' && item.name.length > 0)) && (typeof item.value === 'string' || isDeferredArmReference(item.value))))) {
     unsupported('Function app settings outside name and string value pairs are not validated locally.', path);
   }
 }
@@ -517,12 +528,12 @@ export function validateDeployment(request) {
   return withTemplateMeter(() => validateMeteredDeployment(request), request.evaluationMode);
 }
 
-function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocation, deploymentName, body, onValidatedResource, resourceExists = () => false, storedResource = () => undefined }) {
+function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocations = {}, resourceGroupLocation = resourceGroupLocations[resourceGroupName?.toLowerCase()], secretReference, deploymentName, body, onValidatedResource, resourceExists = () => false, storedResource = () => undefined }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
     if (has(body.properties, 'onErrorDeployment')) unsupported('Deployment rollback is not implemented.', 'properties.onErrorDeployment');
-    if (body.properties.templateLink || body.properties.parametersLink) unsupported('Linked templates and parameters are not fetched during local validation.', 'properties');
+    refuseLinks(body.properties);
     const providerFailure = error => ({ status: 400, body: { error: {
       code: 'InvalidTemplateDeployment',
       message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
@@ -536,24 +547,33 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, parameters, { [deployerKey]: deployer, [guardKey]: guard, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation, __level: level, __deployment: deployment }, 'properties.template');
+    checkTemplate(template, secretsDeferred(parameters), { [deployerKey]: deployer, [guardKey]: guard, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation,
+      __groupLocations: { ...resourceGroupLocations, ...(resourceGroupName ? { [resourceGroupName.toLowerCase()]: resourceGroupLocation } : {}) }, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
-      template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, deploymentName,
+      template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, resourceGroupLocations, secretReference, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
       inheritedParameters: { __strictValidation: true, [deployerKey]: deployer, [guardKey]: guard },
       deferOutputFailures: Boolean(resourceGroupName),
     });
-    const validatedResources = [];
+    const waiting = expanded.operations.filter(({ kind }) => kind === 'deployment');
+    const groups = new Set([resourceGroupName, ...Object.keys(resourceGroupLocations), ...expanded.operations.filter(({ kind }) => kind === 'resourceGroup').map(({ name }) => name)].map(name => String(name).toLowerCase()));
+    for (const operation of level === 'Template' ? [] : expanded.operations) {
+      const group = /\/resourceGroups\/([^/]+)/i.exec(operation.id)?.[1];
+      // Another nested deployment that is not expanded yet can still create the group.
+      if (group && !groups.has(group.toLowerCase()) && waiting.every(other => other === operation)) {
+        throw new ValidationFailure('ResourceGroupNotFound', `Resource group '${group}' could not be found.`, 'properties.template.resources', 404);
+      }
+    }
+    const validatedResources = [], diagnostics = [];
     function recordResource(id, type, operation) {
       onValidatedResource?.({ id, type, operation });
       validatedResources.push({ id });
     }
-    const resourceId = route => `${route.scopeId ?? `/subscriptions/${subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;
+    const resourceId = route => `${route.scopeId ?? `/subscriptions/${subscriptionId}${route.resourceGroupName ? `/resourceGroups/${route.resourceGroupName}` : ''}`}/providers/${route.providerNamespace}/${route.typePath}`;
     const declaredIds = new Set();
     const plans = new Map();
     for (const operation of expanded.operations.filter(item => item.providerRoute)) {
       const id = resourceId(operation.providerRoute);
-      if (declaredIds.has(id.toLowerCase())) invalid(`The resource '${id}' is defined multiple times in a template.`, 'properties.template.resources');
       declaredIds.add(id.toLowerCase());
       const unknown = level !== 'Template' && invalidNamespace(operation.providerRoute.providerNamespace);
       if (unknown) return unknown;
@@ -562,7 +582,10 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
     for (const operation of expanded.operations) {
       if (operation.kind === 'link') continue;
       if (operation.kind === 'error') throw new ValidationFailure(operation.code, operation.message, 'properties.template.resources', operation.status);
-      if (operation.kind === 'deployment') unsupported('Nested deployments whose parameters read deployed resources are not validated locally.', 'properties.template.resources');
+      if (operation.kind === 'deployment') {
+        diagnostics.push({ code: 'NestedDeploymentShortCircuited', level: 'Warning', message: 'A nested deployment got short-circuited and all its resources got skipped from validation. This is due to a nested template having a parameter that was not fully evaluated (e.g. contains a reference() function).' });
+        continue;
+      }
       if (operation.kind === 'resourceGroup') {
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('Resource groups require a location.', 'properties.template.resources');
         validatedResources.push({ id: `/subscriptions/${subscriptionId}/resourceGroups/${operation.name}` });
@@ -572,10 +595,12 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
+      if (isDeferred(operation.body.tags)) operation.body = { ...operation.body, tags: undefined };
+      const partial = hasDeferredExpression({ ...operation.body, tags: undefined });
       if (regionOnlyPreflight(type, operation.apiVersion)) {
         // ARM checks region availability even at the Template validation level.
         const { location, tags } = operation.body;
-        if (!isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (!isDeferred(location) && malformedLocation(location)) return invalidResourceLocation(location);
         if (level !== 'Template') {
           const tagError = validateTagShape(type, tags);
           if (tagError) return providerFailure(tagError.body.error);
@@ -589,9 +614,9 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         const monitorScope = type.startsWith('Microsoft.Insights/privateLinkScopes');
-        if (!monitorScope && !isDeferredArmReference(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (!monitorScope && !isDeferred(location) && malformedLocation(location)) return invalidResourceLocation(location);
         if (type === webhookType || type === replicationType) {
-          const { status, body: refused } = validateRegistryChild(type, id, operation.body, value => typeof value === 'string' && hasDeferredExpression(value));
+          const { status, body: refused } = validateRegistryChild(type, id, operation.body, isDeferred);
           if (status) return providerFailure(refused.error ?? { code: 'InvalidRequestContent', message: Object.values(refused.errors)[0][0] });
         }
         if (type === 'Microsoft.Sql/servers/virtualNetworkRules' && !validVirtualNetworkRule(operation.body, expression)) {
@@ -609,7 +634,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
         const zoneError = computeZoneError(type, operation.apiVersion, location, operation.zones);
         if (zoneError) return providerFailure(zoneError);
         if (type.toLowerCase() === 'microsoft.authorization/locks') {
-          const invalidLevel = validateLockLevel(operation.body.properties?.level);
+          const invalidLevel = !partial && validateLockLevel(operation.body.properties?.level);
           if (invalidLevel) return providerFailure(invalidLevel.body.error);
           recordResource(id, type, operation);
           continue;
@@ -725,15 +750,24 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
         const planId = isSite ? operation.body?.properties?.serverFarmId : null;
         const validId = typeof planId === 'string' && /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Web\/serverfarms\/[^/]+$/i.test(planId);
         const serverFarm = validId ? plans.get(planId.toLowerCase()) : null;
-        const isDeferred = value => typeof value === 'string' && hasDeferredExpression(value);
         // A Function App without a plan makes the regional one, which a later app can name.
         const regional = isSite && !storedResource(id) && regionalFunctionPlan(route, operation.body, isDeferred);
         if (regional && !plans.has(regional.id.toLowerCase()) && !storedResource(regional.id)) {
           plans.set(regional.id.toLowerCase(), { location, kind: 'functionapp', sku: { name: 'Y1', tier: 'Dynamic' }, properties: { reserved: regional.linux } });
         }
-        if (isSite && operation.apiVersion === '2023-12-01' && operation.body.kind === undefined
-          && typeof serverFarm?.sku?.name === 'string' && /^[BSP]/i.test(serverFarm.sku.name) && serverFarm.properties?.reserved !== true) {
-          operation.body = { ...operation.body, kind: 'app' };
+        // A PUT gives a site without a kind the same one.
+        if (isSite && operation.body.kind === undefined) {
+          operation.body = { ...operation.body, kind: missingSiteKind(storedResource(id), serverFarm ?? (validId && storedResource(planId))) };
+        }
+        const emulated = registeredType(type) && (route.scopeId || storedResourceType(type) || databaseSetting(route) || cosmosThroughputTypes.has(type));
+        const isSearch = type.toLowerCase() === 'microsoft.search/searchservices';
+        // The rules below are those of a write and refuse a value that only the deployment knows. Those of these two types do not.
+        if (partial && emulated && !monitorScope && !isSearch) {
+          const error = !messagingNamespace(type, operation.apiVersion)
+            && (validateNameAndLocation(type, isDeferred(location) ? 'eastus' : location, route) ?? validateStorageAccountName(type, route));
+          if (error) return providerFailure(error.body.error);
+          recordResource(id, type, operation);
+          continue;
         }
         // Azure checks the ARM dependency graph here, but defers site and plan
         // compatibility to provisioning. Keep direct PUT validation independent.
@@ -743,8 +777,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
             'virtualNetworkSubnetId', 'publicNetworkAccess', 'clientCertMode'])
           && onlyKeys(operation.body.properties.siteConfig ?? {}, ['minTlsVersion', 'linuxFxVersion'])) {
           const identity = operation.body.identity?.type;
-          if (identity != null && !isDeferredArmReference(identity) && !deferred(identity)
-            && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identity)) {
+          if (identity != null && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identity)) {
             invalid('Invalid site identity type.', 'properties.template.resources');
           }
           if (!location) invalid('A site requires a location.', 'properties.template.resources');
@@ -761,8 +794,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
             recordResource(id, type, operation);
             continue;
           }
-          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route,
-            isDeferred: value => typeof value === 'string' && hasDeferredExpression(value) });
+          const planError = capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Web/serverfarms', body: operation.body, providerRoute: route });
           if (planError?.status === 400 && planError.body.error) return providerFailure(planError.body.error);
           if (planError && !(operation.apiVersion === '2023-12-01' && simpleHostingPlan(operation.body))) {
             unsupported('Provider validation outside the supported hosting plans is not implemented.', 'properties.template.resources');
@@ -781,11 +813,11 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
           recordResource(id, type, operation);
           continue;
         }
-        if (type.toLowerCase() !== 'microsoft.search/searchservices') {
+        if (!isSearch) {
           // Registered types without a captured validation shape get the same stateless provider checks a PUT applies.
-          if (!registeredType(type)) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
+          if (!emulated) unsupported(`Provider validation for ${type} is not implemented.`, 'properties.template.resources');
           const metricAlert = type === 'Microsoft.Insights/metricAlerts' && operation.apiVersion === '2018-03-01';
-          if (metricAlert && !isDeferredArmReference(location) && !/^global$/i.test(location)) {
+          if (metricAlert && !/^global$/i.test(location)) {
             return providerFailure({ code: 'BadRequest', message: 'Metric alerts require the global location.' });
           }
           const isContainerApp = type.toLowerCase() === 'microsoft.app/containerapps';
@@ -793,14 +825,16 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
           const resourceType = isContainerApp ? 'Microsoft.App/containerApps' : isSite ? 'Microsoft.Web/sites' : postgresTypes.get(type.toLowerCase()) ?? type;
           // A write that names no plan keeps the plan of an existing Function App.
           const site = isSite && [undefined, null, ''].includes(properties?.serverFarmId) && storedResource(id);
-          const kind = operation.body.kind === undefined ? site?.kind : operation.body.kind;
-          const kept = site && isFunctionAppKind(site.kind) && typeof kind === 'string' && isFunctionAppKind(kind) && canTakePlan(operation.body, isDeferred) && site.properties?.serverFarmId;
-          const invalidSite = kept && functionAppPropertiesError(properties, isDeferred);
+          const { kind } = operation.body;
+          const kept = site && isFunctionAppKind(site.kind) && typeof kind === 'string' && isFunctionAppKind(kind) && canTakePlan(operation.body) && site.properties?.serverFarmId;
+          const invalidSite = kept && functionAppPropertiesError(properties);
           if (invalidSite) return providerFailure({ code: 'ValidationError', message: invalidSite });
           const plan = kept || regional?.id;
-          const body = plan ? { ...operation.body, kind, properties: { ...properties, serverFarmId: plan } } : operation.body;
+          const body = plan ? { ...operation.body, properties: { ...properties, serverFarmId: plan } } : operation.body;
           const share = type.toLowerCase() === 'microsoft.storage/storageaccounts/fileservices/shares';
-          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred) || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
+          const appSettings = /^microsoft\.web\/sites(\/slots)?\/config$/i.test(type) && /\/appsettings$/i.test(id);
+          const rejected = share && validateShareWrite(operation.body ?? {}) || appSettings && validateAppSettings(properties)
+            || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
             apiVersion: monitorScope ? operation.apiVersion : undefined,
             isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
           // Metric alert PUT errors carry the code and message directly on the response body.
@@ -828,24 +862,20 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       if (error) return providerFailure(error);
     }
     // Secure parameter values are never returned in validation responses.
-    const values = expanded.evaluationContext;
-    const responseParameters = Object.fromEntries(Object.entries(template.parameters ?? {}).map(([name, definition]) => [name, {
-      type: definition.type[0].toUpperCase() + definition.type.slice(1),
-      ...(/^secure/i.test(definition.type) ? {} : { value: values[name] }),
-    }]));
+    const responseParameters = deploymentParameterValues(template, parameters, expanded.evaluationContext);
     return { status: 200, body: {
       id: deploymentResourceId(subscriptionId, resourceGroupName, deploymentName),
       name: deploymentName, type: 'Microsoft.Resources/deployments', location: body.location,
       properties: {
         provisioningState: 'Succeeded', validationLevel: level, mode: body.properties.mode,
-        parameters: responseParameters, validatedResources, timestamp: new Date().toISOString(),
+        parameters: responseParameters, validatedResources, ...(diagnostics.length ? { diagnostics } : {}), timestamp: new Date().toISOString(),
         duration: 'PT0S', correlationId: randomUUID(),
       },
     } };
   } catch (error) {
-    if (!(error instanceof ValidationFailure) && !['GLOBALSTACK_VALIDATION_EXPRESSION', 'GlobalStackDeploymentNotImplemented', 'InvalidTemplate'].includes(error.code)) throw error;
+    if (!error.status && !['GLOBALSTACK_VALIDATION_EXPRESSION', 'InvalidTemplate'].includes(error.code)) throw error;
     return { status: error.status ?? (error.code === 'InvalidTemplate' ? 400 : 501), body: { error: {
-      code: error.code === 'GLOBALSTACK_VALIDATION_EXPRESSION' ? 'GlobalStackValidationNotImplemented' : error.code,
+      code: ['GLOBALSTACK_VALIDATION_EXPRESSION', 'GlobalStackTemplateParameterNotImplemented', 'GlobalStackDeploymentNotImplemented'].includes(error.code) ? 'GlobalStackValidationNotImplemented' : error.code,
       message: error.message,
       ...(error.path ? { additionalInfo: [{ type: 'TemplateViolation', info: { path: error.path } }] } : {}),
     } } };

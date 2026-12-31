@@ -57,10 +57,10 @@ export function filteredListScope(method, pathname) {
   return method === 'GET' && lower(parts[0]) === 'subscriptions' && list ? `/${parts.slice(0, size).join('/')}` : null;
 }
 
-/** True for a read outside any subscription, such as the subscription list, which needs a valid token only. */
+/** True for a read of Azure outside any subscription, such as the subscription list, which needs a valid token only. The local routes are for the administrator. */
 export function isTenantRead(method, pathname) {
   const parts = segments(pathname);
-  return ['GET', 'HEAD'].includes(method) && !(lower(parts[0]) === 'subscriptions' && parts.length > 1);
+  return ['GET', 'HEAD'].includes(method) && lower(parts[0]) !== '_globalstack' && !(lower(parts[0]) === 'subscriptions' && parts.length > 1);
 }
 
 /**

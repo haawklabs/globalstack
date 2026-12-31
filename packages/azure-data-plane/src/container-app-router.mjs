@@ -18,8 +18,9 @@ function send(res, status, code) {
 export const containerAppIngressTimeoutMs = 240000;
 
 export function createContainerAppRouter({ store, provision, trusts = [], flow = null, ingressTimeoutMs = containerAppIngressTimeoutMs }) {
-  const apps = new Map(), nativeWorkers = new Map();
+  const apps = new Map(), ingressHosts = new Map(), nativeWorkers = new Map();
   const authorize = createContainerAppAuthorizer({ trusts });
+  flow?.coverage.add(source => (source === 'client' ? [...ingressHosts.values()].filter(([host]) => host) : []));
   const lifecycle = provision ? createNativeWorkloadLifecycle({
     router: { nativeWorkers }, provision,
     accepts: resource => lower(resource.type) === 'microsoft.app/containerapps',
@@ -36,12 +37,14 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
     sync(resource) {
       assert.match(resource.id, pattern);
       apps.set(lower(resource.id), structuredClone(resource));
+      const host = lower(resource.properties?.configuration?.ingress?.fqdn);
+      if (ingressHosts.get(lower(resource.id))?.[0] !== host) ingressHosts.set(lower(resource.id), [host, flow?.now()]);
       const secrets = store?.appSecrets?.get(lower(resource.id));
       const properties = resource.properties;
       lifecycle?.sync(secrets ? { ...resource, properties: { ...properties,
         configuration: { ...properties.configuration, secrets } } } : resource);
     },
-    remove(resource) { apps.delete(lower(resource.id)); lifecycle?.remove(resource); },
+    remove(resource) { apps.delete(lower(resource.id)); ingressHosts.delete(lower(resource.id)); lifecycle?.remove(resource); },
     async dispose() { apps.clear(); await lifecycle?.dispose(); },
     // WebSocket upgrades for external HTTP ingress without Easy Auth, tunnelled to the native worker.
     upgradeHandler() {
@@ -75,10 +78,8 @@ export function createContainerAppRouter({ store, provision, trusts = [], flow =
       return async (req, res) => {
         try {
           const host = lower(req.headers.host).split(':')[0];
-          const viaGateway = req.headers['x-globalstack-hop'] === 'gateway';
-          delete req.headers['x-globalstack-hop'];
           // The workload listener already recorded this in-process call with the real caller.
-          if (flow && !viaGateway && !networkOriginOf(req)) recordOnFinish(flow, res, { from: 'client', to: host, kind: 'client-app', method: req.method, path: req.url });
+          if (flow && !networkOriginOf(req)) recordOnFinish(flow, res, { from: 'client', to: host, kind: 'client-app', method: req.method, path: req.url });
           const matches = [...apps.values()].filter(app => lower(app.properties?.configuration?.ingress?.fqdn) === host && host);
           if (matches.length !== 1) return send(res, 404, 'ContainerAppNotFound');
           const app = matches[0], id = lower(app.id);

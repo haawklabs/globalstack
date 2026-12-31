@@ -3,13 +3,13 @@ import { request as httpsRequest } from 'node:https';
 import { createHostAllowlist, createOriginAllowlist, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { backendFailureMessage, backendTarget, endToEndHeaders, forwardBackend } from './backend-proxy.mjs';
-import { outboundRequest } from './outbound-policy.mjs';
+import { outboundFetch, outboundRequest } from './outbound-policy.mjs';
 import { randomUUID } from 'node:crypto';
 import { aiPolicyKinds, applyOnError, compilePolicy, createPolicyRuntime, evaluateCors } from './apim-policy.mjs';
 import { BackendRegistry, createStreamAccumulator, estimateTokens, promptMessages, readStream, responseText, SemanticCacheStore, sendUpstream, usageOf } from './apim-ai-gateway.mjs';
 import { handleMcp } from './apim-mcp.mjs';
 import { apimSubscriptionKeys, parseSubscriptionScope } from './apim-subscriptions.mjs';
-import { recordOnFinish } from './flow-recorder.mjs';
+import { plainHost, recordOnFinish, sameHost, startHop } from './flow-recorder.mjs';
 import { withoutSurrounding, withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError, maxVectorScalars, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
@@ -84,6 +84,8 @@ function serviceFromHost(host) {
   return hostname.split('.')[0] ?? null;
 }
 
+const gatewayOf = service => `${service.serviceName.toLowerCase()}.azure-api.net`;
+
 function normalizeApiPath(path) {
   return withoutSurrounding(String(path ?? ''), '/');
 }
@@ -92,10 +94,29 @@ export class ApiManagementRouter {
   // metricsSink(record) receives each llm-emit-token-metric value and llmLogSink(row) each
   // ApiManagementGatewayLlmLog row, so they can be wired to the Application Insights and Log Analytics
   // stores; both are also kept in memory (tokenMetrics, llmLogs) for inspection.
-  constructor({ policyRuntime = createPolicyRuntime(), now = Date.now, metricsSink, llmLogSink, gatewayLogSink, managedIdentityToken, ...options } = {}) {
+  constructor({ policyRuntime, now = Date.now, metricsSink, llmLogSink, gatewayLogSink, managedIdentityToken, ...options } = {}) {
     this.services = new Map();
     this.proxyOptions = options;
-    this.runInbound = policyRuntime;
+    // Signing keys are fetched outside callUpstream, so the hosts asked for them are not covered. Redirects are followed here to see each host.
+    const keyHosts = new Set();
+    this.runInbound = policyRuntime ?? createPolicyRuntime({ fetchImpl: async (url, init) => {
+      for (let left = 20; ; left -= 1) {
+        keyHosts.add(new URL(url).hostname);
+        const response = await outboundFetch(url, { ...init, redirect: 'manual' }), next = response.headers.get('location');
+        if (init.redirect === 'manual' || ![301, 302, 303, 307, 308].includes(response.status) || !next || !left) return response;
+        const target = new URL(next, url);
+        if (!/^https?:$/.test(target.protocol)) return response;
+        url = target.href;
+      }
+    } });
+    // `since` is when the gateway got the last new URL of an API or a backend.
+    options.flow?.coverage.add(source => {
+      if (source === 'client') return [...this.services.values()].filter(service => service.registered).map(service => [gatewayOf(service), service.since]);
+      const service = this.services.get(serviceFromHost(source));
+      if (!service?.registered || gatewayOf(service) !== source) return [];
+      const urls = [...service.apis.values()].map(api => api.properties.serviceUrl).concat([...service.backends?.values() ?? []].map(backend => backend.url));
+      return urls.filter(url => URL.canParse(url ?? '')).map(url => new URL(url)).filter(url => ![...keyHosts].some(host => sameHost(host, url.hostname))).map(url => [url.host, service.since]);
+    });
     this.now = now;
     this.backendRegistry = new BackendRegistry({ now });
     this.semanticCaches = new SemanticCacheStore({ now });
@@ -106,6 +127,22 @@ export class ApiManagementRouter {
     this.managedIdentityToken = managedIdentityToken;
     this.tokenMetrics = [];
     this.llmLogs = [];
+  }
+
+  // The service whose gateway a request reached, also when it is refused for its way to write the host.
+  calledService(req) {
+    const service = this.services.get(serviceFromHost(plainHost(req.headers.host)));
+    return service?.registered ? service : null;
+  }
+
+  // Sends a call of the gateway to a backend. `resolved` is the local listener that stands for the target, if any.
+  async callUpstream(gatewayHost, target, resolved, options) {
+    const finish = startHop(this.proxyOptions.flow, { from: gatewayHost, to: target.host, kind: 'gateway-backend', method: options.method, path: target.pathname });
+    try {
+      const response = await sendUpstream(resolved ?? target, { ...options, outbound: resolved ? null : options.outbound });
+      response.once('close', () => finish(response.statusCode));
+      return response;
+    } catch (error) { finish(error.code === 'BackendTimeout' ? 504 : 502); throw error; }
   }
 
   // Child resources may arrive before their service (ARM PUT order is not guaranteed), so a placeholder
@@ -131,7 +168,10 @@ export class ApiManagementRouter {
         scope: parseSubscriptionScope(properties.scope), ownerId: properties.ownerId,
         ...apimSubscriptionKeys(resourceId ?? `${service.serviceName}/subscriptions/${parts[3]}`, properties) });
     }
-    else if (collection === 'backends') (service.backends ??= new Map()).set(name, properties);
+    else if (collection === 'backends') {
+      if (service.backends?.get(name)?.url !== properties.url) service.since = this.proxyOptions.flow?.now();
+      (service.backends ??= new Map()).set(name, properties);
+    }
     else if (collection === 'caches') {
       (service.caches ??= new Map()).set(name, { ...properties, available: service.caches?.get(name)?.available ?? true });
     }
@@ -242,6 +282,7 @@ export class ApiManagementRouter {
       serviceName: name,
       gatewayUrl: gatewayUrl ?? `https://${name}.azure-api.net`,
       apis: previous?.apis ?? new Map(),
+      since: previous?.registered ? previous.since : this.proxyOptions.flow?.now(),
       registered: true,
     });
   }
@@ -277,11 +318,12 @@ export class ApiManagementRouter {
   registerApi({ serviceName, apiId, properties = {} }) {
     const service = this.service(serviceName);
     const path = normalizeApiPath(properties.path);
-    let operations = service.pendingOperations?.get(apiId) ?? new Map();
+    let operations = service.pendingOperations?.get(apiId) ?? new Map(), previousUrl;
     service.pendingOperations?.delete(apiId);
     for (const [previousPath, api] of service.apis) {
-      if (api.apiId === apiId) { operations = api.operations; service.apis.delete(previousPath); }
+      if (api.apiId === apiId) { operations = api.operations; previousUrl = api.properties.serviceUrl; service.apis.delete(previousPath); }
     }
+    if (previousUrl !== properties.serviceUrl) service.since = this.proxyOptions.flow?.now();
     service.apis.set(path.toLowerCase(), {
       apiId,
       path,
@@ -335,6 +377,8 @@ export class ApiManagementRouter {
   }
 
   async handle(req, res) {
+    const called = this.calledService(req);
+    if (called) recordOnFinish(this.proxyOptions.flow, res, { from: 'client', to: gatewayOf(called), kind: 'client-gateway', method: req.method, path: req.url });
     const url = new URL(req.url, 'http://localhost');
     const method = req.method.toUpperCase();
 
@@ -361,9 +405,6 @@ export class ApiManagementRouter {
     }
 
     const gatewayHost = `${serviceName.toLowerCase()}.azure-api.net`;
-    const viaEdge = req.headers['x-globalstack-hop'] === 'edge';
-    delete req.headers['x-globalstack-hop'];
-    if (!viaEdge) recordOnFinish(this.proxyOptions.flow, res, { from: 'client', to: gatewayHost, kind: 'client-gateway', method, path: url.pathname });
     const api = matchApi(service, url);
     if (api?.properties.type === 'websocket') return sendJson(res, 404, notFound);
     if (!api) {
@@ -433,7 +474,7 @@ export class ApiManagementRouter {
       res.once('close', () => this.logGateway(service, api, { correlationId, started, method, url, gatewayHost, operationId: operation.operationId, status: res.statusCode,
         dependencies: [{ target: target.host, name: `${method} ${target.pathname}`, status: res.statusCode, ms: this.now() - started, backend: true, url: target.href }] }));
     }
-    const headerOverrides = { ...(resolved ? { host: target.host } : {}), 'x-globalstack-hop': 'gateway', ...outcome.headers };
+    const headerOverrides = { ...(resolved ? { host: target.host } : {}), ...outcome.headers };
     // Azure's default forward-request timeout is 300 seconds.
     return forwardBackend(req, res, resolved ?? target, { timeoutMs: 300000, ...this.proxyOptions, headerOverrides, outbound: resolved ? null : outboundContext(service, `apis/${api.apiId}`) });
   }
@@ -460,7 +501,7 @@ export class ApiManagementRouter {
         const target = new URL(selected.backend.url);
         if (path) target.pathname = target.pathname.replace(/\/$/, '') + path;
         for (const [name, value] of Object.entries(query)) target.searchParams.set(name, value);
-        const headers = { 'content-type': 'application/json', accept: 'application/json', host: target.host, 'x-globalstack-hop': 'gateway' };
+        const headers = { 'content-type': 'application/json', accept: 'application/json', host: target.host };
         await this.applyCredentials(selected.backend, target, headers, service);
         if (systemAssigned && !headers.authorization && this.managedIdentityToken) {
           headers.authorization = `Bearer ${await this.managedIdentityToken({ resource: 'https://cognitiveservices.azure.com', serviceName: service.serviceName })}`;
@@ -468,13 +509,12 @@ export class ApiManagementRouter {
         const resolved = this.proxyOptions.resolveBackend?.(target), started = Date.now();
         let response;
         try {
-          response = await sendUpstream(resolved ?? target, { method: 'POST', headers, body: Buffer.from(JSON.stringify(body)), timeoutMs: this.proxyOptions.policyCallTimeoutMs ?? 30000,
-            outbound: resolved ? null : outboundContext(service, `backends/${selected.backend.name}`) });
+          response = await this.callUpstream(gatewayHost, target, resolved, { method: 'POST', headers, body: Buffer.from(JSON.stringify(body)), timeoutMs: this.proxyOptions.policyCallTimeoutMs ?? 30000,
+            outbound: outboundContext(service, `backends/${selected.backend.name}`) });
         }
         catch (error) { this.backendRegistry.report(service, selected.backend.name, { error }); throw error; }
         const raw = await readStream(response);
         this.backendRegistry.report(service, selected.backend.name, { status: response.statusCode, retryAfter: response.headers['retry-after'] });
-        this.proxyOptions.flow?.record({ from: gatewayHost, to: target.host, kind: 'gateway-backend', method: 'POST', path: target.pathname, status: response.statusCode, ms: Date.now() - started });
         dependencies.push({ target: target.host, name: `POST ${target.pathname}`, status: response.statusCode, ms: Date.now() - started });
         let json; try { json = JSON.parse(raw.toString('utf8')); } catch { json = undefined; }
         return { status: response.statusCode, json };
@@ -551,7 +591,7 @@ export class ApiManagementRouter {
       catch { return sendError(res, 502, 'BackendNotConfigured', 'A valid HTTP or HTTPS backend URL is required.', raised()); }
       const headers = endToEndHeaders(req.headers);
       delete headers['x-forwarded-host']; delete headers['x-globalstack-edge-host'];
-      headers.host = target.host; headers['x-globalstack-hop'] = 'gateway';
+      headers.host = target.host;
       if (outcome.bodyFields) headers['content-length'] = String(body.length);
       for (const [name, value] of Object.entries(outcome.headers)) { if (value === null) delete headers[name]; else headers[name] = value; }
       if (outcome.managedIdentity && this.managedIdentityToken) {
@@ -559,9 +599,8 @@ export class ApiManagementRouter {
       }
       await this.applyCredentials(backend, target, headers, service);
       const resolved = this.proxyOptions.resolveBackend?.(target);
-      if (attempt === 0) recordOnFinish(this.proxyOptions.flow, res, { from: gatewayHost, to: target.host, kind: 'gateway-backend', method, path: target.pathname });
       const sent = this.now();
-      try { upstream = await sendUpstream(resolved ?? target, { method, headers, body, timeoutMs: this.proxyOptions.timeoutMs ?? 300000, outbound: resolved ? null : outboundContext(service, `apis/${api.apiId}`) }); }
+      try { upstream = await this.callUpstream(gatewayHost, target, resolved, { method, headers, body, timeoutMs: this.proxyOptions.timeoutMs ?? 300000, outbound: outboundContext(service, `apis/${api.apiId}`) }); }
       catch (error) {
         if (backend) this.backendRegistry.report(service, backend.name, { error });
         if (retry && attempt < retry.count && retry.test({ ...request, responseStatus: 502 })) continue;
@@ -690,31 +729,37 @@ function rejectUpgrade(socket, status, body, headers = {}) {
 // connection is then tunnelled to the configured ws/wss backend URL unchanged.
 ApiManagementRouter.prototype.handleUpgrade = async function handleUpgrade(req, socket, head) {
   socket.on('error', () => socket.destroy());
+  const called = this.calledService(req);
+  const finishClient = startHop(called && this.proxyOptions.flow, { from: 'client', to: called && gatewayOf(called), kind: 'websocket', method: 'GET', path: req.url });
+  socket.once('close', () => finishClient(0));
+  const reject = (status, body, headers) => { finishClient(status); rejectUpgrade(socket, status, body, headers); };
   const url = new URL(req.url, 'http://localhost');
   const serviceName = serviceFromHost(req.headers.host);
   const service = serviceName && this.services.get(serviceName.toLowerCase());
-  if (!service?.registered) return rejectUpgrade(socket, 404, { statusCode: 404, message: 'Resource not found' });
+  if (!service?.registered) return reject(404, { statusCode: 404, message: 'Resource not found' });
+  const gatewayHost = `${serviceName.toLowerCase()}.azure-api.net`, { flow } = this.proxyOptions;
   const api = matchApi(service, url);
   if (!api || api.properties.type !== 'websocket' || withoutTrailing(url.pathname, '/').toLowerCase() !== `/${api.path.toLowerCase()}`) {
-    return rejectUpgrade(socket, 404, { statusCode: 404, message: 'Resource not found' });
+    return reject(404, { statusCode: 404, message: 'Resource not found' });
   }
   const request = { headers: req.headers, url, ip: req.socket.remoteAddress, contentLength: 0, apiId: api.apiId };
   const outcome = await this.runInbound(this.effectiveInbound(service, api.apiId), request);
   if (outcome.response) {
-    this.proxyOptions.flow?.record({ from: 'client', to: `${serviceName.toLowerCase()}.azure-api.net`, kind: 'websocket', method: 'GET', path: url.pathname, status: outcome.response.status, ms: 0 });
     const headers = outcome.error ? this.errorHeaders(service, api.apiId, {}, request)(outcome.response.headers) : outcome.response.headers;
-    return rejectUpgrade(socket, outcome.response.status, outcome.response.body, headers);
+    return reject(outcome.response.status, outcome.response.body, headers);
   }
   let target;
   try {
     target = new URL(outcome.baseUrl ?? api.properties.serviceUrl);
     if (!['ws:', 'wss:'].includes(target.protocol) || target.username || target.password) throw new Error('scheme');
-  } catch { return rejectUpgrade(socket, 502, { statusCode: 502, message: 'A ws or wss backend URL is required.' }); }
+  } catch { return reject(502, { statusCode: 502, message: 'A ws or wss backend URL is required.' }); }
   for (const [key, value] of url.searchParams) target.searchParams.append(key, value);
   const headers = { ...endToEndHeaders(req.headers), host: target.host, connection: 'Upgrade', upgrade: 'websocket' };
   for (const name of ['sec-websocket-key', 'sec-websocket-version', 'sec-websocket-protocol', 'sec-websocket-extensions']) if (req.headers[name]) headers[name] = req.headers[name];
   delete headers['x-forwarded-host'];
   for (const [name, value] of Object.entries(outcome.headers ?? {})) { if (value === null) delete headers[name]; else headers[name] = value; }
+  if (socket.destroyed) return;
+  const finishBackend = startHop(flow, { from: gatewayHost, to: target.host, kind: 'websocket', method: 'GET', path: target.pathname });
   const secure = target.protocol === 'wss:';
   const local = this.proxyOptions.resolveBackend?.(new URL(`${secure ? 'https' : 'http'}://${target.host}${target.pathname}${target.search}`));
   const upstream = local
@@ -723,13 +768,16 @@ ApiManagementRouter.prototype.handleUpgrade = async function handleUpgrade(req, 
     : outboundRequest({ protocol: secure ? 'https:' : 'http:', hostname: target.hostname.replace(/^\[|\]$/g, ''), port: target.port || (secure ? 443 : 80),
       path: `${target.pathname}${target.search}`, method: 'GET', headers, timeout: 15000, outbound: outboundContext(service, `apis/${api.apiId}`) });
   upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
-  upstream.on('error', () => { if (!socket.destroyed) rejectUpgrade(socket, 502, { statusCode: 502, message: 'The backend did not accept the WebSocket connection.' }); });
+  socket.once('close', () => upstream.destroy());
+  upstream.on('error', () => { finishBackend(502); if (!socket.destroyed) reject(502, { statusCode: 502, message: 'The backend did not accept the WebSocket connection.' }); });
   upstream.on('response', response => {
+    finishBackend(response.statusCode);
     const body = []; response.on('data', chunk => body.push(chunk));
-    response.on('end', () => rejectUpgrade(socket, response.statusCode, { statusCode: response.statusCode, message: 'The backend rejected the WebSocket handshake.' }));
+    response.on('end', () => reject(response.statusCode, { statusCode: response.statusCode, message: 'The backend rejected the WebSocket handshake.' }));
   });
   upstream.on('upgrade', (response, backend, backendHead) => {
-    this.proxyOptions.flow?.record({ from: `${serviceName.toLowerCase()}.azure-api.net`, to: target.host, kind: 'websocket', method: 'GET', path: target.pathname, status: 101, ms: 0 });
+    finishBackend(101);
+    finishClient(101);
     const lines = [`HTTP/1.1 101 Switching Protocols`, ...Object.entries(response.headers).flatMap(([name, value]) => [value].flat().map(item => `${name}: ${item}`))];
     socket.write(`${lines.join('\r\n')}\r\n\r\n`);
     if (backendHead?.length) socket.write(backendHead);

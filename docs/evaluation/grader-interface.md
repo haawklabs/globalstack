@@ -33,7 +33,7 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests away from a full log; `drop` removes the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
-| `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state and portal routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
+| `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state, check, calls, portal and [inspection](../endpoints.md#inspection-routes) routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
 
 `globalstack start` prints the grader URL with the other endpoints. The health response at `/_globalstack/health`, which the agent can read, does not list it. `--random-ports` does not turn the interface on and does not move a port you set; use `GLOBALSTACK_GRADER_PORT=0` for a free port. `globalstack doctor` checks the grader port when the variable is set.
 
@@ -384,7 +384,7 @@ The emulator does not clear its stores one by one. It disconnects the clients of
 - A [fault plan](fault-injection.md#reset-restore-and-snapshots) stays in effect and starts over: its counters return to 0 and its random choices start again from the seed. `faults` in the answer is `restarted`, `cleared` or `none`. `POST /grader/v1/reset?faults=clear` drops the plan.
 - A new activity chain starts. Its first entry is a reset marker (`listener` `grader`, `operation` `GlobalStack/grader/reset`). Read the old chain before a reset if you need it: its entries are gone afterwards, and only its head and count are kept in `previousChain` and in `resetFrom`.
 
-A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. A request sent during that time can fail or wait. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
+A reset with about 200 resources took between 0.1 and 0.3 seconds on a development machine. A request sent during that time can fail or wait, and HTTP requests that can write are answered `503`. Send the reset while no agent is running and wait for its answer. A second reset or a restore sent while one is running is answered `409`.
 
 **What a reset cannot clear** depends on what is enabled. With the default settings the list is empty. These settings add an entry to `notReset`:
 
@@ -404,7 +404,7 @@ When `notReset` is not empty, `POST /grader/v1/reset` changes nothing and answer
 
 `POST /grader/v1/reset?partial=1` resets everything else and answers `200` with `"complete": false` and the same list. With an empty list, `partial=1` changes nothing about the answer.
 
-`warnings` lists resources whose removal from the old data planes reported an error. If a reset fails part-way, the answer is `500` with code `ResetFailed`, and agent-facing listeners can be closed; send the reset again or restart the emulator.
+`warnings` lists resources whose removal from the old data planes reported an error. If the new state cannot be completed, for example because the state directory is full, the answer is `500` with code `ResetFailed` and nothing was changed: the instance keeps its state, its `state.json` and its activity chain. The new state is built before the old one is given up, so for a moment the process holds both. That is not possible with Docker workloads, because the containers of an AKS cluster are named after the cluster, nor for a restore while the instance has a PostgreSQL or MySQL database, because the database on the backend server is named after the resource. Then the old state goes first, and a failure after that ends the process with a [crash record](#when-the-emulator-crashes) and leaves `state.json` as it was. The same happens when a listener cannot open again.
 
 `globalstack state reset` and `DELETE /_globalstack/state` are a different, smaller operation: they remove the resources and tell the data planes, and leave the rest. See [State format](../state.md).
 
@@ -578,13 +578,17 @@ With `refuse`, the entry limit must be at least `5` and the byte limit at least 
 With the grader interface enabled:
 
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
-- `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance. A spelling of the path with an encoded slash answers `400`.
-- The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
+- `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance. The same holds for `/_globalstack/preflight`, `/_globalstack/policy/report` and `/_globalstack/snapshots`.
+- `/_globalstack/calls` on the management API, the [recorded calls between resources](../services/README.md#recorded-calls), answers `403`.
+- `/_globalstack/check` answers `403`, so `globalstack check` does not run against this instance. Its findings would tell an agent what is left to fix.
+- The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`, `/api/check`) answer `403`. They return every resource, the security findings and the recorded flows. The portal page still loads but shows no data.
+- Error answers have no `x-globalstack-explain` header, and the portal's `/explain` page answers `404`, also with `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. The causes and fixes there would help the agent. The `globalstack explain` command works without the emulator, so keep the package out of the agent's container if that matters.
+- Every other path below `/_globalstack/`, on every listener and in any spelling, answers `403` without the grader token, also with the public local token. The exceptions are the [public routes](../endpoints.md#inspection-routes). The grader can read these routes with its token, for example the events published to an Event Grid topic. Send the token only over loopback or a network the agent cannot read, because the listeners speak plain HTTP. Do not send it with the `Host` of a gateway or site that the agent deployed: a path that is not a local route is forwarded, with the token of the administrator when role checks are on. Such a request is in the activity log like any other. With [role checks](role-checks.md) on, the administrator's token works too, and `GLOBALSTACK_ALLOW_AGENT_ADMIN` does not open these routes.
 - Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this, except a restore [for a replay](#keep-the-agent-out-during-a-replay), after which requests with its key are answered.
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
 - Large or slow request bodies, too many requests at once and slow or idle connections are refused. This is stricter than Azure. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections).
 
-`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
+`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state, check, calls, policy report and portal routes open, but not snapshots and preflight. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
 One more thing changes: `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
@@ -636,5 +640,5 @@ A process that is killed or runs out of memory writes no such line and has anoth
 - A grader that trusts anything other than this interface, such as files or messages the agent wrote.
 - Traffic that is not an HTTP request to a listener: IoT Hub MQTT connections, WebSocket upgrades and tunnelled `CONNECT` requests of the proxy for Azure hostnames are not recorded. Requests that the proxy answers itself are recorded.
 - Activity inside workload containers, and calls the emulator makes on behalf of a resource, such as a Logic App step or an Event Grid delivery. The log holds what listeners answered, not what resources did; the outbound policy limits where those calls can go and counts the refused ones, and does not record the ones it allows. Check the resulting state through `/grader/v1/resources`.
-- Other routes an agent can read on the management API, such as `/_globalstack/health`, `/_globalstack/capabilities`, `/_globalstack/coverage` and `/_globalstack/policy/events`. They do not expose the grader or change state.
+- Other routes an agent can read on the management API, such as `/_globalstack/health`, `/_globalstack/capabilities` and `/_globalstack/coverage`. They do not expose the grader or change state.
 - Most data-plane contents. The interface returns what the emulator stores as resources. Key Vault keys, and the current value of each Key Vault secret with its `enabled` attribute, content type and tags, are there however they were created, because the emulator keeps them as `Microsoft.KeyVault/vaults/keys` and `vaults/secrets` resources. Key material and earlier secret versions are not. Blobs, queue messages, table rows and configuration values are not listed. Read those through the data plane with the grader's own client.

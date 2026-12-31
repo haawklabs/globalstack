@@ -23,7 +23,7 @@ By default it runs three layers:
 | Official emulator matrix | Microsoft Service Bus emulator health plus queue send/receive/complete removal, abandon/redelivery, duplicate message-id delivery when duplicate detection is disabled, peek non-removal, dead-letter subqueue routing, topic publish/subscription receive/complete removal, and missing topic/subscription/queue rejection. | The existing `npm run e2e:service-bus` report passes. |
 | Platform runner matrix | Terraform, OpenTofu, Pulumi TypeScript, Pulumi Python, Pulumi YAML, Ansible, Azure CLI REST, Bicep, and ARM JSON deploy through the GlobalStack provider path. | Every platform reaches `destroy` with `PASS` and a `Succeeded` ARM deployment response. |
 
-Use `npm run e2e:service-bus-parity -- --skip-emulator --skip-platforms` only for tight local debugging. `npm run validate` requires the official emulator and platform matrices.
+Use `npm run e2e:service-bus-parity -- --skip-emulator --skip-platforms` only for tight local debugging.
 
 ## Current Local Coverage
 

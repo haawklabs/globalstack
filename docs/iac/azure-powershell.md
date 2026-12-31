@@ -43,7 +43,7 @@ Storage cmdlets that take `-Context` reach the emulator because a storage accoun
 ## Limits
 
 - Key Vault secret, key and certificate cmdlets (`Set-AzKeyVaultSecret` and the like) do not work. Azure PowerShell builds the vault address from the vault name and a DNS suffix, and it rejects a suffix that carries a port. Use the Azure CLI or an SDK for vault contents.
-- `New-AzResourceGroupDeployment` validates the template first. GlobalStack validates only resource shapes it has captured from Azure and answers `GlobalStackValidationNotImplemented` for others. See [ARM templates](arm-templates.md).
+- `New-AzResourceGroupDeployment` validates the template first. A template that GlobalStack cannot check gets `GlobalStackValidationNotImplemented`. See [Validate a template](arm-templates.md#validate-a-template).
 - A cmdlet that needs a route GlobalStack does not have fails with `GlobalStackRouteNotImplemented` or `GlobalStackResourceTypeNotEmulated` and names what is missing.
 
 ## Runner platform

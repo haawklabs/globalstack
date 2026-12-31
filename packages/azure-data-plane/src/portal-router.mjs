@@ -1,6 +1,8 @@
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { securityFindings, severities } from '../../core/src/security-rules.mjs';
 import { createServer } from 'node:http';
 import { portalPage } from './portal-page.mjs';
+import { explainPage } from './portal-explain.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
 
@@ -47,6 +49,13 @@ export function portalState({ store, activityLogStore, flow, after = 0 }) {
   return { generatedAt: new Date().toISOString(), subscriptionId: store.subscriptionId, groups, deployments, activity, hops: flow ? flow.list({ after }) : [] };
 }
 
+// The 300 most severe security findings and the number of all of them. The fix of a rule is given once.
+function portalFindings(store) {
+  const findings = securityFindings(store), rank = ({ severity }) => severities.indexOf(severity);
+  const shown = findings.sort((a, b) => rank(b) - rank(a)).slice(0, 300);
+  return { count: findings.length, findings: shown.map(({ fix, ...finding }) => finding), fixes: Object.fromEntries(shown.map(({ ruleId, fix }) => [ruleId, fix])) };
+}
+
 // Full record of one resource: its ARM body, change history from the activity log, and its recent hops.
 export function portalResource({ store, activityLogStore, flow, id }) {
   const resource = store.resources.get(lower(id));
@@ -58,7 +67,11 @@ export function portalResource({ store, activityLogStore, flow, id }) {
   return { resource: store.linked()({ ...resource }), hosts, history, hops };
 }
 
-export function createPortalServer({ store, activityLogStore, flow }) {
+// Milliseconds between two snapshots on one stream. The first change after a pause is sent at once.
+const snapshotInterval = 250;
+
+export function createPortalServer({ store, activityLogStore, flow, explained = false }) {
+  const page = explained ? portalPage.replace('<span class="live">', '<a class="sub" href="/explain">Error codes</a>$&') : portalPage;
   return createServer(withHostAllowlist((req, res) => {
     const url = new URL(req.url, 'http://portal');
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
@@ -67,18 +80,31 @@ export function createPortalServer({ store, activityLogStore, flow }) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
       return;
     }
+    if (url.pathname === '/api/check') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(portalFindings(store)));
+      return;
+    }
     // Push stream: a snapshot on connect, every hop as it is recorded, and a fresh snapshot after each ARM change.
     if (url.pathname === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       res.socket?.setNoDelay(true);
       const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       send('snapshot', portalState({ store, activityLogStore, flow }));
-      let pending = false;
-      const changed = () => { if (pending) return; pending = true; queueMicrotask(() => { pending = false; send('snapshot', { ...portalState({ store, activityLogStore, flow: null }), hops: [] }); }); };
+      let dirty = false, timer = null;
+      const push = () => {
+        timer = null;
+        if (!dirty || res.writableNeedDrain) return;
+        dirty = false;
+        timer = setTimeout(push, snapshotInterval);
+        send('snapshot', { ...portalState({ store, activityLogStore, flow: null }), hops: [] });
+      };
+      const changed = () => { dirty = true; timer ??= setTimeout(push, 0); };
+      // A reader that was behind gets the last state once it has caught up.
+      res.on('drain', () => { if (dirty) changed(); });
       const offHop = flow?.subscribe(hop => send('hop', hop)) ?? (() => {});
       const offChange = activityLogStore?.subscribe?.(changed) ?? (() => {});
       const keepAlive = setInterval(() => res.write(': keep-alive\n\n'), 15000);
-      req.on('close', () => { offHop(); offChange(); clearInterval(keepAlive); });
+      req.on('close', () => { offHop(); offChange(); clearInterval(keepAlive); clearTimeout(timer); });
       return;
     }
     if (url.pathname === '/api/resource') {
@@ -86,7 +112,12 @@ export function createPortalServer({ store, activityLogStore, flow }) {
       res.writeHead(found ? 200 : 404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(found ?? { error: 'not found' }));
       return;
     }
-    if (url.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(portalPage); return; }
+    if (explained && url.pathname === '/explain') {
+      const { status, page } = explainPage(url.searchParams.get('code'));
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(page);
+      return;
+    }
+    if (url.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page); return; }
     res.writeHead(404).end();
   }));
 }

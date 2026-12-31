@@ -6,7 +6,6 @@ This package owns GlobalStack runtime helpers used by:
 - runtime artifact cleanup
 - Docker janitor flows
 - platform runner smoke orchestration
-- runtime-oriented validation
 
 These modules are invoked through stable script entrypoints under:
 
