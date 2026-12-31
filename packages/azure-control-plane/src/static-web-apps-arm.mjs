@@ -2,8 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { capabilityById } from '../../core/src/azure-tier1-capabilities.mjs';
 import {
   canonicalSkuName, deploymentToken, forgetStaticSite, generateDefaultHostname, issueDeploymentToken, locationSlug,
-  parseRoles, planLimits, productionEnvironment, staticSiteSkus, staticSiteUserId, staticSiteUsers,
+  parseRoles, planLimits, productionEnvironment, staticSiteUserId, staticSiteUsers,
 } from '../../core/src/static-web-apps.mjs';
+import { validateDocumentedValues } from './documented-values.mjs';
+import { validateNameAndLocation } from './provider-validation.mjs';
 import { providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
 
 // Type words arrive in their listed spelling. Actions and the one fixed settings name are not types, so they are respelled here.
@@ -62,9 +64,8 @@ function put(store, route, body, onResourcePut, apiVersion) {
 function validateSiteBody(body, existing) {
   const sku = body.sku?.name ?? existing?.sku?.name;
   if (!sku) return error(400, 'InvalidRequestContent', 'The sku property is required.');
-  if (!canonicalSkuName(sku)) return error(400, 'InvalidSku', `The SKU '${sku}' is not valid for a static site. Valid SKUs: ${staticSiteSkus.join(', ')}.`);
   if (!existing && !body.location) return error(400, 'LocationRequired', 'The location property is required for this definition.');
-  return null;
+  return (body.location ? validateNameAndLocation('Microsoft.Web/staticSites', body.location, null, existing) : null) ?? validateDocumentedValues('Microsoft.Web/staticSites', body, existing);
 }
 
 function putSite(store, route, body, onResourcePut, apiVersion, merge = false) {

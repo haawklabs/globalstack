@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { buildAzureLiveApiCatalog } from '../../core/src/azure-live-api-catalog.mjs';
-import { documentedValues } from '../../azure-control-plane/src/documented-values.mjs';
+import { documentedValues, validateDocumentedValues } from '../../azure-control-plane/src/documented-values.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createReplayTransport } from './arm-replay-transport.mjs';
 import { validateNamespaceSku } from '../../azure-control-plane/src/sku-validation.mjs';
@@ -114,20 +114,24 @@ test('every invalid value of the catalog gets the same error as a fresh value of
 
 // An invalid request of the catalog can be wrong in two fields at once, which hides a field that nothing checks.
 test('a fresh SKU, tier, kind or location is refused when the rest of the request is valid', async () => {
-  // Azure ignores the first (captured); the second type has no location.
-  const ignored = new Set(['Microsoft.OperationalInsights/workspaces sku.name', 'Microsoft.App/containerApps/authConfigs location']);
+  // Azure ignores the first (captured); the second type has no location. Microsoft documents the third as free text. Nothing checks the last two yet.
+  const ignored = new Set(['Microsoft.OperationalInsights/workspaces sku.name', 'Microsoft.App/containerApps/authConfigs location', 'Microsoft.Insights/components kind',
+    'Microsoft.DocumentDB/databaseAccounts/tables location', 'Microsoft.Web/sites/slots location']);
   const wrong = [];
   const checked = new Set();
-  for (const call of calls.values()) {
+  for (const call of requests.values()) {
     const body = bodyOf(call);
     if (!accepted(await put(call, body))) continue;
     const sku = body.sku ? ['sku'] : ['properties', 'sku'];
     for (const field of [[...sku, 'name'], [...sku, 'tier'], [...sku, 'family'], ['kind'], ['location']]) {
       const label = `${call.resourceType} ${field.join('.')}`;
       if (field.reduce((value, key) => value?.[key], body) === undefined || ignored.has(label)) continue;
-      const response = await put(call, set(body, field, `${letters(6, 65)}_${letters(8)}`));
       checked.add(label);
-      if (accepted(response)) wrong.push(`${label}: ${errorOf(response)}`);
+      // A region name can be wrong in its characters, or well formed and unknown. The second is checked for a top-level type.
+      for (const value of [`${letters(6, 65)}_${letters(8)}`, ...(field[0] === 'location' && call.resourceType.split('/').length === 2 ? [letters(12)] : [])]) {
+        const response = await put(call, set(body, field, value));
+        if (accepted(response)) wrong.push(`${label} ${value}: ${errorOf(response)}`);
+      }
     }
   }
   assert.deepEqual(wrong, []);
@@ -135,6 +139,7 @@ test('a fresh SKU, tier, kind or location is refused when the rest of the reques
     'Cache/redis', 'KeyVault/vaults', 'Web/serverfarms', 'AppConfiguration/configurationStores', 'ApiManagement/service', 'ContainerRegistry/registries', 'Network/applicationGateways']) {
     assert.ok([`Microsoft.${type} sku.name`, `Microsoft.${type} properties.sku.name`].some(label => checked.has(label)), `${type} was not checked`);
   }
+  for (const type of regional) assert.ok(checked.has(`${type} location`), `${type} location was not checked`);
 });
 
 test('a missing role definition is named in its error', async () => {
@@ -239,6 +244,20 @@ const requests = new Map(calls);
 const request = (resourceType, apiVersion, properties, rest, more) => requests.set(resourceType.toLowerCase(), { resourceType, apiVersion,
   requestBodyTemplate: { location: 'eastus', ...rest, properties }, pathTemplate: `${group}/providers/${resourceType}/{freshName}`, ...more });
 request('Microsoft.Sql/servers', '2021-11-01', login);
+request('Microsoft.Sql/servers/databases', '2021-11-01', {}, { sku: { name: 'S0', tier: 'Standard' } }, { parents: [{ location: 'eastus', properties: login }],
+  pathTemplate: `${group}/providers/Microsoft.Sql/servers/{serverName}/databases/{databaseName}` });
+request('Microsoft.Databricks/workspaces', '2024-05-01', { managedResourceGroupId: `${group}managed` }, { sku: { name: 'premium' } });
+request('Microsoft.Databricks/accessConnectors', '2024-05-01', {});
+for (const type of ['networkSecurityGroups', 'routeTables', 'applicationSecurityGroups', 'serviceEndpointPolicies']) request(`Microsoft.Network/${type}`, '2023-09-01', {});
+request('Microsoft.Network/publicIPPrefixes', '2023-09-01', { prefixLength: 30 }, { sku: { name: 'Standard', tier: 'Regional' } });
+request('Microsoft.ContainerInstance/containerGroups', '2023-05-01', { osType: 'Linux',
+  containers: [{ name: 'one', properties: { image: 'nginx', resources: { requests: { cpu: 1, memoryInGB: 1 } } } }] });
+request('Microsoft.App/jobs', '2024-03-01', {});
+request('Microsoft.DurableTask/schedulers', '2025-11-01', { ipAllowlist: ['0.0.0.0/0'], sku: { name: 'Dedicated', capacity: 1 } }, { location: 'eastus2' });
+request('Microsoft.Network/loadBalancers', '2023-09-01', {}, { sku: { name: 'Standard' } });
+request('Microsoft.Compute/disks', '2023-04-02', { creationData: { createOption: 'Empty' }, diskSizeGB: 4 }, { sku: { name: 'Standard_LRS' } });
+request('Microsoft.Web/staticSites', '2023-12-01', {}, { location: 'eastus2', sku: { name: 'Free', tier: 'Free' } });
+request('Microsoft.Cache/redisEnterprise', '2025-04-01', {}, { sku: { name: 'Balanced_B5' } });
 request('Microsoft.Search/searchServices', '2023-11-01', {}, { sku: { name: 'basic' } });
 request('Microsoft.CognitiveServices/accounts', '2024-10-01', {}, { kind: 'OpenAI', sku: { name: 'S0' } });
 request('Microsoft.DataFactory/factories', '2018-06-01', {});
@@ -250,6 +269,11 @@ request('Microsoft.Synapse/workspaces', '2021-06-01', { defaultDataLakeStorage: 
 request('Microsoft.Network/FrontDoorWebApplicationFirewallPolicies', '2022-05-01', { policySettings: { enabledState: 'Enabled', mode: 'Prevention' },
   managedRules: { managedRuleSets: [{ ruleSetType: 'Microsoft_DefaultRuleSet', ruleSetVersion: '2.1' }] } }, { location: 'Global', sku: { name: 'Premium_AzureFrontDoor' } });
 request('Microsoft.Web/sites/slots', '2023-12-01', {}, {}, { pathTemplate: `${group}/providers/Microsoft.Web/sites/{siteName}/slots/{slotName}` });
+
+// Types of which a write or a template accepted any location.
+const regional = ['Sql/servers', 'Sql/servers/databases', 'DataFactory/factories', 'DigitalTwins/digitalTwinsInstances', 'Databricks/workspaces', 'Databricks/accessConnectors',
+  'Search/searchServices', 'Devices/IotHubs', 'CognitiveServices/accounts', 'Compute/disks', 'Web/staticSites', 'App/jobs', 'DurableTask/schedulers',
+  'Network/networkSecurityGroups', 'Network/routeTables', 'Network/applicationSecurityGroups', 'Network/serviceEndpointPolicies', 'Network/publicIPPrefixes', 'ContainerInstance/containerGroups'].map(type => `Microsoft.${type}`);
 
 const cosmos = `${group}/providers/Microsoft.DocumentDB/databaseAccounts/{accountName}`;
 const cosmosChild = (typePath, properties, parents) => {
@@ -283,6 +307,11 @@ const documented = [
     `Microsoft.DocumentDB/databaseAccounts/${child}${setting}`, 'BadRequest', [`properties.${holder}.throughput`, [400, 500], [300, 450]],
     [`properties.${holder}.autoscaleSettings.maxThroughput`, [1000, 2000], [900, 1500]]])),
   ['Microsoft.Sql/servers', 'InvalidRequestContent', [publicAccess, ...perimeter], ['properties.minimalTlsVersion', ['None', ...tls13[0]], '1.4']],
+  ['Microsoft.Sql/servers/databases', 'InvalidRequestContent', ['sku.name', ['Basic', 'Free', 'S0', 'S12', 'P15', 'PRS6', 'DS100', 'DW100c', 'DW30000c', 'System', 'System2L', 'Standard',
+    'DataWarehouse', 'GeneralPurpose', 'GP_Gen5', 'GP_Gen5_2', 'GP_S_Gen5_1', 'GP_Fsv2_8', 'BC_M_128', 'BC_DC_2', 'HS_Gen4', 'HS_S_Gen5_2', 'HS_PRMS_4', 'hs_moprms_8'],
+    ['S', 'S100', 'SO', 'Q1', 'GP', 'GP_', 'XX_Gen5_2', 'DW1c', 'Gen5_2', 'GP-Gen5', 'ElasticPools']],
+    ['sku.tier', ['Basic', 'Business', 'BusinessCritical', 'DataWarehouse', 'Free', 'GeneralPurpose', 'Hyperscale', 'premium', 'PremiumRS', 'Standard', 'Stretch', 'System', 'System2', 'Web', ''],
+      ['S0', 'General', 'GeneralPurposes']]],
   ['Microsoft.OperationalInsights/workspaces', 'InvalidRequestContent', ['properties.retentionInDays', [30, 730], [7, 29, 731]],
     ['properties.retentionInDays', [7, 30], [6, 8], { 'properties.sku.name': 'Free' }],
     ['properties.publicNetworkAccessForIngestion', ...perimeter], ['properties.publicNetworkAccessForQuery', ...perimeter]],
@@ -309,7 +338,19 @@ const documented = [
   ...['', '/slots'].map(slot => [`Microsoft.Web/sites${slot}`, 'InvalidRequestContent', [publicAccess, ...access],
     ['properties.siteConfig.minTlsVersion', ...tls13], ['properties.siteConfig.scmMinTlsVersion', ...tls13]]),
   ['Microsoft.Search/searchServices', 'InvalidRequestContent', [publicAccess, ...perimeter]],
+  ['Microsoft.Search/searchServices', 'InvalidSkuName', ['sku.name', ['free', 'Basic', 'standard', 'standard2', 'standard3', 'storage_optimized_l1', 'storage_optimized_l2', 'serverless'], ['standard4', 'S1']]],
   ['Microsoft.CognitiveServices/accounts', 'InvalidResourceProperties', [publicAccess, ...perimeter]],
+  ['Microsoft.CognitiveServices/accounts', 'InvalidResourceProperties', ['kind', ['OpenAI', 'ContentSafety', 'textanalytics'], ['OpenAIs']]],
+  ['Microsoft.CognitiveServices/accounts', 'InvalidSkuId', ['sku.name', ['F0', 'S', 'S0', 'S10', 'DC0', 'E0', 'P3', 's1'], ['Standard', '0S', 'S0_', 'S0000']]],
+  ['Microsoft.Devices/IotHubs', 'InvalidRequestContent', ['sku.name', ['B1', 'B2', 'B3', 'F1', 's1', 'S2', 'S3', 'GEN2'], ['S4', 'F2', 'GEN3']]],
+  ['Microsoft.DurableTask/schedulers', 'InvalidRequestContent', ['properties.sku.name', ['Consumption', 'dedicated'], ['Free', 'Dedicated1']]],
+  ['Microsoft.Compute/disks', 'InvalidParameter', ['sku.name', ['Standard_LRS', 'Premium_LRS', 'StandardSSD_LRS', 'UltraSSD_LRS', 'premium_zrs', 'StandardSSD_ZRS', 'PremiumV2_LRS'], ['Standard_ZRS', 'Premium']]],
+  ['Microsoft.Cache/redisEnterprise', 'InvalidRequestBody', ['sku.name', ['Balanced_B0', 'Balanced_B1000', 'MemoryOptimized_M2000', 'ComputeOptimized_X3', 'FlashOptimized_A4500', 'Enterprise_E1', 'EnterpriseFlash_F1500'],
+    ['Balanced_M5', 'Balanced_B', 'Premium_P1', 'Balanced_B5x']]],
+  ['Microsoft.Network/publicIPAddresses', 'InvalidRequestFormat', ['sku.tier', ['Regional', 'global', ''], ['Local', 'Standard'], { 'sku.name': 'Standard', 'properties.publicIPAllocationMethod': 'Static' }]],
+  ['Microsoft.Network/loadBalancers', 'InvalidRequestFormat', ['sku.tier', ['Regional', 'global', ''], ['Local', 'Standard']]],
+  ['Microsoft.Web/staticSites', 'InvalidSku', ['sku.name', ['Free', 'standard'], ['Dedicated', 'Basic']], ['sku.tier', ['Free', 'standard', ''], ['Dedicated', 'Basic']]],
+  ['Microsoft.Databricks/workspaces', 'InvalidSkuName', ['sku.name', ['standard', 'Premium', 'trial'], ['enterprise']]],
   ...['Microsoft.DataFactory/factories', 'Microsoft.Devices/IotHubs', 'Microsoft.App/managedEnvironments', 'Microsoft.DigitalTwins/digitalTwinsInstances']
     .map(type => [type, 'InvalidRequestContent', [publicAccess, ...access]]),
   ['Microsoft.Synapse/workspaces', 'ValidationFailed', [publicAccess, ...access]],
@@ -362,7 +403,7 @@ test('template validation checks documented values and leaves a resource with a 
   const runtime = "[reference(resourceId('Microsoft.Web/staticSites', 'freshfirst'), '2023-12-01').defaultHostname]";
   const validate = (type, apiVersion, sku, properties) => send('POST', `${group}/providers/Microsoft.Resources/deployments/fresh/validate?api-version=2025-04-01`, { properties: { mode: 'Incremental',
     template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
-      { type: 'Microsoft.Web/staticSites', apiVersion: '2023-12-01', name: 'freshfirst', location: 'eastus', sku: { name: 'Free', tier: 'Free' }, properties: {} },
+      { type: 'Microsoft.Web/staticSites', apiVersion: '2023-12-01', name: 'freshfirst', location: 'eastus2', sku: { name: 'Free', tier: 'Free' }, properties: {} },
       { type, apiVersion, name: 'freshsecond', location: 'eastus', sku, properties, dependsOn: ['freshfirst'] }] } } });
   for (const [type, version, properties, sku] of [skuTypes[0], skuTypes[2]]) {
     for (const [administratorLoginPassword, status] of [[login.administratorLoginPassword, 200], [letters(12), 400], [runtime, 200], [`${runtime.slice(0, -1)}${' '.repeat(128)}]`, 200]]) {
@@ -457,5 +498,211 @@ test('a value that a policy sets is checked like one that the caller sends', asy
         assert.equal(accepted(response), ok, `${then.effect} ${value} ${errorOf(response)}`);
       }
     }
+  }
+});
+
+const templateOf = resource => ({ properties: { mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [resource].flat() } } });
+const nameOf = call => fill(call.pathTemplate).split('/providers/')[1].split('/').filter((_, index) => index > 0 && index % 2 === 0).join('/');
+
+test('a fresh location, SKU name or tier is refused in a template too, and a run-time one is left to the deployment', async () => {
+  const deployment = `${group}/providers/Microsoft.Resources/deployments/fresh`, version = '?api-version=2025-04-01';
+  const runtime = "[reference(resourceId('Microsoft.Web/staticSites', 'freshfirst'), '2023-12-01').defaultHostname]";
+  const first = { type: 'Microsoft.Web/staticSites', apiVersion: '2023-12-01', name: 'freshfirst', location: 'eastus2', sku: { name: 'Free' }, properties: {} };
+  const fields = { 'Microsoft.Sql/servers/databases': ['sku.name', 'sku.tier'], 'Microsoft.Search/searchServices': ['sku.name'], 'Microsoft.Devices/IotHubs': ['sku.name'],
+    'Microsoft.CognitiveServices/accounts': ['sku.name', 'kind'], 'Microsoft.Databricks/workspaces': ['sku.name'], 'Microsoft.Compute/disks': ['sku.name'], 'Microsoft.Cache/redisEnterprise': ['sku.name'],
+    'Microsoft.Network/publicIPAddresses': ['sku.tier'], 'Microsoft.Network/loadBalancers': ['sku.tier'], 'Microsoft.Web/staticSites': ['sku.name', 'sku.tier'], 'Microsoft.DurableTask/schedulers': ['properties.sku.name'] };
+  for (const type of new Set([...regional, ...Object.keys(fields)])) {
+    const call = requests.get(type.toLowerCase()), base = { type, apiVersion: call.apiVersion, name: nameOf(call), ...bodyOf(call) };
+    for (const path of ['location', ...fields[type] ?? []]) {
+      const send = await groupTransport(), call2 = call.parents && `${group}/providers/Microsoft.Sql/servers/${base.name.split('/')[0]}?api-version=${call.apiVersion}`;
+      if (call2) await send('PUT', call2, call.parents[0]);
+      const validate = body => send('POST', `${deployment}/validate${version}`, templateOf(body));
+      const good = await validate(base);
+      assert.equal(good.status, 200, `${type} ${JSON.stringify(good.body)}`);
+      const late = await validate([first, { ...placed(base, path.split('.'), runtime), dependsOn: ['freshfirst'] }]);
+      assert.equal(late.status, 200, `${type} ${path} ${JSON.stringify(late.body)}`);
+      for (const value of [`${letters(6, 65)}_${letters(8)}`, ...(path === 'location' && call.parents ? [] : [letters(12)])]) {
+        const body = placed(base, path.split('.'), value);
+        assert.equal((await validate(body)).status, 400, `${type} ${path} ${value}`);
+        await send('PUT', `${deployment}${version}`, templateOf(body));
+        assert.equal((await send('GET', `${deployment}${version}`)).body.properties?.provisioningState ?? 'Failed', 'Failed', `${type} ${path} ${value}`);
+      }
+    }
+  }
+});
+
+test('locations are accepted in any spelling, and a database SKU in every form', async () => {
+  for (const type of regional) {
+    for (const location of ['East US 2', 'EASTUS2', 'eastus2']) {
+      const call = requests.get(type.toLowerCase()), response = await put(call, { ...bodyOf(call), location: type.includes('DigitalTwins') ? location.replace(/ ?2/, '') : location });
+      assert.ok(accepted(response), `${type} ${location} ${JSON.stringify(response.body)}`);
+    }
+  }
+  const account = requests.get('microsoft.cognitiveservices/accounts'), database = requests.get('microsoft.sql/servers/databases');
+  assert.ok(accepted(await put(account, { ...bodyOf(account), location: 'global' })));
+  // A write with this name also needs a pool.
+  assert.equal(validateDocumentedValues('Microsoft.Sql/servers/databases', { sku: { name: 'ElasticPool' } }), null);
+  for (const sku of [undefined, null, {}, { name: 'S0' }, { tier: 'Standard', capacity: 10 }, { name: 'GP_Gen5', tier: 'GeneralPurpose', family: 'Gen5', capacity: 2 }]) {
+    const response = await put(database, { ...bodyOf(database), sku });
+    assert.ok(accepted(response), `${JSON.stringify(sku)} ${JSON.stringify(response.body)}`);
+  }
+});
+
+test('a stored SKU or region that is refused now does not block an update that leaves it alone', async () => {
+  for (const [type, path, region] of [
+    ['Microsoft.Sql/servers/databases', 'sku.name', true], ['Microsoft.Sql/servers/databases', 'sku.tier'], ['Microsoft.Search/searchServices', 'sku.name'], ['Microsoft.Devices/IotHubs', 'sku.name'],
+    ['Microsoft.CognitiveServices/accounts', 'sku.name'], ['Microsoft.Compute/disks', 'sku.name'], ['Microsoft.Cache/redisEnterprise', 'sku.name'],
+    ['Microsoft.Network/publicIPAddresses', 'sku.tier'], ['Microsoft.Network/loadBalancers', 'sku.tier'], ['Microsoft.Web/staticSites', 'sku.tier'],
+  ]) {
+    const store = new ResourceStore(), send = await groupTransport({ store }), call = requests.get(type.toLowerCase());
+    const id = fill(call.pathTemplate), url = `${id}?api-version=${call.apiVersion}`, old = `Old_${letters(8)}`;
+    if (call.parents) await send('PUT', `${id.split('/databases/')[0]}?api-version=${call.apiVersion}`, call.parents[0]);
+    const created = await send('PUT', url, bodyOf(call));
+    assert.ok(accepted(created), `${type} ${JSON.stringify(created.body)}`);
+    for (let reads = 0; reads < 5; reads += 1) await send('GET', url);
+    const resource = store.resources.get(id.toLowerCase()), field = path.split('.')[1];
+    resource.sku = { ...resource.sku, [field]: old };
+    if (region) resource.location = 'oldregion';
+    const body = { ...bodyOf(call), location: resource.location, sku: { ...bodyOf(call).sku, [field]: old }, tags: { fresh: 'yes' } };
+    const validation = await send('POST', `${group}/providers/Microsoft.Resources/deployments/fresh/validate?api-version=2025-04-01`, templateOf({ type, apiVersion: call.apiVersion, name: nameOf(call), ...body }));
+    assert.equal(validation.status, 200, `${type} ${JSON.stringify(validation.body)}`);
+    const again = await send('PUT', url, body);
+    assert.ok(accepted(again), `${type} ${path} ${JSON.stringify(again.body)}`);
+    for (let reads = 0; reads < 5; reads += 1) await send('GET', url);
+    assert.equal((await send('PUT', url, placed(body, path.split('.'), `New_${letters(8)}`))).status, 400, `${type} ${path}`);
+    if (region) assert.equal((await send('PUT', url, { ...body, location: 'new_region' })).status, 400);
+  }
+});
+
+test('a PATCH may repeat a stored region that is refused now, but not send another one', async () => {
+  for (const type of ['Microsoft.Compute/disks', 'Microsoft.Web/staticSites']) {
+    const store = new ResourceStore(), send = await groupTransport({ store }), call = requests.get(type.toLowerCase());
+    const id = fill(call.pathTemplate), url = `${id}?api-version=${call.apiVersion}`;
+    await send('PUT', url, bodyOf(call));
+    store.resources.get(id.toLowerCase()).location = 'oldregion';
+    const same = await send('PATCH', url, { location: 'oldregion', tags: { fresh: 'yes' } });
+    assert.equal(same.status, 200, `${type} ${JSON.stringify(same.body)}`);
+    assert.equal((await send('PATCH', url, { location: 'newregion' })).status, 400, type);
+  }
+});
+
+test('the recorded template checks of an SKU leave a stored one alone too', async () => {
+  for (const [type, apiVersion, code] of [['Microsoft.Search/searchServices', '2025-05-01', 'InvalidSkuName'], ['Microsoft.CognitiveServices/accounts', '2024-10-01', 'InvalidSkuId'],
+    ['Microsoft.Cache/redisEnterprise', '2025-04-01', 'InvalidRequestBody']]) {
+    const store = new ResourceStore(), send = await groupTransport({ store }), call = requests.get(type.toLowerCase()), id = fill(call.pathTemplate);
+    const validate = name => send('POST', `${group}/providers/Microsoft.Resources/deployments/fresh/validate?api-version=2025-04-01`,
+      templateOf({ type, apiVersion, name: nameOf(call), ...bodyOf(call), sku: { name } }));
+    await send('PUT', `${id}?api-version=${call.apiVersion}`, bodyOf(call));
+    store.resources.get(id.toLowerCase()).sku = { name: 'Old_1' };
+    assert.equal((await validate('Old_1')).status, 200, type);
+    for (const name of ['New_1', '']) assert.equal((await validate(name)).status, 400, `${type} ${name}`);
+    assert.equal(JSON.stringify((await validate('New_1')).body).includes(code), true, type);
+    store.resources.get(id.toLowerCase()).sku = {};
+    // The account check leaves a missing name to the write.
+    assert.equal((await validate(undefined)).status, type.includes('Cognitive') ? 200 : 400, type);
+  }
+});
+
+test('a location that an earlier version stored does not block an update or a template', async () => {
+  const wrong = [];
+  for (const type of regional) {
+    // Every version required a location of the network types.
+    for (const old of ['East_US', 'oldregion', ...(type.startsWith('Microsoft.Network/') ? [] : [undefined])]) {
+      const store = new ResourceStore(), send = await groupTransport({ store }), call = requests.get(type.toLowerCase());
+      const id = fill(call.pathTemplate), url = `${id}?api-version=${call.apiVersion}`, deployment = `${group}/providers/Microsoft.Resources/deployments/fresh`;
+      if (call.parents) await send('PUT', `${id.split('/databases/')[0]}?api-version=${call.apiVersion}`, call.parents[0]);
+      const settle = async () => { let read; for (let reads = 0; reads < 5; reads += 1) read = await send('GET', url); return read.body; };
+      const created = await send('PUT', url, bodyOf(call));
+      assert.ok(accepted(created), `${type} ${JSON.stringify(created.body)}`);
+      await settle();
+      store.resources.get(id.toLowerCase()).location = old;
+      const check = (step, { status, body }) => { if (status >= 300) wrong.push(`${type} ${old} ${step}: ${status} ${JSON.stringify(body).slice(0, 200)}`); };
+      const patched = await send('PATCH', url, { tags: { fresh: 'yes' } });
+      if (patched.status !== 501) check('PATCH', patched);
+      const stored = await settle();
+      if (old === undefined) continue;
+      assert.equal(stored.location, old, type);
+      check('PUT', await send('PUT', url, { ...bodyOf(call), location: old }));
+      await settle();
+      check('PUT of a read', await send('PUT', url, stored));
+      await settle();
+      const template = location => templateOf({ type, apiVersion: call.apiVersion, name: nameOf(call), ...bodyOf(call), location });
+      check('validation', await send('POST', `${deployment}/validate?api-version=2025-04-01`, template(old)));
+      await send('PUT', `${deployment}?api-version=2025-04-01`, template(old));
+      const { body } = await send('GET', `${deployment}?api-version=2025-04-01`);
+      if (body.properties?.provisioningState !== 'Succeeded') wrong.push(`${type} ${old} deployment: ${JSON.stringify(body).slice(0, 300)}`);
+      if ((await send('POST', `${deployment}/validate?api-version=2025-04-01`, template('New_1'))).status !== 400) wrong.push(`${type} ${old} takes another one`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('a location that is not a text is refused', async () => {
+  for (const type of regional) {
+    const call = requests.get(type.toLowerCase());
+    for (const location of [5, { toString: 1 }, ['eastus']]) assert.equal((await put(call, { ...bodyOf(call), location })).status, 400, `${type} ${JSON.stringify(location)}`);
+  }
+});
+
+test('validation and a write name an account kind of Azure that GlobalStack does not serve', async () => {
+  const call = requests.get('microsoft.cognitiveservices/accounts'), send = await groupTransport(), body = { ...bodyOf(call), kind: 'AIServices' };
+  const written = await put(call, body);
+  const validated = await send('POST', `${group}/providers/Microsoft.Resources/deployments/fresh/validate?api-version=2025-04-01`,
+    templateOf({ type: 'Microsoft.CognitiveServices/accounts', apiVersion: call.apiVersion, name: 'fresh', ...body }));
+  for (const answer of [written, validated]) {
+    assert.equal(answer.status, 400);
+    assert.match(JSON.stringify(answer.body), /The account kind 'AIServices' is not supported by this local/);
+  }
+});
+
+test('a SQL database needs a region that exists', async () => {
+  const call = requests.get('microsoft.sql/servers/databases');
+  for (const [location, ok] of [['West US 2', true], ['qqqqzz', false]]) {
+    const created = await put(call, { ...bodyOf(call), location });
+    assert.equal(accepted(created), ok, `${location} ${JSON.stringify(created.body)}`);
+  }
+});
+
+test('the region of other nested types is not checked, their characters are', async () => {
+  const send = await groupTransport(), profile = `${group}/providers/Microsoft.Cdn/profiles/fresh`, version = '?api-version=2024-02-01';
+  assert.ok(accepted(await send('PUT', profile + version, { location: 'global', sku: { name: 'Standard_Microsoft' }, properties: {} })));
+  const body = { properties: { origins: [{ name: 'one', properties: { hostName: 'example.com' } }] } };
+  for (const [location, status] of [['uksouth', 200], ['uk_south', 400]]) {
+    const created = await send('PUT', `${profile}/endpoints/fresh${version}`, { ...body, location });
+    assert.equal(accepted(created) ? 200 : created.status, status, JSON.stringify(created.body));
+    const validation = await send('POST', `${group}/providers/Microsoft.Resources/deployments/fresh/validate?api-version=2025-04-01`,
+      templateOf({ type: 'Microsoft.Cdn/profiles/endpoints', apiVersion: '2024-02-01', name: 'fresh/fresh', ...body, location }));
+    assert.equal(validation.status, status, JSON.stringify(validation.body));
+  }
+});
+
+test('a StandardV2 public IP address is static', async () => {
+  const send = await groupTransport(), url = `${group}/providers/Microsoft.Network/publicIPAddresses/v2?api-version=2025-01-01`;
+  const body = publicIPAllocationMethod => ({ location: 'eastus', sku: { name: 'StandardV2' }, properties: { publicIPAllocationMethod } });
+  assert.equal((await send('PUT', url, body('Dynamic'))).body.error.code, 'StandardAndStandardV2SkuPublicIPAddressesMustBeStatic');
+  assert.equal((await send('PUT', url, body())).status, 400);
+  const created = await send('PUT', url, body('Static'));
+  assert.ok(accepted(created), JSON.stringify(created.body));
+  assert.equal(created.body.sku.name, 'StandardV2');
+});
+
+test('a deployment resolves a run-time location and SKU before it checks them', async () => {
+  const deployment = `${group}/providers/Microsoft.Resources/deployments/fresh?api-version=2025-04-01`;
+  const site = "reference(resourceId('Microsoft.Web/staticSites', 'freshfirst'), '2023-12-01', 'Full')";
+  const run = async (location, name) => {
+    const send = await groupTransport();
+    const first = { type: 'Microsoft.Web/staticSites', apiVersion: '2023-12-01', name: 'freshfirst', location: 'eastus2', sku: { name: 'Free' }, tags: { sku: 'Premium_LRS', region: 'westus2', bad: 'zz_x' }, properties: {} };
+    const second = { type: 'Microsoft.Compute/disks', apiVersion: '2023-04-02', name: 'freshsecond', dependsOn: ['freshfirst'], location: `[${site}.${location}]`, sku: { name: `[${site}.${name}]` },
+      properties: { creationData: { createOption: 'Empty' }, diskSizeGB: 4 } };
+    await send('PUT', deployment, templateOf([first, second]));
+    return { state: (await send('GET', deployment)).body, disk: (await send('GET', `${group}/providers/Microsoft.Compute/disks/freshsecond?api-version=2023-04-02`)).body };
+  };
+  const good = await run('tags.region', 'tags.sku');
+  assert.equal(good.state.properties.provisioningState, 'Succeeded', JSON.stringify(good.state));
+  assert.deepEqual([good.disk.location, good.disk.sku.name], ['westus2', 'Premium_LRS']);
+  for (const [location, name, code] of [['tags.bad', 'tags.sku', 'InvalidResourceLocation'], ['tags.region', 'tags.bad', 'InvalidParameter']]) {
+    const { state } = await run(location, name);
+    assert.equal(state.properties.provisioningState, 'Failed');
+    assert.match(JSON.stringify(state.properties.error), new RegExp(code));
   }
 });

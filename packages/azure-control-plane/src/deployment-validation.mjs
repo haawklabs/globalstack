@@ -19,6 +19,7 @@ import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
 import { isFunctionAppKind, capturedProviderValidation, validateNameAndLocation, validateShareWrite, validateStorageAccountName } from './provider-validation.mjs';
+import { changes, validateDocumentedValues } from './documented-values.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { isGatewayPreflight, validateGateway } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
@@ -369,14 +370,15 @@ const deferred = value => typeof value === 'string' && /^\[.*\breference\(/is.te
 const runtimeGuid = value => isDeferredArmReference(value) || (typeof value === 'string' && guid.test(value));
 
 // Account entitlement is subscription-specific. Only check the request fields here.
-function openAiPreflight({ sku, identity, properties }) {
+function openAiPreflight(body, stored) {
+  const { sku, identity, properties } = body;
   const identityType = identity?.type;
   if (identityType != null && !isDeferred(identityType)
     && !/^(?:None|SystemAssigned|UserAssigned|SystemAssigned,\s*UserAssigned|UserAssigned,\s*SystemAssigned)$/i.test(identityType)) {
     invalid('Invalid account identity type.', 'properties.template.resources');
   }
   if (sku == null || sku.name === '') return { code: 'BadRequest', message: 'An account SKU is required.' };
-  if (sku.name != null && !isDeferred(sku.name) && !/^S0$/i.test(sku.name)) {
+  if (sku.name != null && !isDeferred(sku.name) && !/^S0$/i.test(sku.name) && changes(body, stored, 'sku.name')) {
     return { code: 'InvalidSkuId', message: 'The SKU is invalid for an OpenAI account.' };
   }
   const access = properties?.publicNetworkAccess;
@@ -614,7 +616,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       if (level !== 'Template') {
         const { location, tags } = operation.body;
         const monitorScope = type.startsWith('Microsoft.Insights/privateLinkScopes');
-        if (!monitorScope && !isDeferred(location) && malformedLocation(location)) return invalidResourceLocation(location);
+        if (!monitorScope && !isDeferred(location) && malformedLocation(location) && location !== storedResource(id)?.location) return invalidResourceLocation(location);
         if (type === webhookType || type === replicationType) {
           const { status, body: refused } = validateRegistryChild(type, id, operation.body, isDeferred);
           if (status) return providerFailure(refused.error ?? { code: 'InvalidRequestContent', message: Object.values(refused.errors)[0][0] });
@@ -673,7 +675,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
           continue;
         }
         if (type.toLowerCase() === 'microsoft.cache/redisenterprise' && operation.apiVersion === '2025-04-01') {
-          const error = redisPreflight(operation, resourceExists(id));
+          const error = redisPreflight(operation, storedResource(id), resourceExists(id));
           if (error) return providerFailure(error);
           // Azure preflight accepts an omitted location even though PUT requires one.
           if (location === undefined) {
@@ -708,7 +710,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
         }
         if (type.toLowerCase() === 'microsoft.cognitiveservices/accounts' && operation.apiVersion === '2024-10-01'
           && /^OpenAI$/i.test(operation.body.kind)) {
-          const error = openAiPreflight(operation.body);
+          const error = openAiPreflight(operation.body, storedResource(id));
           if (error) return providerFailure(error);
           // Empty and null SKU names do not trigger Azure's S0 eligibility check.
           const sku = operation.body.sku?.name;
@@ -763,8 +765,10 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
         const isSearch = type.toLowerCase() === 'microsoft.search/searchservices';
         // The rules below are those of a write and refuse a value that only the deployment knows. Those of these two types do not.
         if (partial && emulated && !monitorScope && !isSearch) {
+          // A region that only the deployment knows counts as a stored one.
+          const [region, known] = isDeferred(location) ? ['eastus', { location: 'eastus' }] : [location, storedResource(id)];
           const error = !messagingNamespace(type, operation.apiVersion)
-            && (validateNameAndLocation(type, isDeferred(location) ? 'eastus' : location, route) ?? validateStorageAccountName(type, route));
+            && (validateNameAndLocation(type, region, route, known) ?? validateStorageAccountName(type, route));
           if (error) return providerFailure(error.body.error);
           recordResource(id, type, operation);
           continue;
@@ -851,7 +855,9 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
           continue;
         }
         const error = validateSearchServiceName(route.typePath.split('/').at(-1))
-          ?? (operation.apiVersion === '2025-05-01' ? validateSearchPreflight(operation.body) : null);
+          ?? (operation.apiVersion === '2025-05-01' ? validateSearchPreflight(operation.body, storedResource(id)) : null)
+          ?? (location && !isDeferred(location) ? validateNameAndLocation(type, location, route, storedResource(id))?.body.error : null)
+          ?? (partial ? null : validateDocumentedValues(type, operation.body, storedResource(id))?.body.error);
         if (error) return providerFailure(error);
         if (typeof operation.body.location !== 'string' || !operation.body.location) invalid('A Search service requires a location.', 'properties.template.resources');
       }

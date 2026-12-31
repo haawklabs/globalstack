@@ -46,6 +46,14 @@ function noRegisteredProvider(input, location, apiVersion) {
     + `The supported api-versions are '${type.apiVersions.join(', ')}'. The supported locations are '${type.locations.join(', ')}'.`);
 }
 
+/** Azure's answer to a region that a type does not have, or null. */
+export function unavailableLocation(type, location) {
+  if (!type?.locations.length || type.locations.includes(location.toLowerCase().replaceAll(' ', ''))) return null;
+  const supplied = `${type.namespace}/${type.resourceType}`.toLowerCase() === 'microsoft.insights/privatelinkscopes' ? '' : ` '${location}'`;
+  return error(400, 'LocationNotAvailableForResourceType', `The provided location${supplied} is not available for resource type '${type.namespace}/${type.resourceType}'. `
+    + `List of available regions for the resource type is '${type.locations.join(',')}'.`);
+}
+
 // Returns the answer Azure gives before the resource provider sees the request, or null when the request passes.
 export function validateAgainstProviderMetadata({ method, providerRoute, apiVersion, body = null, findResource, providerCatalog = null, groupLocation = null }) {
   if (!['GET', 'PUT', 'PATCH', 'DELETE'].includes(method)) return null;
@@ -73,12 +81,9 @@ export function validateAgainstProviderMetadata({ method, providerRoute, apiVers
     const readable = body && typeof body === 'object' && (body.tags == null || (typeof body.tags === 'object' && !Array.isArray(body.tags)));
     if (!readable || typeof location !== 'string' || !/^[A-Za-z0-9 (),]+$/.test(location)) return null;
   }
-  if (method === 'PUT' && instance && topLevel && typeof location === 'string'
-    && type.locations.length > 0 && !type.locations.includes(location.toLowerCase().replaceAll(' ', ''))) {
-    const supplied = `${type.namespace}/${type.resourceType}`.toLowerCase() === 'microsoft.insights/privatelinkscopes' ? '' : ` '${location}'`;
-    return error(400, 'LocationNotAvailableForResourceType', `The provided location${supplied} is not available for resource type '${type.namespace}/${type.resourceType}'. `
-      + `List of available regions for the resource type is '${type.locations.join(',')}'.`);
-  }
+  const unavailable = method === 'PUT' && instance && topLevel && typeof location === 'string' && unavailableLocation(type, location);
+  // An earlier version may have stored a region that is refused now.
+  if (unavailable && findResource?.(providerRoute)?.location !== location) return unavailable;
 
   if (acceptsApiVersion(type, apiVersion)) return null;
   // The recorded group-level PUTs for these extension types fail at type lookup.

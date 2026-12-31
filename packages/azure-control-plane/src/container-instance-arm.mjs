@@ -1,5 +1,6 @@
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { jsonEndOffset } from './network-security-arm.mjs';
+import { validateNameAndLocation } from './provider-validation.mjs';
 import { facadeOrigin, localIdentity, readBody, sendJson } from './server-support.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -190,6 +191,8 @@ export function createContainerGroupPlane({ store, runtime = null }) {
     if (existing && !sameLocation(existing.location, body.location)) {
       return { error: armError(409, 'InvalidResourceLocation', `The resource '${name}' already exists in location '${existing.location}' in resource group '${route.resourceGroupName}'. A resource with the same name cannot be created in location '${body.location}'. Please select a new resource name.`) };
     }
+    const refused = !existing && validateNameAndLocation(groupType, body.location, route);
+    if (refused) return { error: refused };
     const unknown = Object.keys(body).find(key => ![...echoedTopLevel, 'location', 'tags', 'properties', 'identity', 'zones'].includes(key));
     if (unknown) return { error: deserialization(`Could not find member '${unknown}' on object of type 'ResourceDefinition'. ${position(body, [unknown])}`) };
     if (body.zones !== undefined && !emptyList(body.zones)) return { error: gap('zones', 'availability zones are not implemented.') };

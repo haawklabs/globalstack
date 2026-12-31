@@ -2,7 +2,6 @@ import { createHash, randomInt } from 'node:crypto';
 
 const workspaceType = 'Microsoft.Databricks/workspaces';
 const connectorType = 'Microsoft.Databricks/accessConnectors';
-const skus = ['standard', 'premium', 'trial'];
 // AzureDatabricks first-party application principal and the Owner role, as Azure reports in workspace authorizations.
 const databricksAuthorization = Object.freeze({ principalId: '9a74af6f-d153-4348-988a-e2672920bee9', roleDefinitionId: '8e3af657-a8ff-443c-a75c-2fe8c4bcb635' });
 const booleanParameters = ['enableNoPublicIp', 'prepareEncryption', 'requireInfrastructureEncryption', 'enableFedRampCertification'];
@@ -98,7 +97,6 @@ export function prepareDatabricksPut({ resourceType, body = {}, providerRoute, e
   }
   const sku = body.sku?.name;
   if (typeof sku !== 'string') return fail(400, 'InvalidSku', 'The sku property with a name is required for Databricks workspaces.');
-  if (!skus.includes(lower(sku))) return fail(400, 'InvalidSkuName', `The SKU '${sku}' is not supported. Supported SKUs are standard, premium and trial.`);
   if (existing && lower(sku) === 'trial' && lower(existing.sku?.name) !== 'trial') {
     return fail(400, 'InvalidSkuUpdate', `The workspace SKU cannot be changed from '${existing.sku?.name}' to 'trial'.`);
   }
