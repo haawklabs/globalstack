@@ -4,27 +4,45 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-31
+
 ### Added
 
-- `GLOBALSTACK_ROLE_CHECKS=true` checks every management request against role assignments, for service principals and users of the local directory and for managed identities. It is off by default and needs an administrator secret at start. See [Role checks and limited identities](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/role-checks.md).
-- Blob storage serves public containers without a signature and accepts service and account shared access signatures. See [Public containers and shared access signatures](https://github.com/haawklabs/globalstack/blob/main/docs/endpoints.md#public-containers-and-shared-access-signatures).
-- The management API lists the writes, deletions and actions sent to it in the activity log. See [Activity log](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#activity-log).
+- `GLOBALSTACK_ROLE_CHECKS=true` checks every management request against role assignments, for service principals and users of the local directory and for managed identities. It is off by default and needs an administrator secret at start. See [Role checks and limited identities](https://github.com/haawklabs/globalstack/blob/v0.1.9/docs/evaluation/role-checks.md).
+- Blob storage serves public containers without a signature and accepts service and account shared access signatures. See [Public containers and shared access signatures](https://github.com/haawklabs/globalstack/blob/v0.1.9/docs/endpoints.md#public-containers-and-shared-access-signatures).
+- The management API lists the writes, deletions and actions sent to it in the activity log. See [Activity log](https://github.com/haawklabs/globalstack/blob/v0.1.9/docs/services/README.md#activity-log).
+- New management resources: container registry webhooks and replications, virtual network gateways, and Azure Monitor private link scopes. Gateways and replications are metadata only: no tunnel is built and no image is copied. Webhooks deliver no events. Private link scopes do not isolate the data plane.
 
 ### Fixed
 
 - A resource `PUT` whose JSON body is not an object is refused, normally with `400`, and stores nothing. For many types `null` gave `500`, and some types were created from an array, a string or a number.
-- A state file with a resource that has no valid id, name, type or properties, or a resource group that has no valid id or name, is refused before anything is replaced. It used to load and break the resource lists.
+- A state file in which the id, name, type or properties of a resource, or the id or name of a resource group, is missing or has the wrong JSON type is refused before anything is replaced. It used to load and break the resource lists.
 - Polling addresses and page links work behind a chain of proxies that sends several values in `x-forwarded-proto`.
 - A resource of an unknown namespace outside `Microsoft.` under a resource group answers `404 InvalidResourceNamespace`.
+- With role checks on, data planes that check local directory tokens also accept managed identities and apply the same roles.
+- Recovering a deleted vault brings back its secrets, keys and certificates, unless the state was exported and imported in between: `globalstack state export` leaves them out. A vault with purge protection cannot be purged during its retention.
+- Blob storage refuses a shared access signature before its start time and from its expiry on.
+- Policies also see the stored `siteConfig` of a web app and `redisConfiguration` of a cache when a write leaves them out, and they apply to writes of `config/web`.
+- More malformed values are refused instead of stored: in identities, tags, storage network rules and several vault properties.
+- Writing or deleting a private DNS link answers `202` and finishes in the background. Wait for a deletion to finish before you create the link again: until then a write can answer `409`. Deleting a network interface also gives polling addresses.
+- Dropping a subnet through its network also removes its locks.
+- Public IP addresses, NAT gateways and application gateways keep their availability zones.
+- Validation errors no longer quote an unrelated field of the same name, which could show a value that should stay hidden.
 
 ### Changed
 
 - A zip deployment succeeds only when the code can run. Function Apps refuse it, because GlobalStack does not run function code from a zip package. Web apps with a built-in stack answer 501 without Docker workloads or when the stack does not run locally. A web app that could run but is stopped stores the package and runs it on the next start. Otherwise the deployment stays pending until the app has started. If it does not start, the deployment fails with the reason in its log and GlobalStack starts the previous version again if it can. A slot swap answers 409 during a deployment to one of the slots.
+- The emulator starts faster and uses less memory, because optional clients load on first use. In five starts of the installed package on one machine the median went from 610 to 478 ms, and memory from 125 to 100 MB.
+- The portal map marks and counts service calls refused with `401` or `403`.
 
 ### Removed
 
 - The capability list and coverage report no longer declare reading and writing files in Azure Files or running Synapse queries. The emulator never served either one. File shares, Synapse workspaces and SQL pools remain available as management resources.
 - The capability list and coverage report no longer declare deleting image manifests or listing the repositories of a container registry. The emulator never served either one. They now name what it does serve: pushing and pulling images and listing the tags of a repository.
+
+### Known limits
+
+- After a failed step, a few rare deployments with nested templates or `existing` declarations give a wrong result for single resources. The deployment itself is reported as failed. See [issue 954](https://github.com/haawklabs/globalstack/issues/954).
 
 ## [0.1.8] - 2026-12-31
 
