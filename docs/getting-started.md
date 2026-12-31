@@ -55,7 +55,7 @@ Useful options:
 | `--version`, `-v` | Print the version. |
 | `--help`, `-h` | Show help. `globalstack <command> --help` shows the options of one command. |
 
-Two more commands talk to a running instance:
+`status` and `env` talk to a running instance. `globalstack --help` lists the other commands.
 
 ```bash
 npx globalstack status

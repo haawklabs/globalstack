@@ -19,25 +19,27 @@ Support varies by service and operation. Some resources run locally, while other
 |---|---|
 | [Azure CLI](docs/iac/azure-cli.md) | Run selected `az` commands through a registered local cloud or use `az rest`. |
 | [Azure PowerShell](docs/iac/azure-powershell.md) | Run `Az` cmdlets against a registered environment. |
-| [Bicep](docs/iac/bicep.md) and [ARM templates](docs/iac/arm-templates.md) | Compile locally, then validate, preview and deploy supported templates. |
+| [Bicep](docs/iac/bicep.md) and [ARM templates](docs/iac/arm-templates.md) | Compile locally, then validate and deploy supported templates. Preview (`what-if`) covers few resource types. |
 | [Terraform](docs/iac/terraform.md) and [OpenTofu](docs/iac/opentofu.md) | Use AzureRM directly with Terraform, or AzAPI with either through the supplied runner. |
-| [Pulumi](docs/iac/pulumi.md) | Use the Azure Native provider through the supplied runner. TypeScript is verified; Python and YAML are not yet. |
+| [Pulumi](docs/iac/pulumi.md) | Use the Azure Native provider through the supplied runner. The TypeScript runner is verified; the Python and YAML runners are not yet. |
 | [Azure Developer CLI](docs/iac/azd.md) | Run `azd up`, `azd provision` and `azd down` through the proxy. |
 | [GitHub Actions](docs/ci/github-actions.md) | Start GlobalStack in a job with the setup action. |
 | [Azure SDKs](docs/evaluation/second-container-clients.md) | Call selected management and service APIs through local endpoints or a proxy. |
 
 An [Ansible runner](docs/iac/ansible.md) exists but is not yet verified.
 
-What applications can call locally, besides the management APIs:
+What runs locally, besides the management APIs:
 
 | Area | Services |
 |---|---|
 | Storage | Blob, Queue and Table Storage |
-| Apps and compute | Functions, App Service and Static Web Apps. Container Apps, Kubernetes, Container Instances and Linux VMs need Docker workloads. |
+| Apps and compute | Static Web Apps. Functions run in a local image with Docker workloads, or in a Functions host that you start. App Service, Container Apps, Kubernetes, Container Instances and Linux VMs need Docker workloads. |
 | Databases | Cosmos DB for NoSQL, PostgreSQL and MySQL, each with a database server that you supply |
 | Messaging and events | Event Grid and IoT Hub. Service Bus and Event Hubs run in Microsoft's emulators when you turn them on. |
 | Identity and security | Key Vault, managed identities, Entra ID sign-in, Microsoft Graph, role checks and Azure Policy |
-| APIs and configuration | API Management, App Configuration, Logic Apps and Data Factory |
+| APIs and configuration | API Management, Front Door and CDN, and App Configuration |
+| Workflows | Logic Apps and Data Factory runs, started through the management API |
+| Monitoring | Application Insights and Log Analytics |
 | AI | Azure OpenAI and AI Content Safety with a backend, AI Search, and Databricks jobs with Docker workloads |
 
 The [services guide](docs/services/README.md) has the ports, backends and limits, also of the services not listed here. Selected Functions, web apps and Container Apps can [run local images](docs/services/README.md#app-workloads).
