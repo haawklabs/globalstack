@@ -7,6 +7,8 @@ import { replayRequest } from './azure-request-replay.mjs';
 
 const subscriptionId = '00000000-0000-0000-0000-000000000000';
 const base = `/subscriptions/${subscriptionId}/resourceGroups/variation/providers/`;
+const patchedFlags = ['allowSharedKeyAccess', 'allowBlobPublicAccess', 'supportsHttpsTrafficOnly', 'defaultToOAuthAuthentication', 'allowCrossTenantReplication'];
+const storageFlags = [...patchedFlags, 'isHnsEnabled', 'isNfsV3Enabled', 'isSftpEnabled', 'isLocalUserEnabled', 'enableExtendedGroups', 'allowCrossTenantDelegationSas'];
 const request = (resourceType, path, body) => ({
   resourceType, request: { method: 'PUT', path: base + path, body },
 });
@@ -540,6 +542,9 @@ test('invalid storage rules and vault properties cannot create or overwrite reso
     [{ networkAcls: { defaultAction: 'Allow', [field]: [null] } }, field === 'ipRules' ? undefined : 'InvalidValuesForRequestParameters'],
     [{ networkAcls: { [field]: ['x'] } }],
   ]);
+  rules.push([{ networkAcls: { defaultAction: 'Deny', virtualNetworkRules: 'x' } }, 'RequestIsNotValidJson'],
+    ...[null, 'x', 5].map(rule => [{ networkAcls: { defaultAction: 'Deny', virtualNetworkRules: [rule] } }, 'BadRequest']),
+    ...storageFlags.flatMap(field => ['false', 0, {}].map(value => [{ [field]: value }, 'InvalidRequestBody'])));
   const invalid = [{ tenantId: {} }, { tenantId: 'x' }, { tenantId: ` ${subscriptionId} ` },
     { accessPolicies: [{ tenantId: `${subscriptionId}\n` }] }, { accessPolicies: [null] }, { accessPolicies: 'x' },
     { accessPolicies: [{ tenantId: {} }] }, { enablePurgeProtection: {} }, { enablePurgeProtection: 'x' }, { enableSoftDelete: {} }];
@@ -650,12 +655,48 @@ test('parent absence takes precedence over child API version and secret name err
   assert.match(JSON.stringify(validation.body), /Secret names must be 1 through 127 characters/);
 });
 
+test('null and boolean values of the storage account flags are stored as before', async () => {
+  const send = await poolFixture();
+  const path = `${base}Microsoft.Storage/storageAccounts/flags?api-version=2023-05-01`;
+  const put = value => send('PUT', path, { location, kind: 'StorageV2', sku: { name: 'Standard_LRS' },
+    properties: Object.fromEntries(storageFlags.map(field => [field, value])) });
+  assert.ok((await put(null)).status < 300);
+  const { properties } = (await send('GET', path)).body;
+  assert.deepEqual([properties.allowBlobPublicAccess, properties.supportsHttpsTrafficOnly], [false, true]);
+  for (const value of [false, true]) {
+    assert.ok((await put(value)).status < 300);
+    const stored = (await send('GET', path)).body.properties;
+    for (const field of storageFlags) assert.equal(stored[field], value, field);
+  }
+  for (const field of storageFlags) {
+    const patched = await send('PATCH', path, { properties: { [field]: false } });
+    assert.equal(patched.status, patchedFlags.includes(field) ? 200 : 501, field);
+  }
+});
+
+test('storage account flags outside properties are checked where the store reads them', async () => {
+  const store = new ResourceStore(), send = await poolFixture(store);
+  const path = `${base}Microsoft.Storage/storageAccounts/outside?api-version=2023-05-01`;
+  const valid = { location, kind: 'StorageV2', sku: { name: 'Standard_LRS' } };
+  for (const field of ['allowBlobPublicAccess', 'enableHttpsTrafficOnly', 'supportsHttpsTrafficOnly']) {
+    for (const extra of [{}, { properties: null }, { properties: {} }]) for (const value of ['false', 7, {}]) {
+      const result = await send('PUT', path, { ...valid, ...extra, [field]: value });
+      assert.deepEqual([result.status, result.body.error.code], [400, 'InvalidRequestBody'], field);
+    }
+  }
+  assert.equal(store.resources.size, 0);
+  assert.ok((await send('PUT', path, { ...valid, allowBlobPublicAccess: true, enableHttpsTrafficOnly: false })).status < 300);
+  const { properties } = (await send('GET', path)).body;
+  assert.deepEqual([properties.allowBlobPublicAccess, properties.supportsHttpsTrafficOnly], [true, false]);
+});
+
 const account = { type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'firstaccount',
   location, kind: 'StorageV2', sku: { name: 'Standard_LRS' } };
 const deploymentPath = base + 'Microsoft.Resources/deployments/inputs?api-version=2025-04-01';
 const site = { type: 'Microsoft.Web/sites', apiVersion: '2023-12-01', name: 'orders', location, kind: 'app', properties: {} };
 for (const [resource, code] of [
   [{ ...account, name: 'secondaccount', properties: { networkAcls: { ipv6Rules: [null] } } }, 'InvalidValuesForRequestParameters'],
+  [{ ...account, name: 'secondaccount', properties: { allowSharedKeyAccess: "[string('false')]" } }, 'InvalidRequestBody'],
   [{ type: 'Microsoft.KeyVault/vaults', apiVersion: '2024-11-01', name: 'orders-vault', location, identity: 'x',
     properties: { tenantId: subscriptionId, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } }, 'InvalidRequestContent'],
   [{ ...site, identity: { type: {} } }, 'InvalidRequestContent'],

@@ -1,3 +1,5 @@
+import { endFailedRequest, reportHandlerFailure } from '../../packages/core/src/handler-failure.mjs';
+
 // The one place where a request that cannot be served, or a handler that failed, is judged.
 //
 // A target `new URL` cannot read, such as `//[`, is answered here: handlers parse the target and would throw.
@@ -5,10 +7,14 @@
 // A client that leaves in the middle of its request body makes the handler's body read fail. That is the client's doing,
 // so it must not end the process. It is recognised by identity: the error is the one Node put on this request
 // (`req.errored`) when the connection went away. An error that only looks the same, such as a backend socket reset
-// in a proxying handler, is another object and stays fatal, as does every other failure.
+// in a proxying handler, is another object and counts as a failure, as does every other one.
+//
+// A failure ends its request with a 500 and a line on stderr. With `rethrow` it is thrown on, for the grader, which ties it
+// to the request it recorded. Without the grader the process would otherwise end on it.
 //
 // With a request gate, the handler runs once the gate has the whole request body.
-export function guardRequests(server, gate = null) {
+
+export function guardRequests(server, gate = null, { listener = null, rethrow = false } = {}) {
   const [handler] = server.listeners('request');
   if (!handler) return;
   server.off('request', handler);
@@ -26,11 +32,22 @@ export function guardRequests(server, gate = null) {
     // A response queued behind an unfinished one on the same connection never owned the socket, so Node does not destroy it.
     const clientLeft = error => !endedHere && error !== null && error === req.errored && error.code === 'ECONNRESET' && error.message === 'aborted'
       && req.aborted && (res.destroyed || (res.socket === null && req.socket.destroyed));
+    if (!rethrow) req.handlerFailed = error => reportHandlerFailure({ listener }, error);
+    const failed = error => {
+      if (clientLeft(error)) return;
+      if (rethrow) throw error;
+      req.handlerFailed(error);
+      // The answer was finished before the failure.
+      if (res.writableEnded) return;
+      endFailedRequest(req, res, () => {
+        const body = JSON.stringify({ error: { code: 'InternalError', message: 'The request could not be completed.' } });
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) }).end(body);
+      });
+    };
     let result;
     const run = () => handler.call(this, req, res);
-    try { result = gate ? gate.handle(req, res, run) : run(); } catch (error) { if (!clientLeft(error)) throw error; return undefined; }
-    // Returned, so that the grader can tie a failure to this request. Without a grader nothing handles the promise, and
-    // any other failure is an unhandled rejection, which the crash record reports.
-    return result === null || result === undefined ? undefined : Promise.resolve(result).catch(error => { if (!clientLeft(error)) throw error; });
+    try { result = gate ? gate.handle(req, res, run) : run(); } catch (error) { return failed(error); }
+    // Returned, so that the grader can tie a failure to this request.
+    return result === null || result === undefined ? undefined : Promise.resolve(result).catch(failed);
   });
 }
