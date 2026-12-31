@@ -95,8 +95,8 @@ flowchart TD
 |---|---|---|
 | \`dist/platform-images/\` | \`npm run render\` | Docker runner templates for Azure Terraform, OpenTofu, Pulumi, Ansible, Azure CLI REST, Bicep, and ARM JSON. |
 | \`templates/emulator/Dockerfile\` | hand maintained | First-party GlobalStack Azure sidecar image. |
-| \`docs/hybrid/azure-hybrid-coverage.json\` | \`npm run hybrid:render\` | Generated local support matrix. |
-| \`docs/conformance/azure-live-api-catalog.json\` | \`npm run conformance:catalog\` | Candidate live Azure API calls and variance cases. |
+| \`docs/hybrid/azure-hybrid-coverage.json\` | \`npm run hybrid:render\` | Generated local support matrix. Not tracked. |
+| \`docs/conformance/azure-live-api-catalog.json\` | \`npm run conformance:catalog\` | Candidate live Azure API calls and variance cases. Not tracked. |
 | \`docs/ARTIFACT-REGISTRY.md\` | \`npm run docs:artifacts\` | File ownership, edit policy, source-of-truth boundaries, and generator commands. |
 | \`docs/conformance/azure-capture-classification.json\` | \`npm run conformance:classify\` | Classification of real Azure captures by validation depth. |
 | \`fixtures/local-expectations/*.json\` | \`npm run conformance:expectations\` and \`npm run lifecycle:expectations\` | Azure-derived expectations replayed against the local ARM facade. |

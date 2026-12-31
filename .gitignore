@@ -8,6 +8,8 @@ node_modules/
 /work/
 /volume/
 templates/volume/
+/docs/conformance/azure-live-api-catalog.json
+/docs/hybrid/azure-hybrid-coverage.json
 
 # Local tool downloads and generated certificates
 /.tools/

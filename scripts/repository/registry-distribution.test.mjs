@@ -8,12 +8,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { endpointDefinitions } from '../../apps/emulator/endpoints.mjs';
+import { fixedPorts } from '../../packages/conformance/src/support/fixed-ports.mjs';
 
 async function fixture(t, extra = {}) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
-  const child = fork(new URL('../../apps/emulator/server.mjs', import.meta.url), [], { silent: true, env: {
+  const child = fork(new URL('../../apps/emulator/server.mjs', import.meta.url), [], { silent: true, env: await fixedPorts({
     PATH: process.env.PATH, ...ports, ...extra, GLOBALSTACK_HOST: '127.0.0.1', GLOBALSTACK_OUTBOUND: 'deny',
-  } });
+  }) });
   child.stdout.resume();
   child.stderr.resume();
   const exit = once(child, 'exit');

@@ -14,6 +14,7 @@ import { createWriteList } from '../../../apps/emulator/write-evidence.mjs';
 import { mayHandleSecrets, propertiesWithStepBodies, recordStepBodies } from '../../azure-control-plane/src/deployment-evidence.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-evidence-'.padEnd(40, 'x');
 const subscription = '/subscriptions/00000000-0000-0000-0000-000000000000';
@@ -47,7 +48,7 @@ const last = async grader => (await readLog(grader)).requests.at(-1);
 const sorted = list => [...list ?? []].sort();
 
 async function start(t, env = {}) {
-  const child = fork(server, [], { silent: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...env } });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...env }) });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });

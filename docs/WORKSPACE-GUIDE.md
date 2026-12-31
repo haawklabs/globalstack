@@ -80,7 +80,7 @@ npm run conformance:catalog
 npm run conformance:local
 ```
 
-The catalog is written to `docs/conformance/azure-live-api-catalog.json`. Local conformance verifies strict routing and records which parameter-variance cases still need real Azure capture.
+The catalog is written to `docs/conformance/azure-live-api-catalog.json`, which Git ignores. Local conformance verifies strict routing and records which parameter-variance cases still need real Azure capture.
 
 Real Azure captures are classified by validation depth:
 

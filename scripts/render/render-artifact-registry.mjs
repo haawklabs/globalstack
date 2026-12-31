@@ -547,7 +547,7 @@ const artifacts = [
     owner: 'scripts/render/render-azure-live-api-catalog.mjs',
     command: 'npm run conformance:catalog',
     editPolicy: 'regenerate',
-    purpose: 'Candidate ARM calls and variance cases.',
+    purpose: 'Candidate ARM calls and variance cases. Written on demand, not tracked.',
   }),
   artifact({
     path: 'docs/hybrid/azure-hybrid-coverage.json',
@@ -555,7 +555,7 @@ const artifacts = [
     owner: 'scripts/render/render-hybrid-artifacts.mjs',
     command: 'npm run hybrid:render',
     editPolicy: 'regenerate',
-    purpose: 'Generated local support-state matrix.',
+    purpose: 'Generated local support-state matrix. Written on demand, not tracked.',
   }),
   artifact({
     path: 'docs/SERVICE-SCOPE.md',

@@ -17,6 +17,7 @@ import { createGraphHandler } from '../../azure-data-plane/src/entra-graph.mjs';
 import { createImdsServer } from '../../azure-data-plane/src/imds-server.mjs';
 import { createSasToken } from '../../azure-data-plane/src/iot-hub-router.mjs';
 import { generateLocalCertificate } from '../../azure-data-plane/src/iot-hub-mqtt.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-fail-'.padEnd(40, 'x');
 const server = fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url));
@@ -40,7 +41,7 @@ function send(port, path, { method = 'GET', headers = {}, body, ...options } = {
 }
 
 async function start(t, extra = withGrader) {
-  const child = fork(server, [], { silent: true, execArgv: ['--import', failing], env: { PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...extra } });
+  const child = fork(server, [], { silent: true, execArgv: ['--import', failing], env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...randomPorts, ...extra }) });
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
   child.stdout.resume();

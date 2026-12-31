@@ -17,6 +17,7 @@ import { listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { resourceTypeNames } from '../../core/src/azure-tier1-capabilities.mjs';
 import { send } from './support/limited-emulator.mjs';
 import { answered } from './support/activity.mjs';
+import { fixedPorts } from './support/fixed-ports.mjs';
 
 const token = 'grader-profile-'.padEnd(40, 'x');
 const code = 'GlobalStackNotInEvaluationProfile';
@@ -31,7 +32,7 @@ const environment = settings => ({ PATH: process.env.PATH, HOME: process.env.HOM
   GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, GLOBALSTACK_EVALUATION_PROFILE: 'private-storage', ...settings });
 
 async function start(settings = {}) {
-  const child = fork(server, [], { env: environment(settings), stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=256'] });
+  const child = fork(server, [], { env: await fixedPorts(environment(settings)), stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=256'] });
   let errors = '';
   child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-4000); });
   const [ready] = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error(errors); })]);
