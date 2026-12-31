@@ -17,6 +17,7 @@
     "explain.mjs",
     "faults.mjs",
     "grader.mjs",
+    "local-routes.mjs",
     "request-gate.mjs",
     "request-guard.mjs",
     "runtime-snapshots.mjs",

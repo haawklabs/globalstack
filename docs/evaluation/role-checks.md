@@ -90,6 +90,7 @@ These are closed, because they would give more than a role does:
 - Interactive and device sign-in answer `501`, since they need no password. A user can sign in with a password, and cannot change the directory.
 - The metadata endpoint gives a token to the container of a virtual machine. On loopback, `x-globalstack-imds-caller` also needs the administrator's token.
 - Account keys depend on the administrator secret and cannot be computed from a resource ID.
+- Every path below `/_globalstack/`, on every listener, answers only the administrator. The exceptions are the [public routes](../endpoints.md#inspection-routes). Without a valid management token the answer is `401`, with one of another identity `403`.
 
 ## What is not checked
 

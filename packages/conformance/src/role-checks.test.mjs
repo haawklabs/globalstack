@@ -232,8 +232,7 @@ test('nothing public makes a caller the administrator', async t => {
   const limited = await env.identity();
   const signedIn = await env.form('arm', `/${tenant}/oauth2/v2.0/token`, { ...documented, client_id: limited.id, client_secret: limited.secret, scope: `${arm}/.default` });
   assert.equal(signedIn.status, 200, signedIn.text);
-  for (const path of [group, '/_globalstack/check']) assert.equal((await env.as(signedIn.json.access_token, 'GET', path)).status, 403, path);
-  assert.equal((await env.as(signedIn.json.access_token, 'GET', '/_globalstack/calls')).status, 401);
+  for (const path of [group, '/_globalstack/check', '/_globalstack/calls']) assert.equal((await env.as(signedIn.json.access_token, 'GET', path)).status, 403, path);
   for (const resource of [`${arm}/`, 'https://management.core.windows.net/']) {
     const first = await env.form('arm', '/common/oauth2/token', { ...documented, client_id: limited.id, client_secret: limited.secret, resource });
     assert.equal(first.status, 200, first.text);
