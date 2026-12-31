@@ -246,7 +246,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   const staticWebAppsRouter = createStaticWebAppsRouter({ store, functionsOrigin, apiOrigin: staticWebAppsApiOrigin });
   const registry = createRegistryDistribution(store);
   const storageRouter = createStorageDataPlaneRouter({ store, tokenTrusts: storageTokenTrusts, observeQueueTiming });
-  const storageEventDelivery = new StorageEventDelivery({ store, storageRouter });
+  const storageEventDelivery = new StorageEventDelivery({ store, storageRouter, flow });
   storageRouter.onBlobEvent = event => storageEventDelivery.publish(event);
   const appConfigurationRouter = createAppConfigurationRouter();
   const digitalTwinsRouter = createDigitalTwinsRouter();
@@ -262,7 +262,6 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   functionsRouter.hostDelegate = appServiceRouter;
   storageEventDelivery.functionsRouter = functionsRouter;
   eventGridRouter.functionsRouter = functionsRouter;
-  storageEventDelivery.flow = flow;
   const eventHubsRouter = createEventHubsRouter();
   storageEventDelivery.eventHubsRouter = eventHubsRouter;
   const iotHubRouter = createIotHubRouter({ eventHubsRouter, storageRouter });
@@ -707,8 +706,10 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
   }
 
+  const eventHostTypes = /^microsoft\.(eventgrid\/systemtopics|web\/sites)$/i;
   function syncResource({ store: resourceStore, providerRoute, resourceType, resource, recoveredVault }) {
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'write' });
+    if (eventHostTypes.test(resourceType)) storageEventDelivery.cover(resource.id, { ...resource, type: resourceType });
     messaging?.sync({ providerRoute, resource });
 
     if (resourceType === 'Microsoft.Storage/storageAccounts') {
@@ -1221,6 +1222,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
   function unsyncResource({ providerRoute, resourceType, resource }) {
     registry.remove(resource);
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'delete' });
+    if (eventHostTypes.test(resourceType)) storageEventDelivery.cover(resource?.id ?? resourcePath(providerRoute));
     messaging?.unsync({ providerRoute, resource });
 
     if (resourceType === 'Microsoft.Storage/storageAccounts') {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer, request } from 'node:http';
+import { createFlowRecorder } from '../../azure-data-plane/src/flow-recorder.mjs';
 import { EdgeRouter } from '../../azure-data-plane/src/edge-router.mjs';
 
 async function listen(t, server) {
@@ -17,7 +18,7 @@ test('Edge router closes the client response when the origin drops the connectio
     res.write('partial');
   }));
   const hops = [];
-  const router = new EdgeRouter({ flow: { begin: () => 'hop-1', record: hop => hops.push(hop) } });
+  const router = new EdgeRouter({ flow: Object.assign(createFlowRecorder(), { record: hop => hops.push(hop) }) });
   router.registerEndpoint({ endpointName: 'shop', hostName: 'shop.azurefd.net', kind: 'frontdoor', proxyMode: 'http-forward',
     origins: [{ name: 'origin', hostName: '127.0.0.1', httpPort: originPort }] });
   const edgePort = await listen(t, createServer(router.handler()));

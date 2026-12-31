@@ -78,6 +78,8 @@ flowchart TD
 - `packages/core/src/azure-tier1-capabilities.mjs`
 - `packages/core/src/bounded-regex.mjs`
 - `packages/core/src/cognitive-models.mjs`
+- `packages/core/src/error-catalog.json`
+- `packages/core/src/error-catalog.mjs`
 - `packages/core/src/event-grid-storage-contract.mjs`
 - `packages/core/src/group-inventory.mjs`
 - `packages/core/src/handler-failure.mjs`
@@ -93,6 +95,7 @@ flowchart TD
 - `packages/core/src/relay-head.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/resource-type-names.mjs`
+- `packages/core/src/security-rules.mjs`
 - `packages/core/src/state-codec.mjs`
 - `packages/core/src/state-directory.mjs`
 - `packages/core/src/state-format.mjs`
@@ -116,6 +119,7 @@ flowchart TD
 - `packages/azure-control-plane/src/arm-text-search.mjs`
 - `packages/azure-control-plane/src/azure-policy.mjs`
 - `packages/azure-control-plane/src/builtin-role-definitions.mjs`
+- `packages/azure-control-plane/src/calls-endpoint.mjs`
 - `packages/azure-control-plane/src/compute-availability.mjs`
 - `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/compute-zone-preflight.mjs`
@@ -258,6 +262,7 @@ flowchart TD
 - `packages/azure-data-plane/src/openai-usage.mjs`
 - `packages/azure-data-plane/src/optional-modules.mjs`
 - `packages/azure-data-plane/src/outbound-policy.mjs`
+- `packages/azure-data-plane/src/portal-explain.mjs`
 - `packages/azure-data-plane/src/portal-page.mjs`
 - `packages/azure-data-plane/src/portal-router.mjs`
 - `packages/azure-data-plane/src/postgres-arm-connection.mjs`
@@ -448,6 +453,7 @@ flowchart TD
 - `packages/conformance/src/entra-read-access.test.mjs`
 - `packages/conformance/src/entra-user-flows.test.mjs`
 - `packages/conformance/src/episode-identity.test.mjs`
+- `packages/conformance/src/error-catalog.test.mjs`
 - `packages/conformance/src/event-grid-event-hubs.test.mjs`
 - `packages/conformance/src/event-grid-malformed-uri.test.mjs`
 - `packages/conformance/src/event-hub-metadata.test.mjs`
@@ -555,6 +561,8 @@ flowchart TD
 - `packages/conformance/src/private-link-references.test.mjs`
 - `packages/conformance/src/prompt-shields-classifier.test.mjs`
 - `packages/conformance/src/public-dns.test.mjs`
+- `packages/conformance/src/recorded-calls-routers.test.mjs`
+- `packages/conformance/src/recorded-calls.test.mjs`
 - `packages/conformance/src/recovery-snapshot.test.mjs`
 - `packages/conformance/src/redis-preflight.test.mjs`
 - `packages/conformance/src/registry-admin.test.mjs`
@@ -579,6 +587,7 @@ flowchart TD
 - `packages/conformance/src/search-semantic.test.mjs`
 - `packages/conformance/src/search-token-auth.test.mjs`
 - `packages/conformance/src/security-boundaries.test.mjs`
+- `packages/conformance/src/security-check.test.mjs`
 - `packages/conformance/src/service-bus-basic.test.mjs`
 - `packages/conformance/src/service-bus-gateway.test.mjs`
 - `packages/conformance/src/service-bus-queue-arm.test.mjs`
@@ -611,6 +620,7 @@ flowchart TD
 - `packages/conformance/src/storage-token-auth.test.mjs`
 - `packages/conformance/src/stored-record-limit.test.mjs`
 - `packages/conformance/src/support/activity.mjs`
+- `packages/conformance/src/support/app-calls.mjs`
 - `packages/conformance/src/support/data-factory-fixture.mjs`
 - `packages/conformance/src/support/databricks-fixture.mjs`
 - `packages/conformance/src/support/failing-handler.mjs`
@@ -623,6 +633,7 @@ flowchart TD
 - `packages/conformance/src/support/state-difference.mjs`
 - `packages/conformance/src/support/storage-http.mjs`
 - `packages/conformance/src/support/storage-range-cases.mjs`
+- `packages/conformance/src/support/test_recorded_calls.py`
 - `packages/conformance/src/topic-snapshot.test.mjs`
 - `packages/conformance/src/trim-run.test.mjs`
 - `packages/conformance/src/unreadable-request-target.test.mjs`

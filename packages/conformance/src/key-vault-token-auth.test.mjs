@@ -227,6 +227,17 @@ test('a slow secret PUT cannot outlive role revocation', async t => {
   assert.equal(f.runtime.keyVaultRouter.vaults.get('tokenvault').secrets.get('database-password').value, 'synthetic-test-value');
 });
 
+test('a vault that API version 2026-02-01 creates without a permission model checks roles', async t => {
+  const f = await fixture(t), token = await f.token();
+  for (const [name, version, status] of [['modelnew', '2026-02-01', 200], ['modelold', '2023-07-01', 501]]) {
+    const id = vaultId.replace(/[^/]+$/, name);
+    await f.management('PUT', id, { location: 'westus2', properties: { tenantId: sub, sku: { name: 'standard', family: 'A' }, accessPolicies: [] } }, version);
+    await f.management('PUT', `${id}/secrets/database-password`, { properties: { value: 'synthetic-test-value' } });
+    await f.role(id);
+    assert.equal((await f.send('/secrets/database-password?api-version=7.4', token, { host: `${name}.vault.azure.net` })).status, status, name);
+  }
+});
+
 test('a slow secret PUT cannot cross a deleted and recreated vault lifetime', async t => {
   const f = await fixture(t), token = await f.token();
   const grant = { roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${keyVaultSecretsOfficerRole}` };

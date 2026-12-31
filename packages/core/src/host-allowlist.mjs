@@ -146,6 +146,7 @@ export function createHostAllowlist({ env = process.env, allowedHosts = [], isRe
 }
 
 export function rejectDisallowedHost(res) {
+  res.explainError?.({ code: 'HostNotAllowed' });
   const body = JSON.stringify({
     error: {
       code: 'HostNotAllowed',
@@ -157,6 +158,7 @@ export function rejectDisallowedHost(res) {
 }
 
 export function rejectDisallowedOrigin(res) {
+  res.explainError?.({ code: 'OriginNotAllowed' });
   const body = JSON.stringify({
     error: {
       code: 'OriginNotAllowed',

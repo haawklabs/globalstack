@@ -113,3 +113,21 @@ test('document processing map separates labels at 1280px and highlights refused 
     }
   }
 });
+
+test('the Security tab reads the findings when it opens and lists each with its rule, resource, property and fix', async () => {
+  class Node { constructor() { this.children = []; } append(...items) { this.children.push(...items); } replaceChildren() { this.children = []; } setAttribute() {} }
+  const feed = new Node(), button = { dataset: { tab: 'security' }, classList: stub };
+  const document = { createElement: () => new Node(), getElementById: id => (id === 'feed' ? feed : stub), addEventListener() {}, querySelectorAll: () => [button] };
+  let answer = null;
+  const fetch = async path => (path === '/api/check' && answer ? { ok: true, json: async () => answer } : { ok: false });
+  const context = vm.createContext({ document, Node, window: stub, EventSource: stub, fetch, setInterval: () => 0, requestAnimationFrame: () => 0 });
+  vm.runInContext(inlineScript(), context);
+  const text = node => (node.textContent ?? '') + node.children.map(text).join('|');
+  const show = async report => { answer = report; button.onclick(); await new Promise(setImmediate); context.renderFeed(); return text(feed); };
+  const finding = { severity: 'high', ruleId: 'some.rule', resourceId: '/subscriptions/s/vaults/kv', property: 'properties.open' }, fixes = { 'some.rule': 'Close it.' };
+  assert.match(await show(null), /are not loaded/);
+  assert.match(await show({ count: 0, findings: [], fixes: {} }), /No security findings\./);
+  assert.match(await show({ count: 1, findings: [finding], fixes }), /high\|some\.rule\|kv\|properties\.open\|Close it\./);
+  assert.doesNotMatch(text(feed), /Showing/);
+  assert.match(await show({ count: 301, findings: [finding], fixes }), /Showing 1 of 301 findings\./);
+});

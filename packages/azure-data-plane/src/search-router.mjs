@@ -22,6 +22,7 @@ async function readBody(req) {
 }
 
 function sendJson(res, status, body, headers = {}) {
+  if (status >= 400) res.explainError?.(body?.error ?? body);
   const payload = body === undefined ? '' : JSON.stringify(body, null, 2);
   res.writeHead(status, {
     ...(payload ? { 'content-type': 'application/json' } : {}),

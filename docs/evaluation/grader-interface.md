@@ -33,7 +33,7 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests away from a full log; `drop` removes the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
-| `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state, portal and [inspection](../endpoints.md#inspection-routes) routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
+| `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state, check, calls, portal and [inspection](../endpoints.md#inspection-routes) routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
 
 `globalstack start` prints the grader URL with the other endpoints. The health response at `/_globalstack/health`, which the agent can read, does not list it. `--random-ports` does not turn the interface on and does not move a port you set; use `GLOBALSTACK_GRADER_PORT=0` for a free port. `globalstack doctor` checks the grader port when the variable is set.
 
@@ -579,13 +579,16 @@ With the grader interface enabled:
 
 - Every path under `/grader/v1/`, including the reset, snapshot and fault routes, answers `404` on every agent-facing listener, with or without the grader token.
 - `/_globalstack/state` on the management API answers `403`. That route exports, imports and resets state with the public local token, so `globalstack state export`, `import` and `reset` stop working against this instance.
-- The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`) answer `403`. They return every resource and the recorded flows. The portal page still loads but shows no data.
+- `/_globalstack/calls` on the management API, the [recorded calls between resources](../services/README.md#recorded-calls), answers `403`.
+- `/_globalstack/check` answers `403`, so `globalstack check` does not run against this instance. Its findings would tell an agent what is left to fix.
+- The portal's data routes (`/api/state`, `/api/stream`, `/api/resource`, `/api/check`) answer `403`. They return every resource, the security findings and the recorded flows. The portal page still loads but shows no data.
+- Error answers have no `x-globalstack-explain` header, and the portal's `/explain` page answers `404`, also with `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. The causes and fixes there would help the agent. The `globalstack explain` command works without the emulator, so keep the package out of the agent's container if that matters.
 - Every other path below `/_globalstack/`, on every listener and in any spelling, answers `403` without the grader token, also with the public local token. The exceptions are the [public routes](../endpoints.md#inspection-routes). The grader can read these routes with its token, for example the events published to an Event Grid topic. Send the token only over loopback or a network the agent cannot read, because the listeners speak plain HTTP. Do not send it with the `Host` of a gateway or site that the agent deployed: a path that is not a local route is forwarded, with the token of the administrator when role checks are on. Such a request is in the activity log like any other. With [role checks](role-checks.md) on, the administrator's token works too, and `GLOBALSTACK_ALLOW_AGENT_ADMIN` does not open these routes.
 - Every request answers `503 Sealed` once the grader [seals the run](#sealing-a-run), also `/_globalstack/health`, so a health check reports the container as unhealthy. A reset or a restore ends this, except a restore [for a replay](#keep-the-agent-out-during-a-replay), after which requests with its key are answered.
 - A request the activity log has no room for answers `503 ActivityLogFull` on every agent-facing listener. See [When the log is full](#when-the-log-is-full).
 - Large or slow request bodies, too many requests at once and slow or idle connections are refused. This is stricter than Azure. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections).
 
-`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
+`GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state, check, calls and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
 One more thing changes: `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 

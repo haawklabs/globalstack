@@ -7,6 +7,7 @@ import { unaddressableGroups } from '../../packages/azure-control-plane/src/stat
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { closeLocalRoutes } from './local-routes.mjs';
 import { guardRequests } from './request-guard.mjs';
+import { explainErrors } from './explain-header.mjs';
 import { protectLocalKeys } from '../../packages/core/src/local-keys.mjs';
 import { createArmAuthorizer } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { createActivityLog } from '../../packages/azure-control-plane/src/activity-log.mjs';
@@ -207,6 +208,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     onResourcePut: args => (disposed ? undefined : runtime.syncResource(args)),
     onResourceDelete: runtime.unsyncResource,
     stateContents,
+    flow,
     workflowRunner: runtime.workflowRunner,
     dataFactoryRunner: runtime.dataFactoryRunner,
     migrationRunner: runtime.migrationRunner,
@@ -243,7 +245,9 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   servers.apiManagement = createApiManagementRouterServer(runtime.apiManagementRouter);
   servers.cognitive = createCognitiveServicesRouterServer(runtime.cognitiveServicesRouter);
   // Read-only local portal: resources, deployments, activity and live data-plane flow.
-  servers.portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow });
+  // Explanations would help an agent under evaluation, so it gets neither the page nor the header.
+  const explained = !grader && !profile;
+  servers.portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore, flow, explained });
   // Application Insights ingestion plus App Insights and Log Analytics query APIs on one listener.
   servers.appInsights = createAppInsightsServer({ store: runtime.appInsightsStore, trusts: trustFiles.appInsights || checksRoles ? entraTrust(trustFiles.appInsights) : null, resourceStore: store });
   servers.staticWebApps = createStaticWebAppsServer(runtime.staticWebAppsRouter);
@@ -300,6 +304,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     ensureHostAllowlist(server);
     if (checksRoles || (grader && !grader.agentAdmin)) closeLocalRoutes(name, server, localRouteRefusal);
     guardRequests(server, gate, { listener: name, rethrow: Boolean(grader) });
+    if (explained) explainErrors(server, () => servers.portal.listening && `http://${loopbackHost(configuredHost('portal', env))}:${servers.portal.address().port}/explain`);
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
     gate?.track(server);
   }

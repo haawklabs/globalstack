@@ -48,7 +48,9 @@ import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { regionName, registryError, replicationType, validateDeployment, validateRegistryChild, webhookType } from './deployment-validation.mjs';
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse, cosmosThroughputTypes, ownThroughput } from './cosmos-throughput.mjs';
-import { handleStateRequest } from './state-endpoint.mjs';
+import { checkPath, handleStateRequest } from './state-endpoint.mjs';
+import { handleCallsRequest } from './calls-endpoint.mjs';
+import { securityFindings } from '../../core/src/security-rules.mjs';
 import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
@@ -395,6 +397,8 @@ export function createArmRequestHandler({
   onResourcePut = null,
   onResourceDelete = null,
   stateContents = null,
+  // The recorder of calls between resources, served on /_globalstack/calls.
+  flow = null,
   workflowRunner = null,
   dataFactoryRunner = null,
   migrationRunner = null,
@@ -1819,6 +1823,9 @@ export function createArmRequestHandler({
         if (record.serialNumber === undefined) record.serialNumber = prior.serialNumber;
       }
     }
+    // Azure gives a vault that these API versions create the role model. A stored or recovered vault keeps its own.
+    if (resourceType === 'Microsoft.KeyVault/vaults' && apiVersion >= '2026-02-01' && !recovery && !store.resources.has(resourceId.toLowerCase())
+      && plain(body.properties) && body.properties.enableRbacAuthorization == null) body = { ...body, properties: { ...body.properties, enableRbacAuthorization: true } };
     if (resourceType === 'Microsoft.KeyVault/vaults' && ![undefined, true].includes(body.properties?.enablePurgeProtection)
       && store.resources.get(resourceId.toLowerCase())?.properties.enablePurgeProtection === true) {
       return envelopedError(400, 'BadRequest', 'Enabling the purge protection for a vault is an irreversible action.');
@@ -2880,6 +2887,10 @@ export function createArmRequestHandler({
       const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken, publicToken: authorization?.publicToken,
         generator: `globalstack-azure/${globalstackVersion}`, onResourcePut, onResourceDelete, contents: stateContents });
       if (stateResult) return sendJson(res, stateResult.status, stateResult.body);
+
+      const callsResult = flow && handleCallsRequest({ req, method, pathname, query: url.searchParams, flow, accessToken: localIdentity.accessToken, publicToken: authorization?.publicToken });
+      if (callsResult) return sendJson(res, callsResult.status, callsResult.body);
+      if (method === 'GET' && pathname === checkPath) return sendJson(res, 200, { findings: securityFindings(store) });
 
       if (method === 'GET' && pathname === '/_globalstack/capabilities') {
         return sendJson(res, 200, {

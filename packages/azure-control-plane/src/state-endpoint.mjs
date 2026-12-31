@@ -3,6 +3,7 @@ import { parseState, restoreState, serializeState, StateFormatError } from '../.
 import { parseProviderRoute } from './server-support.mjs';
 
 export const statePath = '/_globalstack/state';
+export const checkPath = '/_globalstack/check';
 const maxStateBytes = 256 * 1024 * 1024;
 const depth = resource => resource.id.split('/').length;
 
@@ -40,14 +41,19 @@ export async function replaceState({ store, document, onResourcePut, onResourceD
   return { resourceGroups: store.resourceGroups.size, resources: store.resources.size, warnings };
 }
 
+/** True when a request carries the token of the local administrator. */
+export function presentsLocalToken(req, accessToken, publicToken = 'globalstack-local-token') {
+  const presented = String(req.headers.authorization ?? '').match(/^Bearer[ \t]+(\S+)$/i)?.[1];
+  return Boolean(presented) && [accessToken, publicToken].includes(presented);
+}
+
 /**
  * Serves GET (export), PUT (import) and DELETE (reset) on /_globalstack/state. Returns null for other paths.
  * The document can hold secrets, so the local access token is required.
  */
-export async function handleStateRequest({ req, method, pathname, store, accessToken, publicToken = 'globalstack-local-token', generator, onResourcePut, onResourceDelete, contents = null }) {
+export async function handleStateRequest({ req, method, pathname, store, accessToken, publicToken, generator, onResourcePut, onResourceDelete, contents = null }) {
   if (pathname !== statePath) return null;
-  const presented = String(req.headers.authorization ?? '').match(/^Bearer[ \t]+(\S+)$/i)?.[1];
-  if (!presented || ![accessToken, publicToken].includes(presented)) {
+  if (!presentsLocalToken(req, accessToken, publicToken)) {
     return { status: 401, body: { error: { code: 'InvalidAuthenticationToken', message: 'The state endpoint requires the local access token.' } } };
   }
   if (method === 'GET') return { status: 200, body: serializeState(store, { generator, dataPlanes: contents?.export() ?? null }) };

@@ -81,6 +81,28 @@ test('portal streams real ARM changes and gateway hops as they happen', async t 
   assert.deepEqual(resource.properties.subnets.map(item => item.name), ['app']);
 });
 
+test('imported state that a security rule cannot read is reported, and the open stream goes on', async t => {
+  const store = new ResourceStore(), runtime = createEmulatorRuntime({ store });
+  const arm = createArmServer({ store, onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource });
+  const portal = createPortalServer({ store, activityLogStore: runtime.activityLogStore });
+  const origin = `http://127.0.0.1:${await listen(arm)}`, port = await listen(portal), live = stream(port), headers = { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' };
+  t.after(async () => { live.close(); for (const server of [arm, portal]) { server.closeAllConnections(); await new Promise(done => server.close(done)); } await runtime.dispose?.(); });
+  await live.next(item => item.event === 'snapshot');
+  const rg = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/demo', id = name => `${rg}/providers/Microsoft.Network/networkSecurityGroups/${name}`;
+  const send = async (method, path, body) => { const response = await fetch(origin + path, { method, headers, body: JSON.stringify(body) }); const text = await response.text(); assert.ok(response.ok, text); return text && JSON.parse(text); };
+  await send('PUT', `${rg}?api-version=2021-04-01`, { location: 'eastus' });
+  const state = await send('GET', '/_globalstack/state');
+  state.resources = Object.entries({ bare: [{ name: 'x' }], empty: [], shapeless: {} }).map(([name, securityRules]) => ({ key: id(name).toLowerCase(),
+    value: { id: id(name), name, type: 'Microsoft.Network/networkSecurityGroups', location: 'eastus', apiVersion: '2024-05-01', properties: { securityRules } } }));
+  await send('PUT', '/_globalstack/state', state);
+  const properties = { allowSharedKeyAccess: false, minimumTlsVersion: 'TLS1_2' };
+  await send('PUT', `${rg}/providers/Microsoft.Storage/storageAccounts/afterimport?api-version=2023-05-01`, { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties });
+  const { findings } = await (await fetch(`http://127.0.0.1:${port}/api/check`)).json();
+  await live.next(item => item.event === 'snapshot' && JSON.stringify(item.data.groups).includes('afterimport'));
+  assert.deepEqual(findings.map(({ resourceId, ruleId, severity }) => [resourceId, ruleId, severity]), ['bare', 'shapeless'].map(name => [id(name), 'resource.not-checked', 'high']));
+  assert.deepEqual((await send('GET', '/_globalstack/check')).findings.map(finding => finding.ruleId), ['resource.not-checked', 'resource.not-checked']);
+});
+
 test('a workload call has no duplicate client hop, while repeated client calls remain distinct', async t => {
   const { createContainerAppRouter } = await import('../../azure-data-plane/src/container-app-router.mjs');
   const { tagNetworkOrigin } = await import('../../azure-data-plane/src/private-link-access.mjs');
