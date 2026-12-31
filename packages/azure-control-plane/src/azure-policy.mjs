@@ -521,6 +521,16 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     });
   }
 
+  function assignmentPrincipal({ identity }) {
+    const [attached] = Object.keys(identity?.userAssignedIdentities ?? {});
+    return attached ? attachedIdentity(attached)?.principalId : identity?.principalId;
+  }
+
+  function attachedIdentity(id) {
+    const { principalId, clientId } = store.resources.get(lower(id))?.properties ?? {};
+    return principalId ? { principalId, clientId } : null;
+  }
+
   function startRemediation(view, result, details, deployment) {
     const properties = propertyOf(deployment, 'properties');
     const parameters = withPolicyMeter(() => Object.fromEntries(Object.entries(propertyOf(properties, 'parameters') ?? {})
@@ -530,7 +540,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     const name = `PolicyDeployment_${BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 15)}`).toString()}`;
     deployDepth += 1;
     try {
-      return deploy({ subscriptionId, resourceGroupName: subscriptionScope ? null : resourceGroupName,
+      return deploy({ principalId: assignmentPrincipal(result.assignment), subscriptionId, resourceGroupName: subscriptionScope ? null : resourceGroupName,
         body: { name, location: propertyOf(deployment, 'location'), properties: { mode: propertyOf(properties, 'mode') ?? 'Incremental',
           template: propertyOf(properties, 'template'), parameters } } });
     } finally { deployDepth -= 1; }
@@ -680,7 +690,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     let identity;
     if (identityType === 'systemassigned') identity = { type: 'SystemAssigned', principalId: existing?.identity?.principalId ?? randomUUID(), tenantId: localIdentity.tenantId };
     else if (identityType === 'userassigned') identity = { type: 'UserAssigned', userAssignedIdentities: Object.fromEntries(Object.keys(body.identity.userAssignedIdentities ?? {})
-      .map(key => [key, { principalId: existing?.identity?.userAssignedIdentities?.[key]?.principalId ?? randomUUID(), clientId: existing?.identity?.userAssignedIdentities?.[key]?.clientId ?? randomUUID() }])) };
+      .map(key => [key, (store.issueIdentities && attachedIdentity(key)) || { principalId: existing?.identity?.userAssignedIdentities?.[key]?.principalId ?? randomUUID(), clientId: existing?.identity?.userAssignedIdentities?.[key]?.clientId ?? randomUUID() }])) };
     else if (identityType === 'none') identity = { type: 'None' };
     return { properties: { displayName: properties.displayName, policyDefinitionId: target.id, scope: info.scope, notScopes: properties.notScopes ?? [],
       ...(properties.parameters !== undefined ? { parameters: properties.parameters } : {}), description: properties.description, metadata: metadataFor(properties.metadata, existing), enforcementMode,

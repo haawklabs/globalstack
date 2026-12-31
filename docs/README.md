@@ -20,6 +20,7 @@ These pages are also published at [docs.haawklabs.com/globalstack](https://docs.
 | Grade what an AI agent did against the emulator | [Grader interface](evaluation/grader-interface.md) |
 | See who is trusted in an agent evaluation and what a result means | [Threat model for agent evaluation](evaluation/threat-model.md) |
 | Serve only what one evaluation workload needs and refuse the rest | [Evaluation profiles](evaluation/evaluation-profiles.md) |
+| Give an agent an identity with limited roles | [Role checks and limited identities](evaluation/role-checks.md) |
 | Make the emulator throttle, fail or provision slowly, from a seed, without the agent seeing the switch | [Fault injection](evaluation/fault-injection.md) |
 | Run the container without egress, as non-root and read-only, and see its measured startup time and memory | [Sandbox profile](evaluation/sandbox-profile.md) |
 | Use unmodified Azure clients from another container on a network without egress | [Clients in another container](evaluation/container-networking.md) |

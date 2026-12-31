@@ -12,6 +12,7 @@ import { validateEgressMutation, rejectAttachedEgressDeletion, rejectExternalEgr
 import { validateContainerEnvironment } from './container-environment-validation.mjs';
 import { createServer, STATUS_CODES } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 import { URL } from 'node:url';
 import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
@@ -36,7 +37,7 @@ import { compilePolicy, PolicyError, policyValidationError } from '../../azure-d
 import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscriptions.mjs';
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { createActivityLog } from './activity-log.mjs';
-import { armRequestAction, armRequestPath, createArmAuthorizer, isTenantRead } from './arm-authorization.mjs';
+import { armRequestAction, armRequestPath, createArmAuthorizer, filteredListScope, isTenantRead } from './arm-authorization.mjs';
 import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired, validateMonitorEnvelope } from './provider-validation-support.mjs';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
@@ -137,6 +138,7 @@ import {
   webAppConfigRoute,
   withInlineTemplate, physicalRegions, regionCatalog, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
   deployerKey,
+  guardKey,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
@@ -330,14 +332,16 @@ function linkOperationHeaders(req, route, operationId, apiVersion, retryAfter = 
 
 // Azure stamps every Resource Manager answer with these IDs, and clients log them. Operation IDs handed out in polling
 // headers are remembered so that only those can be polled.
-export function withArmResponseHeaders(req, res, rememberOperation = () => {}) {
+export function withArmResponseHeaders(req, res, rememberOperation = () => {}, rememberPoll = () => {}) {
   const writeHead = res.writeHead;
   res.writeHead = function (status, ...rest) {
     const requestId = randomUUID();
     const sent = rest.find(item => item && typeof item === 'object') ?? {};
     for (const [name, value] of Object.entries(sent)) {
-      const operation = /^(azure-asyncoperation|location)$/i.test(name) && operationKey(value);
+      if (!/^(azure-asyncoperation|location)$/i.test(name)) continue;
+      const operation = operationKey(value);
       if (operation) rememberOperation(operation);
+      rememberPoll(value);
     }
     if (!res.headersSent && !isLocalRoute(req.url)) {
       const correlation = req.headers['x-ms-correlation-request-id'];
@@ -401,6 +405,7 @@ export function createArmRequestHandler({
   // The local Key Vault data plane, which holds the secrets a template parameter may refer to.
   keyVaultRouter = null,
   // Opt-in caller authorization: { trusts } for workload tokens; the local token stays a subscription Owner.
+  // With publicToken null, globalstack-local-token is not one. signIn answers the token requests of other clients.
   authorization = null,
   // Compute control plane shared with the instance metadata service, or a runtime for a new one.
   compute = null,
@@ -431,9 +436,27 @@ export function createArmRequestHandler({
   const containerGroupPlane = createContainerGroupPlane({ store, runtime: containerGroupRuntime });
   const isOpenAiRestricted = openAiRestrictionCheck(openAiRestrictions);
   const unregistered = new Set(unregisteredProviders.map(name => name.toLowerCase()));
-  const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken,
+  const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken, publicToken: authorization.publicToken, administrator: authorization.administrator,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
-  const policy = createPolicyEngine({ store, evaluationMode, deploy: args => withRemediationMeter(() => applyMeteredDeployment(args, true), evaluationMode) });
+  const policy = createPolicyEngine({ store, evaluationMode, deploy: ({ principalId, ...args }) => withRemediationMeter(() => applyMeteredDeployment({ ...args,
+    // As on Azure, the deployment of a policy has the roles of the identity of its assignment.
+    caller: armAuthorizer ? { principal: String(principalId ?? '').toLowerCase(), owner: false } : null }, true), evaluationMode) });
+  // Checks what a template reads: a resource, the result of a list function, or a secret of a vault.
+  const templateGuard = caller => (armAuthorizer && caller && !caller.owner ? (id, action) => {
+    const target = typeof id === 'string' ? armRequestAction(action === 'read' ? 'GET' : 'POST', action === 'read' ? id : `${id}/${action}`) : null;
+    if (target && armAuthorizer.allowed(caller, target.scope, target.action)) return;
+    const { code, message } = armAuthorizer.denial(caller, target?.scope ?? String(id), target?.action ?? action);
+    throw Object.assign(new Error(message), { code, status: 403 });
+  } : undefined);
+  // A resource gets the roles of a user-assigned identity, so attaching one needs a permission on it.
+  function identityRefusal(caller, id, action, body) {
+    if (!armAuthorizer || !caller || caller.owner) return null;
+    const assign = 'Microsoft.ManagedIdentity/userAssignedIdentities/assign/action';
+    const attached = Object.keys(body?.identity?.userAssignedIdentities ?? {});
+    if (!attached.length) return null;
+    const may = armAuthorizer.allowedAmong(caller), refused = attached.find(identity => !may(identity, assign));
+    return refused === undefined ? null : { status: 403, body: { error: armAuthorizer.linkedDenial(caller, id, action, { id: refused, action: assign }) } };
+  }
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
   function policyGate({ id, type, name, body, kept, apiVersion = null, dryRun = false }) {
@@ -2290,8 +2313,9 @@ export function createArmRequestHandler({
         message: 'Expected Incremental mode or a resource-group deployment using Complete mode.' } } };
     }
     let expanded, vaultRead = false;
+    const guard = templateGuard(caller);
     const expansion = {
-      inheritedParameters: { [deployerKey]: caller?.deployer },
+      inheritedParameters: { [deployerKey]: caller?.deployer, [guardKey]: guard },
       deferOutputFailures: Boolean(resourceGroupName),
       template,
       parameters: body.properties?.parameters ?? {},
@@ -2302,7 +2326,7 @@ export function createArmRequestHandler({
       deploymentLocation: body.location,
       resourceGroupLocation: store.getResourceGroup(subscriptionId, resourceGroupName)?.location,
       resourceGroupLocations: Object.fromEntries(store.listResourceGroups(subscriptionId).map(group => [group.name.toLowerCase(), group.location])),
-      secretReference: reference => { vaultRead = true; return secretReference(reference); },
+      secretReference: reference => { vaultRead = true; guard?.(reference?.keyVault?.id, 'deploy'); return secretReference(reference); },
     };
     try { expanded = expandDeploymentTemplate(expansion); }
     catch (error) {
@@ -2583,7 +2607,7 @@ export function createArmRequestHandler({
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
         const [segment, policyName] = route.typePath.split('/');
-        const policyResult = policy.putPolicyResource({ scope, collection: policyCollection(segment), name: policyName, body: evaluatedBody });
+        const policyResult = identityRefusal(caller, operationId(operation), `${operationType}/write`, evaluatedBody) ?? policy.putPolicyResource({ scope, collection: policyCollection(segment), name: policyName, body: evaluatedBody });
         recordStep({ operation: 'PUT', id: `${scope}/providers/${route.providerNamespace}/${route.typePath}`, status: policyResult.status,
           error: policyResult.status >= 400 ? policyResult.body?.error : undefined }, operationStartedAt);
         return policyResult.status >= 400 ? { failed: policyResult } : {};
@@ -2592,7 +2616,7 @@ export function createArmRequestHandler({
       const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
         groupLocation: store.getResourceGroup(operation.providerRoute.subscriptionId, operation.providerRoute.resourceGroupName)?.location,
         providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
-      let result = metadataError ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
+      let result = metadataError ?? identityRefusal(caller, operationId(operation), `${operationType}/write`, evaluatedBody) ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
       if (result.status === 202 || result.asyncOperation) {
         for (let attempt = 0; attempt < 6; attempt += 1) {
           const ready = store.getResource(operation.providerRoute);
@@ -2703,9 +2727,18 @@ export function createArmRequestHandler({
   const issuedOperations = new Set();
   // An issued operation that is no longer kept polls as Succeeded, which one that failed must not.
   const rememberOperation = id => { if (store.asyncOperations.get(id)?.terminalStatus !== 'Failed') issuedOperations.add(id); };
+  // Many polling addresses are in the subscription, where a caller with a role in one group may not read. Whoever started
+  // an operation may poll it. Other addresses, such as that of a new resource, need a role. So does that of a
+  // deployment, which is read by its name and may since have been replaced by another caller.
+  // Kept as long as issuedOperations, so that an address that still answers does so for its caller.
+  const pollers = new Map();
+  function rememberPoll(caller, address) {
+    if (!caller || caller.owner || /\/microsoft\.resources\/deployments\//i.test(address) || !/\/(\w*operation(statuses|results)|locations\/[^/]+\/operations)\/[^/?]+(\?|$)/i.test(address)) return;
+    pollers.set(new URL(address, 'http://localhost').pathname.toLowerCase(), caller.principal);
+  }
   return (req, res) => withRequestBudget(() => handleRequest(req, res));
   async function handleRequest(req, res) {
-    withArmResponseHeaders(req, res, rememberOperation);
+    withArmResponseHeaders(req, res, rememberOperation, address => rememberPoll(req.armCaller, address));
     if (store.heldProvisioning.size) store.settleHeldProvisioning();
     const startedAt = Date.now();
     let pathname = '/';
@@ -2740,8 +2773,18 @@ export function createArmRequestHandler({
           requested = { existingId: target.scope, properties: method === 'PUT' ? (await readBody(req))?.properties ?? null : null };
         }
         // Without an action there is nothing to check a role against, so only the owner and plain tenant reads pass.
-        if (target ? !armAuthorizer.allowed(req.armCaller, target.scope, target.action, requested) : !req.armCaller.owner && !isTenantRead(method, pathname)) {
-          return sendJson(res, 403, { error: armAuthorizer.denial(req.armCaller, target?.scope ?? pathname, target?.action ?? `${method} (no known action)`) });
+        const ownPoll = method === 'GET' && pollers.get(requestPath.pathname.toLowerCase()) === req.armCaller.principal;
+        if (!ownPoll && (target ? !armAuthorizer.allowed(req.armCaller, target.scope, target.action, requested) : !req.armCaller.owner && !isTenantRead(method, pathname))) {
+          const denied = { status: 403, body: { error: armAuthorizer.denial(req.armCaller, target?.scope ?? pathname, target?.action ?? `${method} (no known action)`) } };
+          const listScope = target && filteredListScope(method, pathname);
+          if (listScope && armAuthorizer.present(req.armCaller, listScope)) {
+            req.readableList = body => { const readable = armAuthorizer.readable(req.armCaller, body); return readable ? { status: 200, body: readable } : denied; };
+          // Azure shows a subscription itself to every caller with a role in it.
+          } else if (target?.action !== 'Microsoft.Resources/subscriptions/read' || !armAuthorizer.present(req.armCaller, target.scope)) return sendJson(res, denied.status, denied.body);
+        }
+        if (['PUT', 'PATCH'].includes(method)) {
+          const refused = identityRefusal(req.armCaller, target?.scope, target?.action, await readBody(req));
+          if (refused) return sendJson(res, refused.status, refused.body);
         }
       } else {
         const authError = authorizeRequest(req, method, pathname);
@@ -2816,7 +2859,7 @@ export function createArmRequestHandler({
         return res.end(certificate);
       }
 
-      const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken,
+      const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken, publicToken: authorization?.publicToken,
         generator: `globalstack-azure/${globalstackVersion}`, onResourcePut, onResourceDelete, contents: stateContents });
       if (stateResult) return sendJson(res, stateResult.status, stateResult.body);
 
@@ -2848,6 +2891,14 @@ export function createArmRequestHandler({
       if (method === 'POST' && (pathname.endsWith('/oauth2/token') || pathname.endsWith('/oauth2/v2.0/token'))) {
         const body = await readBody(req);
         const tokenError = validateTokenRequest(pathname, body);
+        // The administrator gets its management token here. Any other client or audience gets a token of the local authority.
+        const audience = String(body.scope || body.resource || '');
+        if (authorization?.signIn && (tokenError || audience && !/^https:\/\/management\.(azure\.com|core\.windows\.net)\//i.test(`${audience}/`))) {
+          // The first version of the endpoint names a resource in place of a scope.
+          const form = body.scope || !body.resource ? body : { ...body, scope: `${String(body.resource).replace(/\/$/, '')}/.default` };
+          const forwarded = Readable.from([Buffer.from(new URLSearchParams(form).toString())]);
+          return void await authorization.signIn(Object.assign(forwarded, { method, url: pathname.replace(/\/oauth2\/token$/, '/oauth2/v2.0/token'), headers: req.headers }), res);
+        }
         if (tokenError) return sendJson(res, tokenError.status, tokenError.body);
         return sendJson(res, 200, tokenResponse());
       }
@@ -2951,6 +3002,7 @@ export function createArmRequestHandler({
         return sendJson(res, 200, localSubscription(rawSegments[1]));
       }
       if (lowered.length === 1 && lowered[0] === 'subscriptions' && method === 'GET') {
+        if (armAuthorizer && !armAuthorizer.present(req.armCaller, `/subscriptions/${localIdentity.subscriptionId}`)) return sendJson(res, 200, { value: [], count: { type: 'Total', value: 0 } });
         return sendJson(res, 200, { value: [localSubscription(localIdentity.subscriptionId)], count: { type: 'Total', value: 1 } });
       }
 
@@ -3086,7 +3138,7 @@ export function createArmRequestHandler({
       const subscriptionDeploymentRoute = parseSubscriptionDeploymentRoute(pathname);
       if (subscriptionDeploymentRoute && rawSegments.length === 7 && lowered[6] === 'validate' && method === 'POST') {
         if (!url.searchParams.get('api-version')) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
-        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
+        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, guard: templateGuard(req.armCaller), checkComputeAvailability, isOpenAiRestricted, ...subscriptionDeploymentRoute, body: await readBody(req), resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
         return sendJson(res, result.status, result.body);
       }
       if (subscriptionDeploymentRoute && rawSegments.length === 6 && method === 'GET') {
@@ -3141,7 +3193,7 @@ export function createArmRequestHandler({
         if (body?.properties?.onErrorDeployment && recoveryTarget(store, resourceGroupDeploymentRoute, body.properties)) {
           delete body.properties.onErrorDeployment;
         }
-        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
+        const result = validateDeployment({ evaluationMode, deployer: req.armCaller?.deployer, guard: templateGuard(req.armCaller), checkComputeAvailability, isOpenAiRestricted, ...resourceGroupDeploymentRoute, resourceGroupLocation: store.getResourceGroup(resourceGroupDeploymentRoute.subscriptionId, resourceGroupDeploymentRoute.resourceGroupName)?.location, body, resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
         return sendJson(res, result.status, result.body);
       }
       const operationRoute = subscriptionDeploymentRoute ?? resourceGroupDeploymentRoute;
@@ -3256,7 +3308,7 @@ export function createArmRequestHandler({
           || !(Number.isInteger(offset) && offset >= 0)) return sendError(res, 501, 'NotImplemented', 'Resource inventory query options are not implemented.');
         // The emulator omits these settings, namespace rules and implicit record sets from inventory.
         const unlisted = /^microsoft\.(servicebus|eventhub)\/namespaces\/networkrulesets$|^microsoft\.(servicebus|eventhub)\/namespaces\/authorizationrules$|^microsoft\.network\/privatednszones\/soa$|^microsoft\.web\/sites\/(config|basicpublishingcredentialspolicies)$/;
-        const inventory = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName)
+        const stored = store.listResources(rgRoute.subscriptionId, rgRoute.resourceGroupName)
           .filter(resource => !unlisted.test(resource.type.toLowerCase())
             && (wanted.resourcetype === undefined || resource.type.toLowerCase() === wanted.resourcetype)
             && (wanted.resourcegroup === undefined || rgRoute.resourceGroupName.toLowerCase() === wanted.resourcegroup)
@@ -3264,6 +3316,9 @@ export function createArmRequestHandler({
           .map(resource => resource.globalstack?.syntheticIngress ? resourceResponse(resource) : resource)
           .map(({ globalstack: _diagnostics, ...resource }) => (
           expand.length ? { ...resource, provisioningState: resource.properties?.provisioningState ?? 'Succeeded' } : resource));
+        // Pages are cut from what the caller may read.
+        const inventory = req.readableList?.({ value: stored }).body.value ?? stored;
+        delete req.readableList;
         const end = top === null ? inventory.length : offset + top;
         const page = { value: inventory.slice(offset, end) };
         if (end < inventory.length) {

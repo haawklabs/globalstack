@@ -109,8 +109,8 @@ export function single(url, context, object, defaults = null) {
   return { '@odata.context': `${contextBase}#${context}`, ...selectFields(object, parseSelect(url), defaults) };
 }
 
-/** Microsoft Graph v1.0 subset over the local authority's directory. */
-export function createGraphHandler({ authority, publicUrl = null }) {
+/** Microsoft Graph v1.0 subset over the local authority's directory. User tokens get every permission they ask for; without `userChanges` they only read. */
+export function createGraphHandler({ authority, publicUrl = null, userChanges = true }) {
   const { directory } = authority;
 
   function reply(res, status, body, headers = {}) {
@@ -423,6 +423,7 @@ export function createGraphHandler({ authority, publicUrl = null }) {
     return (async () => {
       const url = new URL(req.url, 'http://localhost');
       const who = await caller(req);
+      if (who.delegated && !userChanges && req.method !== 'GET') throw denied();
       await route(req, res, url, who);
     })().catch(error => {
       if (res.headersSent) { res.destroy(); return; }

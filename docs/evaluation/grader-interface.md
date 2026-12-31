@@ -453,7 +453,7 @@ Reading event history does not redeliver events or resume pending actions.
 
 **A snapshot does not hold everything a reset clears.** `notCaptured` lists what it leaves out, in this response and in the restore response. After a restore these areas are in their just-started state, not in the state they had when the snapshot was saved:
 
-- Entra directory objects created through Microsoft Graph, issued tokens and signing keys,
+- Entra directory objects created through Microsoft Graph, issued tokens and signing keys. With [role checks](role-checks.md) on, the directory objects are kept,
 - any unavailable runtime sections listed in the receipt,
 - Databricks workspace contents,
 - run history of Logic Apps workflows, Data Factory pipelines and migrations,

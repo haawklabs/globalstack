@@ -8,6 +8,7 @@ import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.m
 import { RecordMeter, checkTags } from './stored-records.mjs';
 import { linkedProperties, registryHost, withoutLinkedProperties } from './linked-properties.mjs';
 import { withoutTrailing } from './trim-run.mjs';
+import { keyHash } from './local-keys.mjs';
 
 function deepClone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -178,34 +179,34 @@ function eventHubNamespaceEndpoint(name) {
 }
 
 function serviceBusNamespacePrimaryKey(id, keyName) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:servicebus:${keyName}:primary:${id.toLowerCase()}`)
     .digest('base64');
 }
 
 function serviceBusNamespaceSecondaryKey(id, keyName) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:servicebus:${keyName}:secondary:${id.toLowerCase()}`)
     .digest('base64');
 }
 
 function eventGridTopicKey(id, slot) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:event-grid:${slot}:${id.toLowerCase()}`)
     .digest('base64url');
 }
 
 // Search admin and query keys are 52 uppercase alphanumerics, like Azure's; generation changes on regeneration.
 function searchKey(id, slot, generation) {
-  return createHash('sha256').update(`globalstack:search:${slot}:${generation}:${id.toLowerCase()}`).digest('hex').toUpperCase().slice(0, 52);
+  return keyHash().update(`globalstack:search:${slot}:${generation}:${id.toLowerCase()}`).digest('hex').toUpperCase().slice(0, 52);
 }
 
 export function cognitiveServicesAccountKey(id, slot) {
-  return createHash('sha256').update(`globalstack:cognitive-services:${slot}:${id.toLowerCase()}`).digest('hex');
+  return keyHash().update(`globalstack:cognitive-services:${slot}:${id.toLowerCase()}`).digest('hex');
 }
 
 function storageAccountKey(id, slot) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:storage:${slot}:${id.toLowerCase()}`)
     .digest('base64');
 }
@@ -232,7 +233,7 @@ export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) 
   if (namespace === 'microsoft.eventhub' && types === 'namespaces/authorizationrules') {
     const namespaceId = id.split('/').slice(0, -2).join('/');
     const keyName = parts.at(-1);
-    const key = slot => createHash('sha256').update(`${namespaceId.toLowerCase()}|${keyName}|${slot}`).digest('base64');
+    const key = slot => keyHash().update(`${namespaceId.toLowerCase()}|${keyName}|${slot}`).digest('base64');
     const primaryKey = key('primary'), secondaryKey = key('secondary');
     const prefix = `Endpoint=sb://${parts[1]}.servicebus.windows.net/;SharedAccessKeyName=${keyName};SharedAccessKey=`;
     return { keyName, primaryKey, secondaryKey, primaryConnectionString: prefix + primaryKey, secondaryConnectionString: prefix + secondaryKey };
@@ -266,13 +267,13 @@ export function listKeysResultForResourceId(resourceId, { at = nowIso() } = {}) 
 
 // Cosmos DB account keys are 64 random bytes in base64.
 function cosmosAccountKeys(id) {
-  const key = slot => createHash('sha512').update(`globalstack:cosmos:${slot}:${id.toLowerCase()}`).digest('base64');
+  const key = slot => keyHash('sha512').update(`globalstack:cosmos:${slot}:${id.toLowerCase()}`).digest('base64');
   return { primaryMasterKey: key('primary'), secondaryMasterKey: key('secondary'),
     primaryReadonlyMasterKey: key('primary-readonly'), secondaryReadonlyMasterKey: key('secondary-readonly') };
 }
 
 function containerRegistryPassword(id, slot) {
-  const text = ['a', 'b'].map(part => createHash('sha512').update(`globalstack:container-registry:${slot}:${part}:${id.toLowerCase()}`).digest('base64')).join('');
+  const text = ['a', 'b'].map(part => keyHash('sha512').update(`globalstack:container-registry:${slot}:${part}:${id.toLowerCase()}`).digest('base64')).join('');
   return text.replace(/[^A-Za-z0-9]/g, '').slice(0, 84);
 }
 
@@ -332,7 +333,7 @@ function operationalInsightsWorkspaceCustomerId(id) {
 }
 
 function operationalInsightsWorkspaceSharedKey(id, slot) {
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:operationalinsights:${slot}:${id.toLowerCase()}`)
     .digest('base64');
 }
@@ -454,7 +455,7 @@ function aksPrivateFqdn(name, location, dnsPrefix) {
 
 export function aksKubeToken(resourceId, role = 'user', generation = 0) {
   const normalizedRole = role === 'admin' ? 'admin' : 'user';
-  return createHash('sha256')
+  return keyHash()
     .update(`globalstack:aks:kube:${normalizedRole}:${Number(generation ?? 0)}:${String(resourceId ?? '').toLowerCase()}`)
     .digest('hex');
 }
@@ -568,6 +569,13 @@ function keyVaultSecretUri(name) {
 function keyVaultKeyUri(name) {
   const [vaultName, keyName] = String(name ?? '').split('/');
   return `${keyVaultUri(vaultName)}keys/${keyName}`;
+}
+
+// A principal ID in a request could name another identity, so only the one the resource already has is kept.
+function issuedIdentity(identity, existing, random) {
+  if (!identity || typeof identity !== 'object') return identity;
+  const { principalId: _sent, ...rest } = identity;
+  return /systemassigned/i.test(rest.type) ? { ...rest, principalId: existing?.principalId ?? random.uuid() } : rest;
 }
 
 function materializeIdentity(identity, resourceId) {
@@ -691,7 +699,8 @@ export class ResourceStore {
     }
   }
 
-  constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000', clock = systemClock, random = systemRandom, maxRecordBytes = null } = {}) {
+  constructor({ indexGroups = false, subscriptionId = '00000000-0000-0000-0000-000000000000', clock = systemClock, random = systemRandom, maxRecordBytes = null, issueIdentities = false } = {}) {
+    this.issueIdentities = issueIdentities;
     this.subscriptionId = subscriptionId;
     this.clock = clock;
     this.random = random;
@@ -970,7 +979,7 @@ export class ResourceStore {
       kind: type === 'Microsoft.Web/serverfarms' && body.properties?.reserved === true && [undefined, null, 'app,linux'].includes(body.kind) ? 'linux'
         : type === 'Microsoft.Web/serverfarms' && body.sku?.name !== 'Y1'
           && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
-      identity: materializeIdentity(identity, id),
+      identity: materializeIdentity(this.issueIdentities ? issuedIdentity(identity, existing?.identity, this.random) : identity, id),
       properties: {
         ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config',
           'Microsoft.Network/virtualNetworks/subnets', 'Microsoft.Network/virtualNetworkGateways'].includes(type) ? {} : existing?.properties ?? {}),

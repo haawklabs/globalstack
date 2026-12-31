@@ -145,7 +145,7 @@ function parseKeyCredential(input, existing) {
 }
 
 /** In-memory tenant directory backing the local Entra authority and Microsoft Graph. */
-export function createDirectory({ tenantId, domains }) {
+export function createDirectory({ tenantId, domains, resources = [] }) {
   const applications = new Map(), servicePrincipals = new Map(), users = new Map(), groups = new Map(), assignments = new Map();
   const members = new Map();
   const verifiedDomains = domains.map(lower);
@@ -153,7 +153,7 @@ export function createDirectory({ tenantId, domains }) {
   const kindOf = id => users.has(id) ? 'user' : groups.has(id) ? 'group' : servicePrincipals.has(id) ? 'servicePrincipal' : applications.has(id) ? 'application' : null;
   const objectById = id => users.get(lower(id)) ?? groups.get(lower(id)) ?? servicePrincipals.get(lower(id)) ?? applications.get(lower(id)) ?? null;
 
-  for (const resource of firstPartyResources) {
+  for (const resource of [...firstPartyResources, ...resources]) {
     const id = randomUUID();
     servicePrincipals.set(id, { id, appId: resource.appId, displayName: resource.displayName, accountEnabled: true, appRoleAssignmentRequired: false,
       appOwnerOrganizationId: 'f8cdef31-a31e-4b4a-93e4-5f571e91255a', servicePrincipalType: 'Application', servicePrincipalNames: [...resource.uris],
@@ -530,7 +530,23 @@ export function createDirectory({ tenantId, domains }) {
       .map(item => roles.find(role => role.id === item.appRoleId && role.isEnabled)?.value).filter(Boolean))];
   };
 
-  return { tenantId, domains: verifiedDomains, kindOf, objectById,
+  const maps = { applications, servicePrincipals, users, groups, assignments, members };
+  // Certificate keys cannot be serialized, so they are read from the certificate again.
+  const withKeys = (app, change) => ({ ...app, keyCredentials: app.keyCredentials.map(change) });
+  function captureSnapshot() {
+    return { ...maps, applications: new Map([...applications].map(([id, app]) => [id, withKeys(app, ({ _publicKey, ...item }) => item)])) };
+  }
+  function restoreSnapshot(saved) {
+    for (const [name, map] of Object.entries(maps)) {
+      map.clear();
+      for (const [id, item] of saved[name]) map.set(id, item);
+    }
+    for (const [id, app] of applications) {
+      applications.set(id, withKeys(app, item => ({ ...item, _publicKey: new X509Certificate(Buffer.from(item._der, 'base64')).publicKey })));
+    }
+  }
+
+  return { tenantId, domains: verifiedDomains, captureSnapshot, restoreSnapshot, kindOf, objectById,
     application, applications: () => [...applications.values()], applicationByAppId, createApplication, updateApplication: (key, body) => applyApplication(application(key), body ?? {}, false),
     deleteApplication, addPassword, removePassword, secretMatches, certificateFor,
     federatedCredentials, federatedCredential, createFederatedCredential, updateFederatedCredential, deleteFederatedCredential,

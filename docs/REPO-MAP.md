@@ -88,6 +88,7 @@ flowchart TD
 - `packages/core/src/linear-search.mjs`
 - `packages/core/src/linked-properties.mjs`
 - `packages/core/src/local-certificate.mjs`
+- `packages/core/src/local-keys.mjs`
 - `packages/core/src/relay-head.mjs`
 - `packages/core/src/resource-store.mjs`
 - `packages/core/src/resource-type-names.mjs`
@@ -561,6 +562,7 @@ flowchart TD
 - `packages/conformance/src/resource-type-case.test.mjs`
 - `packages/conformance/src/resource-type-index.test.mjs`
 - `packages/conformance/src/resource-type-names.test.mjs`
+- `packages/conformance/src/role-checks.test.mjs`
 - `packages/conformance/src/route-tables.test.mjs`
 - `packages/conformance/src/runtime-data-plane-sync.test.mjs`
 - `packages/conformance/src/runtime-security-boundaries.test.mjs`

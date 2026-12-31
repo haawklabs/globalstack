@@ -113,6 +113,12 @@ test('the delegation condition allows only the listed roles and fails closed on 
   assert.equal(write(roles.owner), false);
   assert.equal(evaluateDelegationCondition(onlyReader, { action: 'Microsoft.Authorization/roleAssignments/delete', existing: { roleDefinitionId: role(roles.owner) } }), false);
   assert.equal(evaluateDelegationCondition("@Request[Microsoft.Storage/blobs:path] StringLike 'x*'", { action: 'x' }), false);
+  // A comparison whose value the request leaves out is undecided, not true when negated.
+  const guid = '99999999-9999-9999-9999-999999999999', user = "@Request[Microsoft.Authorization/roleAssignments:PrincipalType] StringEqualsIgnoreCase 'User'";
+  const sent = text => evaluateDelegationCondition(text, { action: 'Microsoft.Authorization/roleAssignments/write', requested: { principalId: guid } });
+  const same = `@Request[Microsoft.Authorization/roleAssignments:PrincipalId] GuidEquals ${guid}`.replace(guid, `{${guid}}`);
+  for (const [text, held] of [[`${same} OR ${user}`, true], [`${user} OR ${same}`, true], [`${same} AND !(${user})`, false], [user.replace('StringEquals', 'StringNotEquals'), false],
+    [`!(${user} OR !(${same}))`, false], [`!(!(${same}) OR ${user})`, false], [`!(!(${same}) AND ${user})`, true]]) assert.equal(sent(text), held, text);
 });
 
 test('action patterns match by wildcard only and fail closed past the length bound', async t => {
@@ -143,6 +149,20 @@ test('action patterns match by wildcard only and fail closed past the length bou
   assert.equal(await as([{ actions: ['*/read'], notActions: ['Microsoft.Resources/*'] }]), 403);
   assert.equal(await as([{ actions: ['*/read'], notActions: [`Microsoft.Compute/${'x'.repeat(240)}`] }]), 403, 'an over-long exclusion takes access away');
   assert.equal(await as([{ actions: [star], notActions: [] }]), 403, 'an over-long action grants nothing');
+});
+
+test('a list function in a template needs its own action and not the one to read the resource', async t => {
+  const f = await fixture(t), custom = randomUUID(), principal = randomUUID(), registry = `${group}/providers/Microsoft.ContainerRegistry/registries/authzregistry`;
+  assert.ok((await f.admin('PUT', registry, { location: 'westus2', sku: { name: 'Basic' }, properties: { adminUserEnabled: true } }, '2023-07-01')).status < 300);
+  f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { assignableScopes: [group],
+    permissions: [{ actions: ['Microsoft.Resources/deployments/*', 'Microsoft.ContainerRegistry/registries/listCredentials/action'], notActions: [] }] } });
+  const id = `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
+  f.store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.Authorization/roleAssignments', properties: { scope: group, principalId: principal, roleDefinitionId: role(custom) } });
+  const bearer = await f.token(principal);
+  const outputs = async (name, value) => (await f.call(bearer, 'PUT', `${group}/providers/Microsoft.Resources/deployments/${name}`, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [], outputs: { value: { type: 'object', value } } } } }, '2021-04-01')).body.properties?.outputs;
+  assert.equal((await outputs('list', `[listCredentials('${registry}', '2023-07-01')]`))?.value.value.username, 'authzregistry');
+  assert.equal(await outputs('read', `[reference('${registry}', '2023-07-01')]`), undefined);
 });
 
 test('a custom group reader can read the group but cannot change it', async t => {
