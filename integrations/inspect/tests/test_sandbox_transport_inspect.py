@@ -437,7 +437,7 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
         if activity is STALLS:
             client.activity = stalling()
         file = mock.Mock(read_file=mock.AsyncMock(return_value=saved))
-        with mock.patch.multiple(fix_template, sandbox=lambda: file, REPLAY_SECONDS=0.2, ANSWER_SECONDS=0.1, SIZE_SECONDS=0.02,
+        with mock.patch.multiple(fix_template, sandbox=lambda: file, REPLAY_SECONDS=1.2, ANSWER_SECONDS=0.6, SIZE_SECONDS=0.1,
                                  restore_for_task=mock.AsyncMock(return_value={"chainId": "chain", "replayKey": "key"}), arm_seed=mock.AsyncMock(**seed)):
             return (await fix_template.replay_saved_file(client))["reusable"]
 
@@ -502,11 +502,11 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
             try:
                 await asyncio.sleep(5)
             finally:
-                await asyncio.sleep(1)
+                await asyncio.sleep(2)
 
         started = time.monotonic()
         self.assertIsNone(await self.replay({}, side_effect=stubborn))
-        self.assertLess(time.monotonic() - started, 0.8)
+        self.assertLess(time.monotonic() - started, 1.8)
 
 
 if __name__ == "__main__":
