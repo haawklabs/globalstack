@@ -29,10 +29,6 @@ function regionShard(location) {
   return createHash('sha256').update(lower(location).replace(/\s+/g, '')).digest()[0] % 20 + 1;
 }
 
-export function databricksWorkspaceHost(resource) {
-  return lower(resource?.properties?.workspaceUrl);
-}
-
 function validateParameters(parameters) {
   if (parameters === undefined || parameters === null) return null;
   if (typeof parameters !== 'object' || Array.isArray(parameters)) return fail(400, 'InvalidRequestContent', 'The workspace parameters must be an object.');

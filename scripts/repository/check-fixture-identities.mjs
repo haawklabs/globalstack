@@ -7,6 +7,8 @@ const identityKeys = ['tenantId', 'subscriptionId', 'principalId', 'objectId', '
 const keyPattern = new RegExp(`\\\\?"(${identityKeys.join('|')})\\\\?"\\s*:\\s*\\\\?"([^"\\\\]*)`, 'gi');
 const segmentPattern = new RegExp(`/(subscriptions|tenants)/(${guid}|[^/?"\\\\\\s]+)`, 'gi');
 const emailPattern = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+// The signature, certificate and hash of an async operation URL, and of a shared access signature.
+const signedPattern = /[?&](?:c|s|h|t|sig)=[A-Za-z0-9%_+/-]{40,}/g;
 const allowedEmailDomains = /@example\.(?:com|org)$/i;
 
 // All-zero GUIDs with a small counter, and repeated-digit GUIDs such as
@@ -57,6 +59,7 @@ export function findIdentityProblems(text, file = '<input>') {
     if (allowedEmailDomains.test(match[0])) continue;
     problems.push(`${file}:${lineOf(text, match.index)}: email address outside example.com or example.org`);
   }
+  for (const match of text.matchAll(signedPattern)) problems.push(`${file}:${lineOf(text, match.index)}: signed URL is not redacted`);
   return problems;
 }
 

@@ -6,7 +6,7 @@ import { azureError, shallowAzureErrorCodes } from '../../packages/conformance/s
 
 const root = workspaceRoot(import.meta.url);
 const fixtureRoot = join(root, 'fixtures', 'azure-captures');
-const outRoot = join(root, 'docs', 'conformance');
+const outRoot = join(root, 'dist', 'conformance');
 
 const lowRiskNamespaces = new Set([
   'Microsoft.Storage',
