@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { forwardedHost, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { invalidRequest } from './service-errors.mjs';
 import { checkJsonShape } from '../../core/src/json-limits.mjs';
@@ -59,7 +59,7 @@ function requireAuth(req) {
 }
 
 function requestHost(req) {
-  return req.headers['x-forwarded-host'] ?? req.headers.host;
+  return forwardedHost(req.headers) ?? req.headers.host;
 }
 
 function etagFor(value) {

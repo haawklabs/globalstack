@@ -179,7 +179,7 @@ test('a start refused for free disk reports how much is free, how much is requir
   assert.ok(docker.calls.every(args => args[0] === 'image' && args[1] === 'inspect'), JSON.stringify(docker.calls));
 });
 
-test('a web app refused by the host policy names it, and Docker errors stay hidden', async t => {
+test('a web app refused by the host policy names it, and Docker errors stay hidden', { skip: process.platform !== 'linux' && 'the host policy needs Linux' }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gs-default-workloads-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const resource = { id: `${group}/providers/Microsoft.Web/sites/web`, name: 'web', kind: 'app,linux,container', properties: { siteConfig: { linuxFxVersion: 'DOCKER|app:local' } } };

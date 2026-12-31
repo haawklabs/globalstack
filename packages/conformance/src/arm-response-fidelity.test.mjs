@@ -154,6 +154,37 @@ test('an unknown namespace is a 404 under a resource group, and a known one with
   }
 });
 
+test('a template with an unknown namespace gets the answer of a direct request before anything is written', async t => {
+  const store = new ResourceStore(), call = await arm(t, store), group = `${base}/resourceGroups/ns-rg`;
+  await call('PUT', `${group}?api-version=2022-09-01`, { location: 'eastus' });
+  const deployment = `${group}/providers/Microsoft.Resources/deployments/unknown`, query = '?api-version=2022-09-01';
+  const template = type => ({ properties: { mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
+    { type: 'Microsoft.ManagedIdentity/userAssignedIdentities', apiVersion: '2023-01-31', name: 'first', location: 'eastus' },
+    { type, apiVersion: '2022-04-01', name: 'test', location: 'eastus' }] } } });
+  const direct = await call('PUT', `${group}/providers/Example.Unknown/widgets/test?api-version=2022-04-01`, {});
+  assert.equal(direct.status, 404);
+  for (const [method, action] of [['POST', '/validate'], ['PUT', '']]) {
+    const answer = await call(method, deployment + action + query, template('Example.Unknown/widgets'));
+    assert.deepEqual([answer.status, answer.body], [404, direct.body]);
+  }
+  // The second template also has a type that what-if cannot preview.
+  const mixed = template('Example.Unknown/widgets');
+  mixed.properties.template.resources.unshift({ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-05-01', name: 'mixedacct01', location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' } });
+  for (const body of [template('Example.Unknown/widgets'), mixed]) {
+    const accepted = await call('POST', `${deployment}/whatIf${query}`, body);
+    assert.equal(accepted.status, 202, accepted.text);
+    const { pathname, search } = new URL(accepted.headers.get('location'));
+    const preview = (await call('GET', pathname + search)).body;
+    assert.deepEqual([preview.status, preview.error.code], ['Failed', 'InvalidResourceNamespace']);
+  }
+  assert.equal(store.resources.size, 0);
+
+  for (const [method, action, code] of [['POST', '/validate', 'GlobalStackValidationNotImplemented'], ['POST', '/whatIf', 'GlobalStackWhatIfNotImplemented'], ['PUT', '', 'GlobalStackResourceTypeNotEmulated']]) {
+    const answer = await call(method, deployment + action + query, template('Microsoft.Unknown/widgets'));
+    assert.deepEqual([answer.status, answer.body.error.code], [501, code]);
+  }
+});
+
 test('polling addresses and inventory pages work behind a chain of proxies', async t => {
   const call = await arm(t);
   const group = `${base}/resourceGroups/proxy-rg`;

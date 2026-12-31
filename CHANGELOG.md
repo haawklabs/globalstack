@@ -2,6 +2,13 @@
 
 All notable changes to GlobalStack are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
+- Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
+
 ## [0.1.10] - 2026-12-31
 
 ### Added

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
-import { withHostAllowlist, hostnameFromHeader } from '../../core/src/host-allowlist.mjs';
+import { forwardedHost, withHostAllowlist, hostnameFromHeader } from '../../core/src/host-allowlist.mjs';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 import { createDatabricksRunExecutor } from './databricks-run-executor.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
@@ -1183,7 +1183,7 @@ export function createDatabricksWorkspaceService({ store, trusts = [], now = () 
   async function handle(req, res) {
     try {
       const url = new URL(req.url, 'http://localhost');
-      const resource = workspaceForHost(req.headers['x-forwarded-host'] ?? req.headers.host);
+      const resource = workspaceForHost(forwardedHost(req.headers) ?? req.headers.host);
       if (!resource) throw new DatabricksApiError(404, 'RESOURCE_DOES_NOT_EXIST', 'No Azure Databricks workspace is deployed for this host. Call the workspaceUrl of a workspace created through ARM.');
       const state = stateFor(resource);
       const caller = await authenticate(req, state);

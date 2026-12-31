@@ -219,6 +219,16 @@ test('a stopped web app stores the package and runs it on the next start', async
   assert.match(runtime.appServiceLifecycle.error(`${base}/sites/shop`), /no start command/);
 });
 
+test('the stored package of a disabled web app names what the app needs to run', async t => {
+  const { send, deploy, history } = await environment(t);
+  await send('PUT', 'sites/shop', nodeApp({}, { enabled: false }));
+  assert.equal((await deploy('shop', 'v1')).status, 200);
+  assert.equal((await history('shop'))[0].message, 'Content stored. 2 files run when the web app is enabled.');
+  await send('POST', 'sites/shop/stop');
+  assert.equal((await deploy('shop', 'v2')).status, 200);
+  assert.equal((await history('shop'))[0].message, 'Content stored. 2 files run when the web app is enabled and started.');
+});
+
 test('a deployment whose worker never starts fails with the reason and can be repeated', { timeout: 30000 }, async t => {
   const { send, visit, fake, deploy, history } = await environment(t);
   await send('PUT', 'sites/shop', nodeApp());

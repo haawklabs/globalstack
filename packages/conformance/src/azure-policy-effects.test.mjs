@@ -80,6 +80,24 @@ test('deny in a template deployment fails preflight with InvalidTemplateDeployme
   assert.equal(allowed.body.properties.provisioningState, 'Succeeded');
 });
 
+test('policies see the zones that a network write keeps', async t => {
+  const f = await policyFixture(t), group = f.group('policy-rg'), networkApi = '2024-05-01';
+  const defined = await f.definition('needs-zones', { mode: 'All', policyRule: { if: { allOf: [{ field: 'type', equals: 'Microsoft.Network/publicIPAddresses' },
+    { field: 'Microsoft.Network/publicIPAddresses/zones', exists: false }] }, then: { effect: 'deny' } } });
+  assert.equal(defined.status, 201, JSON.stringify(defined.body));
+  assert.equal((await f.assign(group, 'zones', { policyDefinitionId: definitionId('needs-zones') })).status, 201);
+  const address = `${group}/providers/Microsoft.Network/publicIPAddresses/web`;
+  const body = { location: 'westus2', sku: { name: 'Standard' }, properties: { publicIPAllocationMethod: 'Static' } };
+  assert.equal((await f.call('PUT', address, body, networkApi)).status, 403);
+  assert.equal((await f.call('PUT', address, { ...body, zones: ['1'] }, networkApi)).status, 201);
+  assert.equal((await f.call('PUT', address, body, networkApi)).status, 200);
+  const deployed = await f.call('PUT', `${group}/providers/Microsoft.Resources/deployments/again`, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0',
+    resources: [{ type: 'Microsoft.Network/publicIPAddresses', apiVersion: networkApi, name: 'web', ...body }] } } }, '2021-04-01');
+  assert.equal(deployed.body.properties?.provisioningState, 'Succeeded', JSON.stringify(deployed.body));
+  assert.deepEqual((await f.call('GET', address, undefined, networkApi)).body.zones, ['1']);
+});
+
 test('DoNotEnforce, notScopes and exemptions stop a deny', async t => {
   const f = await policyFixture(t, ['policy-rg', 'excluded-rg', 'exempt-rg']);
   const assignment = await locationsAssigned(f, subscriptionScope, { notScopes: [f.group('excluded-rg')] });

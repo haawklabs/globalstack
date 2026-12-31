@@ -1,6 +1,6 @@
 import { recordOnFinish } from './flow-recorder.mjs';
 import { createServer, request as httpRequest } from 'node:http';
-import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { forwardedHost, forwardedProtocol, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
@@ -55,7 +55,7 @@ function hostNameFromHeader(host) {
 }
 
 function requestHostName(headers) {
-  return hostNameFromHeader(headers['x-forwarded-host'] ?? headers['x-globalstack-edge-host'] ?? headers.host);
+  return hostNameFromHeader(forwardedHost(headers) ?? headers['x-globalstack-edge-host'] ?? headers.host);
 }
 
 function normalizeOrigins(origins) {
@@ -146,7 +146,7 @@ export class EdgeRouter {
   }
 
   async proxyToOrigin(endpoint, origin, req, res, body) {
-    const protocol = String(req.headers['x-forwarded-proto'] ?? 'http').toLowerCase() === 'https' ? 'https' : 'http';
+    const protocol = forwardedProtocol(req.headers) ?? 'http';
     const requestFn = protocol === 'https' ? httpsRequest : httpRequest;
     const originPort = protocol === 'https'
       ? Number(origin.httpsPort ?? origin.httpPort ?? 0)
@@ -226,7 +226,7 @@ export class EdgeRouter {
         return sendError(res, 403, 'EndpointDisabled', `The Front Door/CDN endpoint '${endpoint.endpointName}' is disabled.`);
       }
 
-      const protocol = String(req.headers['x-forwarded-proto'] ?? 'http').toLowerCase();
+      const protocol = forwardedProtocol(req.headers) ?? 'http';
       if (protocol === 'http' && endpoint.isHttpAllowed === false) {
         return sendError(res, 403, 'ProtocolNotAllowed', `HTTP is disabled for endpoint '${endpoint.endpointName}'.`);
       }

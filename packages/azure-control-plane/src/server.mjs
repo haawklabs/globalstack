@@ -18,7 +18,7 @@ import { URL } from 'node:url';
 import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { issueSas } from '../../core/src/storage-sas.mjs';
-import { ResourceStore, appSecretMetadata, balancerCollections, loadBalancerEntry, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
+import { ResourceStore, appSecretMetadata, balancerCollections, loadBalancerEntry, listKeysResultForResourceId, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mjs';
@@ -84,6 +84,7 @@ import {
   parseResourceGroupDeploymentRoute,
   parseSubscriptionDeploymentRoute,
   providerNamespace,
+  invalidNamespace,
   providerNamespaces,
   localIdentity,
   isPublicRoute as isPublicArmRoute,
@@ -458,6 +459,11 @@ export function createArmRequestHandler({
     return refused === undefined ? null : { status: 403, body: { error: armAuthorizer.linkedDenial(caller, id, action, { id: refused, action: assign }) } };
   }
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
+  // Policies see the zones that the store keeps when a write leaves them out.
+  function withKeptZones(write) {
+    const zones = zonalNetworkTypes.has(write.type) && plain(write.body) && write.body.zones == null ? store.resources.get(write.id.toLowerCase())?.zones : null;
+    return zones ? { ...write, body: { ...write.body, zones } } : write;
+  }
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
   function policyGate({ id, type, name, body, kept, apiVersion = null, dryRun = false }) {
     if (body && type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
@@ -1207,7 +1213,7 @@ export function createArmRequestHandler({
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
     // The write of config/web asks policy itself, once, with what it stores.
     const webConfig = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/web$/i.test(resourceId);
-    if (!webConfig) write = withKeptSettings(store, providerRoute, write);
+    if (!webConfig) write = withKeptZones(withKeptSettings(store, providerRoute, write));
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
       const { dataEndpointHostNames: supplied, ...properties } = write.body?.properties ?? {};
@@ -2440,6 +2446,10 @@ export function createArmRequestHandler({
       // A template error in any resource is reported before the first resource is written.
       const invalid = operations.find(operation => operation.kind === 'error');
       if (invalid) return { status: invalid.status, body: { error: { code: invalid.code, message: invalid.message, details: [] } } };
+      for (const { providerRoute } of operations) {
+        const unknown = providerRoute && invalidNamespace(providerRoute.providerNamespace);
+        if (unknown) return unknown;
+      }
       const written = new Set(operations.filter(operation => operation.kind === 'resource').map(operation => operationId(operation).toLowerCase()));
       // An inline child that this deployment writes, itself or with its parent, is read once the write is done.
       // The same holds for any child when a nested deployment is still to be read.
@@ -2530,7 +2540,7 @@ export function createArmRequestHandler({
           target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
             type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
           target.body = withKeptShareProtocol(type, target.id, evaluated);
-          target = withKeptSettings(store, route, target);
+          target = withKeptZones(withKeptSettings(store, route, target));
           // Policies see the defaults, as they do on a direct write.
           const checked = isRegistryChild(type) && validateRegistryChild(type, target.id, evaluated);
           if (checked && !checked.status) target.body = checked;
@@ -4632,10 +4642,8 @@ export function createArmRequestHandler({
           if (webAppConfig && method === 'GET') {
             return sendJson(res, 200, webAppConfig);
           }
-          // The catalogue lacks many real Microsoft namespaces, and those are not invalid.
-          if (!/^microsoft\./i.test(providerRoute.providerNamespace) && !providerNamespaces().some(item => item.namespace.toLowerCase() === providerRoute.providerNamespace.toLowerCase())) {
-            return sendError(res, 404, 'InvalidResourceNamespace', `The resource namespace '${providerRoute.providerNamespace}' is invalid.`);
-          }
+          const invalid = invalidNamespace(providerRoute.providerNamespace);
+          if (invalid) return sendJson(res, invalid.status, invalid.body);
           return sendError(res, 501, 'GlobalStackResourceTypeNotEmulated', `GlobalStack does not emulate Azure resource type ${resourceType}.`, [
             {
               code: 'ExplicitGap',
