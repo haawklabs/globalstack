@@ -306,7 +306,10 @@ test('Basic VPN accepts a zonal Standard IP and protects both links through a ta
   const properties = { ...vpn, sku: { name: 'Basic', tier: 'Basic' }, activeActive: null, enableBgp: null, bgpSettings: null };
   const created = await ok('PUT', gateway, { location, properties }, api);
   assert.equal(created.status, 201);
-  const p = created.body.properties, id = gateway + '/ipConfigurations/one';
+  // As captured: a create leaves out the migration status and a single read the client configuration. A list and a tag update have both.
+  assert.equal(Object.hasOwn(created.body.properties, 'virtualNetworkGatewayMigrationStatus'), false);
+  const p = { ...created.body.properties, virtualNetworkGatewayMigrationStatus: { state: 'None', phase: 'None', errorMessage: '' } };
+  const { vpnClientConfiguration, ...single } = p, id = gateway + '/ipConfigurations/one';
   assert.equal(p.ipConfigurations[0].id, id);
   assert.ok(p.ipConfigurations[0].etag);
   assert.equal(p.bgpSettings.asn, 65515);
@@ -328,13 +331,12 @@ test('Basic VPN accepts a zonal Standard IP and protects both links through a ta
   assert.deepEqual((await read(subnet)).properties.ipConfigurations, [{ id }]);
   assert.equal((await call('DELETE', ip('one'), undefined, api)).body.error.code, 'PublicIPAddressCannotBeDeleted');
   const ready = await read(gateway);
-  assert.deepEqual(ready.properties, p);
+  assert.deepEqual(ready.properties, single);
   const listed = (await read(network + '/virtualNetworkGateways')).value;
   assert.deepEqual(listed.map(item => item.id), [gateway]);
   assert.deepEqual(listed[0].properties, p);
-  ready.properties.vpnClientConfiguration.radiusServerAddress = null;
+  ready.properties.vpnClientConfiguration = { ...vpnClientConfiguration, radiusServerAddress: null };
   assert.deepEqual((await ok('PUT', gateway, ready, api)).body.properties, { ...p, ipConfigurations: (await read(gateway)).properties.ipConfigurations });
-  delete ready.properties.vpnClientConfiguration.radiusServerAddress;
   for (const [name, code] of [['one', 'PublicIPAddressInUse'], ['two', 'MultipleGatewaysOfTypeVpnUseSameVnet']]) {
     const result = await call('PUT', gateway + '2', { location, properties: { ...vpn, ipConfigurations: [config(name)] } }, api);
     assert.equal(result.body.error.code, code);
@@ -349,7 +351,9 @@ test('Basic VPN accepts a zonal Standard IP and protects both links through a ta
   assert.deepEqual((await read(gateway)).tags, patched.tags);
   assert.equal(patched.properties.provisioningState, 'Succeeded');
   assert.equal(patched.properties.ipConfigurations[0].properties.provisioningState, 'Succeeded');
-  assert.deepEqual(patched.properties.vpnClientConfiguration, p.vpnClientConfiguration);
+  assert.deepEqual(patched.properties.vpnClientConfiguration, vpnClientConfiguration);
+  assert.deepEqual(patched.properties.virtualNetworkGatewayMigrationStatus, p.virtualNetworkGatewayMigrationStatus);
+  assert.equal(Object.hasOwn((await read(gateway)).properties, 'vpnClientConfiguration'), false);
   assert.deepEqual(patched.properties.bgpSettings, p.bgpSettings);
   assert.ok(p.resourceGuid);
   assert.equal(ready.properties.resourceGuid, p.resourceGuid);

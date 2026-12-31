@@ -638,6 +638,8 @@ export function createArmRequestHandler({
     return route ? store.resources.get(operationId({ kind: 'resource', providerRoute: route }).toLowerCase()) : undefined;
   }
 
+  const without = (resource, field) => ({ ...resource, properties: { ...resource.properties, [field]: undefined } });
+
   // Reads the raw store, so that a check does not advance provisioning lifecycles.
   const storedResource = id => {
     const resource = store.resources.get(String(id).toLowerCase());
@@ -1951,7 +1953,8 @@ export function createArmRequestHandler({
       ?? (result.asyncAccepted && !forcedAsync && !asyncBodyTypes.has(resourceType) ? 202 : result.created ? createdStatus : 200);
     const responseBody = result.asyncAccepted && !result.asyncResponseBody && !forcedAsync && !asyncBodyTypes.has(resourceType)
       ? undefined
-      : serviceSettings && !result.asyncAccepted ? { ...result.resource, properties: body.properties ?? {} } : result.resource;
+      : serviceSettings && !result.asyncAccepted ? { ...result.resource, properties: body.properties ?? {} }
+      : result.created && resourceType === 'Microsoft.Network/virtualNetworkGateways' ? without(result.resource, 'virtualNetworkGatewayMigrationStatus') : result.resource;
     return {
       status,
       body: responseBody,
@@ -4798,6 +4801,8 @@ export function createArmRequestHandler({
           if (resourceType === immutabilityPolicy && policyMismatch(resource, req.headers['if-match'])) {
             return sendError(res, 412, 'ConditionNotMet', 'Policy etag mismatch.');
           }
+          // Azure leaves this out of a single read only (captured). Terraform plans to remove what it did not send.
+          if (resourceType === 'Microsoft.Network/virtualNetworkGateways') return sendJson(res, 200, without(resource, 'vpnClientConfiguration'));
           return sendJson(res, 200, withNatGatewaySubnets(store, resource));
         }
 
