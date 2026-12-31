@@ -49,6 +49,7 @@ import { regionName, registryError, replicationType, validateDeployment, validat
 import { handleSiteSettingsArm, sitePublishProfile } from './app-service-site-settings.mjs';
 import { cosmosThroughputResponse, cosmosThroughputTypes, ownThroughput } from './cosmos-throughput.mjs';
 import { handleStateRequest } from './state-endpoint.mjs';
+import { handleCallsRequest } from './calls-endpoint.mjs';
 import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
@@ -395,6 +396,8 @@ export function createArmRequestHandler({
   onResourcePut = null,
   onResourceDelete = null,
   stateContents = null,
+  // The recorder of calls between resources, served on /_globalstack/calls.
+  flow = null,
   workflowRunner = null,
   dataFactoryRunner = null,
   migrationRunner = null,
@@ -2880,6 +2883,9 @@ export function createArmRequestHandler({
       const stateResult = await handleStateRequest({ req, method, pathname, store, accessToken: localIdentity.accessToken, publicToken: authorization?.publicToken,
         generator: `globalstack-azure/${globalstackVersion}`, onResourcePut, onResourceDelete, contents: stateContents });
       if (stateResult) return sendJson(res, stateResult.status, stateResult.body);
+
+      const callsResult = flow && handleCallsRequest({ req, method, pathname, query: url.searchParams, flow, accessToken: localIdentity.accessToken, publicToken: authorization?.publicToken });
+      if (callsResult) return sendJson(res, callsResult.status, callsResult.body);
 
       if (method === 'GET' && pathname === '/_globalstack/capabilities') {
         return sendJson(res, 200, {

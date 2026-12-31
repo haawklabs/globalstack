@@ -1,4 +1,4 @@
-import { recordOnFinish } from './flow-recorder.mjs';
+import { plainHost, recordOnFinish, startHop } from './flow-recorder.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { forwardedHost, forwardedProtocol, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
@@ -83,6 +83,11 @@ function normalizePatterns(patterns) {
 export class EdgeRouter {
   constructor({ wafEvaluator = null, resolveOrigin = null, flow = null } = {}) {
     this.flow = flow;
+    flow?.coverage.add(source => {
+      if (source === 'client') return [...this.endpointsByHost.values()].map(endpoint => [endpoint.hostName, endpoint.since]);
+      const endpoint = this.endpointsByHost.get(source);
+      return endpoint && this.forwards(endpoint) ? endpoint.origins.map(origin => [origin.hostName, endpoint.since]) : [];
+    });
     this.endpointsByHost = new Map();
     this.wafEvaluator = wafEvaluator;
     // Optional: maps an origin host to a local listener. When set, Front Door endpoints forward to their origin.
@@ -109,12 +114,14 @@ export class EdgeRouter {
     const normalizedPatterns = normalizePatterns(routePatterns);
     const hasWafPolicyId = Object.hasOwn(arguments[0] ?? {}, 'wafPolicyId');
     const hasWafPolicyName = Object.hasOwn(arguments[0] ?? {}, 'wafPolicyName');
+    const nextOrigins = normalizedOrigins.length > 0 ? normalizedOrigins : (existing.origins ?? []);
     this.endpointsByHost.set(normalizedHost, {
       endpointName: String(endpointName ?? existing.endpointName ?? normalizedHost),
       hostName: normalizedHost,
       kind: kind ?? existing.kind ?? 'cdn',
       enabledState: enabledState ?? existing.enabledState ?? 'Enabled',
-      origins: normalizedOrigins.length > 0 ? normalizedOrigins : (existing.origins ?? []),
+      origins: nextOrigins,
+      since: JSON.stringify(existing.origins) === JSON.stringify(nextOrigins) ? existing.since : this.flow?.now(),
       isHttpAllowed: isHttpAllowed ?? existing.isHttpAllowed ?? true,
       isHttpsAllowed: isHttpsAllowed ?? existing.isHttpsAllowed ?? true,
       routePatterns: normalizedPatterns.length > 0 ? normalizedPatterns : (existing.routePatterns ?? []),
@@ -134,8 +141,12 @@ export class EdgeRouter {
     return [...this.endpointsByHost.values()].map(endpoint => ({
       ...endpoint,
       nextOriginIndex: undefined,
+      since: undefined,
     }));
   }
+
+  // Other endpoints answer with their routing and call no origin.
+  forwards(endpoint) { return endpoint.proxyMode === 'http-forward' || endpoint.kind === 'frontdoor' && Boolean(this.resolveOrigin); }
 
   selectOrigin(endpoint) {
     const origins = endpoint.origins ?? [];
@@ -163,12 +174,8 @@ export class EdgeRouter {
     delete headers['x-forwarded-host'];
     delete headers['x-globalstack-edge-host'];
     const resolved = this.resolveOrigin?.({ hostName: origin.hostName, port: originPort, protocol });
-    // Marks the hop so the gateway does not record this call again as a direct client request.
-    headers['x-globalstack-hop'] = 'edge';
-    const hopStarted = Date.now();
-    const hopId = this.flow?.begin?.({ from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url });
-    let hopDone = false, relayed = null;
-    const recordHop = status => { if (hopDone) return; hopDone = true; this.flow?.record({ id: hopId, from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url, status, ms: Date.now() - hopStarted }); };
+    const recordHop = startHop(this.flow, { from: endpoint.hostName, to: origin.hostName, kind: 'edge-origin', method: req.method, path: req.url });
+    let relayed = null;
     // An origin that a local cluster registered, or that resolveOrigin mapped, is one the emulator chose. Any other is named by the resource.
     const named = !resolved && endpoint.proxyMode !== 'http-forward';
     const upstream = (named ? outboundRequest : resolved ? (resolved.protocol === 'https' ? httpsRequest : httpRequest) : requestFn)({
@@ -202,12 +209,18 @@ export class EdgeRouter {
       if (res.headersSent) { if (!relayed?.complete && !res.writableEnded) res.destroy(); return; }
       sendError(res, 502, 'OriginUnavailable', `The endpoint '${endpoint.endpointName}' origin '${origin.hostName}:${originPort}' failed: ${error instanceof Error ? error.message : String(error)}`);
     });
+    // Without this an answer that its client no longer reads stays open.
+    const clientGone = () => { recordHop(0); if (!res.writableFinished) upstream.destroy(); };
+    if (res.closed) return clientGone();
+    res.once('close', clientGone);
     if (body.length > 0) upstream.write(body);
     upstream.end();
   }
 
   handler() {
     return async (req, res) => {
+      const hostName = requestHostName(req.headers);
+      if (this.endpointsByHost.has(plainHost(hostName))) recordOnFinish(this.flow, res, { from: 'client', to: hostName, kind: 'client-edge', method: req.method, path: req.url });
       const url = new URL(req.url, 'http://localhost');
       const method = req.method.toUpperCase();
 
@@ -215,9 +228,7 @@ export class EdgeRouter {
         return sendJson(res, 200, { value: this.endpoints() });
       }
 
-      const hostName = requestHostName(req.headers);
       const endpoint = this.endpointsByHost.get(hostName);
-      if (endpoint && this.flow) recordOnFinish(this.flow, res, { from: 'client', to: hostName, kind: 'client-edge', method, path: url.pathname });
       if (!endpoint) {
         return sendError(res, 404, 'EndpointNotFound', `The Front Door/CDN endpoint host '${hostName}' was not found.`);
       }
@@ -296,7 +307,7 @@ export class EdgeRouter {
         return sendError(res, 502, 'OriginNotConfigured', `The CDN endpoint '${endpoint.endpointName}' has no configured origin.`);
       }
 
-      if (endpoint.proxyMode === 'http-forward' || endpoint.kind === 'frontdoor' && this.resolveOrigin && origin) {
+      if (this.forwards(endpoint) && (origin || endpoint.proxyMode === 'http-forward')) {
         if (!origin) {
           return sendError(res, 502, 'OriginNotConfigured', `The endpoint '${endpoint.endpointName}' has no configured origin.`);
         }

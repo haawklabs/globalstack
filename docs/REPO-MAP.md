@@ -116,6 +116,7 @@ flowchart TD
 - `packages/azure-control-plane/src/arm-text-search.mjs`
 - `packages/azure-control-plane/src/azure-policy.mjs`
 - `packages/azure-control-plane/src/builtin-role-definitions.mjs`
+- `packages/azure-control-plane/src/calls-endpoint.mjs`
 - `packages/azure-control-plane/src/compute-availability.mjs`
 - `packages/azure-control-plane/src/compute-control-plane.mjs`
 - `packages/azure-control-plane/src/compute-zone-preflight.mjs`
@@ -554,6 +555,8 @@ flowchart TD
 - `packages/conformance/src/private-link-references.test.mjs`
 - `packages/conformance/src/prompt-shields-classifier.test.mjs`
 - `packages/conformance/src/public-dns.test.mjs`
+- `packages/conformance/src/recorded-calls-routers.test.mjs`
+- `packages/conformance/src/recorded-calls.test.mjs`
 - `packages/conformance/src/recovery-snapshot.test.mjs`
 - `packages/conformance/src/redis-preflight.test.mjs`
 - `packages/conformance/src/registry-admin.test.mjs`
@@ -610,6 +613,7 @@ flowchart TD
 - `packages/conformance/src/storage-token-auth.test.mjs`
 - `packages/conformance/src/stored-record-limit.test.mjs`
 - `packages/conformance/src/support/activity.mjs`
+- `packages/conformance/src/support/app-calls.mjs`
 - `packages/conformance/src/support/data-factory-fixture.mjs`
 - `packages/conformance/src/support/databricks-fixture.mjs`
 - `packages/conformance/src/support/failing-handler.mjs`
@@ -622,6 +626,7 @@ flowchart TD
 - `packages/conformance/src/support/state-difference.mjs`
 - `packages/conformance/src/support/storage-http.mjs`
 - `packages/conformance/src/support/storage-range-cases.mjs`
+- `packages/conformance/src/support/test_recorded_calls.py`
 - `packages/conformance/src/topic-snapshot.test.mjs`
 - `packages/conformance/src/trim-run.test.mjs`
 - `packages/conformance/src/unreadable-request-target.test.mjs`

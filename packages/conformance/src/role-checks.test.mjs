@@ -218,7 +218,7 @@ test('nothing public makes a caller the administrator', async t => {
   const env = await start(t, { GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' });
   const unsigned = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify({ oid: '22222222-2222-2222-2222-222222222222', tid: tenant, aud: arm })).toString('base64url')}.`;
   for (const bearer of ['globalstack-local-token', unsigned]) {
-    for (const path of [group, '/_globalstack/state']) assert.equal((await env.as(bearer, 'GET', path)).status, 401, path);
+    for (const path of [group, '/_globalstack/state', '/_globalstack/calls']) assert.equal((await env.as(bearer, 'GET', path)).status, 401, path);
     for (const [listener, path] of [['portal', '/api/state'], ['appConfiguration', '/kv?api-version=1.0'], ['iotHub', '/devices?api-version=2021-04-12']]) {
       assert.equal((await send(env.ports[listener], 'GET', path, { headers: { authorization: `Bearer ${bearer}` } })).status, 403, listener);
       assert.notEqual((await send(env.ports[listener], 'GET', path, { headers: { authorization: `bearer  ${settings.GLOBALSTACK_AZURE_ACCESS_TOKEN}` } })).status, 403, listener);
@@ -232,6 +232,7 @@ test('nothing public makes a caller the administrator', async t => {
   const signedIn = await env.form('arm', `/${tenant}/oauth2/v2.0/token`, { ...documented, client_id: limited.id, client_secret: limited.secret, scope: `${arm}/.default` });
   assert.equal(signedIn.status, 200, signedIn.text);
   assert.equal((await env.as(signedIn.json.access_token, 'GET', group)).status, 403);
+  assert.equal((await env.as(signedIn.json.access_token, 'GET', '/_globalstack/calls')).status, 401);
   for (const resource of [`${arm}/`, 'https://management.core.windows.net/']) {
     const first = await env.form('arm', '/common/oauth2/token', { ...documented, client_id: limited.id, client_secret: limited.secret, resource });
     assert.equal(first.status, 200, first.text);
@@ -253,6 +254,7 @@ test('nothing public makes a caller the administrator', async t => {
   const own = await env.form('arm', `/${tenant}/oauth2/v2.0/token`, { ...documented, client_secret: administrator.secret });
   assert.equal((await env.as(own.json.access_token, 'GET', group)).status, 200);
   assert.equal((await env.as(own.json.access_token, 'GET', '/_globalstack/state')).status, 200);
+  assert.equal((await send(env.ports.arm, 'GET', '/_globalstack/calls', { headers: { authorization: `Bearer ${own.json.access_token}` } })).status, 200);
 
   for (const path of [`/${tenant}/oauth2/v2.0/authorize`, '/globalstack/devicelogin']) assert.equal((await send(env.ports.entra, 'GET', path)).status, 501, path);
   assert.equal((await env.form('entra', `/${tenant}/oauth2/v2.0/devicecode`, { client_id: administrator.id, scope: `${arm}/.default` })).status, 501);

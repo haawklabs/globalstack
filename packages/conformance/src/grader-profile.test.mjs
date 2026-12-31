@@ -117,6 +117,7 @@ test('a profile works without the grader interface', async t => {
   assert.deepEqual(Object.keys(plain.ports).sort(), ['arm', 'blob']);
   refused(await plain.arm('PUT', `${sub}/providers/Microsoft.Authorization/policyDefinitions/p?api-version=2021-06-01`, {}), 'policy');
   refused(await plain.arm('GET', '/_globalstack/state'), 'state export');
+  refused(await plain.arm('GET', '/_globalstack/calls'), 'recorded calls');
 });
 
 test('only the listed listeners open', async () => {

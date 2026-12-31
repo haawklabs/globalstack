@@ -426,6 +426,7 @@ test('the grader reads resources and a verifiable activity log that agents canno
 
   // Isolation: state export, import and reset, and the portal's view of recorded flows, are closed to agents.
   for (const [method, path] of [['GET', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['GET', '/_globalstack/state?x=1'],
+    ['GET', '/_globalstack/calls'], ['GET', '/_globalstack/calls?source=client'], ['GET', '/x/../_globalstack/%2e/calls'],
     ['GET', '/_globalstack/%2e/state'], ['DELETE', '/x/../_globalstack/state'], ['DELETE', '//localhost/_globalstack/state']]) {
     const response = await arm(method, path, method === 'PUT' ? {} : undefined);
     assert.equal(response.status, 403, `${method} ${path}`);
@@ -497,6 +498,7 @@ test('GLOBALSTACK_ALLOW_AGENT_ADMIN=1 keeps the state and portal routes, and a s
   assert.deepEqual([firstPage.previousHash, firstPage.entries.map(entry => entry.seq), firstPage.nextAfter, verifyActivityPage(firstPage)], [log.lastDroppedHash, [39, 40, 41], 41, true]);
   const summary = (await grader('GET', '/grader/v1/summary')).json;
   assert.deepEqual([summary.activity.count, summary.activity.arrived, summary.activity.completed, summary.activity.dropped, summary.activity.limit, summary.activity.lastDroppedHash], [50, 25, 25, 38, 12, log.lastDroppedHash]);
+  assert.equal((await arm('GET', '/_globalstack/calls')).status, 200);
 });
 
 test('requests on the HTTPS management listener are recorded and guarded like the plain one', { timeout: 60000 }, async t => {
@@ -738,6 +740,7 @@ test('no spelling of an administrative path gets past the guards', { timeout: 12
       assert.deepEqual(await groups(), ['grader-check'], `${method} ${path}`);
     }
   }
+  for (const path of disguises('/_globalstack/calls')) assert.ok((await send(ports.arm, 'GET', path)).status >= 400, path);
   for (const path of ['/_globalstack/policy/events', '/_globalstack/health', '/_globalstack/capabilities', '/_globalstack/coverage']) {
     for (const spelling of [`/%2F${path.slice(1).replaceAll('/', '%2F')}`, `/%2f${path.slice(1)}`, path.replace('_globalstack/', '_globalstack%2F')]) assert.equal((await send(ports.arm, 'GET', spelling)).status, 400, spelling);
   }

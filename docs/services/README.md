@@ -126,6 +126,75 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 - A template deployment is one operation. The resources it writes have no events of their own, and an operation answered with 202 has no later event for its completion. Requests without a valid token, those answered with `501` and paths that match no known operation are not logged, nor are answers that a [fault plan](../evaluation/fault-injection.md) gives in place of the management API.
 - The newest 5,000 requests are kept, or fewer when they take more than 8 MiB of text. They are lost at a restart, also with a state directory. A grader reset clears them, and a grader snapshot holds them.
 
+### Recorded calls
+
+`GET /_globalstack/calls` on the management port returns the HTTP calls between resources that the emulator recorded, oldest first. Calls between one function and one queue:
+
+```bash
+curl -H 'Authorization: Bearer globalstack-local-token' 'http://127.0.0.1:4770/_globalstack/calls?source=orders-func.azurewebsites.net&target=ordersdata.queue.core.windows.net/orders'
+```
+
+| Filter | Value |
+|---|---|
+| `source` | The host name of the caller, such as `<app>.azurewebsites.net`, or `client` for a program outside the emulator |
+| `target` | The host name called. A path can follow; it also selects what is below it. Letter case, percent-encoding and dot segments make no difference, `localhost` and `127.0.0.1` are the same host, and a port counts only when both sides have one other than 80 and 443. |
+| `operation` | The HTTP method. A message is sent to a queue with `POST` and received or peeked with `GET`. |
+| `since`, `until` | The time at which the call began, such as `2026-01-31T12:00:00Z` |
+
+A filter that is unknown, malformed or repeated is refused with `400`. A call has `seq` (the order in which calls began), `time`, `source`, `target`, `operation`, `path` without its query and cut after 200 characters, `kind`, `status` and `durationMs`. The last two are `null` while the call is in progress, and `status` is `0` when the connection ended early. Keys and tokens that are part of a path are shown.
+
+`gaps` lists reasons why a call that matches the filters can be missing. An empty `value` means "no such call" only when `gaps` is empty, which needs all of these:
+
+- A `source` and a `target` between which GlobalStack records every call, as listed below. For any other pair the gap names the targets that this source has, or says that the source is unknown.
+- A `since` that is not before the start of the record, not before the two were deployed and connected as they are now, and not in the future. The record starts with the emulator and holds the newest 2,000 finished calls. A Functions host polls its queues and storage all the time, so older calls can be gone soon.
+
+The answer has the `time` of the emulator. Deploy first, wait until the app runs, and use that time as the next `since`, and as `until` when you set one: the clock of the test can differ.
+
+| Source | Targets without a gap |
+|---|---|
+| A Function App that runs in a container | The storage account of its host, the storage accounts named in its settings and connections, and the key vault if it holds the host keys |
+| A Container App that runs in a container | The Blob Storage accounts named in its settings |
+| An API gateway | The hosts in the service URLs of its APIs and in its backends, except a host it also asked for signing keys |
+| An ingress or load balancer host of a local Kubernetes cluster | Its nodes |
+| `client` | API gateways, container apps, and Front Door, CDN, application gateway, load balancer and Kubernetes hosts |
+| `<system topic>.eventgrid.azure.net` | Function Apps |
+
+Everything else gives a gap: calls that your own programs send straight to storage, a key vault or another service, the calls of apps that you run yourself, and the calls of web apps. Front Door and CDN endpoints answer with their routing and do not call their origin here. Calls that were recorded are listed all the same. A call that reaches a gateway or a container app from another gateway is listed twice there, once with the source `client`.
+
+#### Assertions in tests
+
+The npm package has assertions for `node:test`, Jest and other JavaScript frameworks:
+
+```js
+import { assertCalled, assertCalledInOrder, assertNotCalled, recordedCalls } from 'globalstack-azure/testing/calls.cjs';
+
+const { time: since } = await recordedCalls();
+const source = 'orders-func.azurewebsites.net', queue = 'ordersdata.queue.core.windows.net';
+// Run the code under test here.
+await assertCalled({ source, target: `${queue}/orders`, operation: 'POST', since });
+await assertCalledInOrder([{ source, target: `${queue}/orders`, since }, { source, target: `${queue}/invoices`, since }]);
+await assertNotCalled({ source, target: `${queue}/orders-poison`, since });
+```
+
+CommonJS test files load it with `require`. For pytest and unittest, copy the one Python file, which needs only the standard library, next to your tests:
+
+```bash
+cp node_modules/globalstack-azure/testing/globalstack_calls.py tests/
+```
+
+```python
+from globalstack_calls import assert_called, assert_called_in_order, assert_not_called, recorded_calls
+
+since = recorded_calls()["time"]
+# Run the code under test here.
+assert_called({"source": source, "target": f"{queue}/orders", "operation": "POST", "since": since})
+```
+
+- `assertCalled` and `assertCalledInOrder` wait up to 2 seconds for calls to finish (`timeoutMs`, in Python `timeout` in seconds) and return them, so a test can check their `status`. A refused call counts as a call. The order is that in which the calls began.
+- `assertNotCalled` needs `since` and does not wait. It fails on a call in progress and whenever `gaps` is not empty. When work goes on in the background, first wait for a sign that it is done.
+- The helpers use `GLOBALSTACK_ENDPOINT` (default `http://127.0.0.1:4770`) and, with role checks, `GLOBALSTACK_AZURE_ACCESS_TOKEN`. The options `endpoint` and `accessToken` (`access_token`) replace them.
+- `recordedCalls` (`recorded_calls`) returns the answer of the route, with the time to use as `since`.
+
 ## AI and data
 
 | Service | Resource provider | Local data plane |

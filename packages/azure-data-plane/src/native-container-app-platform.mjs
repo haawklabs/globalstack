@@ -13,6 +13,7 @@ import { isIP } from 'node:net';
 import { createPostgresWireGateway } from './postgres-wire-gateway.mjs';
 import { localizeConnectionString, resolveNativeAppInsightsEndpoint } from './native-app-insights-endpoint.mjs';
 import { tagNetworkOrigin } from './private-link-access.mjs';
+import { coverApp, recordOnFinish } from './flow-recorder.mjs';
 
 const exec = promisify(execFile);
 const subscription = id => /^\/subscriptions\/([^/]+)\//i.exec(id ?? '')?.[1]?.toLowerCase();
@@ -71,15 +72,13 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       ...services.map(item => item.hostname), ...tcpServices.map(item => item.hostname), ...(insights ? [insights.hostname] : []),
       ...(postgresHost ? [postgresHost] : []), ...(entraJwks ? ['login.microsoftonline.com'] : [])])];
     const servers = [], tcpGateways = [];
-    let binding, workloadSource;
+    let binding, workloadSource, covers;
     // Each call from the app to a platform-served Azure service becomes a hop in the portal's flow view.
     const appHost = String(resource.properties?.configuration?.ingress?.fqdn ?? resource.name).toLowerCase();
-    const hopStarted = new WeakMap(), hopIds = new WeakMap();
-    const hopOf = req => ({ from: appHost, to: String(req.headers.host ?? '').split(':')[0].toLowerCase(), kind: 'app-service',
-      method: req.method, path: new URL(req.url, 'https://localhost').pathname });
-    const beginHop = req => { hopStarted.set(req, Date.now()); if (flow) hopIds.set(req, flow.begin?.(hopOf(req))); };
-    const recordHop = (req, res) => flow?.record({ ...hopOf(req), id: hopIds.get(req), status: res.statusCode, ms: Date.now() - (hopStarted.get(req) ?? Date.now()) });
+    const trackHop = (req, res) => recordOnFinish(flow, res, { from: appHost, to: String(req.headers.host ?? '').split(':')[0].toLowerCase(), kind: 'app-service',
+      method: req.method, path: req.url });
     async function dispose() {
+      flow?.coverage.delete(covers);
       workloadSource = undefined;
       binding?.revoke();
       for (const item of tcpGateways.splice(0)) await item.dispose();
@@ -117,7 +116,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       for (const item of blobs) {
         const handler = storageRouter().blobHandler();
         const port = await listen(createTlsServer(tls, (req, res) => {
-          beginHop(req); res.once('close', () => recordHop(req, res));
+          trackHop(req, res);
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface: 'blob-app', method: req.method,
             path: new URL(req.url, 'https://localhost').pathname,
@@ -129,7 +128,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       for (const item of searches) {
         const handler = searchRouter().handler();
         const port = await listen(createTlsServer(tls, (req, res) => {
-          beginHop(req); res.once('close', () => recordHop(req, res));
+          trackHop(req, res);
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface: 'search', method: req.method,
             path: new URL(req.url, 'https://localhost').pathname,
@@ -141,7 +140,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       for (const item of services) {
         const handler = item.handler();
         const port = await listen(createTlsServer(tls, (req, res) => {
-          beginHop(req); res.once('close', () => recordHop(req, res));
+          trackHop(req, res);
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== item.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => {
             let authorization = req.headers.authorization ?? '';
@@ -156,7 +155,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
       if (insights) {
         const handler = appInsightsHandler();
         const port = await listen(createTlsServer(tls, (req, res) => {
-          beginHop(req); res.once('close', () => recordHop(req, res));
+          trackHop(req, res);
           if (String(req.headers.host ?? '').split(':')[0].toLowerCase() !== insights.hostname) { res.writeHead(404); res.end(); return; }
           res.once('finish', () => observe({ surface: 'app-insights', method: req.method, path: new URL(req.url, 'https://localhost').pathname, status: res.statusCode }));
           Promise.resolve(handler(req, res)).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
@@ -168,7 +167,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
         const payload = Buffer.from(JSON.stringify({ keys: entraJwks.keys }));
         const tokenHandler = entraTokenHandler?.();
         const port = await listen(createTlsServer(tls, (req, res) => {
-          beginHop(req); res.once('close', () => recordHop(req, res));
+          trackHop(req, res);
           if (tokenHandler && String(req.headers.host ?? '').split(':')[0].toLowerCase() === 'login.microsoftonline.com'
             && req.method === 'POST' && /^\/[a-f0-9-]{36}\/oauth2\/v2\.0\/token$/i.test(req.url)) {
             res.once('finish', () => observe({ surface: 'entra-token', method: 'POST', status: res.statusCode }));
@@ -203,6 +202,7 @@ export function createNativeContainerAppPlatform({ identityService, storageRoute
         env.PGSSLROOTCERT = '/globalstack-platform-ca.pem';
       }
       signal.throwIfAborted();
+      covers = coverApp(flow, appHost, hostnames, tcpServices.map(item => item.hostname).concat(postgresHost ?? []));
       return { env, bindSource(source) {
         assert.equal(isIP(source), 4);
         assert.equal(workloadSource, undefined, 'Workload source is already bound');

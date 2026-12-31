@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { validateStorageSystemSubscription } from '../../core/src/event-grid-storage-contract.mjs';
 import { StorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
+import { createFlowRecorder } from '../../azure-data-plane/src/flow-recorder.mjs';
 import { StorageEventDelivery } from '../../azure-data-plane/src/storage-event-delivery.mjs';
 
 const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/deadletter-test';
@@ -13,7 +14,7 @@ const subscriptionId = `${topicId}/eventSubscriptions/document-revisions`;
 const principal = '11111111-1111-4111-8111-111111111111';
 const put = (store, id, type, properties, extra = {}) => store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type, properties, ...extra });
 
-function fixture() {
+function fixture(flow = null) {
   const store = new ResourceStore(), storageRouter = new StorageDataPlaneRouter({ store });
   let now = Date.parse('2026-11-08T10:00:00Z');
   storageRouter.registerStorageAccount({ accountName: 'deadletters', accountKey: Buffer.alloc(32).toString('base64'), resourceId: accountId });
@@ -32,7 +33,7 @@ function fixture() {
   const roleId = `${accountId}/providers/Microsoft.Authorization/roleAssignments/22222222-2222-4222-8222-222222222222`;
   const grant = () => put(store, roleId, 'Microsoft.Authorization/roleAssignments', { principalId: principal, scope: accountId,
     roleDefinitionId: '/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/ba92f5b4-2d11-453d-a403-e96b0029c9fe' });
-  const delivery = new StorageEventDelivery({ store, storageRouter, now: () => now, schedule: () => 1, cancel: () => {} });
+  const delivery = new StorageEventDelivery({ store, storageRouter, flow, now: () => now, schedule: () => 1, cancel: () => {} });
   const publish = () => delivery.publish({ account: storageRouter.account('deadletters'),
     blob: { containerName: 'landing', blobName: 'file.txt', etag: '"etag"', body: Buffer.from('test'), contentType: 'text/plain' },
     api: 'PutBlob', requestId: 'synthetic-request' });
@@ -120,3 +121,23 @@ for (const [status, outcome] of [[400, 'BadRequest'], [403, 'Forbidden'], [413, 
     f.delivery.dispose();
   });
 }
+
+test('deliveries of a system topic to a function are recorded, and covered only between deployed ones', async () => {
+  const flow = createFlowRecorder(), f = fixture(flow), site = `${group}/providers/Microsoft.Web/sites/worker`;
+  const covers = (source, target) => flow.coveredFrom(source, target) < Infinity;
+  put(f.store, site, 'Microsoft.Web/sites', {});
+  f.properties.destination = { endpointType: 'AzureFunction', properties: { resourceId: `${site}/functions/documentUploaded` } };
+  f.properties.retryPolicy.maxDeliveryAttempts = 2;
+  for (const id of [topicId, site, accountId]) f.delivery.cover(id, f.store.resources.get(id.toLowerCase()));
+  const results = [{ reason: 'NativeEventGridUnavailable' }, { status: 200 }];
+  f.delivery.functionsRouter = { hasNativeEventGridFunction: () => true, deliverEventGrid: async () => results.shift() };
+  f.publish(); await new Promise(resolve => setImmediate(resolve));
+  f.advance(600000); await new Promise(resolve => setImmediate(resolve));
+  const topic = 'document-events.eventgrid.azure.net', worker = 'worker.azurewebsites.net';
+  assert.deepEqual(flow.list().map(hop => [hop.from, hop.to, hop.status]), [[topic, worker, 0], [topic, worker, 200]]);
+  assert.deepEqual([[topic, worker], ['document-events.westus2-1.eventgrid.azure.net', worker], ['other.eventgrid.azure.net', worker], [topic, 'other.azurewebsites.net'], [topic, 'deadletters.queue.core.windows.net']]
+    .map(pair => covers(...pair)), [true, false, false, false, false]);
+  f.delivery.cover(site);
+  assert.equal(covers(topic, worker), false);
+  f.delivery.dispose();
+});

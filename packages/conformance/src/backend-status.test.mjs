@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import net from 'node:net';
 import { forwardBackend } from '../../azure-data-plane/src/backend-proxy.mjs';
 import { AksClusterManager } from '../../azure-data-plane/src/aks-cluster-manager.mjs';
+import { createFlowRecorder } from '../../azure-data-plane/src/flow-recorder.mjs';
 import { EdgeRouter } from '../../azure-data-plane/src/edge-router.mjs';
 import { relayHead } from '../../core/src/relay-head.mjs';
 
@@ -60,7 +61,7 @@ test('a backend status that cannot be relayed is answered with 502 and the next 
 
 test('an origin status that cannot be relayed is answered with 502 by the edge router', async t => {
   const hops = [];
-  const router = new EdgeRouter({ flow: { begin: () => 'hop-1', record: hop => hops.push(hop) } });
+  const router = new EdgeRouter({ flow: Object.assign(createFlowRecorder(), { record: hop => hops.push(hop) }) });
   router.registerEndpoint({ endpointName: 'shop', hostName: 'shop.azurefd.net', kind: 'frontdoor', proxyMode: 'http-forward',
     origins: [{ name: 'origin', hostName: '127.0.0.1', httpPort: await backend(t, '099 Odd') }] });
   const handler = router.handler();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { backendFailureMessage, backendTarget } from './backend-proxy.mjs';
-import { readStream, sendUpstream } from './apim-ai-gateway.mjs';
+import { readStream } from './apim-ai-gateway.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
@@ -80,16 +80,15 @@ async function callTool(router, service, api, params, gatewayHost) {
   try { target = backendTarget(sourceApi.properties.serviceUrl, sourceApi.path, incoming); }
   catch { return { result: { content: [{ type: 'text', text: 'The tool backend URL is not configured.' }], isError: true } }; }
   const body = args.body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(args.body));
-  const headers = { host: target.host, accept: 'application/json', 'x-globalstack-hop': 'gateway', ...(body.length ? { 'content-type': 'application/json' } : {}) };
+  const headers = { host: target.host, accept: 'application/json', ...(body.length ? { 'content-type': 'application/json' } : {}) };
   // The source REST API's authentication-managed-identity applies to tool calls, as for direct calls to that API.
   const identity = router.effectiveInbound(service, sourceApi.apiId).find(policy => policy.kind === 'authentication-managed-identity');
-  const resolvedTarget = router.proxyOptions.resolveBackend?.(target), started = Date.now();
+  const resolvedTarget = router.proxyOptions.resolveBackend?.(target);
   try {
     if (identity && router.managedIdentityToken) headers.authorization = `Bearer ${await router.managedIdentityToken({ resource: identity.resource, clientId: identity.clientId, serviceName: service.serviceName })}`;
-    const response = await sendUpstream(resolvedTarget ?? target, { method: operation.method === '*' ? 'GET' : operation.method, headers, body, timeoutMs: 300000,
-      outbound: resolvedTarget ? null : { feature: 'apiManagement', resourceId: `service/${service.serviceName}/apis/${sourceApi.apiId}` } });
+    const response = await router.callUpstream(gatewayHost, target, resolvedTarget, { method: operation.method === '*' ? 'GET' : operation.method, headers, body, timeoutMs: 300000,
+      outbound: { feature: 'apiManagement', resourceId: `service/${service.serviceName}/apis/${sourceApi.apiId}` } });
     const text = (await readStream(response)).toString('utf8');
-    router.proxyOptions.flow?.record({ from: gatewayHost, to: target.host, kind: 'gateway-backend', method: operation.method, path: target.pathname, status: response.statusCode, ms: Date.now() - started });
     return { result: { content: [{ type: 'text', text }], isError: response.statusCode >= 400 } };
   } catch (error) {
     return { result: { content: [{ type: 'text', text: backendFailureMessage(error, 'The tool backend could not be reached.') }], isError: true } };

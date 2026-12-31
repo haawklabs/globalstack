@@ -28,6 +28,7 @@
     "packages/core",
     "packages/azure-control-plane",
     "packages/azure-data-plane",
+    "testing",
     "!**/*.test.mjs",
     "LICENSE",
     "NOTICE",
