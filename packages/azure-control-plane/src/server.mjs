@@ -2582,6 +2582,16 @@ export function createArmRequestHandler({
     }
     const written = outermost ? writtenPart : evaluate => evaluate();
     const resourceLookup = id => {
+      if (typeof id !== 'string') return null;
+      // The parsers ignore what follows the name, and the caller's roles were checked for the whole ID.
+      const earlier = /\/deployments\/[^/]+$/i.test(id) ? parseSubscriptionDeploymentRoute(id) ?? parseResourceGroupDeploymentRoute(id) : null;
+      if (earlier) {
+        const deployment = store.getDeployment(earlier);
+        delete deployment?.properties?.globalstackDeploymentSteps;
+        return deployment;
+      }
+      const group = parseResourceGroupRoute(id);
+      if (group?.resourceGroupName && !group.rest.length) return store.getResourceGroup(group.subscriptionId, group.resourceGroupName);
       const route = providerRouteFromResourceId(id);
       if (!route) return null;
       const setting = databaseSetting(route);

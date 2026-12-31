@@ -151,7 +151,7 @@ test('action patterns match by wildcard only and fail closed past the length bou
   assert.equal(await as([{ actions: [star], notActions: [] }]), 403, 'an over-long action grants nothing');
 });
 
-test('a list function in a template needs its own action and not the one to read the resource', async t => {
+test('a template reads only what its caller may read, and a list function needs its own action', async t => {
   const f = await fixture(t), custom = randomUUID(), principal = randomUUID(), registry = `${group}/providers/Microsoft.ContainerRegistry/registries/authzregistry`;
   assert.ok((await f.admin('PUT', registry, { location: 'westus2', sku: { name: 'Basic' }, properties: { adminUserEnabled: true } }, '2023-07-01')).status < 300);
   f.store.resources.set(role(custom).toLowerCase(), { id: role(custom), name: custom, type: 'Microsoft.Authorization/roleDefinitions', properties: { assignableScopes: [group],
@@ -159,10 +159,20 @@ test('a list function in a template needs its own action and not the one to read
   const id = `${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`;
   f.store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.Authorization/roleAssignments', properties: { scope: group, principalId: principal, roleDefinitionId: role(custom) } });
   const bearer = await f.token(principal);
-  const outputs = async (name, value) => (await f.call(bearer, 'PUT', `${group}/providers/Microsoft.Resources/deployments/${name}`, { properties: { mode: 'Incremental', template: {
+  const outputs = async (name, value, caller = bearer) => (await f.call(caller, 'PUT', `${group}/providers/Microsoft.Resources/deployments/${name}`, { properties: { mode: 'Incremental', template: {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [], outputs: { value: { type: 'object', value } } } } }, '2021-04-01')).body.properties?.outputs;
   assert.equal((await outputs('list', `[listCredentials('${registry}', '2023-07-01')]`))?.value.value.username, 'authzregistry');
   assert.equal(await outputs('read', `[reference('${registry}', '2023-07-01')]`), undefined);
+
+  const other = `/subscriptions/${sub}/resourceGroups/other`, earlier = `${other}/providers/Microsoft.Resources/deployments/earlier`;
+  await f.admin('PUT', other, { location: 'westus2' }, '2021-04-01');
+  await f.admin('PUT', earlier, { properties: { mode: 'Incremental', template: { contentVersion: '1.0.0.0', resources: [] } } }, '2021-04-01');
+  for (const read of [other, `/subscriptions/${sub}/providers/Microsoft.Resources/resourceGroups/other`, earlier]) {
+    assert.equal(await outputs('denied', `[reference('${read}', '2021-04-01')]`), undefined, read);
+    assert.equal((await outputs('allowed', `[reference('${read}', '2021-04-01')]`, localIdentity.accessToken)).value.value.provisioningState, 'Succeeded', read);
+  }
+  // An ID that goes on after the deployment is not that deployment, also for a caller who may read what it names.
+  for (const rest of ['operations/x', 'providers/Microsoft.Authorization/locks/x']) assert.equal(await outputs('longer', `[reference('${earlier}/${rest}', '2021-04-01', 'full')]`, localIdentity.accessToken), undefined, rest);
 });
 
 test('a custom group reader can read the group but cannot change it', async t => {
