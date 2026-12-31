@@ -21,6 +21,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The Responses API returns the refusal of a local model as a `refusal` part, also when streaming, and names an unsupported `prompt` that is sent without `input`.
 - A Cognitive Services account whose `customSubDomainName` belongs to another account is refused with `409`.
 - Replay refuses recordings of an unknown format version.
+- When two nested deployments have the same ID, the one that ended last decides whether a step that reads them by ID runs.
+- `reference()` reads resource groups and earlier deployments, so a template can use the location of an `existing` group or the outputs of an `existing` deployment.
+- The output of a deployment that does not exist or did not run is refused. The text of the expression was stored before, for example as a resource name.
+- `reference()` in a template variable is refused, as Azure documents. Its text was stored before.
 
 ## [0.1.10] - 2026-12-31
 

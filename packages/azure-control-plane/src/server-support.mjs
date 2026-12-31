@@ -1935,7 +1935,9 @@ function templateResourceIds(name, parameters) {
 }
 
 function symbolicResourceId(value, parameters) {
-  if (typeof value !== 'string' || value.startsWith('/')) return value;
+  if (typeof value !== 'string') return value;
+  // subscriptionResourceId() gives a resource group this other ID.
+  if (value.startsWith('/')) return value.replace(/^(\/subscriptions\/[^/]+)\/providers\/Microsoft\.Resources(\/resourceGroups\/[^/]+)$/i, '$1$2');
   const ids = templateResourceIds(value, parameters);
   if (ids.length > 1) throw templateError(`The resource name '${value}' is ambiguous in this template; reference it by resource ID.`);
   return ids[0] ?? value;
@@ -2083,9 +2085,9 @@ function applyArmAccessors(value, accessors, parameters) {
 
 // reference() and list*() read a resource after it is deployed, so a first pass keeps them as text. listKeys,
 // listCredentials and listConnectionStrings are excluded because their results derive from the resource ID.
-// Inside variables only reference() is kept as text: a list*() call there is evaluated with the variable.
+// Inside variables reference() is refused, and a list*() call is evaluated with the variable.
 const deferredResourceFunction = /\b(?:reference|list(?!Keys\(|Credentials\(|ConnectionStrings\()[A-Za-z0-9]*)\(/i;
-const isDeferredText = (text, parameters) => (parameters.__variableScope ? /\breference\(/i : deferredResourceFunction).test(text.replace(/'[^']*'/g, "''"));
+const isDeferredText = (text, parameters) => (parameters.__variableScope ? /(?<![\w.])reference\(/i : deferredResourceFunction).test(text.replace(/'[^']*'/g, "''"));
 
 // ARM function names are case-insensitive; the evaluator matches the documented spelling, so calls are
 // rewritten to it first. Member names of user-defined functions (after '.') and quoted text are left alone.
@@ -2150,6 +2152,7 @@ export function evaluateArmExpression(expression, parameters) {
 function evaluateArmExpressionText(expression, parameters) {
   const text = canonicalArmFunctionNames(expression.trim());
   if (parameters.__deferResourceReferences && isDeferredText(text, parameters)) {
+    if (parameters.__variableScope) throw templateError('A template variable cannot use reference(), because variables are evaluated before the resources exist.');
     // Retain the loop index when references are resolved after resource creation.
     return `[${text.replace(/'[^']*'|\bcopyIndex\(([^()]*)\)/g, part => part[0] === "'" ? part : String(evaluateArmExpression(part, { ...parameters, __deferResourceReferences: false })))}]`;
   }
@@ -2448,7 +2451,8 @@ function evaluateArmExpressionText(expression, parameters) {
     const value = outputs?.[referenceOutputMatch[2]]?.value;
     const path = referenceOutputMatch[3].split('.').slice(1).map(property => ({ property }));
     if (value !== undefined) return applyArmAccessors(finishDeploymentOutput(value, outputs, parameters), path, parameters);
-    return validationExpressionValue(value, parameters) ?? `[${text}]`;
+    // While resources are written, a missing output is read or refused below. Its text must not become a value.
+    if (typeof parameters.__resourceLookup !== 'function') return validationExpressionValue(value, parameters) ?? `[${text}]`;
   }
 
   const referenceMatch = text.match(/^reference\((.*)\)(?:\.([A-Za-z_][A-Za-z0-9_.]*))?$/s);
@@ -2456,12 +2460,9 @@ function evaluateArmExpressionText(expression, parameters) {
     const [target, , mode] = splitArmArgs(referenceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
     const id = symbolicResourceId(target, parameters);
     parameters[guardKey]?.(id, 'read');
-    let resource = parameters.__resourceLookup(id);
-    const outputs = !resource && /\/providers\/Microsoft\.Resources\/deployments\/[^/]+$/i.test(String(id)) ? referencedDeploymentOutputs(id, parameters) : null;
-    if (outputs) {
-      resource = { id, name: id.split('/').at(-1), type: 'Microsoft.Resources/deployments',
-        properties: { provisioningState: 'Succeeded', outputs: finishDeploymentOutput({ ...outputs }, outputs, parameters) } };
-    }
+    const outputs = /\/providers\/Microsoft\.Resources\/deployments\/[^/]+$/i.test(String(id)) ? referencedDeploymentOutputs(id, parameters) : null;
+    const resource = outputs ? { id, name: id.split('/').at(-1), type: 'Microsoft.Resources/deployments',
+      properties: { provisioningState: 'Succeeded', outputs: finishDeploymentOutput({ ...outputs }, outputs, parameters) } } : parameters.__resourceLookup(id);
     if (!resource) {
       const error = new Error(`The referenced resource '${id}' was not found.`);
       error.code = 'ResourceNotFound'; error.status = 404; throw error;
@@ -2907,10 +2908,10 @@ export function deploymentProgress(undone) {
       for (const each of all) {
         if (orphan(each)) return true;
         // A nested deployment that has ended keeps its outcome. Any other link is followed again, because `undone` changes.
-        const ended = each.kind === 'link' && !each.id && !each.existing;
+        const isEnd = link => link.kind === 'link' && !link.end && !link.existing, ended = isEnd(each);
         for (const target of each.requires) {
           if (succeeded.get(target) === false) return true;
-          if (target.kind === 'link' && !(ended && succeeded.has(target))) all.add(target);
+          if (target.kind === 'link' && !(succeeded.has(target) && (ended || isEnd(target)))) all.add(target);
           else if (!succeeded.has(target)) throw new Error(`The deployment step ${operationId(target)} has not run, but a step that depends on it was reached.`);
         }
       }
@@ -3325,7 +3326,7 @@ function expandMeteredTemplate({
       }
       // What a module writes waits for what the module depends on, and what depends on the module waits for all of it.
       // Both go through a link, so that they also hold for a module that writes nothing.
-      const end = addOperation({ kind: 'link' }), start = addOperation({ kind: 'link', id: nestedId, dependsOn, end });
+      const end = addOperation({ kind: 'link', id: nestedId }), start = addOperation({ kind: 'link', id: nestedId, dependsOn, end });
       const written = expandNested(finishArmValue(nestedParameters, context)).operations;
       for (const operation of written) operation.requires?.add(start);
       operations.push(...written);

@@ -488,6 +488,17 @@ test('a nested deployment that failed has no outputs for a step that reads them 
   assert.equal((await call('GET', identity('reads-whole'))).body.tags.word, 'given');
 });
 
+test('of two nested deployments with one ID, the last one that ends gives the outcome for a step that reads it', async t => {
+  const { call, failing } = await fixture(t);
+  const same = resources => nested('same', [], [], { properties: { template: { resources, outputs: { word: { type: 'string', value: 'given' } } } } });
+  const read = (name, dependsOn) => good(name, dependsOn, { tags: { word: `[reference('${group}/providers/Microsoft.Resources/deployments/same').outputs.word.value]` } });
+  const broken = nested('left', [same([bad('bad')])]), whole = nested('right', [same([good('fine')]), read('inside', ['same'])]);
+  const { states } = await failing([broken, whole, read('outside', ['right'])]);
+  assert.deepEqual(states, { bad: 'Failed', fine: 'Succeeded', inside: 'Succeeded', outside: 'Succeeded' });
+  assert.equal((await call('GET', identity('inside'))).body.tags.word, 'given');
+  assert.deepEqual((await failing([whole, broken, read('last')])).states, { fine: 'Succeeded', inside: 'Succeeded', bad: 'Failed', last: 'Failed' });
+});
+
 for (const [title, resources] of [['no resources', []], ['only false conditions', [good('off', [], { condition: false })]]]) {
   test(`a nested deployment with ${title} that is held back has no outputs`, async t => {
     const { call, failing } = await fixture(t);
