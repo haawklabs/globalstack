@@ -1,7 +1,7 @@
 import { templateIdentityFlags } from './template-identity.mjs';
 import { cosmosThroughputTypes } from './cosmos-throughput.mjs';
 import { customRoleAtScope, isBuiltinRole } from './builtin-role-definitions.mjs';
-import { balancerCollections } from '../../core/src/resource-store.mjs';
+import { balancerCollections, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { validVaultName } from './key-vault-management.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateWebPlan } from './web-plan-validation.mjs';
@@ -2015,7 +2015,6 @@ function validateNatGatewayPayload(resourceType, body, providerRoute) {
     return envelopedError(400, 'InvalidRequestFormat', 'Cannot parse the request.');
   }
   const supported = body.sku?.name === 'Standard'
-    && (body.zones === undefined || Array.isArray(body.zones) && body.zones.length === 0)
     && typeof body.properties === 'object' && !Array.isArray(body.properties)
     && (none(p.publicIpAddresses) && none(p.publicIpPrefixes)
       || valid(p.publicIpAddresses, 'publicIPAddresses', 16) && none(p.publicIpPrefixes)
@@ -2023,7 +2022,7 @@ function validateNatGatewayPayload(resourceType, body, providerRoute) {
     && (p.idleTimeoutInMinutes === undefined || Number.isInteger(p.idleTimeoutInMinutes))
     && Object.keys(p).every(key => ['publicIpAddresses', 'publicIpPrefixes', 'idleTimeoutInMinutes'].includes(key));
   if (!supported) return envelopedError(501, 'GlobalStackNatConfigurationNotSupported',
-    'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. The idle timeout must be an integer. Zones are unsupported.');
+    'Standard NAT supports up to 16 distinct static public IPv4 addresses or one public IP prefix. The idle timeout must be an integer.');
   if (p.idleTimeoutInMinutes < 4 || p.idleTimeoutInMinutes > 120) {
     return envelopedError(400, 'NatGatewayIdleTimeoutIsOutOfRange',
       `NAT Gateway ${providerRoute?.typePath.split('/').at(-1)} has invalid Idle Timeout. The value must be between 4 and 120 minutes.`);
@@ -3176,6 +3175,10 @@ export function capturedProviderValidation({ isDeferred, store, apiVersion, pare
       return monitorError(409, 'Conflict', 'Scoped resource with same linked resource id already exists in this private link scope');
     }
     return null;
+  }
+  if (method === 'PUT' && zonalNetworkTypes.has(resourceType) && body.zones != null && !isDeferred?.(body.zones)
+    && (!Array.isArray(body.zones) || body.zones.some(zone => typeof zone !== 'string'))) {
+    return envelopedError(400, 'InvalidRequestFormat', 'zones must be an array of strings.');
   }
   // Deserialize the request envelope before checking service-specific properties.
   const tagError = method === 'PUT' && validateTagShape(resourceType, body.tags);

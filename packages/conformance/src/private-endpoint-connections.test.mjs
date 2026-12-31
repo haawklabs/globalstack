@@ -306,7 +306,7 @@ test('a Standard gateway can acquire and release a public address', async t => {
   for (const publicIpAddresses of [undefined, [{ id }], undefined]) {
     await done('PUT', gateway, { ...body, properties: { ...body.properties, publicIpAddresses } });
     await ready(gateway);
-    if (publicIpAddresses) assert.equal((await call('PUT', gateway, { ...body, zones: ['1'] })).status, 501);
+    if (publicIpAddresses) assert.equal((await call('PUT', gateway, { ...body, zones: [1] })).status, 400);
     const { properties } = await done('GET', gateway);
     assert.equal(properties.idleTimeoutInMinutes, 4);
     assert.deepEqual(properties.publicIpAddresses ?? [], publicIpAddresses ?? []);

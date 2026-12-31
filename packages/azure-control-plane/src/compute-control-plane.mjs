@@ -1,4 +1,6 @@
+import { intToIp, ipToInt, subnetRange } from '../../core/src/linked-properties.mjs';
 import { applicationGroupError } from './network-security-arm.mjs';
+import { addressConflict } from './vpn-preflight.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { facadeOrigin, providerRouteFromResourceId, readBody, sendError, sendJson } from './server-support.mjs';
@@ -71,17 +73,6 @@ function osTypeFor(properties) {
 function canonicalId(id) {
   const route = providerRouteFromResourceId(id);
   return route ? withoutTrailing(`/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}/providers/${route.providerNamespace}/${route.typePath}`, '/') : null;
-}
-
-const ipToInt = ip => ip.split('.').reduce((total, octet) => total * 256 + Number(octet), 0);
-const intToIp = value => [24, 16, 8, 0].map(shift => Math.floor(value / 2 ** shift) % 256).join('.');
-function subnetRange(subnet) {
-  const prefix = subnet?.properties?.addressPrefix
-    ?? subnet?.properties?.addressPrefixes?.find(value => !String(value).includes(':'));
-  const match = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(prefix ?? '');
-  if (!match || Number(match[2]) > 29) return null;
-  const size = 2 ** (32 - Number(match[2]));
-  return { base: Math.floor(ipToInt(match[1]) / size) * size, size, prefix };
 }
 
 function macFor(seed) {
@@ -253,6 +244,8 @@ export function createComputeControlPlane({ store, runtime = null }) {
     if (!Array.isArray(configs) || configs.length === 0) return fail(400, 'InvalidRequestFormat', `Network interface ${id} must have at least one IP configuration.`);
     const missingGroup = applicationGroupError(store, 'Microsoft.Network/networkInterfaces', id, body.properties);
     if (missingGroup) return missingGroup;
+    const conflict = addressConflict(store, configs, id);
+    if (conflict) return conflict;
     const ipConfigurations = [];
     const pending = new Map();
     for (const [index, config] of configs.entries()) {

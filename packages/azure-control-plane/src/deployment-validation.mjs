@@ -18,7 +18,7 @@ import { validateSearchPreflight, validateSearchServiceName } from './search-val
 import { loadBalancerPreflight } from './load-balancer-preflight.mjs';
 import { isFunctionAppKind, capturedProviderValidation, validateShareWrite } from './provider-validation.mjs';
 import { envelopedError, invalidResourceLocation, locationRequired, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
-import { gatewayPreflight, isGatewayPreflight } from './vpn-preflight.mjs';
+import { isGatewayPreflight, validateGateway } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
 
 export const webhookType = 'Microsoft.ContainerRegistry/registries/webhooks';
@@ -328,7 +328,7 @@ function checkResource(rawResource, context, scope, resourcePath, depth) {
     const error = templateIdentityError(evaluated.identity);
     if (error) throw new ValidationFailure(error.code, error.message, resourcePath + '.identity.type');
   }
-  if (isGatewayPreflight(resource.type, resource.apiVersion)) {
+  if (isGatewayPreflight(resource.type)) {
     const flags = templateIdentityFlags(evaluated.identity);
     if (flags === null) invalid('Invalid resource identity type.', resourcePath + '.identity.type');
     // ARM disallows system-assigned and reserved flags before provider validation.
@@ -670,12 +670,12 @@ function validateMeteredDeployment({ deployer, checkComputeAvailability, isOpenA
           recordResource(id, type, operation);
           continue;
         }
-        if (isGatewayPreflight(type, operation.apiVersion)) {
+        if (isGatewayPreflight(type)) {
           const rejected = validateAgainstProviderMetadata({ method: 'PUT', providerRoute: route,
-            apiVersion: operation.apiVersion, body: operation.body });
+            apiVersion: operation.apiVersion, body: operation.body, findResource: parent => storedResource(resourceId(parent)) });
           if (rejected) return rejected;
-          const error = gatewayPreflight(operation);
-          if (error) return providerFailure(error);
+          const error = validateGateway(null, route, operation.body, id);
+          if (error) return providerFailure(error.body.error);
           recordResource(id, type, operation);
           continue;
         }
