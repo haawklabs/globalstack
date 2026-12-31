@@ -1,5 +1,6 @@
 import { createReplayTransport } from './arm-replay-transport.mjs';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
@@ -399,43 +400,55 @@ test('a Queue path with malformed percent-encoding returns 400 to a bearer calle
   assert.deepEqual(response, { status: 400, code: 'InvalidUri' });
 });
 
-test('Blob service SAS checks the signed time window after the signature', async t => {
+async function blobHarness(t, properties) {
   const store = new ResourceStore(), runtime = createEmulatorRuntime({ store });
   t.after(() => runtime.dispose());
   const management = createReplayTransport({ store, onResourcePut: runtime.syncResource });
+  const account = accountId('tokenaccount'), api = '?api-version=2023-05-01';
   store.putResourceGroup(sub, 'token-tests', { location: 'westus2' });
-  const created = await management('PUT', `${accountId('tokenaccount')}?api-version=2023-05-01`, {
-    location: 'westus2', sku: { name: 'Standard_LRS' }, kind: 'StorageV2',
-  });
+  const created = await management('PUT', account + api, { location: 'westus2', sku: { name: 'Standard_LRS' }, kind: 'StorageV2', properties });
   assert.equal(created.status, 202);
   runtime.storageRouter.registerContainer({ accountName: 'tokenaccount', containerName: 'landing' });
+  const [key, otherKey] = (await management('POST', `${account}/listKeys${api}`)).body.keys.map(item => item.value);
   const handle = runtime.storageRouter.blobHandler();
-  async function send(method, url, body = '') {
+  async function send(method, url, body = '', { encrypted = true, remoteAddress = '127.0.0.1', headers = {} } = {}) {
     const req = Readable.from([Buffer.from(body)]);
     req.method = method;
     req.url = url;
-    req.headers = { host: 'tokenaccount.blob.core.windows.net', 'x-ms-blob-type': 'BlockBlob' };
-    const response = {};
+    req.headers = { host: 'tokenaccount.blob.core.windows.net', 'x-ms-blob-type': 'BlockBlob', ...headers };
+    req.socket = { encrypted, remoteAddress };
+    const response = { headers: {} };
     await handle(req, {
-      writeHead(status, headers) { response.status = status; response.code = headers['x-ms-error-code']; },
+      setHeader(name, value) { response.headers[name] = value; },
+      writeHead(status, headers) { response.status = status; response.code = headers['x-ms-error-code']; Object.assign(response.headers, headers); },
       end(bytes) { response.body = bytes.toString(); },
     });
     return response;
   }
-  const action = `${accountId('tokenaccount')}/ListServiceSas?api-version=2023-05-01`;
-  for (const body of [{ toJSON: () => null }, [], { sharedAccessExpiryTime: 123 }, { sharedAccessStartTime: {} }]) {
-    assert.equal((await management('POST', action, body)).status, 400);
+  // The documented strings to sign of version 2020-12-06 and later.
+  const query = (fields, text, signingKey) => new URLSearchParams({ ...fields,
+    sig: createHmac('sha256', Buffer.from(signingKey, 'base64')).update(text.join('\n')).digest('base64') }).toString();
+  const pick = (fields, names) => names.split(' ').map(name => fields[name] ?? '');
+  const serviceSas = (resource, fields, signingKey = key) => {
+    const all = { sv: '2022-11-02', sr: 'b', sp: 'r', se: '2099-01-01T00:00:00Z', ...fields };
+    return query(all, [...pick(all, 'sp st se'), `/blob/tokenaccount/${resource}`, ...pick(all, 'si sip spr sv sr'), '', '',
+      ...pick(all, 'rscc rscd rsce rscl rsct')], signingKey);
+  };
+  const accountSas = fields => {
+    const all = { sv: '2022-11-02', ss: 'b', srt: 'sco', sp: 'rl', se: '2099-01-01T00:00:00Z', ...fields };
+    return query(all, ['tokenaccount', ...pick(all, 'sp ss srt st se sip spr sv'), '', ''], key);
+  };
+  return { store, runtime, management, send, account, api, otherKey, serviceSas, accountSas };
+}
+
+test('Blob service SAS checks the signed time window after the signature', async t => {
+  const { runtime, management, send, account, api, serviceSas } = await blobHarness(t);
+  for (const body of [{ toJSON: () => null }, [], { signedExpiry: 123 }, { signedStart: {} }]) {
+    assert.equal((await management('POST', `${account}/ListServiceSas${api}`, body)).status, 400);
   }
-  async function signedPath(sharedAccessStartTime, sharedAccessExpiryTime) {
-    const result = await management('POST', action, {
-      canonicalizedResource: '/blob/tokenaccount/landing/item', permissions: 'rw', protocols: 'https',
-      sharedAccessStartTime, sharedAccessExpiryTime,
-    });
-    assert.equal(result.status, 200);
-    return `/landing/item?${result.body.serviceSasToken}`;
-  }
+  const signedPath = (st, se) => `/landing/item?${serviceSas('landing/item', { sp: 'rw', spr: 'https', ...(st && { st }), se: se ?? '' })}`;
   const start = '2025-01-01T00:00Z', expiry = '2025-01-01T00:01:00Z';
-  const path = await signedPath(start, expiry);
+  const path = signedPath(start, expiry);
   let now = Date.parse(start);
   runtime.storageRouter.now = () => now;
   assert.equal((await send('PUT', path, 'original')).status, 201);
@@ -445,28 +458,195 @@ test('Blob service SAS checks the signed time window after the signature', async
     assert.equal(response.status, status, String(seconds));
     if (status === 403) {
       assert.equal(response.code, 'AuthenticationFailed');
-      assert.ok(response.body.includes(`Signature not valid in the specified time frame: Start [${start}] - Expiry [${expiry}] - Current [${new Date(now).toISOString()}]`));
+      assert.ok(response.body.includes(`Signature not valid in the specified time frame: Start [${new Date(start).toUTCString()}] - Expiry [${new Date(expiry).toUTCString()}] - Current [${new Date(now).toUTCString()}]`));
     }
   }
   const invalid = await send('GET', path.replace('/item?', '/other?'));
   assert.equal(invalid.status, 403);
-  assert.match(invalid.body, /SAS token is formed correctly/);
+  assert.match(invalid.body, /Signature did not match. String to sign used was rw/);
   assert.doesNotMatch(invalid.body, /time frame/);
   assert.equal((await send('PUT', path, 'replacement')).status, 403);
-  assert.equal((await send('GET', await signedPath('2025-01-01', '2025-01-02'))).status, 200);
+  assert.equal((await send('GET', signedPath('2025-01-01', '2025-01-02'))).status, 200);
   for (const [from, to] of [
     [null, null], ['bad', '2025-01-02'], [null, 'bad'], [null, '2025-02-30'],
     ['2025-01-01T00:01:01.0000001Z', '2025-01-02'],
   ]) {
-    const denied = await send('GET', await signedPath(from, to));
+    const denied = await send('GET', signedPath(from, to));
     assert.equal(denied.status, 403);
     assert.equal(denied.code, 'AuthenticationFailed');
   }
-  const malformed = await send('GET', await signedPath('a<&\uFFFF', 'bad\0'));
+  const malformed = await send('GET', signedPath('a<&\uFFFF', 'bad\0'));
   assert.equal(malformed.status, 403);
   assert.equal(malformed.code, 'AuthenticationFailed');
-  assert.match(malformed.body, /<AuthenticationErrorDetail>Signature not valid in the specified time frame: Start \[a&lt;&amp;\uFFFD\] - Expiry \[bad\uFFFD\] - Current /);
-  const valid = await send('GET', await signedPath(null, '2025-01-01T00:01:01.001Z'));
+  assert.match(malformed.body, /<AuthenticationErrorDetail>Signature fields not well formed.</);
+  const echoed = await send('GET', path.replace(/st=[^&]*/, 'st=2025-01-01').replace('/item?', '/a%3C%26%EF%BF%BF?'));
+  assert.match(echoed.body, /landing\/a&lt;&amp;\uFFFD/);
+  const past = await send('GET', signedPath(null, '2025-01-01'));
+  assert.ok(past.body.includes(`Signed expiry time [Wed, 01 Jan 2025 00:00:00 GMT] must be after signed start time [${new Date(now).toUTCString()}]`));
+  const valid = await send('GET', signedPath(null, '2025-01-01T00:01:01.001Z'));
   assert.equal(valid.status, 200);
   assert.equal(valid.body, 'original');
+});
+
+test('anonymous Blob requests follow the public access of the account and the container', async t => {
+  const { runtime, management, send, account, api, serviceSas } = await blobHarness(t, { allowBlobPublicAccess: true });
+  for (let i = 0; i < 6; i++) await management('GET', account + api);
+  for (const [name, publicAccess] of [['none', 'None'], ['blob', 'Blob'], ['cont', 'Container']]) {
+    assert.equal((await management('PUT', `${account}/blobServices/default/containers/${name}${api}`, { properties: { publicAccess } })).status, 201);
+    assert.equal((await send('PUT', `/${name}/f.txt?${serviceSas(name, { sr: 'c', sp: 'rcwl' })}`, 'canary')).status, 201);
+  }
+  const code = async (method, path) => { const { status, code } = await send(method, path); return code ? [status, code] : status; };
+  const noAuth = [401, 'NoAuthenticationInformation'];
+  for (const [name, blob, missing, container] of [['none', noAuth, noAuth, noAuth], ['blob', 200, [404, 'BlobNotFound'], noAuth],
+    ['cont', 200, [404, 'BlobNotFound'], 200], ['missing', noAuth, noAuth, noAuth]]) {
+    assert.deepEqual(await code('GET', `/${name}/f.txt`), blob, name);
+    assert.deepEqual(await code('HEAD', `/${name}/f.txt`), blob, name);
+    assert.deepEqual(await code('GET', `/${name}/no.txt`), missing, name);
+    assert.deepEqual(await code('GET', `/${name}?restype=container`), container, name);
+    assert.deepEqual(await code('GET', `/${name}?restype=container&comp=list`), container, name);
+    assert.deepEqual(await code('DELETE', `/${name}/f.txt`), noAuth, name);
+    assert.deepEqual(await code('DELETE', `/${name}?restype=container`), noAuth, name);
+    assert.deepEqual(await code('PUT', `/${name}/x.txt`), [404, 'ResourceNotFound'], name);
+  }
+  assert.equal((await send('GET', '/blob/f.txt')).body, 'canary');
+  assert.match((await send('GET', '/none/f.txt')).headers['www-authenticate'], /^Bearer authorization_uri=https:\/\/login\.microsoftonline\.com\/[^/]+\/oauth2\/authorize resource_id=https:\/\/storage\.azure\.com$/);
+  assert.deepEqual(await code('GET', '/?comp=list'), [404, 'ResourceNotFound']);
+  assert.deepEqual(await code('GET', '/blob/f.txt?sv=2022-11-02&sr=b&sp=r&se=2099-01-01'), noAuth);
+  for (const name of ['ses', 'skoid', 'skother', 'sdd']) assert.deepEqual(await code('GET', `/blob/f.txt?${name}=x`), noAuth);
+  assert.deepEqual(await code('GET', `/blob/f.txt?${serviceSas('blob/other', {})}`), [403, 'AuthenticationFailed']);
+  assert.deepEqual(await code('GET', '/cont?restype=container&comp=list&include=versions'), [501, 'NotImplemented']);
+  for (const method of ['GET', 'HEAD']) assert.equal(await code(method, '/blob/f.txt?include=versions'), 200);
+  assert.deepEqual(await code('GET', '/blob/f.txt?versionid=2026-01-01T00:00:00.0000000Z'), [501, 'NotImplemented']);
+
+  for (const publicAccess of [['Container'], { toString: 0 }, 'CoNtAiNeR']) {
+    assert.ok((await management('PUT', `${account}/blobServices/default/containers/odd${api}`, { properties: { publicAccess } })).status < 300);
+    assert.deepEqual(await code('GET', '/odd?restype=container&comp=list'), noAuth);
+  }
+  const listed = await management('GET', `${account}/blobServices/default/containers/blob${api}`);
+  assert.equal(listed.body.properties.publicAccess, 'Blob');
+  assert.equal((await management('PATCH', account + api, { properties: { allowBlobPublicAccess: false } })).status, 200);
+  assert.deepEqual(await code('GET', '/blob/f.txt'), noAuth);
+  assert.deepEqual(await code('GET', '/cont?restype=container&comp=list'), noAuth);
+  assert.equal(await code('GET', `/none/f.txt?${serviceSas('none/f.txt', {})}`), 200);
+  const refused = await management('PUT', `${account}/blobServices/default/containers/open${api}`, { properties: { publicAccess: 'Container' } });
+  assert.deepEqual([refused.status, refused.body.error.code], [409, 'PublicAccessNotPermitted']);
+  assert.match(refused.body.error.message, /^Public access is not permitted on this storage account\.\nRequestId:[0-9a-f-]{36}\nTime:\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+
+  // A container that is deleted and created again on the data plane is private.
+  await management('PATCH', account + api, { properties: { allowBlobPublicAccess: true } });
+  assert.equal(await code('GET', '/blob/f.txt'), 200);
+  runtime.storageRouter.unregisterContainer({ accountName: 'tokenaccount', containerName: 'blob' });
+  runtime.storageRouter.registerContainer({ accountName: 'tokenaccount', containerName: 'blob' });
+  assert.deepEqual(await code('GET', '/blob/f.txt'), noAuth);
+});
+
+test('service and account SAS limit a Blob request to what was signed', async t => {
+  const { runtime, management, send, account, api, otherKey, serviceSas, accountSas } = await blobHarness(t);
+  const events = [];
+  runtime.storageRouter.onBlobEvent = event => events.push(event.api);
+  const container = fields => serviceSas('landing', { sr: 'c', ...fields }), blob = fields => serviceSas('landing/f.txt', fields);
+  const list = '/landing?restype=container&comp=list&', file = '/landing/f.txt?';
+  const check = async (method, path, expected, detail, socket) => {
+    const response = await send(method, path, method === 'PUT' ? 'canary' : '', socket);
+    assert.deepEqual(response.code ? [response.status, response.code] : response.status, expected, `${method} ${path.split('sig=')[0]}`);
+    if (detail) assert.ok(response.body.includes(detail), response.body);
+    return response;
+  };
+  const failed = [403, 'AuthenticationFailed'], permission = [403, 'AuthorizationPermissionMismatch'], gap = [501, 'NotImplemented'];
+  await check('PUT', file + container({ sp: 'rcwl' }), 201);
+  await check('GET', file + blob(), 200);
+  await check('GET', file + blob({ sv: '2015-04-05' }), failed);
+  await check('GET', `/landing/no.txt?${blob()}`, failed, 'Signature did not match. String to sign used was r\n');
+  await check('GET', list + blob(), failed, 'The specified signed resource is not allowed for the this resource level');
+  await check('GET', `/?comp=list&${container({ sp: 'rl' })}`, failed, 'resource level');
+  await check('PUT', file + blob(), permission);
+  await check('DELETE', file + blob(), permission);
+  await check('DELETE', file + blob({ sp: 'rw' }), permission);
+  await check('GET', file + blob({ sp: 'w' }), permission);
+  await check('PUT', file + blob({ sp: 'c' }), gap);
+  await check('PUT', `${file}comp=blocklist&${blob({ sp: 'c' })}`, gap);
+  await check('PUT', `${file}comp=metadata&${blob({ sp: 'c' })}`, permission);
+  await check('PUT', `/landing/new.txt?${container({ sp: 'c' })}`, 201);
+  await check('PUT', `/landing/new.txt?${accountSas({ sp: 'c' })}`, gap);
+  const racing = await Promise.all(['a', 'b'].map(body => send('PUT', `/landing/race.txt?${container({ sp: 'c' })}`, body, { headers: { 'if-none-match': '*' } })));
+  assert.deepEqual(racing.map(response => [response.status, response.code]).sort(), [[201, undefined], [409, 'BlobAlreadyExists']]);
+  await check('GET', file + container(), 200);
+  await check('GET', `/landing/no.txt?${container()}`, [404, 'BlobNotFound']);
+  await check('GET', list + container({ sp: 'rl' }), 200);
+  await check('GET', list + container(), permission);
+  await check('GET', `${file}include=versions&${container()}`, 200);
+  await check('GET', `/landing?restype=container&${container()}`, gap);
+  await check('DELETE', `/landing?restype=container&${container({ sp: 'rd' })}`, gap);
+  await check('GET', `/other/f.txt?${container()}`, failed);
+  await check('GET', file + serviceSas('landing/f.txt', {}, otherKey), failed);
+  await check('GET', file + container({ sp: 'lr' }), failed, 'Signature fields not well formed.');
+  await check('GET', file + blob({ se: '' }), failed, 'se is mandatory. Cannot be empty');
+  await check('GET', file + blob({ si: 'nopolicy', se: '', sp: '' }), failed, 'SAS identifier cannot be found for specified signed identifier');
+  await check('GET', file + blob({ sip: '203.0.113.1' }), [403, 'AuthorizationFailure']);
+  await check('GET', file + blob({ sip: '127.0.0.0-127.0.0.9' }), 200);
+  await check('GET', file + blob({ sip: '127.0.0.1' }), 200, null, { remoteAddress: '::ffff:127.0.0.1' });
+  await check('GET', file + blob({ spr: 'https' }), [400, 'AccountRequiresHttps'], '<AccountName>', { encrypted: false });
+  await check('GET', file + blob({ spr: 'https' }), 200);
+  await check('GET', file + blob({ spr: 'https,http' }), 200, null, { encrypted: false });
+  for (const extra of ['skoid=x', 'ses=scope', 'snapshot=x', 'sdd=1', 'versionid=2026-01-01T00:00:00.0000000Z', 'SIP=127.0.0.1', 'sp=rw']) {
+    await check('GET', `${file}${blob()}&${extra}`, gap);
+  }
+  for (const sr of ['d', 'bs', 'bv']) await check('GET', file + blob({ sr }), gap);
+  for (const include of ['versions', 'metadata,Snapshots']) await check('GET', `${list}include=${include}&${container({ sp: 'rl' })}`, gap);
+  const overridden = await check('GET', file + blob({ rsct: 'text/csv', rscd: 'attachment; filename=a b.csv' }), 200);
+  assert.deepEqual([overridden.headers['content-type'], overridden.headers['content-disposition']], ['text/csv', 'attachment; filename=a b.csv']);
+
+  await check('GET', file + accountSas(), 200);
+  await check('GET', `/?comp=list&${accountSas()}`, 200);
+  await check('GET', list + accountSas({ srt: 'o' }), [403, 'AuthorizationResourceTypeMismatch']);
+  await check('GET', file + accountSas({ ss: 'q' }), [403, 'AuthorizationServiceMismatch']);
+  await check('PUT', file + accountSas(), permission);
+  for (const sp of ['rq', 'rr']) await check('GET', file + accountSas({ sp }), failed, 'Signature fields not well formed.');
+  await check('PUT', `/made?restype=container&${accountSas({ sp: 'c' })}`, 201);
+  await check('DELETE', `/made?restype=container&${accountSas()}`, permission);
+  await check('DELETE', `/made?restype=container&${accountSas({ sp: 'd' })}`, 202);
+  await check('GET', `${file}${accountSas()}&sr=b`, gap);
+
+  const issue = async (action, body) => { const { status, body: result } = await management('POST', `${account}/${action}${api}`, body); return status === 200 ? result : [status, result.error.code, result.error.message]; };
+  const later = new Date(Date.now() + 600000).toISOString().replace(/\.\d+Z/, 'Z'), padded = encodeURIComponent(later.replace('Z', '.0000000Z'));
+  const accountBody = { signedServices: 'b', signedResourceTypes: 'o', signedPermission: 'r', signedExpiry: later };
+  const serviceBody = { canonicalizedResource: '/blob/tokenaccount/landing/f.txt', signedResource: 'b', signedPermission: 'r', signedExpiry: later };
+  const { accountSasToken } = await issue('ListAccountSas', accountBody);
+  assert.ok(accountSasToken.startsWith(`sv=2015-04-05&ss=b&srt=o&sp=r&se=${padded}&sig=`), accountSasToken.split('sig=')[0]);
+  await check('GET', file + accountSasToken, 200);
+  const { serviceSasToken } = await issue('ListServiceSas', serviceBody);
+  assert.match(serviceSasToken, /^sv=2015-04-05&sr=b&st=[^&]+0000Z&se=[^&]+&sp=r&sig=/);
+  await check('GET', file + serviceSasToken, 200);
+  for (const tail of ['junk', '!', '%3D']) await check('GET', file + serviceSasToken + tail, failed, 'Signature did not match.');
+  const doubled = await issue('ListServiceSas', { ...serviceBody, canonicalizedResource: '/blob/tokenaccount/landing/a//b' });
+  await check('GET', `/landing/a%2F%2Fb?${doubled.serviceSasToken}`, [404, 'BlobNotFound']);
+  const limited = await issue('ListServiceSas', { ...serviceBody, canonicalizedResource: '/blob/tokenaccount/landing', signedResource: 'c', signedPermission: 'rl',
+    signedIp: '127.0.0.1', signedProtocol: 'https,http', rsct: 'text/csv' });
+  await check('GET', list + limited.serviceSasToken, 200);
+  await check('GET', list + limited.serviceSasToken, [403, 'AuthorizationFailure'], null, { remoteAddress: '203.0.113.1' });
+  const invalid = field => [400, 'InvalidValuesForRequestParameters', `Values for request parameters are invalid: ${field}.`];
+  assert.deepEqual(await issue('ListAccountSas', { ...accountBody, signedExpiry: undefined }), invalid('signedExpiry'));
+  assert.deepEqual(await issue('ListAccountSas', { ...accountBody, signedPermission: 'q' }), invalid('signedPermission'));
+  for (const resource of ['/blob/other/landing/f.txt', '/blob/tokenaccount/landing', 'oops/blob/tokenaccount/landing/f.txt', 7, { toString: 0 }]) {
+    assert.deepEqual(await issue('ListServiceSas', { ...serviceBody, canonicalizedResource: resource }), invalid('canonicalizedResource'));
+  }
+  for (const [action, body] of [['ListAccountSas', accountBody], ['ListServiceSas', serviceBody]]) {
+    assert.deepEqual(await issue(action, { ...body, signedStart: '2099-01-02', signedExpiry: '2099-01-01' }), invalid('signedExpiry'));
+    assert.deepEqual(await issue(action, { ...body, signedExpiry: '2000-01-01' }), invalid('signedExpiry'));
+    assert.deepEqual(await issue(action, { ...body, signedExpiry: '9999-12-31T23:59:59-01:00' }), invalid('signedExpiry'));
+    const [last] = Object.values(await issue(action, { ...body, signedExpiry: '9999-12-31T23:59:59.9999999Z' }));
+    assert.ok(last.includes('se=9999-12-31T23%3A59%3A59.9999999Z&'));
+    await check('GET', file + last, 200);
+  }
+  assert.deepEqual(await issue('ListServiceSas', { ...serviceBody, signedIp: '999.1.1.1' }), invalid('signedIp'));
+  assert.deepEqual(await issue('ListServiceSas', { ...serviceBody, rsct: 'a\nb' }), invalid('rsct'));
+  for (const extra of [{ signedIdentifier: 'p' }, { keyToSign: 'key2' }, { startPk: 'a' }, { canonicalizedResource: '/queue/tokenaccount/q' }]) {
+    assert.equal((await issue('ListServiceSas', { ...serviceBody, ...extra }))[0], 501);
+  }
+  assert.equal((await issue('ListAccountSas', { ...accountBody, signedServices: 'q' }))[0], 501);
+
+  await check('DELETE', file + blob({ sp: 'd' }), 202);
+  assert.deepEqual(events, ['PutBlob', 'PutBlob', 'PutBlob', 'DeleteBlob']);
+  runtime.storageRouter.account('tokenaccount').allowSharedKeyAccess = false;
+  await check('GET', file + blob(), [403, 'KeyBasedAuthenticationNotPermitted']);
 });

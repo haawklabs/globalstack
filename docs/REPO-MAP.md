@@ -97,6 +97,7 @@ flowchart TD
 - `packages/core/src/state-format.mjs`
 - `packages/core/src/static-web-apps.mjs`
 - `packages/core/src/storage-endpoints.mjs`
+- `packages/core/src/storage-sas.mjs`
 - `packages/core/src/stored-records.mjs`
 - `packages/core/src/trim-run.mjs`
 - `packages/core/src/version.mjs`
@@ -287,6 +288,7 @@ flowchart TD
 - `packages/azure-data-plane/src/storage-proxy.mjs`
 - `packages/azure-data-plane/src/storage-range.mjs`
 - `packages/azure-data-plane/src/storage-router.mjs`
+- `packages/azure-data-plane/src/storage-sas-auth.mjs`
 - `packages/azure-data-plane/src/storage-table-batch.mjs`
 - `packages/azure-data-plane/src/storage-table-filter.mjs`
 - `packages/azure-data-plane/src/storage-token-auth.mjs`

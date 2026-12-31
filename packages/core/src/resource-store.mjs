@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { GroupInventory, TypedInventory, storeOwnedResource } from './group-inventory.mjs';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { systemClock, systemRandom } from './world-sources.mjs';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId } from './resource-type-names.mjs';
@@ -303,26 +303,6 @@ export function listActionResultForResourceId(resourceId, action, options = {}) 
       : `AccountEndpoint=${cosmosDocumentEndpoint(host)};AccountKey=${key};`,
     description: `${label} ${mongo ? 'MongoDB' : 'SQL'} Connection String`, keyKind, type: mongo ? 'MongoDB' : 'Sql',
   })) };
-}
-
-function storageServiceSasSignature(accountKey, fields) {
-  const stringToSign = [
-    fields.permissions ?? '',
-    fields.startTime ?? '',
-    fields.expiryTime ?? '',
-    fields.canonicalizedResource ?? '',
-    fields.protocols ?? '',
-    fields.version ?? '',
-    fields.resource ?? '',
-    fields.cacheControl ?? '',
-    fields.contentDisposition ?? '',
-    fields.contentEncoding ?? '',
-    fields.contentLanguage ?? '',
-    fields.contentType ?? '',
-  ].join('\n');
-  return createHmac('sha256', Buffer.from(accountKey, 'base64'))
-    .update(stringToSign, 'utf8')
-    .digest('base64');
 }
 
 function appInsightsAppId(id) {
@@ -2512,45 +2492,6 @@ export class ResourceStore {
           creationTime: this.nowIso(),
         },
       ],
-    };
-  }
-
-  listStorageAccountServiceSas(route, body = {}) {
-    const resource = this.getResource(route);
-    if (!resource || resource.type !== 'Microsoft.Storage/storageAccounts') return null;
-    const accountKeys = this.listStorageAccountKeys(route);
-    const accountKey = accountKeys?.keys?.[0]?.value;
-    if (!accountKey) return null;
-    const fields = {
-      permissions: body.permissions ?? '',
-      startTime: body.sharedAccessStartTime ?? '',
-      expiryTime: body.sharedAccessExpiryTime ?? '',
-      canonicalizedResource: body.canonicalizedResource ?? `/blob/${resource.name}`,
-      protocols: body.protocols ?? 'Https',
-      version: body.version ?? '2024-11-04',
-      resource: body.resource ?? 'b',
-      cacheControl: body.cacheControl ?? '',
-      contentDisposition: body.contentDisposition ?? '',
-      contentEncoding: body.contentEncoding ?? '',
-      contentLanguage: body.contentLanguage ?? '',
-      contentType: body.contentType ?? '',
-    };
-    const sig = storageServiceSasSignature(accountKey, fields);
-    const params = new URLSearchParams();
-    params.set('sv', fields.version);
-    params.set('spr', String(fields.protocols).toLowerCase());
-    if (fields.startTime) params.set('st', fields.startTime);
-    if (fields.expiryTime) params.set('se', fields.expiryTime);
-    if (fields.permissions) params.set('sp', fields.permissions);
-    if (fields.resource) params.set('sr', String(fields.resource).toLowerCase());
-    if (fields.cacheControl) params.set('rscc', fields.cacheControl);
-    if (fields.contentDisposition) params.set('rscd', fields.contentDisposition);
-    if (fields.contentEncoding) params.set('rsce', fields.contentEncoding);
-    if (fields.contentLanguage) params.set('rscl', fields.contentLanguage);
-    if (fields.contentType) params.set('rsct', fields.contentType);
-    params.set('sig', sig);
-    return {
-      serviceSasToken: params.toString(),
     };
   }
 
