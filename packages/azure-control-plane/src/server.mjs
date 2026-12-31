@@ -27,7 +27,7 @@ import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata }
 import { createArmResponseReplacer, readableCertificates, resourceResponse, withoutClusterCredentials, withoutGatewaySecrets, withoutStoredSecrets } from './arm-response.mjs';
 import { recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
-import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, softDeleteVault, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
+import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, recoversVault, nothingToRecover, softDeleteVault, collectVaultChild, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
 import { validateStorageSystemSubscription, validateSystemTopic } from '../../core/src/event-grid-storage-contract.mjs';
 import { single as graphEntity } from '../../azure-data-plane/src/entra-graph.mjs';
 import { deterministicFunctionKey, deterministicHostKey } from '../../azure-data-plane/src/functions-router.mjs';
@@ -50,7 +50,7 @@ import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
-import { applyWebAppConfigWrite, handleWebAppArm, planIsLinux, prepareSlotPut, preserveSiteSettings, serverFarmFor, siteNameAvailability, validateSiteSettings, withKeptSiteSettings, withoutKeptSiteSettings } from './app-service-web-apps.mjs';
+import { applyWebAppConfigWrite, handleWebAppArm, planIsLinux, prepareSlotPut, preserveSiteSettings, serverFarmFor, siteNameAvailability, validateSiteSettings, withKeptSettings, withoutKeptSecrets, withoutKeptSettings } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
@@ -139,6 +139,7 @@ import {
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
 import { checkTags, StoreRefusal } from '../../core/src/stored-records.mjs';
+import { storeOwnedResource } from '../../core/src/group-inventory.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
@@ -345,8 +346,8 @@ function openAiRestrictionCheck(entries) {
   return (subscription, location) => typeof location === 'string' && blocked.has(key(subscription, location));
 }
 
-function recordSoftDeletion(store, resource) {
-  if (resource?.type !== 'Microsoft.ApiManagement/service') return softDeleteVault(store, resource);
+function recordSoftDeletion(store, resource, byVault) {
+  if (resource?.type !== 'Microsoft.ApiManagement/service') return softDeleteVault(store, resource, byVault);
   const { name, location, id: serviceId } = resource;
   const deletionDate = store.nowIso();
   store.deletedServices.set(name.toLowerCase(), {
@@ -418,14 +419,15 @@ export function createArmRequestHandler({
   const policy = createPolicyEngine({ store, evaluationMode, deploy: args => withRemediationMeter(() => applyMeteredDeployment(args, true), evaluationMode) });
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
-  function policyGate({ id, type, name, body, apiVersion = null, dryRun = false }) {
+  function policyGate({ id, type, name, body, kept, apiVersion = null, dryRun = false }) {
     if (type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
     if (type === 'Microsoft.App/containerApps' && (body?.properties?.environmentId || body?.properties?.managedEnvironmentId)) {
       const { environmentId, managedEnvironmentId } = body.properties;
       body = { ...body, properties: { ...body.properties, environmentId: environmentId || managedEnvironmentId, managedEnvironmentId: managedEnvironmentId || environmentId } };
     }
     try {
-      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun });
+      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun,
+        hide: kept && (view => ({ ...view, properties: withoutKeptSecrets(view.properties, kept) })) });
       // The evaluated values of a webhook can hold its private callback address and headers, or a copy that a policy made.
       if (type === webhookType) for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
       if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } }, view: outcome.view };
@@ -802,10 +804,6 @@ export function createArmRequestHandler({
       return gap(skus ? `Registry PATCH supports only ${skus.join(', ')} SKUs.` : `Changing the ${label} SKU by PATCH is not implemented.`);
     }
     if (body.kind !== undefined && body.kind !== existing.kind) return gap(`Changing the ${label} kind by PATCH is not implemented.`);
-    if (vault) {
-      const conflict = deletedVaultConflict(store, resourceType, existing.name, body);
-      if (conflict) return conflict;
-    }
     const vaultSku = vault ? body.properties?.sku?.name : undefined;
     if (vaultSku != null && typeof vaultSku !== 'string') return envelopedError(400, 'BadRequest', 'The key vault sku is invalid.');
     if (vault || resourceType === 'Microsoft.Cache/redis') {
@@ -1034,6 +1032,38 @@ export function createArmRequestHandler({
       body = { ...body, location };
     }
     const resourceId = `${providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`}/providers/${providerRoute.providerNamespace}/${providerRoute.typePath}`;
+    let deletedVault, recovery;
+    if (resourceType === 'Microsoft.KeyVault/vaults') {
+      const name = providerRoute.typePath.split('/')[1]?.toLowerCase();
+      if (plain(body?.properties)) {
+        const properties = { ...body.properties };
+        for (const key of ['enablePurgeProtection', 'softDeleteRetentionInDays']) if (properties[key] === null) delete properties[key];
+        body = { ...body, properties };
+      }
+      store.expireDeleted(store.deletedVaults, name);
+      deletedVault = store.deletedVaults.get(name);
+      const recovering = !policyBase && recoversVault(body);
+      const refused = (recovering || deletedVault) && validateResourceInputs(resourceType, body, direct);
+      if (refused) return refused;
+      if (recovering) {
+        // Not getResource, which moves the provisioning on.
+        const live = store.resources.get(resourceId.toLowerCase());
+        if (live) return { status: 200, body: structuredClone(live) };
+        if (!deletedVault) return nothingToRecover;
+        recovery = store.vaultRecovery.get(deletedVault);
+        delete body.properties.createMode;
+      }
+      if (deletedVault && (!recovering || recovery && deletedVault.properties.vaultId.toLowerCase() !== resourceId.toLowerCase())) return deletedVaultConflict;
+      if (recovery) {
+        if (typeof recovery.resource.properties?.sku?.name !== 'string') return envelopedError(400, 'BadRequest', 'The key vault sku is invalid.');
+        const { globalstack, ...resource } = structuredClone(recovery.resource);
+        const { lifecycleState: _ended, ...kept } = globalstack ?? {};
+        const { error: _error, ...properties } = resource.properties;
+        body = { ...resource, tags: body.tags ?? {}, properties: { ...properties, provisioningState: 'Succeeded' }, globalstack: kept };
+        // Policy may change no more than the tags, as they are all that the request gives.
+        tagUpdate = true;
+      }
+    }
     const supportsThroughput = cosmosThroughputTypes.has(resourceType + '/throughputSettings');
     if (supportsThroughput && body?.properties) {
       // Options apply at creation: a later write without them keeps what is stored, and policy sees the kept ones.
@@ -1052,8 +1082,8 @@ export function createArmRequestHandler({
       const config = body.properties.redisConfiguration;
       const stored = store.resources.get(resourceId.toLowerCase())?.properties.redisConfiguration;
       const resent = policyBase && isDeepStrictEqual(config, stored);
-      // Null keeps what is stored, and policy sees the kept value.
-      if (config === null) keepStored(body.properties, 'redisConfiguration', stored);
+      // Null keeps what is stored, as if it was left out.
+      if (config === null) delete body.properties.redisConfiguration;
       if (config && stored && !resent) {
         for (const [key, value] of Object.entries(stored)) {
           if (/storage-connection-string/i.test(key) && config[key] == null) config[key] = value;
@@ -1120,6 +1150,8 @@ export function createArmRequestHandler({
         const webApp = isWebAppKind(typeof body.kind === 'string' ? body.kind : app?.kind);
         preserveSiteSettings(config, site?.properties.siteConfig, webApp);
       }
+      // Null keeps what is stored.
+      if (config === null && store.resources.get(resourceId.toLowerCase())?.properties.siteConfig != null) delete body.properties.siteConfig;
     }
     if (resourceType === monitorScopeType) body.tags ??= store.resources.get(resourceId.toLowerCase())?.tags ?? {};
     if (!policyBase) body = withKeptShareProtocol(resourceType, resourceId, body);
@@ -1129,10 +1161,11 @@ export function createArmRequestHandler({
       if (checked.status) return checked;
       body = checked;
     }
-    const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
+    let write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
-    const seen = withKeptSiteSettings(store, providerRoute, write.body), holdsSettings = seen !== write.body;
-    write.body = seen;
+    // The write of config/web asks policy itself, once, with what it stores.
+    const webConfig = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/web$/i.test(resourceId);
+    if (!webConfig) write = withKeptSettings(store, providerRoute, write);
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
       const { dataEndpointHostNames: supplied, ...properties } = write.body.properties ?? {};
@@ -1146,11 +1179,13 @@ export function createArmRequestHandler({
       // The real evaluation records a denial.
       if (preview.error && preview.error.status !== 403) return preview.error;
       if (preview.changed && !isDeepStrictEqual({ ...policy.viewForWrite(write), tags: null }, { ...preview.view, tags: null })) {
+        const invalid = recovery && validateResourceInputs(resourceType, preview.view);
+        if (invalid) return invalid;
         return { status: 501, body: { error: { code: 'GlobalStackPolicyEffectNotSupported', message: 'A policy changes more than the tags of this resource, which a tag PATCH does not support.' } } };
       }
     }
     const namesNoPlan = [undefined, null, ''].includes(body?.properties?.serverFarmId);
-    const gate = policyGate({ ...write, apiVersion });
+    const gate = webConfig ? {} : policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed) {
       if (resourceType === monitorScopeType || resourceType === monitorLinkType) {
@@ -1162,7 +1197,9 @@ export function createArmRequestHandler({
       }
       const accountKey = resourceType === 'Microsoft.App/managedEnvironments/storages' && body.properties?.azureFile?.accountKey;
       const answered = policy.bodyFromView(body, gate.view);
-      body = holdsSettings ? withoutKeptSiteSettings(answered, body, write.body) : answered;
+      const merged = write.kept ? withoutKeptSettings(answered, body, write) : { body: answered };
+      if (merged.error) return merged.error;
+      body = merged.body;
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
       if (registryChild) {
         // Without the private callback values, the policies must give the same readable fields.
@@ -1198,9 +1235,6 @@ export function createArmRequestHandler({
     }
     const inputError = !policyBase && checksResourceEnvelope(resourceType) && validateResourceInputs(resourceType, body, direct);
     if (inputError) return inputError;
-    // Recovery consumes the deleted vault, so it follows the input checks. Only the request can ask for it.
-    const nameTaken = direct && deletedVaultConflict(store, resourceType, write.name, write.body);
-    if (nameTaken) return nameTaken;
     if (virtualNetwork && !policyBase) {
       // Resolve PUT omissions before range and in-use checks so both see the same replacement as the store.
       const { subnets = body.subnets } = body.properties ?? {};
@@ -1348,7 +1382,8 @@ export function createArmRequestHandler({
     }
     // Template deployments write site settings through Microsoft.Web/sites/config children.
     if (/^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType)) {
-      const applied = applyWebAppConfigWrite({ store, providerRoute, method: 'PUT', body, apiVersion, onResourcePut });
+      const applied = applyWebAppConfigWrite({ store, providerRoute, method: 'PUT', body, apiVersion, onResourcePut,
+        evaluate: write => policyGate({ ...write, apiVersion }) });
       if (applied) return applied;
     }
     if (resourceType === 'Microsoft.Web/sites/slots') {
@@ -1734,6 +1769,10 @@ export function createArmRequestHandler({
         if (record.serialNumber === undefined) record.serialNumber = prior.serialNumber;
       }
     }
+    if (resourceType === 'Microsoft.KeyVault/vaults' && ![undefined, true].includes(body.properties?.enablePurgeProtection)
+      && store.resources.get(resourceId.toLowerCase())?.properties.enablePurgeProtection === true) {
+      return envelopedError(400, 'BadRequest', 'Enabling the purge protection for a vault is an irreversible action.');
+    }
     if (direct && resourceType === 'Microsoft.KeyVault/vaults/secrets' && validateKeyVaultName(resourceType, providerRoute)) return { status: 404 };
     const validation = capturedProviderValidation({ store, method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
@@ -1961,7 +2000,13 @@ export function createArmRequestHandler({
       recoverFailedProvisioning: true,
     });
     let result;
-    try { result = stored(); } catch (error) {
+    try {
+      if (recovery) {
+        checkTags(resourceType, body.tags);
+        storeOwnedResource(store.resources, resourceId.toLowerCase(), body);
+        result = { resource: structuredClone(body), created: true };
+      } else result = stored();
+    } catch (error) {
       // An app that cannot be stored leaves no new plan behind.
       if (newPlan) store.deleteResource(newPlan.route);
       throw error;
@@ -1995,7 +2040,8 @@ export function createArmRequestHandler({
     if (databricksManagedGroup) claimDatabricksManagedResourceGroup(store, databricksManagedGroup);
     // Asked only once the write has passed validation and is stored, so a rejected write uses up no fault.
     // The settings of a slot have no provisioning phase, as those of an app.
-    const fault = resourceType === 'Microsoft.Web/sites/slots/config' ? null : provisioningFault?.({ resourceId, resourceType, created: result.created }) ?? null;
+    // A recovered vault was provisioned before its deletion.
+    const fault = deletedVault || resourceType === 'Microsoft.Web/sites/slots/config' ? null : provisioningFault?.({ resourceId, resourceType, created: result.created }) ?? null;
     const forcedAsync = Boolean(fault) && !result.asyncAccepted;
     if (fault) {
       result.resource = store.holdProvisioning(providerRoute, { state: fault.state ?? (result.created ? 'Creating' : 'Updating'),
@@ -2003,11 +2049,16 @@ export function createArmRequestHandler({
       result.asyncAccepted = true;
       if (fault.error) result.deferredProvisioningError = fault.error;
     }
+    if (deletedVault) {
+      for (const child of recovery?.children ?? []) storeOwnedResource(store.resources, child.id.toLowerCase(), child);
+      store.deletedVaults.delete(deletedVault.name.toLowerCase());
+    }
     if (typeof onResourcePut === 'function' && !result.deferredProvisioningError) {
       onResourcePut({
         store,
         providerRoute,
         resourceType,
+        ...(recovery?.vault && { recoveredVault: recovery.vault }),
         body: appSecretMetadata(resourceType, body),
         apiVersion,
         capability,
@@ -2400,12 +2451,14 @@ export function createArmRequestHandler({
           try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
             __resourceLookup: rememberingLookup(settledResource) })); }
           catch { continue; }
+          // Policy judges the restored vault, once it is written.
+          if (type.toLowerCase() === 'microsoft.keyvault/vaults' && recoversVault(evaluated)) continue;
           const setting = databaseSetting(route);
           if (setting) evaluated.properties = normalizedSettingProperties(setting, evaluated.properties);
-          evaluated = withKeptSiteSettings(store, route, evaluated);
           target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
             type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
           target.body = withKeptShareProtocol(type, target.id, evaluated);
+          target = withKeptSettings(store, route, target);
           // Policies see the defaults, as they do on a direct write.
           const checked = isRegistryChild(type) && validateRegistryChild(type, target.id, evaluated);
           if (checked && !checked.status) target.body = checked;
@@ -3222,7 +3275,12 @@ export function createArmRequestHandler({
           store.deleteResourceGroup(rgRoute.subscriptionId, rgRoute.resourceGroupName);
           computePlane.forget(removed);
           containerGroupPlane.forget(removed);
-          for (const resource of removed) { recordSoftDeletion(store, resource); releaseDatabricksManagedResourceGroup(store, resource); }
+          const byVault = new Map();
+          for (const resource of removed) {
+            collectVaultChild(byVault, resource);
+            recordSoftDeletion(store, resource, byVault);
+            releaseDatabricksManagedResourceGroup(store, resource);
+          }
           if (typeof onResourceDelete === 'function') {
             // Remove runtime children before parents, as with individual resource deletion.
             for (const resource of removed) {
@@ -3281,6 +3339,9 @@ export function createArmRequestHandler({
             return sendError(res, 400, 'LinkedInvalidPropertyId', `Property id '${linkedId}' at path 'properties.parameters.wafPolicy.id' is invalid. Expect fully qualified resource Id that start with '/subscriptions/{subscriptionId}' or '/providers/{resourceProviderNamespace}/'.`);
           }
         }
+        const vaultName = method === 'PUT' && resourceType === 'Microsoft.KeyVault/vaults' && providerRoute.typePath.split('/')[1]?.toLowerCase();
+        if (vaultName) store.expireDeleted(store.deletedVaults, vaultName);
+        const beforeRead = vaultName && store.deletedVaults.get(vaultName);
         const metadataError = validateAgainstProviderMetadata({ method, providerRoute, apiVersion, providerCatalog,
           groupLocation: store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)?.location, findResource: route => store.getResource(route),
           body: method === 'PUT' && providerRoute.typePath.split('/').length === 2 ? await readBody(req) : null });
@@ -3389,7 +3450,7 @@ export function createArmRequestHandler({
         if (publishProfile?.xml) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end(publishProfile.xml); }
         if (publishProfile) return sendJson(res, publishProfile.status, publishProfile.body);
         const webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
-          onResourcePut, onResourceDelete, appServiceRouter })
+          onResourcePut, onResourceDelete, appServiceRouter, evaluate: write => policyGate({ ...write, apiVersion }) })
           ?? await handleSiteSettingsArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion });
         if (webAppResult) {
           if (webAppResult.body === undefined) { res.writeHead(webAppResult.status, { 'content-length': 0 }); return res.end(); }
@@ -4834,6 +4895,9 @@ export function createArmRequestHandler({
         const patchWeb = method === 'PATCH' && webAppConfigRoute(providerRoute)?.configName === 'web';
         if (method === 'PUT' || patchWeb) {
           const body = await readBody(req);
+          if (vaultName && store.deletedVaults.get(vaultName) !== beforeRead) {
+            return sendError(res, 409, 'Conflict', 'The deleted vault changed during the request.');
+          }
           if (body === null && ['Microsoft.Storage/storageAccounts', 'Microsoft.Storage/storageAccounts/fileServices/shares'].includes(resourceType)) {
             return sendError(res, 400, 'InvalidRequestContent', 'The request body must be an object.');
           }
@@ -5092,7 +5156,8 @@ export function createArmRequestHandler({
           if (deletedResource && resourceType.toLowerCase() === 'microsoft.network/privatednszones/virtualnetworklinks') {
             return deleteLinkLater(req, res, { providerRoute, resourceType, resource: deletedResource, apiVersion });
           }
-          const existed = store.deleteResource(providerRoute);
+          const byVault = resourceType === 'Microsoft.KeyVault/vaults' ? new Map() : undefined;
+          const existed = store.deleteResource(providerRoute, byVault && (child => collectVaultChild(byVault, child)));
           const dnsZone = publicDns && resourceType.toLowerCase() === 'microsoft.network/dnszones';
           if (dnsZone) {
             markDnsDeletion(store, providerRoute, existed);
@@ -5109,7 +5174,7 @@ export function createArmRequestHandler({
             if (notFound.body === undefined && notFound.status === 204) return sendJson(res, 204);
             return sendError(res, notFound.status, notFound.code, notFound.message);
           }
-          recordSoftDeletion(store, deletedResource);
+          recordSoftDeletion(store, deletedResource, byVault);
           if (typeof onResourceDelete === 'function') {
             onResourceDelete({
               store,

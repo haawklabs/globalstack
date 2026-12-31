@@ -944,3 +944,239 @@ test('a Function App without a plan refuses a malformed identity and another pla
     assert.equal((await send('GET', path)).status, 404);
   }
 });
+
+async function keptSettings() {
+  const store = new ResourceStore(), replay = createReplayTransport({ store });
+  store.putResourceGroup(subscriptionId, group, { location: 'swedencentral' });
+  const call = (method, path, body) => replay(method, base + '/' + path + api, body);
+  await call('PUT', 'serverfarms/plan', { location: 'swedencentral', sku: { name: 'S1' }, properties: { reserved: true } });
+  const value = crypto.randomUUID(), connectionString = crypto.randomUUID();
+  const app = linuxApp('NODE|22-lts', { alwaysOn: true, cors: { supportCredentials: true }, appSettings: [{ name: 'MODE', value }], connectionStrings: [{ name: 'db', connectionString }] });
+  const worker = { ...app, kind: 'functionapp,linux' }, paths = ['sites/shop', 'sites/shop/slots/blue', 'sites/jobs'];
+  for (const path of paths) assert.ok((await call('PUT', path, path === 'sites/jobs' ? worker : app)).status < 300);
+  assert.ok((await call('PUT', 'sites/jobs/config/web', { properties: app.properties.siteConfig })).status < 300);
+  const scope = base.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/', version = '?api-version=2023-04-01';
+  const assign = async (name, condition, then = { effect: 'deny' }) => {
+    const policyDefinitionId = scope + 'policyDefinitions/' + name;
+    for (const [id, body] of [[policyDefinitionId, { properties: { mode: 'All', policyRule: { if: condition, then } } }],
+      [scope + 'policyAssignments/' + name, { location: 'eastus', identity: { type: 'SystemAssigned' }, properties: { policyDefinitionId } }]]) {
+      const result = await replay('PUT', id + version, body);
+      assert.ok(result.status < 300, JSON.stringify(result.body));
+    }
+    return () => replay('DELETE', scope + 'policyAssignments/' + name + version);
+  };
+  const modify = (...operations) => ({ effect: 'modify', details: { operations,
+    roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/' + crypto.randomUUID()] } });
+  // An earlier resource shows whether the deployment was refused before its first write.
+  const deploy = (path, body) => replay('PUT', base.replace('Microsoft.Web', 'Microsoft.Resources') + '/deployments/kept?api-version=2022-09-01', { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
+      { type: 'Microsoft.Web/serverfarms', apiVersion: '2024-11-01', name: 'extra', location: 'swedencentral', sku: { name: 'S1' } },
+      { type: 'Microsoft.Web/' + path.split('/').filter((_, i) => i % 2 === 0).join('/'), apiVersion: '2024-11-01', name: path.split('/').filter((_, i) => i % 2).join('/'), ...body }] } } });
+  const events = async () => (await replay('GET', '/_globalstack/policy/events')).body.value;
+  const stored = path => store.resources.get((base + '/' + path).toLowerCase());
+  const without = path => ({ ...(path === 'sites/jobs' ? worker : app), properties: { serverFarmId: app.properties.serverFarmId, httpsOnly: true } });
+  return { store, call, app, paths, value, connectionString, assign, modify, deploy, events, stored, without };
+}
+
+test('policy sees the site and slot settings that a write keeps', async () => {
+  const { store, call, paths, value, assign, modify, deploy, stored, without } = await keptSettings();
+  const typed = make => ({ anyOf: ['Microsoft.Web/sites', 'Microsoft.Web/sites/slots'].map(type => ({ allOf: [{ field: 'type', equals: type }, make(type)] })) });
+  const remove = await assign('on', typed(type => ({ field: type + '/siteConfig.alwaysOn', equals: true })));
+  for (const path of paths) {
+    const before = structuredClone(stored(path)), body = without(path);
+    for (const properties of [body.properties, { ...body.properties, siteConfig: null }]) {
+      const denied = await call('PUT', path, { ...body, properties });
+      assert.equal(denied.status, 403, path);
+      assert.equal(denied.body.error.additionalInfo[0].info.evaluationDetails.evaluatedExpressions.at(-1).expressionValue, true);
+      assert.equal((await deploy(path, { ...body, properties })).body.error?.code, 'InvalidTemplateDeployment');
+    }
+    assert.deepEqual(stored(path), before);
+    // What a request sends is what counts.
+    assert.ok((await call('PUT', path, { ...body, properties: { ...body.properties, siteConfig: { alwaysOn: false } } })).status < 300);
+    store.change(stored(path), { properties: before.properties });
+  }
+  assert.equal(stored('serverfarms/extra'), undefined);
+  await remove();
+  for (const path of paths) {
+    const type = 'Microsoft.Web/' + (path.includes('/slots/') ? 'sites/slots' : 'sites'), before = structuredClone(stored(path).properties.siteConfig);
+    const done = await assign('set', { field: type + '/siteConfig.alwaysOn', equals: true }, modify({ operation: 'addOrReplace', field: type + '/siteConfig.healthCheckPath', value: '/ready' },
+      { operation: 'remove', field: type + '/siteConfig.cors.supportCredentials' }));
+    assert.ok((await call('PUT', path, without(path))).status < 300);
+    assert.deepEqual(stored(path).properties.siteConfig, { ...before, cors: {}, healthCheckPath: '/ready' });
+    await done();
+    // A list that an earlier version stored malformed blocks no write, whether a policy changes something else or not.
+    for (const field of ['tags.team', type + '/siteConfig.http20Enabled']) {
+      store.change(stored(path), { properties: { ...stored(path).properties, siteConfig: { ...before, appSettings: [null] } } });
+      const undo = await assign('other', { field: 'type', equals: type }, modify({ operation: 'addOrReplace', field, value: true }));
+      const written = await call('PUT', path, without(path));
+      assert.ok(written.status < 300, JSON.stringify(written.body));
+      assert.deepEqual(stored(path).properties.siteConfig.connectionStrings, before.connectionStrings);
+      assert.equal(stored(path).properties.siteConfig.http20Enabled, field.startsWith('tags') ? undefined : true);
+      await undo();
+    }
+    const refused = structuredClone(stored(path));
+    const malformed = await assign('malformed', { field: 'type', equals: type }, modify({ operation: 'addOrReplace', field: type + '/siteConfig.appSettings', value: { bad: true } }));
+    assert.equal((await call('PUT', path, without(path))).status, 400);
+    await malformed();
+    const scalar = await assign('malformed', { field: 'type', equals: type }, modify({ operation: 'addOrReplace', field: type + '/siteConfig', value: 42 }));
+    assert.equal((await call('PUT', path, without(path))).status, 400);
+    await scalar();
+    const holed = await assign('malformed', { field: 'type', equals: type }, modify({ operation: 'remove', field: type + '/siteConfig.connectionStrings[0]' }));
+    assert.equal((await call('PUT', path, without(path))).status, 400);
+    await holed();
+    const undo = await assign('gone', { field: 'type', equals: type }, modify({ operation: 'remove', field: type + '/siteConfig' }));
+    assert.equal((await call('PUT', path, without(path))).body.error?.code, 'GlobalStackPolicyEffectNotSupported');
+    assert.deepEqual(stored(path), refused);
+    await undo();
+    store.change(stored(path), { properties: { ...stored(path).properties, siteConfig: before } });
+    // Without a policy that concerns it, null keeps the settings too.
+    assert.ok((await call('PUT', path, { ...without(path), properties: { ...without(path).properties, siteConfig: null } })).status < 300);
+    assert.deepEqual(stored(path).properties.siteConfig, before);
+    assert.equal(stored(path).properties.siteConfig.appSettings[0].value, value);
+  }
+});
+
+test('config/web is evaluated once as the properties that it stores', async () => {
+  const { store, call, app, paths, value, assign, modify, deploy, events, stored } = await keptSettings();
+  const type = 'Microsoft.Web/sites/config', config = path => (stored(path + '/config/web') ?? stored(path)).properties;
+  const settings = path => path === 'sites/jobs' ? config(path) : config(path).siteConfig;
+  await assign('parents', { field: 'type', in: ['Microsoft.Web/sites', 'Microsoft.Web/sites/slots', type.replace('sites', 'sites/slots')] });
+  const allow = await assign('child', { allOf: [{ field: 'type', equals: type }, { field: type + '/http20Enabled', equals: true }, { field: type + '/appSettings[0].value', equals: value },
+    { field: type + '/cors', exists: true }, ...['tags', 'location', 'identity.type'].map(field => ({ field, exists: false }))] });
+  const body = { location: app.location, tags: { team: 'ops' }, identity: { type: 'SystemAssigned' }, properties: { http20Enabled: true, appSettings: null } };
+  for (const path of paths) {
+    const before = structuredClone(config(path)), kept = structuredClone(settings(path)), count = (await events()).length;
+    const denied = await call('PATCH', path + '/config/web', body);
+    assert.equal(denied.status, 403, path + JSON.stringify(denied.body));
+    assert.equal(denied.body.error.additionalInfo.length, 1);
+    assert.ok(!JSON.stringify(denied.body).includes(value));
+    const put = { ...body, properties: { ...body.properties, cors: {} } };
+    assert.equal((await call('PUT', path + '/config/web', put)).status, 403);
+    assert.equal((await events()).length, count + 2);
+    assert.equal((await deploy(path + '/config/web', { properties: put.properties })).body.error?.code, 'InvalidTemplateDeployment');
+    assert.deepEqual(settings(path), kept);
+    // PUT replaces the settings of a web app or slot, and is merged into those of a Function App.
+    assert.equal((await call('PUT', path + '/config/web', body)).status, path === 'sites/jobs' ? 403 : 200);
+    store.change(stored(path + '/config/web') ?? stored(path), { properties: before });
+  }
+  assert.equal(stored('serverfarms/extra'), undefined);
+  await allow();
+  // The check before the first write and the write see the same name, as it was sent.
+  const named = await assign('named', { allOf: [{ field: 'type', equals: type }, { field: 'name', match: 'WEB' }] });
+  for (const path of paths) {
+    assert.equal((await call('PUT', path + '/config/WEB', { properties: {} })).status, 403);
+    assert.equal((await deploy(path + '/config/WEB', { properties: {} })).body.error?.code, 'InvalidTemplateDeployment');
+  }
+  assert.equal(stored('serverfarms/extra'), undefined);
+  await named();
+  const undo = await assign('set', { field: 'type', equals: type }, modify({ operation: 'addOrReplace', field: type + '/http20Enabled', value: false },
+    { operation: 'addOrReplace', field: type + '/alwaysOn', value: false }));
+  for (const path of paths) {
+    const before = structuredClone(settings(path));
+    assert.equal((await call('PATCH', path + '/config/web', { properties: { http20Enabled: true } })).status, 200);
+    assert.deepEqual(settings(path), { ...before, http20Enabled: false, alwaysOn: false });
+    if (path === 'sites/jobs') continue;
+    const invalid = await call('PATCH', path + '/config/web', { properties: { alwaysOn: 'yes' } });
+    assert.equal(invalid.status, 400);
+    assert.deepEqual(settings(path), { ...before, http20Enabled: false, alwaysOn: false });
+  }
+  await undo();
+  // As for other types, policy sees a provisioning state that was sent and not the one that the store computes.
+  const state = await assign('sent', { allOf: [{ field: 'type', equals: type }, { anyOf: [
+    { field: type + '/provisioningState', exists: true }, { field: type + '/.', containsKey: 'provisioningState' }] }] });
+  assert.equal(settings('sites/jobs').provisioningState, 'Succeeded');
+  assert.equal((await call('PUT', 'sites/jobs/config/web', { properties: {} })).status, 200);
+  assert.equal((await call('PUT', 'sites/jobs/config/web', { properties: { provisioningState: 'Failed' } })).status, 403);
+  assert.equal(settings('sites/jobs').provisioningState, 'Succeeded');
+  await state();
+  for (const [change, status] of [[{ operation: 'addOrReplace', value: 42 }, 400], [{ operation: 'addOrReplace', value: [] }, 400], [{ operation: 'remove' }, 501]]) {
+    const whole = await assign('whole', { field: 'type', equals: type }, modify({ ...change, field: type + '/.' }));
+    for (const path of paths) for (const method of ['PUT', 'PATCH']) {
+      const before = structuredClone(config(path));
+      const answer = await call(method, path + '/config/web', { properties: { http20Enabled: true } });
+      assert.equal(answer.status, status, `${method} ${path} ${change.operation} ${JSON.stringify(answer.body)}`);
+      assert.deepEqual(config(path), before);
+    }
+    await whole();
+  }
+  const sentOnly = await assign('sent', { field: 'type', equals: type }, modify({ operation: 'remove', field: type + '/webSocketsEnabled' }));
+  for (const path of paths) {
+    const before = structuredClone(settings(path));
+    assert.equal((await call('PATCH', path + '/config/web', { properties: { webSocketsEnabled: true } })).status, 200);
+    assert.deepEqual(settings(path), before);
+  }
+  await sentOnly();
+  const holed = await assign('sent', { field: 'type', equals: type }, modify({ operation: 'remove', field: type + '/connectionStrings[0]' }));
+  for (const path of paths) {
+    const before = structuredClone(settings(path));
+    assert.equal((await call('PATCH', path + '/config/web', { properties: {} })).status, 400);
+    assert.deepEqual(settings(path), before);
+  }
+  await holed();
+  await assign('cors', { field: 'type', equals: type }, modify({ operation: 'remove', field: type + '/cors' }));
+  for (const path of paths) {
+    const before = structuredClone(settings(path)), removed = await call('PATCH', path + '/config/web', { properties: { ftpsState: 'Disabled' } });
+    // The document of a Function App keeps what a write leaves out, so a removal is refused there.
+    assert.equal(removed.status, path === 'sites/jobs' ? 501 : 200);
+    assert.equal(removed.body.error?.code, path === 'sites/jobs' ? 'GlobalStackPolicyEffectNotSupported' : undefined);
+    const { cors, ...rest } = before;
+    assert.deepEqual(settings(path), path === 'sites/jobs' ? before : { ...rest, ftpsState: 'Disabled' });
+  }
+});
+
+test('a policy denial shows everything but the secrets that a write keeps', async () => {
+  const { call, app, value, connectionString, assign, modify, deploy, events, without } = await keptSettings();
+  const type = 'Microsoft.Web/sites', first = type + '/siteConfig.appSettings[0].value';
+  await assign('copy', { field: 'type', equals: type }, modify({ operation: 'addOrReplace', field: 'tags.copy', value: `[concat('v-', field('${first}'))]` },
+    { operation: 'addOrReplace', field: `[concat('tags.', substring(field('${first}'), 24, 12))]`, value: 'named' },
+    { operation: 'addOrReplace', field: 'tags.part', value: `[substring(field('${first}'), 0, 4)]` },
+    { operation: 'addOrReplace', field: 'tags.late', value: `[substring(field('${first}'), 24, 12)]` },
+    { operation: 'addOrReplace', field: type + '/clientAffinityEnabled', value: true, condition: `[equals(field('${first}'), '${value}')]` },
+    { operation: 'addOrReplace', field: type + '/clientAffinityEnabled', value: false, condition: `[not(equals(field('${first}'), '${value}'))]` },
+    { operation: 'addOrReplace', field: 'tags.db', value: `[field('${type}/siteConfig.connectionStrings[0].connectionString')]` }));
+  const fields = ['tags.copy', 'tags.part', 'tags.late', 'tags.db', first, type + '/clientAffinityEnabled', type + '/siteConfig.linuxFxVersion', type + '/siteConfig.cors'];
+  await assign('stop', { allOf: [{ field: `[if(equals(field('tags.copy'), 'v-${value}'), 'tags.copy', 'tags.none')]`, exists: true }, ...fields.map(field => ({ field, exists: true }))] });
+  const shown = (error, from = 1) => {
+    const { evaluatedExpressions } = error.additionalInfo[0].info.evaluationDetails;
+    assert.ok(evaluatedExpressions.every(item => item.result === 'True'));
+    return evaluatedExpressions.slice(from).map(item => item.expressionValue);
+  };
+  const denied = await call('PUT', 'sites/shop', without('sites/shop')), refused = await deploy('sites/shop', without('sites/shop'));
+  const visible = [true, 'NODE|22-lts', { supportCredentials: true }];
+  for (const error of [denied.body.error, refused.body.error.details[0]]) {
+    // The late part cannot be taken from a hidden value.
+    assert.deepEqual(shown(error), ['v-********', '****', '********', '********', '********', ...visible]);
+  }
+  const output = JSON.stringify([denied.body, refused.body, await events()]);
+  for (const secret of [value, connectionString, value.slice(24)]) assert.ok(!output.includes(secret));
+  // The name of a Redis secret says nothing in the settings of an app.
+  const label = 'storage-connection-string-label';
+  assert.equal((await call('PATCH', 'sites/shop/config/web', { properties: { [label]: 'public' } })).status, 200);
+  await assign('label', { field: 'type', equals: type }, modify({ operation: 'addOrReplace', field: 'tags.label', value: `[field('${type}/siteConfig.${label}')]` }));
+  await assign('stop', { field: 'tags.label', exists: true });
+  assert.deepEqual(shown((await call('PUT', 'sites/shop', without('sites/shop'))).body.error, 0), ['public']);
+  // A function that fails on a hidden value takes no other detail with it.
+  const late = `[substring(field('${first}'), 24, 12)]`;
+  const split = `[split(substring(field('${first}'), 24, 12), 'x')]`;
+  await assign('stop', { allOf: [{ value: late, notEquals: 'none' }, { field: 'tags.team', notEquals: late }, { count: { value: split, name: 'part' }, greater: 0 }] });
+  const failing = (await call('PUT', 'sites/shop', without('sites/shop'))).body.error.additionalInfo[0].info.evaluationDetails.evaluatedExpressions;
+  assert.deepEqual(failing.map(({ expressionKind, expression, operator, targetValue }) => [expressionKind, expression, operator, targetValue]),
+    [['Value', late, 'NotEquals', '********'], ['Field', 'tags.team', 'NotEquals', '********'], ['Count', null, 'Greater', 0]]);
+  assert.ok(!JSON.stringify(failing).includes(value.slice(24)));
+  // More work on the hidden view than on the real one does not lose the denial.
+  const pattern = '*' + 'x*'.repeat(300);
+  await assign('stop', { allOf: [{ count: { value: `[if(equals(field('${first}'), '${value}'), createArray('x'), split(padLeft('', 3000, 'x'), 'x'))]`, name: 'part',
+    where: { value: 'x'.repeat(4000), like: pattern } }, greaterOrEquals: 0 }, { field: 'tags.team', exists: false }] });
+  assert.equal((await call('PUT', 'sites/shop', without('sites/shop'))).status, 403);
+  // Settings that the request sends are its own.
+  const own = crypto.randomUUID(), siteConfig = { ...app.properties.siteConfig, appSettings: [{ name: 'MODE', value: own }], connectionStrings: null };
+  await assign('stop', { allOf: ['tags.copy', 'tags.db'].map(field => ({ field, exists: true })) });
+  const sent = await call('PUT', 'sites/shop', { ...app, properties: { ...app.properties, siteConfig } });
+  assert.deepEqual(sent.body.error.additionalInfo[0].info.evaluationDetails.evaluatedExpressions.map(item => item.expressionValue), ['v-' + own, '********']);
+  // One that it sends again among others is still a kept one.
+  await assign('copyConfig', { field: 'type', equals: type + '/config' }, modify({ operation: 'addOrReplace', field: type + '/config/copied', value: `[field('${type}/config/appSettings[1].value')]` }));
+  await assign('stopConfig', { field: type + '/config/copied', exists: true });
+  const again = await call('PATCH', 'sites/shop/config/web', { properties: { appSettings: [{ name: 'NEW', value: own }, { name: 'MODE', value }] } });
+  assert.equal(again.status, 403);
+  assert.ok(!JSON.stringify(again.body).includes(value));
+});
