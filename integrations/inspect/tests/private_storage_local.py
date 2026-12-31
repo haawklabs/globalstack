@@ -31,17 +31,18 @@ PORTS: dict[str, int] = {}
 
 def free_ports(count):
     # Below the range that Linux gives to outgoing connections and to port 0, where another process could take one before the emulator does.
+    start = 20000 + 2400 * int(os.environ.get("GLOBALSTACK_TEST_WORKER", "0"))
     found = []
-    while len(found) < count:
+    for port in random.sample(range(start, start + 2400), 2400):
         with socket.socket() as probe:
-            port = random.randrange(20000, 32000)
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError:
                 continue
-            if port not in found:
-                found.append(port)
-    return found
+            found.append(port)
+            if len(found) == count:
+                return found
+    raise RuntimeError("no free ports for the emulator")
 
 
 def fetch(path):

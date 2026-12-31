@@ -4,8 +4,8 @@ import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { allCapabilities, extendedCapabilities, supportLevels } from '../../packages/core/src/azure-tier1-capabilities.mjs';
 
 const root = workspaceRoot(import.meta.url);
-const docsRoot = join(root, 'docs');
-const classificationPath = join(docsRoot, 'conformance', 'azure-capture-classification.json');
+const docsRoot = process.argv[2] ?? process.env.GLOBALSTACK_DOCS_OUTPUT ?? join(root, 'docs');
+const classificationPath = join(root, 'docs', 'conformance', 'azure-capture-classification.json');
 const outputPath = join(docsRoot, 'SERVICE-SCOPE.md');
 
 async function readJson(path, fallback) {
@@ -18,7 +18,7 @@ async function readJson(path, fallback) {
 
 function implementationKind(capability) {
   if (capability.primaryModes.includes(supportLevels.OFFICIAL_EMULATOR)) return 'official-emulator-backed-local';
-  if ((capability.backingEngines ?? []).some(engine => /(runtime|router|registry|store|postgres|mysql|redis|file-share|analytics|token|crypto|dns|network-model|event-router|workflow-runner|kubernetes)/i.test(engine))) {
+  if ((capability.backingEngines ?? []).some(engine => /(runtime|router|registry|store|postgres|mysql|redis|token|crypto|dns|network-model|event-router|workflow-runner|kubernetes)/i.test(engine))) {
     return 'facade-plus-local-runtime';
   }
   if (capability.primaryModes.includes(supportLevels.GLOBALSTACK_FACADE)) return 'metadata-control-plane-facade';

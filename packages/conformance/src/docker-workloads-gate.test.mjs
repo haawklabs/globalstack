@@ -111,6 +111,107 @@ test('AKS resources stay metadata-only without the Docker opt-in', async t => {
   assert.equal((await send(armPort, 'DELETE', `${clusterPath}?api-version=2024-02-01`)).status < 300, true);
 });
 
+test('AKS initialization keeps an injected Docker client and retries a failed ping', async () => {
+  const manager = createAksClusterManager({ dockerWorkloads: true });
+  assert.equal(manager.docker, null);
+  let calls = 0;
+  manager.docker = {
+    async ping() { if (++calls === 1) throw new Error('unavailable'); },
+    getContainer: () => ({ inspect: async () => ({}) }),
+  };
+  await assert.rejects(manager.initialize(), /unavailable/);
+  await manager.initialize();
+  await manager.initialize();
+  assert.equal(calls, 2);
+  assert.equal(manager.mode, 'host');
+});
+
+const deferredCluster = {
+  id: clusterPath,
+  name: 'aks-gate',
+  properties: { fqdn: 'aks-gate.local', aadProfile: { managed: true }, disableLocalAccounts: true },
+};
+
+test('AKS runCommand accepts an injected client without ping on a deferred cluster', async t => {
+  const manager = createAksClusterManager({ dockerWorkloads: true });
+  manager.registerCluster(deferredCluster);
+  const container = {};
+  manager.docker = { getContainer: () => container };
+  t.mock.method(manager, 'execCommand', async target => {
+    assert.equal(target, container);
+    return { exitCode: 0, output: 'done' };
+  });
+  const execute = t.mock.method(manager, 'executeRunCommand');
+  async function run() {
+    const response = await manager.runCommand(deferredCluster, { command: 'true' });
+    assert.equal(response.accepted, true);
+    await execute.mock.calls.at(-1).result;
+    const commandId = new URL(response.headers.location).pathname.split('/').at(-1);
+    const { properties } = await manager.getCommandResult(deferredCluster, commandId);
+    return properties;
+  }
+
+  const result = await run();
+  assert.equal(result.provisioningState, 'succeeded');
+  assert.equal(result.logs, 'done');
+  manager.docker = {
+    getContainer() { throw new Error('container unavailable'); },
+  };
+  const failure = await run();
+  assert.equal(failure.provisioningState, 'failed');
+  assert.equal(failure.exitCode, 1);
+  assert.equal(failure.reason, 'container unavailable');
+});
+
+test('AKS disposal waits for the first accepted command to start before cleanup', async t => {
+  const manager = createAksClusterManager({ dockerWorkloads: true });
+  manager.registerCluster(deferredCluster);
+  const calls = [];
+  t.mock.method(manager, 'execCommand', async () => {
+    calls.push('command');
+    return { exitCode: 0, output: '' };
+  });
+  t.mock.method(manager, 'removeContainersForResource', async () => { calls.push('containers'); });
+  t.mock.method(manager, 'removeNetwork', async () => { calls.push('network'); });
+
+  const response = await manager.runCommand(deferredCluster, { command: 'true' });
+  await manager.dispose();
+  assert.equal(response.accepted, true);
+  assert.deepEqual(calls, ['command', 'containers', 'network']);
+});
+
+test('deleting an unused deferred AKS cluster cleans up previous Docker resources', async t => {
+  const manager = createAksClusterManager({ dockerWorkloads: true });
+  manager.registerCluster(deferredCluster);
+  const cleanup = t.mock.method(manager, 'cleanupEntry');
+  const containers = t.mock.method(manager, 'removeContainersForResource', async () => {});
+  const network = t.mock.method(manager, 'removeNetwork', async () => {});
+
+  assert.equal(manager.docker, null);
+  manager.unregisterCluster(deferredCluster);
+  const [call] = cleanup.mock.calls;
+  await call.result;
+  assert.ok(manager.docker);
+  assert.deepEqual(containers.mock.calls[0].arguments, [clusterPath]);
+  assert.deepEqual(network.mock.calls[0].arguments, [call.arguments[0].networkName, { owned: true }]);
+});
+
+test('concurrent first AKS commands start in submission order', async t => {
+  const { default: Docker } = await import('dockerode');
+  t.mock.method(Docker.prototype, 'ping', () => assert.fail('runCommand must not ping Docker'));
+  t.mock.method(Docker.prototype, 'getContainer', () => ({ inspect: async () => ({}) }));
+  const manager = createAksClusterManager({ dockerWorkloads: true });
+  const commands = ['first', 'second'];
+  const entry = { commandResults: new Map(commands.map(id => [id, { properties: {} }])) };
+  const started = [];
+  t.mock.method(manager, 'execCommand', async (_, args) => {
+    started.push(args.at(-1).split(' ').at(-1));
+    return { exitCode: 0, output: '' };
+  });
+  await Promise.all(commands.map(id => manager.executeRunCommand(entry, id, id)));
+  assert.deepEqual(started, commands);
+});
+
 test('AKS manager refuses to reach Docker when disabled', async () => {
   const manager = createAksClusterManager({ dockerWorkloads: false });
   manager.docker = refusingDocker();

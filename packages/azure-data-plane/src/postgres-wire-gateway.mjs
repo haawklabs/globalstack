@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { createSecureContext, TLSSocket } from 'node:tls';
-import pg from 'pg';
+import { loadPostgres } from './postgres-client.mjs';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 
 const sslRequest = Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]);
@@ -149,7 +149,11 @@ export function createPostgresWireGateway({ tls, trust, resolveConnection, obser
         serverName: frontend.servername, sourceIp: raw.remoteAddress,
         principalId: payload.oid, tenantId: payload.tid });
       assert.ok(connection && connection.host && connection.port && connection.user && connection.database);
-      backend = new pg.Client({ host: connection.host, port: connection.port, user: connection.user,
+      const { Client } = await loadPostgres().catch(error => {
+        unreachable = true;
+        throw error;
+      });
+      backend = new Client({ host: connection.host, port: connection.port, user: connection.user,
         password: connection.password, database: connection.database, ssl: connection.ssl ?? false,
         connectionTimeoutMillis: 5000 });
       backend.on('error', () => frontend.destroy());

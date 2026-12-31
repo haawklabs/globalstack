@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-12-30T21:52:06.016Z",
+    "generatedAt": "2026-12-31T07:27:20.854Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -9,7 +9,7 @@
     "capabilityCount": 31,
     "tier1CapabilityCount": 15,
     "tier2CapabilityCount": 16,
-    "officialEmulatorCount": 13,
+    "officialEmulatorCount": 11,
     "claimPolicy": "No service is considered fully supported unless implemented, contractTested, cloudValidated, and knownGaps is empty.",
     "strictSurfacePolicy": "Unknown Azure resource types and incomplete ARM requests must fail closed rather than returning fabricated success."
   },
@@ -140,26 +140,6 @@
         "6379:6379"
       ],
       "notes": "Not an Azure emulator. Used behind an Azure Cache for Redis control-plane facade."
-    },
-    {
-      "id": "local-file-share",
-      "label": "Local File Share",
-      "covers": [
-        "azure-files-data-plane"
-      ],
-      "image": null,
-      "ports": [],
-      "notes": "Not an Azure emulator. Used for Azure Files metadata and POSIX-like local file persistence only."
-    },
-    {
-      "id": "local-analytics-store",
-      "label": "Local Analytics Store",
-      "covers": [
-        "synapse-redshift-analogue-data-plane"
-      ],
-      "image": null,
-      "ports": [],
-      "notes": "Not an Azure emulator. Used for lightweight warehouse metadata and future DuckDB/PostgreSQL-backed query smoke tests."
     },
     {
       "id": "local-oci-registry",
@@ -1512,9 +1492,7 @@
       "primaryModes": [
         "globalstack-facade"
       ],
-      "backingEngines": [
-        "local-file-share"
-      ],
+      "backingEngines": [],
       "implementedOperations": [
         "FileShares.Create",
         "FileShares.Get",
@@ -1522,9 +1500,7 @@
         "FileShares.Update",
         "FileShares.Delete",
         "FileShareRoutes.RejectUnsupportedRoutes",
-        "NetAppVolumes.RejectUntilParentsModeled",
-        "Files.PutLocal",
-        "Files.GetLocal"
+        "NetAppVolumes.RejectUntilParentsModeled"
       ],
       "contractTested": false,
       "cloudValidated": false,
@@ -1535,9 +1511,10 @@
       ],
       "knownGaps": [
         "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+        "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
         "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
       ],
-      "implementationKind": "facade-plus-local-runtime",
+      "implementationKind": "metadata-only-control-plane",
       "realAzureApiComplete": false
     },
     {
@@ -1609,9 +1586,7 @@
       "primaryModes": [
         "globalstack-facade"
       ],
-      "backingEngines": [
-        "local-analytics-store"
-      ],
+      "backingEngines": [],
       "implementedOperations": [
         "Workspaces.CreateOrUpdate",
         "Workspaces.Get",
@@ -1621,8 +1596,7 @@
         "SqlPools.Get",
         "SqlPools.List",
         "SqlPools.Delete",
-        "SynapseRoutes.RejectUnsupportedRoutes",
-        "Queries.RunLocal"
+        "SynapseRoutes.RejectUnsupportedRoutes"
       ],
       "contractTested": false,
       "cloudValidated": false,
@@ -1632,10 +1606,10 @@
         "query error shape"
       ],
       "knownGaps": [
-        "MVP stores Synapse metadata and may run simple local analytical queries only.",
+        "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
         "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
       ],
-      "implementationKind": "facade-plus-local-runtime",
+      "implementationKind": "metadata-only-control-plane",
       "realAzureApiComplete": false
     },
     {
@@ -8702,127 +8676,92 @@
     "azure-files": {
       "FileShares.Create": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
+        "backingEngines": [],
         "knownGaps": [
           "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+          "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
           "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
         ]
       },
       "FileShares.Get": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
+        "backingEngines": [],
         "knownGaps": [
           "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+          "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
           "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
         ]
       },
       "FileShares.List": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
+        "backingEngines": [],
         "knownGaps": [
           "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+          "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
           "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
         ]
       },
       "FileShares.Update": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
+        "backingEngines": [],
         "knownGaps": [
           "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+          "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
           "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
         ]
       },
       "FileShares.Delete": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
+        "backingEngines": [],
         "knownGaps": [
           "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+          "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
           "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
         ]
       },
       "FileShareRoutes.RejectUnsupportedRoutes": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
+        "backingEngines": [],
         "knownGaps": [
           "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+          "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
           "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
         ]
       },
       "NetAppVolumes.RejectUntilParentsModeled": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
+        "backingEngines": [],
         "knownGaps": [
           "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
-          "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
-        ]
-      },
-      "Files.PutLocal": {
-        "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
-        "realAzureApiComplete": false,
-        "contractTested": false,
-        "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
-        "knownGaps": [
-          "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
-          "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
-        ]
-      },
-      "Files.GetLocal": {
-        "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
-        "realAzureApiComplete": false,
-        "contractTested": false,
-        "cloudValidated": false,
-        "backingEngines": [
-          "local-file-share"
-        ],
-        "knownGaps": [
-          "Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.",
+          "File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.",
           "No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP."
         ]
       }
@@ -9104,141 +9043,109 @@
     "synapse-warehouse": {
       "Workspaces.CreateOrUpdate": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "Workspaces.Get": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "Workspaces.List": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "Workspaces.Delete": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "SqlPools.CreateOrUpdate": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "SqlPools.Get": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "SqlPools.List": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "SqlPools.Delete": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       },
       "SynapseRoutes.RejectUnsupportedRoutes": {
         "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
+        "implementationKind": "metadata-only-control-plane",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
+        "backingEngines": [],
         "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
-          "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
-        ]
-      },
-      "Queries.RunLocal": {
-        "implemented": true,
-        "implementationKind": "facade-plus-local-runtime",
-        "realAzureApiComplete": false,
-        "contractTested": false,
-        "cloudValidated": false,
-        "backingEngines": [
-          "local-analytics-store"
-        ],
-        "knownGaps": [
-          "MVP stores Synapse metadata and may run simple local analytical queries only.",
+          "Synapse workspaces and SQL pools are management records only. There is no SQL endpoint and queries are not run.",
           "No distributed warehouse, MPP optimizer, workspace networking, data lake integration, or pause/resume parity in MVP."
         ]
       }
