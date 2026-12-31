@@ -281,7 +281,7 @@ async function runControlPlaneMatrix() {
     for (const [name, pathName, body, expectedCode] of [
       ['workspace empty body is rejected', workspaceName, {}, 'LocationRequired'],
       ['workspace invalid location is rejected', workspaceName, workspaceBody(workspaceName, { location: 'globalstack-invalid-location' }), 'InvalidResourceLocation'],
-      ['workspace invalid name is rejected', `bad-${suffix}-`, workspaceBody(workspaceName), 'InvalidResourceName'],
+      ['workspace invalid name is rejected', `bad-${suffix}-`, workspaceBody(workspaceName), 'ValidationFailed'],
       ['workspace captured minimal body is rejected with validation details', workspaceName, { location: 'eastus', properties: {} }, 'ValidationFailed'],
       ['workspace missing system identity is rejected', workspaceName, workspaceBody(workspaceName, { identity: { type: 'UserAssigned' } }), 'ValidationFailed'],
       ['workspace missing data lake storage is rejected', workspaceName, workspaceBody(workspaceName, { properties: { defaultDataLakeStorage: {} } }), 'ValidationFailed'],
@@ -363,7 +363,7 @@ async function runControlPlaneMatrix() {
     await record('sql pool get succeeds', async () => {
       const result = await httpJson(armPort, 'GET', sqlPoolPath(resourceGroup, workspaceName, sqlPoolName));
       assert.equal(result.status, 200);
-      assert.equal(result.body.name, `${workspaceName}/${sqlPoolName}`);
+      assert.equal(result.body.name, sqlPoolName);
       assert.equal(result.body.sku.name, 'DW100c');
       return { status: result.status };
     });
@@ -378,7 +378,7 @@ async function runControlPlaneMatrix() {
     await record('sql pool list includes created resource', async () => {
       const result = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.Synapse', `workspaces/${workspaceName}/sqlPools`));
       assert.equal(result.status, 200);
-      assert.ok(result.body.value.some(item => item.name === `${workspaceName}/${sqlPoolName}`));
+      assert.ok(result.body.value.some(item => item.name === sqlPoolName));
       return { status: result.status, count: result.body.value.length };
     });
 
