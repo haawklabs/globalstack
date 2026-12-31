@@ -42,11 +42,24 @@ export function cassetteConfigFromEnv(env = process.env) {
   return mode === 'off' ? null : { dir: env.GLOBALSTACK_OPENAI_CASSETTE_DIR, mode };
 }
 
+/** The most that one answer of a local model or one recording can hold. It stays far below the longest string of Node. */
+export const maxAnswerBytes = 128 * 1024 ** 2;
+export const answerTooLarge = () => Object.assign(new Error('The answer is larger than 128 MiB, the most that GlobalStack can send or record. Ask for fewer choices or tokens.'), { status: 502 });
+
 /** Collects what a handler writes so it can be stored and then sent. */
 export class CapturedResponse {
-  constructor() { this.statusCode = 200; this.headers = {}; this.chunks = []; this.headersSent = false; }
+  constructor() { this.statusCode = 200; this.headers = {}; this.chunks = []; this.size = 0; this.headersSent = false; }
   writeHead(status, headers = {}) { this.statusCode = status; this.headers = { ...this.headers, ...lowerKeys(headers) }; this.headersSent = true; return this; }
-  append(chunk) { if (chunk !== undefined && chunk !== null) this.chunks.push(Buffer.from(chunk)); }
+  append(chunk) {
+    if (chunk === undefined || chunk === null) return;
+    const bytes = Buffer.from(chunk);
+    this.size += bytes.length;
+    if (this.size > maxAnswerBytes) {
+      this.chunks = [];
+      throw answerTooLarge();
+    }
+    this.chunks.push(bytes);
+  }
   write(chunk) { this.append(chunk); return true; }
   end(chunk) { this.append(chunk); this.ended = true; }
   get body() { return Buffer.concat(this.chunks).toString('utf8'); }
@@ -140,6 +153,77 @@ export function cassetteKey({ method, operation, deployment, responseId, inputIt
   return createHash('sha256').update(JSON.stringify(material)).digest('hex');
 }
 
+const textKeys = new Set(['content', 'refusal', 'arguments', 'input', 'delta', 'text']);
+// Objects that a Responses answer repeats from its request. They hold whole values, which are redacted as text.
+const echoedKeys = new Set(['tools', 'tool_choice', 'text', 'metadata', 'instructions', 'reasoning']);
+
+// The texts that a response gives in pieces, apart for each choice or item. Each is a list of positions, and a position lists
+// the strings that can stand there: one piece of a stream, or a token with its alternatives, each also as spelled by its bytes.
+function pieces(body) {
+  const whole = parseJson(body, undefined), documents = whole !== undefined ? [whole] : body.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/)
+    .map(event => parseJson(event.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5)).join('\n'), null));
+  const texts = new Map(), tokens = new Map();
+  const add = (map, group, position) => map.get(group)?.push(position) ?? map.set(group, [position]);
+  const spelled = entry => [entry?.token, Array.isArray(entry?.bytes) && entry.bytes.every(Number.isInteger) ? Buffer.from(entry.bytes).toString() : null].filter(item => typeof item === 'string');
+  const addTokens = (list, group) => {
+    for (const entry of list) {
+      const alternatives = Array.isArray(entry?.top_logprobs) ? entry.top_logprobs.map(spelled) : [];
+      add(tokens, group, [...spelled(entry), ...alternatives.flat()]);
+      // The alternatives of one token are also read one after another.
+      if (alternatives.length) tokens.set(entry, alternatives);
+    }
+  };
+  const visit = (value, group) => {
+    if (value === null || typeof value !== 'object') return;
+    const inner = Array.isArray(value) ? group : `${group}/${[value.index, value.output_index].find(Number.isInteger) ?? ''}`;
+    for (const [key, item] of Object.entries(value)) {
+      // Chat has { content, refusal } here and the Responses API a list.
+      if (key === 'logprobs') for (const [name, list] of [['content', item], ['content', item?.content], ['refusal', item?.refusal]]) { if (Array.isArray(list)) addTokens(list, `${inner}/${name}`); }
+      else if (typeof item === 'string' && textKeys.has(key)) add(texts, `${inner}/${key === 'refusal' || value.type === 'response.refusal.delta' ? 'refusal' : ['delta', 'text'].includes(key) ? 'content' : key}`, [item]);
+      // The items of a Responses answer or list are separate messages, and tool calls are separate too: a plain one by its position, a streamed one by its index.
+      else if (Array.isArray(item) && ['output', 'data', 'tool_calls'].includes(key)) item.forEach((each, position) => visit(each, `${inner}/${key}/${whole === undefined && Number.isInteger(each?.index) ? each.index : position}`));
+      else if (!echoedKeys.has(key)) visit(item, inner);
+    }
+  };
+  // The pieces of a Responses stream are in its delta events. Every other event repeats whole texts, so it stands alone.
+  documents.forEach((document, index) => {
+    const type = typeof document?.type === 'string' ? document.type : '';
+    visit(document, type && !type.endsWith('.delta') ? `${type}#${index}` : '');
+  });
+  // A message can hold a text and a refusal, in pieces that alternate. Each is read alone and then the refusal after the text.
+  const read = map => [...map].flatMap(([group, positions]) => {
+    const refusal = typeof group === 'string' && group.endsWith('/content') ? map.get(`${group.slice(0, -7)}refusal`) : null;
+    return refusal ? [positions, [...positions, ...refusal]] : [positions];
+  });
+  return { texts: read(texts), tokens: read(tokens) };
+}
+
+// Whether one string from each of some consecutive positions can spell the secret. Bit i of `matched` is set when the last
+// i + 1 characters are the start of the secret, so the work grows with the length of the texts and not with its square. A secret
+// comes from a request header, which Node limits to 16 KiB, or from the owner's settings.
+function speller(secret) {
+  const places = new Map(), whole = 1n << BigInt(secret.length - 1);
+  for (let index = 0; index < secret.length; index += 1) places.set(secret[index], (places.get(secret[index]) ?? 0n) | 1n << BigInt(index));
+  return positions => {
+    if (positions.every(position => position.length === 1)) return positions.map(([piece]) => piece).join('').includes(secret);
+    let matched = 0n;
+    for (const position of positions) {
+      let next = 0n;
+      for (const piece of new Set(position)) {
+        let state = matched;
+        for (let index = 0; index < piece.length; index += 1) {
+          const at = places.get(piece[index]) ?? 0n;
+          state = at && (state << 1n | 1n) & at;
+          if (state & whole) return true;
+        }
+        next |= state;
+      }
+      matched = next;
+    }
+    return false;
+  };
+}
+
 // Only headers that a recording stores, so that they always fit the ones a replay adds.
 const isHeader = ([name, value]) => { try { validateHeaderValue(name, value); return cassetteHeaders.includes(name) && typeof value === 'string'; } catch { return false; } };
 // Recordings made before repeats were kept have no session.
@@ -209,11 +293,21 @@ export class OpenAiCassette {
     return result;
   }
 
+  /** Throws when a secret is there in tokens or stream chunks. */
   async write(path, key, { operation, deployment }, captured, secrets = []) {
-    const scrub = text => secrets.filter(secret => secret.length >= 8).reduce((out, secret) => out.split(secret).join('[redacted]'), text);
-    const headers = Object.fromEntries(cassetteHeaders.filter(name => captured.headers[name] !== undefined).map(name => [name, String(captured.headers[name])]));
+    const known = secrets.filter(secret => secret.length >= 8);
+    const scrub = text => known.reduce((out, secret) => out.split(secret).join('[redacted]'), text);
+    const raw = captured.body, headers = Object.fromEntries(cassetteHeaders.filter(name => captured.headers[name] !== undefined).map(name => [name, String(captured.headers[name])]));
     const entry = { version: 1, session: this.session, key, operation, deployment: deployment ?? null, recordedAt: new Date().toISOString(),
-      response: { status: captured.statusCode, headers, body: scrub(captured.body) } };
+      response: { status: captured.statusCode, headers, body: scrub(raw) } };
+    // Whole texts are redacted above. Tokens are checked as they came, because their bytes would still spell the secret.
+    const leaks = () => {
+      const sent = pieces(raw), { texts } = entry.response.body === raw ? sent : pieces(entry.response.body);
+      return known.some(secret => [...texts, ...sent.tokens].some(speller(secret)));
+    };
+    if (operation !== 'embeddings' && known.length && leaks()) {
+      throw Object.assign(new Error('The answer repeats a credential of the request in its tokens or stream chunks, so it was not recorded'), { status: 502 });
+    }
     await mkdir(this.dir, { recursive: true });
     const temporary = `${path}.${randomBytes(6).toString('hex')}.tmp`;
     try {

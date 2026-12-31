@@ -256,6 +256,23 @@ Without it, Service Bus and Event Hubs namespaces in `globalstack start` are man
 
 Locally generated chat completions report zero cached tokens, and cassette replay preserves the recorded count.
 
+#### Request settings with a local model
+
+A local model does not have every setting of an Azure model. A setting that would change the answer is passed to the model server or refused with `400` and code `GlobalStackLocalModelLimit`. GlobalStack cannot see whether the model server applies the penalties and `tool_choice`, so check that yours does. Proxy mode does not have these limits.
+
+A chat answer of a local model and a recorded answer hold at most 128 MiB. A larger one gets `502`.
+
+| Setting | With a local model |
+|---|---|
+| `frequency_penalty`, `presence_penalty` | Passed to the model server. |
+| `logprobs`, `top_logprobs` in chat | Passed to the model server and returned, also when streaming. The values are those of the local model. Refused when the model server returns none, also for an empty answer or a tool call. |
+| `n` from 2 to 128 | One call to the local model per choice, at most 4 at a time. A `seed` is raised by one for each further choice, or lowered by one when it is too close to the largest integer (2^53 - 1). The deployment's rate limit counts the completion budget `n` times. |
+| `parallel_tool_calls` | Passed to the model server. With `false`, only the first tool call is returned. The Responses API skips calls of functions that the request does not declare. |
+| `logit_bias` | Refused unless empty: token numbers belong to the Azure model. |
+| `functions`, `function_call`, `reasoning_effort`, `modalities`, `prediction`, `audio`, `data_sources`, `web_search_options`, `verbosity` | Refused, except for a default value such as `modalities: ["text"]` or `verbosity: "medium"`. |
+| Responses API: `top_logprobs`, `include`, `background`, `reasoning`, `truncation`, `max_tool_calls`, `prompt`, `conversation`, `context_management`, `text.verbosity` | Refused, except for a default value such as `truncation: "disabled"`. |
+| `user`, `store`, `metadata`, `service_tier`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention` (Responses API), `user_security_context`, `include_obfuscation` in `stream_options` | Accepted. They do not change the generated answer. |
+
 #### Recorded answers
 
 - Recording the same request again adds its answer to the list of that request. Replay gives the answers in the order they were recorded and starts over after the last one. The position is counted per running emulator, and parallel requests each take the next answer.
@@ -291,7 +308,7 @@ Locally generated chat completions report zero cached tokens, and cassette repla
 - Every part of `when` is optional, and `{}` matches every request. `operation` is `chat/completions`, `embeddings` or `responses`. `contains` is a text of at most 1,000 characters, or a list of at most 16 of them that must all occur in `messages` or `input`, each within one message or one embeddings input. The arguments and outputs of earlier tool calls count too; an output that is not a text is searched as JSON. Case counts, and there are no patterns. The `instructions` of a Responses request are not searched.
 - An answer is at most 131,072 characters long as JSON, and the file is nested at most 128 levels deep and holds at most 250,000 objects, lists and texts together, and as many numbers and literals.
 - An answer has exactly one of `text`, `json`, `toolCalls` or `status` (`429`, `500` or `503`, with an optional `retryAfter` in seconds). Each can have a `delayMs` of up to 60000. `arguments` is an object, or a string that is sent as written.
-- Answers are sent as written: `max_tokens`, `stop`, `tools` and the response format do not change them. `n` must be 1.
+- Answers are sent as written: `max_tokens`, `stop`, `tools`, the response format and settings such as `reasoning_effort` do not change them. A request that asks for more than a script holds gets `400 GlobalStackLocalModelLimit` and takes no answer: `n` above 1 or `logprobs` in chat, and `top_logprobs`, `include` or `background` in the Responses API.
 - An embeddings request gets a unit vector, with the requested or default number of dimensions, made from a hash of its text, whatever the `text`, `json` or `toolCalls` of the answer. Equal texts get equal vectors. The distance between two vectors says nothing about their texts.
 - Ids, token usage and streaming are built as for a local model. No content filter runs: its fields always say `safe` and not filtered. Every scripted answer has the header `x-globalstack-backend: script`. A request that is refused before it takes an answer does not. The `model` field names the model of the deployment, but no model was called.
 - A number in `json` or `arguments` that JavaScript cannot hold as written, such as `1e400` or `9007199254740993`, stops the start. Write such an answer as `text`, or `arguments` as a string.
