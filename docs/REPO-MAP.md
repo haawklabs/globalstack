@@ -225,7 +225,6 @@ flowchart TD
 - `packages/azure-data-plane/src/iot-hub-mqtt.mjs`
 - `packages/azure-data-plane/src/iot-hub-router.mjs`
 - `packages/azure-data-plane/src/iot-hub-routing.mjs`
-- `packages/azure-data-plane/src/isolated-service-bus-backend.mjs`
 - `packages/azure-data-plane/src/key-vault-router.mjs`
 - `packages/azure-data-plane/src/key-vault-token-auth.mjs`
 - `packages/azure-data-plane/src/kql.mjs`
@@ -608,6 +607,7 @@ flowchart TD
 - `packages/conformance/src/support/databricks-fixture.mjs`
 - `packages/conformance/src/support/failing-handler.mjs`
 - `packages/conformance/src/support/https-client.mjs`
+- `packages/conformance/src/support/isolated-service-bus-backend.mjs`
 - `packages/conformance/src/support/limited-emulator.mjs`
 - `packages/conformance/src/support/queue-events.mjs`
 - `packages/conformance/src/support/request-guard-fixture.mjs`

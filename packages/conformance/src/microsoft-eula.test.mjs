@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 import { AzureSqlEngines } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
-import { createIsolatedServiceBusBackend } from '../../azure-data-plane/src/isolated-service-bus-backend.mjs';
+import { createIsolatedServiceBusBackend } from './support/isolated-service-bus-backend.mjs';
 import { microsoftEulaAccepted, microsoftEulas, microsoftEulaSetting } from '../../azure-data-plane/src/microsoft-eula.mjs';
 import { renderOfficialEmulatorCompose } from '../../azure-data-plane/src/official-emulator-compose.mjs';
 import { scenarios } from '../../../experiments/production-scenarios/regression/scenarios.mjs';

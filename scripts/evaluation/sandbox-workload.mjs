@@ -1,5 +1,5 @@
 // Client workload of the sandbox profile check. sandbox-profile.mjs pipes this file to `node` in a second
-// container, so it uses only Node.js built-ins. It prints one JSON object per step on standard output.
+// container, so it uses only Node.js built-ins and, in one step, a package the client brings. It prints one JSON object per step on standard output.
 import { createHmac } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
@@ -65,6 +65,15 @@ export function sharedKey({ method, path, headers, contentLength, accountName, a
   const stringToSign = [method, '', '', contentLength ? String(contentLength) : '', '', lower['content-type'] ?? '', '', '', '', '', '', '',
     `${msHeaders}/${accountName}${url.pathname}${query}`].join('\n');
   return `SharedKey ${accountName}:${createHmac('sha256', Buffer.from(accountKey, 'base64')).update(stringToSign, 'utf8').digest('base64')}`;
+}
+
+/** Imports a package of the client. Without --client-modules a missing package gives null; with it, a missing package is an error. */
+export async function clientPackage(name, required = process.env.SANDBOX_CLIENT_MODULES === '1') {
+  try { return await import(name); }
+  catch (error) {
+    if (!required && error.code === 'ERR_MODULE_NOT_FOUND') return null;
+    throw error;
+  }
 }
 
 async function blob(method, path, accountKey, { body, headers = {}, proxied = false } = {}) {
@@ -195,12 +204,8 @@ const steps = [
     if (response.status !== 200 || (await response.json()).value !== `proxied-${suffix}`) throw new Error(`fetch answered ${response.status}`);
   }],
   ['proxy: the Azure SDK for JavaScript HTTP pipeline reads the secret unmodified', async () => {
-    let sdk;
-    try { sdk = await import('@azure/core-rest-pipeline'); }
-    catch (error) {
-      if (error.code === 'ERR_MODULE_NOT_FOUND') return 'skipped: @azure/core-rest-pipeline is not in this image';
-      throw error;
-    }
+    const sdk = await clientPackage('@azure/core-rest-pipeline');
+    if (!sdk) return 'skipped: run the check with --client-modules to supply @azure/core-rest-pipeline';
     const pipeline = sdk.createPipelineFromOptions({});
     const response = await pipeline.sendRequest(sdk.createDefaultHttpClient(), sdk.createPipelineRequest({
       url: `https://${vault}.vault.azure.net/secrets/proxied?api-version=7.4`, headers: sdk.createHttpHeaders({ authorization: `Bearer ${token}` }) }));

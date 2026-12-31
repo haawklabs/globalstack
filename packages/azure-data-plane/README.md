@@ -264,8 +264,9 @@ bytes per connection lifetime. A client must reconnect after reaching that last
 limit. Timed-out sends are unconfirmed because a backend might commit after losing
 its acknowledgement. They must not be reported as definitely absent or accepted.
 
-`isolated-service-bus-backend.mjs` starts digest-pinned Microsoft broker and SQL
-containers on a unique internal Docker network. Its host-side client uses the
+The test helper `packages/conformance/src/support/isolated-service-bus-backend.mjs`
+starts digest-pinned Microsoft broker and SQL containers on a unique internal
+Docker network. It is not part of the npm package or the container image. Its host-side client uses the
 private bridge address on Linux. No broker ports or SAS credential are exposed to
 worker containers. Cleanup targets only those two containers and their network.
 This backend's default queue message lifetime is one hour, shorter than Azure's
