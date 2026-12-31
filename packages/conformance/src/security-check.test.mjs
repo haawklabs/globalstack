@@ -137,10 +137,11 @@ test('a secret in an app setting is reported by name and never by value', async 
   // The settings of a web app that are written as a document of their own end in its record.
   await put('Microsoft.Web/sites/check-plain/config/appsettings', '2023-12-01', { properties: secrets });
   assert.deepEqual(await found('Microsoft.Web/sites/check-plain'), expected);
-  // Those of a Function App are a resource of their own.
+  // So do those of a Function App, once.
   await put('Microsoft.Web/sites/check-functions', '2023-12-01', site('functionapp', { appSettings: list(plain) }));
   await put('Microsoft.Web/sites/check-functions/config/appsettings', '2023-12-01', { properties: { ...plain, DB_PASSWORD: word } });
-  assert.deepEqual(await found('Microsoft.Web/sites/check-functions/config/appsettings'), [['app-settings.plain-secret', 'properties.DB_PASSWORD']]);
+  assert.deepEqual(await found('Microsoft.Web/sites/check-functions/config/appsettings'), []);
+  assert.deepEqual(await found('Microsoft.Web/sites/check-functions'), [['app-settings.plain-secret', 'properties.siteConfig.appSettings[DB_PASSWORD]']]);
   const outputs = [(await cli()).stdout, (await cli('--json')).stdout, await (await fetch(`${portal}/api/check`)).text()];
   for (const output of outputs) {
     assert.match(output, /DB_PASSWORD/);
