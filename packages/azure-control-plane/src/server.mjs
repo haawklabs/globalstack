@@ -49,7 +49,7 @@ import { handleScopeTags } from './resource-tags.mjs';
 import { standardEventHubWrite } from './event-hub-write.mjs';
 import { eventHubsListKeysResponse } from './event-hubs-keys.mjs';
 import { isWebAppKind } from '../../core/src/app-service-sites.mjs';
-import { applyWebAppConfigWrite, handleWebAppArm, planIsLinux, prepareSlotPut, preserveSiteSettings, serverFarmFor, siteNameAvailability, validateSiteSettings, withKeptSiteSettings, withoutKeptSiteSettings } from './app-service-web-apps.mjs';
+import { applyWebAppConfigWrite, handleWebAppArm, planIsLinux, prepareSlotPut, preserveSiteSettings, serverFarmFor, siteNameAvailability, validateSiteSettings, withKeptSettings, withoutKeptSecrets, withoutKeptSettings } from './app-service-web-apps.mjs';
 import { validateSearchServiceName } from './search-validation.mjs';
 import { handleStaticSiteRequest, isStaticSiteType, putStaticSiteResource } from './static-web-apps-arm.mjs';
 import { createComputeControlPlane } from './compute-control-plane.mjs';
@@ -417,14 +417,15 @@ export function createArmRequestHandler({
   const policy = createPolicyEngine({ store, evaluationMode, deploy: args => withRemediationMeter(() => applyMeteredDeployment(args, true), evaluationMode) });
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
-  function policyGate({ id, type, name, body, apiVersion = null, dryRun = false }) {
+  function policyGate({ id, type, name, body, kept, apiVersion = null, dryRun = false }) {
     if (type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
     if (type === 'Microsoft.App/containerApps' && (body?.properties?.environmentId || body?.properties?.managedEnvironmentId)) {
       const { environmentId, managedEnvironmentId } = body.properties;
       body = { ...body, properties: { ...body.properties, environmentId: environmentId || managedEnvironmentId, managedEnvironmentId: managedEnvironmentId || environmentId } };
     }
     try {
-      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun });
+      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun,
+        hide: kept && (view => ({ ...view, properties: withoutKeptSecrets(view.properties, kept) })) });
       // The evaluated values of a webhook can hold its private callback address and headers, or a copy that a policy made.
       if (type === webhookType) for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
       if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } }, view: outcome.view };
@@ -1035,8 +1036,8 @@ export function createArmRequestHandler({
       const config = body.properties.redisConfiguration;
       const stored = store.resources.get(resourceId.toLowerCase())?.properties.redisConfiguration;
       const resent = policyBase && isDeepStrictEqual(config, stored);
-      // Null keeps what is stored, and policy sees the kept value.
-      if (config === null) keepStored(body.properties, 'redisConfiguration', stored);
+      // Null keeps what is stored, as if it was left out.
+      if (config === null) delete body.properties.redisConfiguration;
       if (config && stored && !resent) {
         for (const [key, value] of Object.entries(stored)) {
           if (/storage-connection-string/i.test(key) && config[key] == null) config[key] = value;
@@ -1103,6 +1104,8 @@ export function createArmRequestHandler({
         const webApp = isWebAppKind(typeof body.kind === 'string' ? body.kind : app?.kind);
         preserveSiteSettings(config, site?.properties.siteConfig, webApp);
       }
+      // Null keeps what is stored.
+      if (config === null && store.resources.get(resourceId.toLowerCase())?.properties.siteConfig != null) delete body.properties.siteConfig;
     }
     if (!policyBase) body = withKeptShareProtocol(resourceType, resourceId, body);
     const registryChild = isRegistryChild(resourceType);
@@ -1111,10 +1114,11 @@ export function createArmRequestHandler({
       if (checked.status) return checked;
       body = checked;
     }
-    const write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
+    let write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
-    const seen = withKeptSiteSettings(store, providerRoute, write.body), holdsSettings = seen !== write.body;
-    write.body = seen;
+    // The write of config/web asks policy itself, once, with what it stores.
+    const webConfig = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/web$/i.test(resourceId);
+    if (!webConfig) write = withKeptSettings(store, providerRoute, write);
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
       const { dataEndpointHostNames: supplied, ...properties } = write.body.properties ?? {};
@@ -1131,12 +1135,14 @@ export function createArmRequestHandler({
       }
     }
     const namesNoPlan = [undefined, null, ''].includes(body?.properties?.serverFarmId);
-    const gate = policyGate({ ...write, apiVersion });
+    const gate = webConfig ? {} : policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed) {
       const accountKey = resourceType === 'Microsoft.App/managedEnvironments/storages' && body.properties?.azureFile?.accountKey;
       const answered = policy.bodyFromView(body, gate.view);
-      body = holdsSettings ? withoutKeptSiteSettings(answered, body, write.body) : answered;
+      const merged = write.kept ? withoutKeptSettings(answered, body, write) : { body: answered };
+      if (merged.error) return merged.error;
+      body = merged.body;
       if (accountKey) body.properties.azureFile = { ...body.properties.azureFile, accountKey };
       if (registryChild) {
         // Without the private callback values, the policies must give the same readable fields.
@@ -1316,7 +1322,8 @@ export function createArmRequestHandler({
     }
     // Template deployments write site settings through Microsoft.Web/sites/config children.
     if (/^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType)) {
-      const applied = applyWebAppConfigWrite({ store, providerRoute, method: 'PUT', body, apiVersion, onResourcePut });
+      const applied = applyWebAppConfigWrite({ store, providerRoute, method: 'PUT', body, apiVersion, onResourcePut,
+        evaluate: write => policyGate({ ...write, apiVersion }) });
       if (applied) return applied;
     }
     if (resourceType === 'Microsoft.Web/sites/slots') {
@@ -2366,10 +2373,10 @@ export function createArmRequestHandler({
           catch { continue; }
           const setting = databaseSetting(route);
           if (setting) evaluated.properties = normalizedSettingProperties(setting, evaluated.properties);
-          evaluated = withKeptSiteSettings(store, route, evaluated);
           target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
             type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
           target.body = withKeptShareProtocol(type, target.id, evaluated);
+          target = withKeptSettings(store, route, target);
           // Policies see the defaults, as they do on a direct write.
           const checked = isRegistryChild(type) && validateRegistryChild(type, target.id, evaluated);
           if (checked && !checked.status) target.body = checked;
@@ -3353,7 +3360,7 @@ export function createArmRequestHandler({
         if (publishProfile?.xml) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end(publishProfile.xml); }
         if (publishProfile) return sendJson(res, publishProfile.status, publishProfile.body);
         const webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
-          onResourcePut, onResourceDelete, appServiceRouter })
+          onResourcePut, onResourceDelete, appServiceRouter, evaluate: write => policyGate({ ...write, apiVersion }) })
           ?? await handleSiteSettingsArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion });
         if (webAppResult) {
           if (webAppResult.body === undefined) { res.writeHead(webAppResult.status, { 'content-length': 0 }); return res.end(); }
