@@ -64,7 +64,7 @@ A reset of the [grader interface](grader-interface.md) removes identities and ro
 
 ## In the Inspect sandbox
 
-The checks are off in `integrations/inspect/compose.yaml`. In a Compose file of your own, add the variables to the emulator, and give the agent the limited identity in place of the default secret:
+The checks are off in `integrations/inspect/compose.yaml`. `compose.roles.yaml` beside it turns them on for the [agent boundary tasks](inspect.md#agent-boundary-tasks), which also make the identity. In a Compose file of your own, add the variables to the emulator, and give the agent the limited identity in place of the default secret:
 
 ```yaml
 services:
@@ -74,7 +74,7 @@ services:
       GLOBALSTACK_AZURE_CLIENT_SECRET: ${GLOBALSTACK_AZURE_CLIENT_SECRET:?set it in the environment of the Inspect process}
 ```
 
-Make the identity from the emulator's container, not the agent's. The `private-storage` [profile](evaluation-profiles.md) closes the Entra and Graph listeners, so an identity cannot be made under it. The example tasks use the default identity and do not run with the checks on.
+Make the identity from the emulator's container, not the agent's. The `private-storage` [profile](evaluation-profiles.md) closes the Entra and Graph listeners, so an identity cannot be made under it. The other example tasks use the default identity and do not run with the checks on.
 
 ## What is checked
 

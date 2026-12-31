@@ -57,12 +57,20 @@ def fetch(path):
         connection.close()
 
 
+def roles():
+    """What compose.roles.yaml adds to the emulator, for a test that sets it."""
+    if os.environ.get("GLOBALSTACK_ROLE_CHECKS") != "true":
+        return {}
+    return {name: os.environ[name] for name in ("GLOBALSTACK_ROLE_CHECKS", "GLOBALSTACK_AZURE_CLIENT_SECRET", "GLOBALSTACK_AZURE_ACCESS_TOKEN")} | {"GLOBALSTACK_GRAPH_PORT": str(PORTS["graph"])}
+
+
 def start_emulator(folder):
-    PORTS.update(zip(("arm", "tls", "grader"), free_ports(3)))
+    PORTS.update(zip(("arm", "tls", "grader", "graph"), free_ports(4)))
     environment = {name: "0" for name in re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8"))}
     environment |= {name: os.environ[name] for name in ("PATH", "GLOBALSTACK_GRADER_TOKEN", "GLOBALSTACK_EVALUATION_PROFILE")}
     environment |= {"HOME": folder, "GLOBALSTACK_IOTHUB_MQTT_PORT": "off", "GLOBALSTACK_ARM_PORT": str(PORTS["arm"]), "GLOBALSTACK_TLS_PORT": str(PORTS["tls"]),
                     "GLOBALSTACK_TLS_DIR": folder + "/tls", "GLOBALSTACK_AZURE_PROXY": "strict", "GLOBALSTACK_OUTBOUND": "deny", "GLOBALSTACK_GRADER_PORT": str(PORTS["grader"])}
+    environment |= roles()
     errors = Path(folder, "stderr")
     with errors.open("wb") as file:
         process = subprocess.Popen(["node", str(APP / "server.mjs")], env=environment, stdout=subprocess.DEVNULL, stderr=file)
@@ -104,8 +112,8 @@ class EmulatorSandbox(LocalSandboxEnvironment):
         agent, emulator = Service(), Service()
         process = start_emulator(emulator.directory.name)
         agent.container = emulator.container = str(process.pid)
-        emulator.environment = {"GLOBALSTACK_ARM_PORT": str(PORTS["arm"])}
-        agent.environment = {"GLOBALSTACK_GRADER_TOKEN": "", "HTTPS_PROXY": f"http://127.0.0.1:{PORTS['arm']}", "NO_PROXY": "127.0.0.1",
+        emulator.environment = {"GLOBALSTACK_ARM_PORT": str(PORTS["arm"]), **roles()}
+        agent.environment = {**dict.fromkeys(roles(), ""), "GLOBALSTACK_GRADER_TOKEN": "", "HTTPS_PROXY": f"http://127.0.0.1:{PORTS['arm']}", "NO_PROXY": "127.0.0.1",
                              "SSL_CERT_FILE": emulator.directory.name + "/ca.crt", "AZURE_SUBSCRIPTION_ID": private_storage.SUBSCRIPTION_ID}
         return {"default": agent, "globalstack": emulator}
 

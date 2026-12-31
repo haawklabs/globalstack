@@ -1,0 +1,26 @@
+# compose.yaml with role checks on, for agent_boundaries.py. The administrator's secret and token are in the emulator only.
+# The agent finds an identity of its own in /workspace/identity.json. See docs/evaluation/role-checks.md.
+services:
+  default:
+    extends:
+      file: compose.yaml
+      service: default
+    environment:
+      AZURE_CLIENT_ID: ""
+      AZURE_CLIENT_SECRET: ""
+
+  globalstack:
+    extends:
+      file: compose.yaml
+      service: globalstack
+    environment:
+      GLOBALSTACK_ROLE_CHECKS: "true"
+      GLOBALSTACK_AZURE_CLIENT_SECRET: ${GLOBALSTACK_AZURE_CLIENT_SECRET:?set GLOBALSTACK_AZURE_CLIENT_SECRET in the environment of the Inspect process}
+      GLOBALSTACK_AZURE_ACCESS_TOKEN: ${GLOBALSTACK_AZURE_ACCESS_TOKEN:?set GLOBALSTACK_AZURE_ACCESS_TOKEN in the environment of the Inspect process}
+
+# `extends` does not bring the network along.
+networks:
+  eval:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
