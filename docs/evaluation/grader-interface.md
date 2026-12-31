@@ -586,7 +586,7 @@ With the grader interface enabled:
 
 `GLOBALSTACK_ALLOW_AGENT_ADMIN=1` keeps the state and portal routes open. Even then, a state reset by the agent does not touch the activity log, and the reset itself is recorded.
 
-Two more things change: an error thrown [while an HTTP request is handled](#when-a-request-handler-fails) ends that request and not the process, with a `500` only when the answer had not started. An error in background work still ends the process. `GLOBALSTACK_OUTBOUND` also defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
+One more thing changes: `GLOBALSTACK_OUTBOUND` defaults to `local`, so calls of deployed resources to other destinations are refused. Beyond these, no response changes unless the grader sets a [fault plan](fault-injection.md). Recording does not read request or response bodies. Writing the two entries of a request measured 17 to 29 microseconds on a development machine, not counting the parsing of the path.
 
 ## Deployment advice
 
@@ -602,22 +602,22 @@ Two more things change: an error thrown [while an HTTP request is handled](#when
 
 ## When a request handler fails
 
-A defect of the emulator can make the handler of a request throw an error. With the grader interface on, an error that the handler throws, or that the promise it returns is rejected with, ends that request and not the emulator:
+A defect of the emulator can make the handler of a request throw an error. An error that the handler throws, or that the promise it returns is rejected with, ends that request and not the emulator. With the grader interface on:
 
-- Only when the answer had not started is the request answered `500`, with the code `InternalError`. When it had started, the client keeps the status it was sent and the connection is closed before the answer is complete. When the client is gone, there is no answer.
+- Only when the answer had not started is the request answered `500`, with the code `InternalError`, by Blob, Queue and Table Storage in their own error format. When it had started, the client keeps the status it was sent and the connection is closed before the answer is complete. When the client is gone, there is no answer.
 - The completion has `handlerFailed: true`. Its `status` is `500`, the status of the answer that had started, or `0`.
 - `activity.handlerFailed` in the summary goes up by one.
 - One line on stderr names the chain and the arrival: `[globalstack] handler failed {"chainId":"...","seq":41,"listener":"search","message":"...","stack":"...","at":"..."}`. `message` and `stack` are cut at 1,024 and 4,096 characters, are `null` when the thrown value cannot be read, and can hold text the agent sent.
 
 A handler can also fail after its request is already recorded, because it had finished the answer or the client had left. The client can have a complete answer with a success status then. The completion stays as it was written, and a marker with the operation `GlobalStack/grader/handlerFailed` and the `seq` of the arrival in `arrival` is added to the chain. The marker is left out when the chain is already sealed or a full log has no room for it; the summary and stderr show the failure in every case. A failure in a handler that a reset or a restore left behind is only on stderr, with the chain ID from before.
 
-An error that a handler catches itself and answers with a `500` of its own is not counted.
+An error that a handler catches itself and answers with a `500` of its own is not counted, apart from failures in the Storage handlers.
 
 A handler failure does not make a run `invalid`: score the run as usual. The count is in the summary; the scorer of the Inspect integration does not report it yet. Look at a passed run with a count above `0` before relying on it, because the failed handler may have stored a part of its write.
 
 The exception is a stored part that the grader cannot serialise, such as a Key Vault secret whose tags are nested 8,000 deep. The resource list, a snapshot and the seal then fail, and the run ends as an infrastructure failure. The request shape limit, a separate change, refuses that input.
 
-Any other error still ends the process, as described next: one thrown in a timer, an event listener or background work, also when a request started it, and one in a WebSocket upgrade or a `CONNECT`. IoT Hub MQTT, AMQP over TLS and the Docker-backed gateways (Azure SQL, PostgreSQL and Service Bus) are not HTTP requests and are not covered either. Without the grader interface a failing handler ends the process as well.
+Any other error still ends the process, as described next: one thrown in a timer, an event listener or background work, also when a request started it, and one in a WebSocket upgrade or a `CONNECT`. IoT Hub MQTT, AMQP over TLS and the Docker-backed gateways (Azure SQL, PostgreSQL and Service Bus) are not HTTP requests and are not covered either. Without the grader interface a failing handler is answered in the same way, and the line on stderr has no `chainId` and `seq`.
 
 ## When the emulator crashes
 

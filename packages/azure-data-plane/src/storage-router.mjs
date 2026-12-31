@@ -8,12 +8,13 @@ import { leaseHeaders, leaseGuard, operateLease, blobConditions, leaseState } fr
 import { tableResponseHeaders, tableFilter, tableCursor, readTableCursor } from './storage-table-filter.mjs';
 import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storage-table-batch.mjs';
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
-import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers } from './storage-versions.mjs';
+import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers, publicAccessLevel } from './storage-versions.mjs';
 import { storageTokenAuthorizer } from './storage-token-auth.mjs';
 import { authorizeAnonymous, authorizeSas } from './storage-sas-auth.mjs';
 import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
+import { answerFailures } from '../../core/src/handler-failure.mjs';
 
 
 function nowUtc() {
@@ -380,6 +381,20 @@ function queueMessagesXml(messages, receive = false, includeText = true) {
   return `<?xml version="1.0" encoding="utf-8"?><QueueMessagesList>${messages.map(message => `<QueueMessage><MessageId>${message.messageId}</MessageId><InsertionTime>${xmlEscape(message.insertionTime)}</InsertionTime><ExpirationTime>${xmlEscape(message.expirationTime)}</ExpirationTime>${receive ? `<PopReceipt>${xmlEscape(message.popReceipt)}</PopReceipt><TimeNextVisible>${xmlEscape(new Date(message.visibleAt).toUTCString())}</TimeNextVisible>` : ''}${includeText ? `<DequeueCount>${message.dequeueCount}</DequeueCount><MessageText>${xmlEscape(message.text)}</MessageText>` : ''}</QueueMessage>`).join('')}</QueueMessagesList>`;
 }
 
+const internalErrorMessage = 'The server encountered an internal error. Please retry the request.';
+
+function xmlFailure(_req, res) {
+  sendXmlError(res, 500, 'InternalError', internalErrorMessage, randomUUID());
+}
+
+function tableFailure(req, res) {
+  if (new URL(req.url, 'http://localhost').searchParams.get('comp') === 'acl') return xmlFailure(req, res);
+  const requestId = randomUUID();
+  send(res, 500, JSON.stringify({ 'odata.error': { code: 'InternalError',
+    message: { lang: 'en-US', value: `${internalErrorMessage}\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
+  { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
+}
+
 export class StorageDataPlaneRouter {
   constructor({ store, tokenTrusts = [], observeQueueTiming, endpointSuffix = storageEndpointSuffix() ?? loopbackStorageSuffix } = {}) {
     this.endpointSuffix = endpointSuffix;
@@ -643,7 +658,7 @@ export class StorageDataPlaneRouter {
   }
 
   blobHandler() {
-    return async (req, res) => {
+    return answerFailures(async (req, res) => {
       const requestId = randomUUID();
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
@@ -722,6 +737,8 @@ export class StorageDataPlaneRouter {
         if (req.method === 'GET' || req.method === 'HEAD') return send(res, 200, '', {
           ...headers, ...existing.metadata, etag: existing.etag, 'last-modified': existing.lastModified,
           ...leaseHeaders(existing),
+          // Documented for Get Container Properties and not for Get Container Metadata.
+          ...(!comp && publicAccessLevel(existing) && { 'x-ms-blob-public-access': publicAccessLevel(existing) }),
           'x-ms-has-immutability-policy': 'false', 'x-ms-has-legal-hold': 'false',
         });
         if (req.method === 'DELETE' && !comp) {
@@ -950,11 +967,11 @@ export class StorageDataPlaneRouter {
       }
 
       return sendXmlError(res, 405, 'MethodNotAllowed', `Method ${req.method} is not allowed for blobs.`, requestId);
-    };
+    }, xmlFailure);
   }
 
   queueHandler() {
-    return async (req, res) => {
+    return answerFailures(async (req, res) => {
       const requestId = randomUUID();
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
@@ -1086,11 +1103,11 @@ export class StorageDataPlaneRouter {
       }
 
       return sendXmlError(res, 405, 'MethodNotAllowed', `Method ${req.method} is not allowed for queues.`, requestId);
-    };
+    }, xmlFailure);
   }
 
   tableHandler() {
-    return async (req, res) => {
+    return answerFailures(async (req, res) => {
       const requestId = randomUUID();
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
@@ -1307,7 +1324,7 @@ export class StorageDataPlaneRouter {
       }
 
       return send(res, 405, JSON.stringify({ error: { code: 'MethodNotAllowed', message: `Method ${req.method} is not allowed for table storage.` } }), { 'content-type': 'application/json' });
-    };
+    }, tableFailure);
   }
 }
 

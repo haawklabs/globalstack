@@ -49,7 +49,7 @@ A state document is one JSON object.
 
 Each section is a list of `{ "key": "...", "value": { ... } }` entries. The key is the lower-case resource ID the store uses; the value is the stored record.
 
-Records are loaded as written and are not validated again as a request would be. One thing is normalised, in `resources` only: a provider namespace or type name that GlobalStack lists is read in the listed spelling in the record's `type` and `id`, whatever case the file has. IDs inside a record's properties and in other sections are left as written.
+Records are loaded as written and are not validated again as a request would be. One thing is normalised, in `resources` only: a provider namespace or type name that GlobalStack lists is read in the listed spelling in the record's `type` and `id`, whatever case the file has. A deeper field of the wrong type can make requests that read it answer `500`. IDs inside a record's properties and in other sections are left as written.
 
 A stored resource group whose name Azure does not allow stays readable, taggable and deletable; the name is checked only when a group is created. A name that holds a slash, which earlier versions accepted, cannot be named by any request. Such a group is loaded with a warning; rename it in the file, or reset the state.
 
