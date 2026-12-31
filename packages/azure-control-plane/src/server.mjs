@@ -136,7 +136,6 @@ import {
   aksUpgradeProfileRoute,
   metricAlertStatusRoute,
   metricQueryExtensionRoute,
-  webAppConfigRoute,
   withInlineTemplate, physicalRegions, regionCatalog, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
   deployerKey,
   guardKey,
@@ -1207,9 +1206,9 @@ export function createArmRequestHandler({
     }
     let write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
-    // The write of config/web asks policy itself, once, with what it stores.
-    const webConfig = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/web$/i.test(resourceId);
-    if (!webConfig) write = withKeptZones(withKeptSettings(store, providerRoute, write));
+    // These writes ask policy themselves, once, with what they store.
+    const siteSettings = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/config\/(web|appsettings|connectionstrings)$|\/sites\/[^/]+\/config\/slotconfignames$/i.test(resourceId);
+    if (!siteSettings) write = withKeptZones(withKeptSettings(store, providerRoute, write));
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
       const { dataEndpointHostNames: supplied, ...properties } = write.body?.properties ?? {};
@@ -1229,7 +1228,7 @@ export function createArmRequestHandler({
       }
     }
     const namesNoPlan = [undefined, null, ''].includes(body?.properties?.serverFarmId);
-    const gate = webConfig ? {} : policyGate({ ...write, apiVersion });
+    const gate = siteSettings ? {} : policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed && malformed) return malformed;
     if (gate.changed) {
@@ -5013,26 +5012,13 @@ export function createArmRequestHandler({
           const result = putProviderResource({ providerRoute, apiVersion, body: patch, policyBase: existing, caller: req.armCaller });
           return sendJson(res, result.status, result.body);
         }
-        const patchWeb = method === 'PATCH' && webAppConfigRoute(providerRoute)?.configName === 'web';
-        if (method === 'PUT' || patchWeb) {
+        if (method === 'PUT') {
           const body = await readBody(req);
           if (vaultName && store.deletedVaults.get(vaultName) !== beforeRead) {
             return sendError(res, 409, 'Conflict', 'The deleted vault changed during the request.');
           }
           if (body === null && ['Microsoft.Storage/storageAccounts', 'Microsoft.Storage/storageAccounts/fileServices/shares'].includes(resourceType)) {
             return sendError(res, 400, 'InvalidRequestContent', 'The request body must be an object.');
-          }
-          if (patchWeb) {
-            if (!body?.properties || typeof body.properties !== 'object' || Array.isArray(body.properties)) {
-              return sendError(res, 400, 'BadRequest', 'The parameter SiteConfig has an invalid value.');
-            }
-            const stored = { ...store.getResource(providerRoute)?.properties };
-            // A list that an earlier version stored malformed is restored by the write, unchecked.
-            for (const key of ['appSettings', 'connectionStrings']) if (validateSiteSettings({ [key]: stored[key] })) delete stored[key];
-            // A null here means unchanged, so policy sees what the write keeps.
-            const sent = Object.fromEntries(Object.entries(body.properties)
-              .filter(([key, value]) => value !== null || !['appSettings', 'connectionStrings'].includes(key)));
-            body.properties = { ...stored, ...sent };
           }
           if (resourceType === 'Microsoft.KeyVault/vaults/accessPolicies') {
             const [vaultName, , operation] = providerRoute.typePath.split('/').slice(1);
