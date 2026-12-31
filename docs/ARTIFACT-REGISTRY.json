@@ -658,6 +658,7 @@
     "build:images",
     "capture:azure",
     "check:fixture-identities",
+    "check:generated-docs",
     "check:local",
     "check:published-content",
     "ci:local",
