@@ -499,7 +499,11 @@ export function policyValue(value, context) {
   if (plain(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, policyValue(item, context)]));
   if (typeof value !== 'string') return value;
   if (value.startsWith('[[')) return value.slice(1);
-  if (isExpression(value)) return evaluatePolicyExpression(value.slice(1, -1), context);
+  if (isExpression(value)) {
+    try { return evaluatePolicyExpression(value.slice(1, -1), context); }
+    // A function can fail on a hidden value. What it gives is hidden too.
+    catch (error) { if (!context.hidden) throw error; return '********'; }
+  }
   return value;
 }
 
@@ -517,6 +521,7 @@ function countOf(spec, context) {
     frame = element => ({ prefix: lower(path), element });
   } else {
     const list = policyValue(propertyOf(spec, 'value'), context);
+    if (!Array.isArray(list) && context.hidden) return null;
     if (!Array.isArray(list)) throw Object.assign(new Error('The value of a count expression must be an array.'), { code: 'InvalidPolicyRule', status: 400 });
     const name = propertyOf(spec, 'name');
     elements = list;
@@ -589,7 +594,25 @@ export function evaluateCondition(condition, context) {
   if (logical === 'allof') return condition[key].every(item => evaluateCondition(item, ctx));
   if (logical === 'anyof') return condition[key].some(item => evaluateCondition(item, ctx));
   if (key) return !evaluateCondition(condition[key], ctx);
-  return evaluateLeaf(condition, ctx);
+  return ctx.decided ? explainLeaf(condition, ctx) : evaluateLeaf(condition, ctx);
+}
+
+// Follows the results of an earlier evaluation. A value that would not give the same result here is left out.
+function explainLeaf(condition, { decided, ...context }) {
+  const { result } = decided[context.trace.length];
+  const same = evaluateLeaf(condition, context) === (result === 'True');
+  const entry = context.trace.at(-1);
+  entry.result = result;
+  if (!same && entry.expressionValue !== '********') delete entry.expressionValue;
+  return result === 'True';
+}
+
+/** The trace of an evaluation with the values of another view of the resource, which can hide some. */
+export function explainCondition(condition, context, decided) {
+  const trace = [];
+  // What is past the limits is not explained.
+  try { evaluateCondition(condition, { ...context, functionResource: context.resource, trace, decided, hidden: true }); } catch { /* The denial stands. */ }
+  return trace;
 }
 
 function hasApplicabilityField(condition) {
