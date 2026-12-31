@@ -1746,7 +1746,7 @@ export function refuseLinks(properties) {
 /** The resource group that a nested deployment writes to, or null when that is the subscription itself. */
 export function nestedResourceGroup(resource, context) {
   const [scope, subscriptionId, resourceGroup] = ['scope', 'subscriptionId', 'resourceGroup'].map(field => startValue(evaluateArmValue(resource[field], context), field));
-  if (!scope && !subscriptionId) return resourceGroup || context.__resourceGroupName;
+  if (!scope && !subscriptionId) return resourceGroup || context.__targetGroupName;
   const [, subscription, group] = !scope ? [scope, subscriptionId, resourceGroup]
     : !subscriptionId && !resourceGroup && /^\/subscriptions\/([^/]+)(?:\/resourceGroups\/([^/]+))?\/?$/i.exec(scope) || [];
   if (String(subscription).toLowerCase() === context.__subscriptionId.toLowerCase()) return group || null;
@@ -1755,7 +1755,8 @@ export function nestedResourceGroup(resource, context) {
 }
 
 /**
- * What a nested template sees: the deployment or, with the outer scope, also the parameters and variables of its parent.
+ * What a nested template sees: the deployment or, with the outer scope, also the parameters, variables and resource group of its parent.
+ * With the inner scope the caller sets the resource group, which is the target.
  * It refuses options that do not work here. They hold no unknown value, so such an error is `certain` before the deployment starts.
  */
 export function nestedScope(resource, context) {
@@ -1768,7 +1769,9 @@ export function nestedScope(resource, context) {
   const wrong = symbolic && scope === 'outer' ? "Template language version '2.0' does not support 'Outer' expression evaluation."
     : mode !== undefined && (typeof mode !== 'string' || mode.toLowerCase() !== 'incremental') ? 'Invalid nested deployment mode.' : null;
   if (wrong) throw Object.assign(templateError(wrong), { certain: true });
-  return symbolic || scope === 'inner' ? scopeOf(context) : context;
+  if (!symbolic && scope !== 'inner') return context;
+  const { __resourceGroupName, ...inner } = scopeOf(context);
+  return inner;
 }
 
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
@@ -1997,8 +2000,8 @@ function referencedDeploymentOutputs(targetId, parameters) {
   const targetName = targetId.split('/').at(-1);
   if (parameters.__undone?.has(targetId.toLowerCase())) throw templateError(`The deployment '${targetName}' did not succeed, so it has no outputs.`);
   step(Math.floor(Object.keys(parameters.__deploymentOutputs ?? {}).length / 8));
-  return parameters.__deploymentOutputs?.[targetId.toLowerCase()] ??
-    parameters.__deploymentOutputs?.[targetId] ??
+  if (targetId.startsWith('/')) return parameters.__deploymentOutputs?.[targetId.toLowerCase()];
+  return parameters.__deploymentOutputs?.[targetId] ??
     parameters.__deploymentOutputs?.[targetName] ??
     Object.entries(parameters.__deploymentOutputs ?? {})
       .find(([key]) => key.toLowerCase().endsWith(`/${String(targetName).toLowerCase()}`))?.[1];
@@ -2175,6 +2178,8 @@ function evaluateArmExpressionText(expression, parameters) {
   const text = canonicalArmFunctionNames(expression.trim());
   if (parameters.__deferResourceReferences && isDeferredText(text, parameters)) {
     if (parameters.__variableScope) throw templateError('A template variable cannot use reference(), because variables are evaluated before the resources exist.');
+    // A resourceGroup() next to a reference() is refused before anything is written.
+    if (parameters.__deployment && !parameters.__resourceGroupName) checkDeclaredNames(text, parameters);
     // Retain the loop index when references are resolved after resource creation.
     return `[${text.replace(/'[^']*'|\bcopyIndex\(([^()]*)\)/g, part => part[0] === "'" ? part : String(evaluateArmExpression(part, { ...parameters, __deferResourceReferences: false })))}]`;
   }
@@ -2303,9 +2308,6 @@ function evaluateArmExpressionText(expression, parameters) {
   if (variableMatch) return validationExpressionValue(templateMember(parameters.__variables, variableMatch[1], 'variable', 'https://aka.ms/arm-syntax-variables'), parameters);
 
   if (text === 'subscription().subscriptionId') return parameters.__subscriptionId;
-  if (text === 'resourceGroup().name') return parameters.__resourceGroupName;
-  if (text === 'resourceGroup().location') return parameters.__resourceGroupLocation;
-  if (text === 'resourceGroup().id') return `/subscriptions/${parameters.__subscriptionId}/resourceGroups/${parameters.__resourceGroupName}`;
   if (text === 'subscription().tenantId') return localIdentity.tenantId;
   // ARM template cloud metadata is separate from the local CLI transport
   // metadata endpoint. This runtime currently targets Azure public cloud.
@@ -2771,7 +2773,9 @@ const armGeneralFunctions = {
   sort: (raw, p) => { if (raw.length !== 2) throw templateError('ARM sort requires an array and a lambda.'); const list = evaluateArmArgument(raw[0], p); const fn = lambdaOf(raw[1], p, 2); if (!Array.isArray(list)) throw templateError('ARM sort requires an array.'); return [...produced(list)].sort((a, b) => fn(a, b) === true ? -1 : fn(b, a) === true ? 1 : 0); },
   toobject: (raw, p) => { if (raw.length < 2 || raw.length > 3) throw templateError('ARM toObject requires an array, a key lambda and an optional value lambda.'); const list = evaluateArmArgument(raw[0], p); const key = lambdaOf(raw[1], p, 1); const value = raw[2] ? lambdaOf(raw[2], p, 1) : item => item;
     if (!Array.isArray(list)) throw templateError('ARM toObject requires an array.'); return checkValue(Object.fromEntries(list.map(item => [copied(String(examined(key(item)))), copied(value(item))]))); },
-  resourcegroup: (raw, p) => { armArgs(raw, p, 0); const id = `/subscriptions/${p.__subscriptionId}/resourceGroups/${p.__resourceGroupName}`;
+  resourcegroup: (raw, p) => { armArgs(raw, p, 0);
+    if (p.__deployment && !p.__resourceGroupName) throw templateError("resourceGroup() has no value in a deployment to a subscription. In a nested template that deploys to a resource group, set the scope in expressionEvaluationOptions to 'inner', or use subscription().");
+    const id = `/subscriptions/${p.__subscriptionId}/resourceGroups/${p.__resourceGroupName}`;
     return { id, name: p.__resourceGroupName, type: 'Microsoft.Resources/resourceGroups', location: p.__resourceGroupLocation, properties: { provisioningState: 'Succeeded' } }; },
   subscription: (raw, p) => { armArgs(raw, p, 0); return { id: `/subscriptions/${p.__subscriptionId}`, subscriptionId: p.__subscriptionId, tenantId: localIdentity.tenantId, displayName: 'GlobalStack local subscription' }; },
   deployer: (raw, p) => { armArgs(raw, p, 0); const { objectId, tenantId } = p[deployerKey] ?? localIdentity; return { objectId, tenantId }; },
@@ -2836,11 +2840,12 @@ function evaluateArmContainer(value, parameters, expandCopies, originalKeys) {
   }));
 }
 
-// The evaluation stops at the first reference(). A name after it that the template does not declare is an error all the same.
+// The evaluation stops at the first reference(). A name after it that the template does not declare is an error all the same,
+// and so is resourceGroup() without a resource group.
 function checkDeclaredNames(expression, parameters) {
   const text = expression.trim(), { base = text, accessors = [] } = splitArmAccessChain(text) ?? {};
   const [, name, list = ''] = /^([A-Za-z0-9_.]+)\((.*)\)$/s.exec(base) ?? [], args = splitArmArgs(list);
-  if (/^(?:parameters|variables)$/i.test(name) && args[0]?.startsWith("'")) evaluateArmExpression(base, parameters);
+  if (/^resourceGroup$/i.test(name) || /^(?:parameters|variables)$/i.test(name) && args[0]?.startsWith("'")) evaluateArmExpression(base, parameters);
   // A branch that is not chosen can name anything.
   if (/^if$/i.test(name)) args.splice(1);
   for (const part of [...args, ...accessors.flatMap(({ index }) => index ?? [])]) checkDeclaredNames(part, parameters);
@@ -3109,7 +3114,7 @@ const needsGroup = ({ type, scope }) => scope === undefined && /^microsoft\./i.t
 export function declaredGroupLocations(template, context) {
   const locations = {};
   for (const { rawResource: resource } of armTemplateResourceEntries(template)) {
-    const misplaced = !context.__resourceGroupName && needsGroup(resource);
+    const misplaced = !context.__targetGroupName && needsGroup(resource);
     if (!(misplaced || createsGroups.test(resource.type)) || resource.existing === true) continue;
     for (const each of resource.copy === undefined ? [context] : copyContexts(resourceCopy(resource.copy), context, 'resource')) {
       const enabled = resource.condition === undefined || evaluateArmValue(resource.condition, each);
@@ -3136,7 +3141,7 @@ function nestedGroupLocations(resource, context) {
   if (group && !armTemplateResourceEntries(template).some(({ rawResource }) => createsGroups.test(rawResource?.type))) return {};
   const values = Object.fromEntries(Object.entries(evaluateArmValue(parameters, context)).map(([name, entry]) => [name, hasDeferredExpression(entry) ? { value: deferredArmReference } : entry]));
   const deployment = { name: evaluateArmValue(resource.name, context), location: evaluateArmValue(resource.location, context) };
-  return declaredGroupLocations(template, addTemplateVariables(template, parameterContext(template, values, { ...scope, __resourceGroupName: group, __deployment: deployment })));
+  return declaredGroupLocations(template, addTemplateVariables(template, parameterContext(template, values, { __resourceGroupName: group, ...scope, __targetGroupName: group, __deployment: deployment })));
 }
 
 export function expandDeploymentTemplate(request) {
@@ -3162,6 +3167,8 @@ function expandMeteredTemplate({
 }) {
   if (depth > templateLimits.deploymentDepth) throw templateError(`The nested deployment depth limit exceeded. Limit: '${templateLimits.deploymentDepth}'.`);
   const groupLocations = { ...resourceGroupLocations };
+  // The group that template functions name. It is not the target in a nested template with the outer scope.
+  const { __resourceGroupName: functionGroupName } = { __resourceGroupName: resourceGroupName, ...inheritedParameters };
   // templateResources maps each resource name declared in this template to its IDs, for reference('name').
   const symbolicResources = {}, templateResources = {}, cosmosAccountKinds = { ...inheritedParameters.__cosmosAccountKinds };
   if (resourceGroupName && resourceGroupLocation !== undefined) groupLocations[resourceGroupName.toLowerCase()] = resourceGroupLocation;
@@ -3202,8 +3209,8 @@ function expandMeteredTemplate({
   const parameterValues = parameterContext(template, parameters ?? {}, {
     ...inheritedParameters,
     __subscriptionId: subscriptionId,
-    __resourceGroupName: resourceGroupName,
-    __resourceGroupLocation: groupLocations[resourceGroupName?.toLowerCase()],
+    __resourceGroupName: functionGroupName,
+    __resourceGroupLocation: groupLocations[functionGroupName?.toLowerCase()],
     __deployment: deployment,
   });
   parameterViolation(templateParameterViolation(template, parameters ?? {}, name => parameterValues[name], inheritedParameters));
@@ -3212,7 +3219,8 @@ function expandMeteredTemplate({
   const context = addTemplateVariables(template, {
     ...parameterValues,
     __subscriptionId: subscriptionId,
-    __resourceGroupName: resourceGroupName,
+    __resourceGroupName: functionGroupName,
+    __targetGroupName: resourceGroupName,
     __deploymentOutputs: deploymentOutputs,
     __deferResourceReferences: true,
     __symbolicResources: symbolicResources,
@@ -3230,7 +3238,10 @@ function expandMeteredTemplate({
   const operations = [];
   const symbolicResourceNames = new Map();
   const deploymentContext = context;
-  const deploymentScope = `/subscriptions/${subscriptionId}${resourceGroupName ? `/resourceGroups/${resourceGroupName}` : ''}`;
+  const groupScope = group => `/subscriptions/${subscriptionId}${group ? `/resourceGroups/${group}` : ''}`;
+  const deploymentScope = groupScope(resourceGroupName), functionScope = groupScope(functionGroupName);
+  // In a dependsOn entry of an outer scope template, resourceId() names the group of the parent.
+  const functionIds = ids => functionScope === deploymentScope ? [] : ids.filter(id => id.startsWith(`${deploymentScope}/providers/`)).map(id => functionScope + id.slice(deploymentScope.length));
   const declare = (symbolicName, name, id) => {
     if (!symbolicName) return;
     symbolicResourceNames.set(symbolicName, name);
@@ -3244,7 +3255,7 @@ function expandMeteredTemplate({
   const declareTarget = (operation, { symbolicName, copyName, index, type, name, ids, loose = [] }) => declared.declare({
     symbolic: symbolicName ? [symbolicName, ...(copyName ? [`${symbolicName}[${index}]`] : [])] : [],
     exact: [name, copyName, `${type}/${name}`, ...ids, String(ids[0]).split('/providers/').at(-1)],
-    loose: [String(name).split('/').at(-1), ...loose],
+    loose: [String(name).split('/').at(-1), ...loose, ...functionIds([...ids, ...loose])],
   }, operation);
   // The second ID is the one that subscriptionResourceId() gives for a resource group.
   const resourceGroupIds = (type, name) => [`/subscriptions/${subscriptionId}/resourceGroups/${name}`, `/subscriptions/${subscriptionId}/providers/${type}/${name}`];

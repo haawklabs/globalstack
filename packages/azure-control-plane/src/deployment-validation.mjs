@@ -273,14 +273,14 @@ function checkResource(rawResource, context, resourcePath, depth) {
   const name = evaluateArmValue(resource.name, context);
   if (!isDeferredArmReference(name) && (typeof name !== 'string' || !name)) invalid('A resource requires its name.', resourcePath);
   if (resource.type.toLowerCase() === 'microsoft.resources/deployments') {
-    const group = nestedResourceGroup(resource, context), scope = nestedScope(resource, context);
+    const group = nestedResourceGroup(resource, context), scope = { __resourceGroupName: group, ...nestedScope(resource, context), __targetGroupName: group };
     const { template, mode } = resource.properties ?? {};
     const parameters = secretsDeferred(evaluateArmValue(resource.properties?.parameters ?? {}, context));
     // Azure skips the content of a nested deployment with a parameter that it cannot evaluate yet.
     const templatePath = `${resourcePath}.properties.template`;
     if (hasDeferred(parameters)) return checkParameters(template, parameters, templatePath, scope);
     checkTemplate(template, parameters, {
-      ...scope, __resourceGroupName: group, __resourceGroupLocation: context.__groupLocations[group?.toLowerCase()],
+      ...scope, __resourceGroupLocation: context.__groupLocations[scope.__resourceGroupName?.toLowerCase()],
       __deployment: deploymentFunctionValue({ name, template, parameters, mode, location: evaluateArmValue(resource.location, context), resourceGroupScoped: Boolean(group) }),
     }, templatePath, depth + 1);
     return;
@@ -549,7 +549,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, secretsDeferred(parameters), { [deployerKey]: deployer, [guardKey]: guard, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation,
+    checkTemplate(template, secretsDeferred(parameters), { [deployerKey]: deployer, [guardKey]: guard, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __targetGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation,
       __groupLocations: { ...resourceGroupLocations, ...(resourceGroupName ? { [resourceGroupName.toLowerCase()]: resourceGroupLocation } : {}) }, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, resourceGroupLocations, secretReference, deploymentName,
