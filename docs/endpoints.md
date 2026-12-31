@@ -23,7 +23,7 @@ The management endpoint also serves `GET /v1.0/servicePrincipals` for the local 
 | AKS Kubernetes API | `http://127.0.0.1:10005` | `GLOBALSTACK_KUBERNETES_PORT` | The cluster FQDN |
 | AI Search | `http://127.0.0.1:10006` | `GLOBALSTACK_SEARCH_PORT` | `<service>.search.windows.net` |
 | API Management | `http://127.0.0.1:10007` | `GLOBALSTACK_API_MANAGEMENT_PORT` | `<service>.azure-api.net` |
-| Cognitive Services | `http://127.0.0.1:10008` | `GLOBALSTACK_COGNITIVE_PORT` | `<name>.openai.azure.com`, `<name>.cognitiveservices.azure.com` |
+| Cognitive Services | `http://127.0.0.1:10008` | `GLOBALSTACK_COGNITIVE_PORT` | `<name>.openai.azure.com`, `<name>.cognitiveservices.azure.com`, or [a local name](#azure-openai-and-cognitive-services-by-local-address) |
 | Local portal | `http://127.0.0.1:10010` | `GLOBALSTACK_PORTAL_PORT` | No |
 | Application Insights and Log Analytics | `http://127.0.0.1:10011` | `GLOBALSTACK_APP_INSIGHTS_PORT` | No |
 | Entra authority | `http://127.0.0.1:10012` | `GLOBALSTACK_ENTRA_PORT` | No |
@@ -102,6 +102,15 @@ Limits:
 - A TLS proxy certificate needs `*.blob.localhost`, `*.queue.localhost` and `*.table.localhost` as subject alternative names next to `localhost`, and `*.vault.localhost` for Key Vault.
 - The management port and the Key Vault port also answer for `<vault>.vault.localhost`. Terraform azurerm is given that host as the `vaultUri`; direct responses use that local host. Through the HTTPS proxy, vault identifiers retain the original Azure hostname so a client can follow them through the same proxy.
 - File, Data Lake and static website endpoints move to the suffix too, and requests to them get `404 ResourceNotFound`, because those services have no local listener.
+
+### Azure OpenAI and Cognitive Services by local address
+
+Tools that take only a URL and an API key can use the Cognitive Services port directly, over plain HTTP:
+
+- `http://<account>.openai.localhost:10008` reaches an Azure OpenAI account. `http://<account>.cognitiveservices.localhost:10008` reaches an account of any other kind, such as Content Safety or Language. `<account>` is the custom subdomain of the account, or its name when it has none.
+- `http://127.0.0.1:10008`, `http://[::1]:10008` and `http://localhost:10008` reach the account when exactly one is registered, of any kind. With none or several the answer is `404 ResourceNotFound`, and the message names the forms above.
+
+Keys, tokens and `publicNetworkAccess` are checked as under the Azure hostname. The management API still reports the Azure hostname as the endpoint of the account. The client must resolve names under `.localhost` to loopback, and `[::1]` needs a listener bound to that address.
 
 ### SDK clients
 
