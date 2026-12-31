@@ -45,11 +45,12 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
         if: matrix.node == 22
       - run: npm run check:local
+        env:
+          GLOBALSTACK_CAPTURE_REPORT_OUTPUT: ${{ runner.temp }}/azure-capture-report.json
       - name: Verify local responses against Azure captures
         run: |
           node scripts/render/render-provider-snapshots.mjs --check
           npm run --silent verify:rechecks > "$RUNNER_TEMP/azure-group-rechecks.json"
-          npm run --silent verify:captures > "$RUNNER_TEMP/azure-capture-report.json"
           node scripts/conformance/report-azure-coverage.mjs "$RUNNER_TEMP/azure-capture-report.json" "$RUNNER_TEMP/azure-group-rechecks.json" > "$RUNNER_TEMP/azure-coverage.json"
       - name: Exchange AMQP session messages between Python and JavaScript
         run: |
