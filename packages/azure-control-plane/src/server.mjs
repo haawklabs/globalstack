@@ -649,7 +649,7 @@ export function createArmRequestHandler({
       : parent?.type === 'Microsoft.Network/applicationGateways' ? ['gatewayIPConfigurations', 'frontendIPConfigurations',
         'frontendPorts', 'backendAddressPools', 'backendHttpSettingsCollection', 'httpListeners', 'requestRoutingRules', 'probes']
       : parent?.type === 'Microsoft.Network/routeTables' ? ['routes']
-      : parent?.type === 'Microsoft.Network/networkInterfaces' ? ['ipConfigurations']
+      : ['Microsoft.Network/networkInterfaces', 'Microsoft.Network/virtualNetworkGateways'].includes(parent?.type) ? ['ipConfigurations']
       : parent?.type === 'Microsoft.Network/networkSecurityGroups' ? ['securityRules', 'defaultSecurityRules']
       : parent?.type === 'Microsoft.Network/serviceEndpointPolicies' ? ['serviceEndpointPolicyDefinitions'] : [];
     const key = collections.find(name => name.toLowerCase() === match[2].toLowerCase());
@@ -663,7 +663,7 @@ export function createArmRequestHandler({
 
   function invalidResourceBody(resourceType, body) {
     if (!['Microsoft.Cache/redis', 'Microsoft.ApiManagement/service', 'Microsoft.Web/sites', 'Microsoft.Web/sites/slots',
-      'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config'].includes(resourceType)) return false;
+      'Microsoft.Network/virtualNetworkGateways', 'Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config'].includes(resourceType)) return false;
     return !plain(body) || (body.properties !== undefined && !plain(body.properties));
   }
 
@@ -1200,7 +1200,8 @@ export function createArmRequestHandler({
     if (tagsOnly) {
       // A full write can replace children such as agent pools or subnets.
       const key = policyBase.id.toLowerCase(), { createdTime } = store.resourceTimestamps(key);
-      store.change(store.resources.get(key), { tags: body.tags });
+      store.change(store.resources.get(key), { tags: body.tags,
+        ...(resourceType === 'Microsoft.Network/virtualNetworkGateways' ? { etag: `W/"${randomUUID()}"` } : {}) });
       store.resourceTimes.set(key, { createdTime, changedTime: store.nowIso() });
       policyAfterWrite({ ...policyBase, tags: body.tags }, resourceType);
       return { status: 200 };
@@ -3174,15 +3175,20 @@ export function createArmRequestHandler({
           'Microsoft.Network/virtualNetworks', 'Microsoft.Network/networkInterfaces', 'Microsoft.Network/loadBalancers',
           'Microsoft.Network/publicIPAddresses', 'Microsoft.Network/natGateways', 'Microsoft.Network/privateEndpoints',
           'Microsoft.Network/applicationGateways', 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies',
+          'Microsoft.Network/virtualNetworkGateways',
         ].includes(resourceType)) {
           const body = await readBody(req);
+          const existing = store.resources.get(operationId({ kind: 'resource', providerRoute }).toLowerCase());
+          if (!existing && resourceType === 'Microsoft.Network/virtualNetworkGateways') {
+            const missing = azureNotFoundFor({ method: 'GET', resourceType, providerRoute, store });
+            return sendError(res, missing.status, missing.code, missing.message);
+          }
           if (body?.properties !== undefined) return sendError(res, 400, 'OnlyTagsSupportedForPatch', 'PATCH request content includes properties property. Only tags property is currently supported.');
           if (body?.tags === null) body.tags = {};
           if (!body?.tags || typeof body.tags !== 'object' || Array.isArray(body.tags) || Object.keys(body).length !== 1
             || Object.values(body.tags).some(value => typeof value !== 'string')) {
             return sendError(res, 400, 'InvalidRequestFormat', 'Expected only tags with string values.');
           }
-          const existing = store.resources.get(operationId({ kind: 'resource', providerRoute }).toLowerCase());
           if (!existing) return sendError(res, 404, 'ResourceNotFound', 'The network resource was not found.');
           const result = putProviderResource({ providerRoute: routeAsStored(providerRoute, existing), apiVersion, body, policyBase: withNatGatewaySubnets(store, store.linked()(structuredClone(existing))) });
           if (result.status !== 200) return sendJson(res, result.status, result.body);
@@ -4338,6 +4344,7 @@ export function createArmRequestHandler({
             || resourceType.startsWith('Microsoft.Network/dnsZones/')
             || resourceType.startsWith('Microsoft.Network/privateDnsZones/')
             || resourceType.startsWith('Microsoft.Network/applicationGateways/')
+            || resourceType.startsWith('Microsoft.Network/virtualNetworkGateways/')
             || resourceType.startsWith('Microsoft.Network/loadBalancers/')
             || resourceType.startsWith('Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/')
             || resourceType.startsWith('Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/')

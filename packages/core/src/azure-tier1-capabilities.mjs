@@ -622,6 +622,7 @@ export const tier1Capabilities = [
     azureEquivalent: 'Virtual Network / Private Endpoint / Private DNS',
     resourceTypes: [
       'Microsoft.Network/virtualNetworks',
+      'Microsoft.Network/virtualNetworkGateways',
       'Microsoft.Network/virtualNetworks/virtualNetworkPeerings',
       'Microsoft.Network/privateEndpoints',
       'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
@@ -634,6 +635,11 @@ export const tier1Capabilities = [
       'VirtualNetworks.Get',
       'VirtualNetworks.List',
       'VirtualNetworks.Delete',
+      'VirtualNetworkGateways.CreateOrUpdate',
+      'VirtualNetworkGateways.Get',
+      'VirtualNetworkGateways.UpdateTags',
+      'VirtualNetworkGateways.List',
+      'VirtualNetworkGateways.Delete',
       'VirtualNetworkPeerings.CreateOrUpdate',
       'VirtualNetworkPeerings.Get',
       'VirtualNetworkPeerings.List',
@@ -661,7 +667,7 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['CIDR validation', 'private endpoint state transitions', 'route/NSG conflicts'],
     knownGaps: [
       'GlobalStack models bounded private endpoint DNS zone-group behavior, not full Azure private networking.',
-      'No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.',
+      'Virtual network gateways store VPN and ExpressRoute metadata only. No tunnels are built. Local network gateways and connections are unsupported. No packet-level networking, NSG enforcement, NAT, route table, service endpoint, approval workflow, or full private endpoint DNS parity.',
     ],
   },
 ];

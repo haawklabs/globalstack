@@ -17,7 +17,7 @@ const guidFor = seed => {
 };
 const armError = (status, code, message) => ({ status, body: { error: { code, message } } });
 const fail = (status, code, message, details = []) => ({ status, body: { error: { code, message, details } } });
-const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackNetworkShapeNotCaptured', message,
+export const gap = message => ({ status: 501, body: { error: { code: 'GlobalStackNetworkShapeNotCaptured', message,
   details: [{ code: 'ExplicitGap', message: 'Capture this request shape against Azure before accepting it locally.' }] } } });
 const resourceNotFound = (type, name, group) => armError(404, 'ResourceNotFound',
   `The Resource '${type}/${name}' under resource group '${group}' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix`);
@@ -937,6 +937,7 @@ export function missingNetworkReference(store, id, kind, referrerId = null) {
   if (!new RegExp(`^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/${kind.replace('/', '/[^/]+/')}/[^/]+$`, 'i').test(String(id ?? ''))) {
     return gap(`The reference '${id}' is not a ${kind} resource ID.`);
   }
+  if (!store) return null;
   const resource = store.resources.get(lower(id));
   if (resource && lower(resource.type) === lower(`Microsoft.Network/${kind}`)) return null;
   return referrerId ? referenceNotFound(id, referrerId) : fail(404, 'NotFound', `Resource ${upperNames(id)} not found.`);

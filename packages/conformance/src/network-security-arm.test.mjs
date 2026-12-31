@@ -639,3 +639,31 @@ test('a tag PATCH of a route table does not let a policy change its routes', asy
   await call('PUT', scope + 'policyAssignments/groups' + policyVersion, { properties: { policyDefinitionId: scope + 'policyDefinitions/groups' } });
   assert.equal((await call('PATCH', nat + suffix, { tags: { team: 'b' } })).status, 403);
 });
+
+test('public addresses and NAT gateways keep their zones, also from a template', async () => {
+  const call = createReplayTransport(), location = 'westus2', zones = ['1', '2', '3'], api = '?api-version=2023-09-01';
+  await call('PUT', group + '?api-version=2022-09-01', { location });
+  const resources = [];
+  for (const [type, properties] of [['publicIPAddresses', { publicIPAllocationMethod: 'Static' }], ['natGateways', {}]]) {
+    const path = network + '/' + type + '/', body = { location, sku: { name: 'Standard' }, properties, zones };
+    const created = await call('PUT', path + 'out' + api, body);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual(created.body.zones, zones);
+    for (const invalid of ['1', [1], [null]]) {
+      assert.equal((await call('PUT', path + 'out' + api, { ...body, zones: invalid })).status, 400);
+    }
+    assert.deepEqual((await call('PUT', path + 'out' + api, { ...body, zones: null })).body.zones, zones);
+    assert.deepEqual((await call('PATCH', path + 'out' + api, { tags: { env: 'test' } })).body.zones, zones);
+    assert.equal((await call('PUT', path + 'plain' + api, { ...body, zones: undefined })).body.zones, undefined);
+    resources.push({ ...body, type: 'Microsoft.Network/' + type, apiVersion: '2023-09-01', name: 'template',
+      zones: "[reference(resourceId('Microsoft.Network/publicIPAddresses','out'),'2023-09-01','Full').zones]" });
+  }
+  const template = { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources };
+  const deployment = group + '/providers/Microsoft.Resources/deployments/network?api-version=2022-09-01';
+  await call('PUT', deployment, { properties: { mode: 'Incremental', template } });
+  const { error } = (await call('GET', deployment)).body.properties;
+  assert.equal(error, undefined, JSON.stringify(error));
+  for (const type of ['publicIPAddresses', 'natGateways']) {
+    assert.deepEqual((await call('GET', network + '/' + type + '/template' + api)).body.zones, zones);
+  }
+});

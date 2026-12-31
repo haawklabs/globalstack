@@ -39,6 +39,8 @@ const account = `${group}/providers/Microsoft.Storage/storageAccounts/authzdata`
 const accountBody = { location: 'westus2', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
 
 test('request paths map to Azure RBAC actions and scopes', () => {
+  const gateway = group + '/providers/Microsoft.Network/virtualNetworkGateways/edge';
+  assert.deepEqual(armRequestAction('PATCH', gateway), { scope: gateway, action: 'Microsoft.Network/virtualNetworkGateways/write' });
   assert.deepEqual(armRequestAction('PUT', account), { scope: account, action: 'Microsoft.Storage/storageAccounts/write' });
   assert.deepEqual(armRequestAction('POST', `${account}/listKeys`), { scope: account, action: 'Microsoft.Storage/storageAccounts/listKeys/action' });
   const table = group + '/providers/Microsoft.DocumentDB/databaseAccounts/acct/tables/orders';
