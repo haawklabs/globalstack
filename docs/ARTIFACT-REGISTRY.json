@@ -437,6 +437,15 @@
       "group": "generators"
     },
     {
+      "path": "scripts/e2e/app-service-zip.mjs",
+      "kind": "e2e-tool",
+      "owner": "app-service",
+      "command": "npm run e2e:app-service-zip",
+      "editPolicy": "edit directly with Docker cleanup",
+      "purpose": "App Service zip deployments run in real containers: success, failure, replacement, stop and start.",
+      "group": "generators"
+    },
+    {
       "path": "scripts/e2e/e2e-azure-service-bus-emulator.mjs",
       "kind": "e2e-tool",
       "owner": "service-bus",
@@ -675,6 +684,7 @@
     "e2e:aks-metadata-parity",
     "e2e:api-management-parity",
     "e2e:app-configuration-parity",
+    "e2e:app-service-zip",
     "e2e:azure-files-parity",
     "e2e:azure-functions-parity",
     "e2e:container-registry-parity",

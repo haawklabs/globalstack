@@ -1,4 +1,4 @@
-import { checkBridgePolicy } from './bridge-policy.mjs';
+import { checkBridgePolicy, HostPolicyError } from './bridge-policy.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -73,7 +73,8 @@ export function createDefaultWorkloads({ store, identityService, runtime, direct
       try { await exec('docker', ['network', 'rm', network], { timeout: 15000 }); }
       catch (error) { if (!String(error.stderr ?? '').includes(`network ${network} not found`)) throw error; }
     };
-    await checkBridge();
+    try { await checkBridge(); }
+    catch (error) { throw error instanceof HostPolicyError ? new Error(`App Service worker provisioning failed: ${error.message}`) : error; }
     try { await exec('docker', ['network', 'create', ...internalBridgeArgs(), '--label', 'globalstack.managed=app-service', ...workloadOwnerArgs(), network], { signal, timeout: 15000 }); }
     catch (error) { await dispose().catch(() => {}); throw error; }
     return { network, dispose };

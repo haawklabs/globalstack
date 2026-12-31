@@ -30,7 +30,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | Capability | AWS Analogue | Azure Equivalent | Implementation Kind | Cloud Validated | Known Gaps |
 |---|---|---|---|---|---|
 | blob-storage | S3 | Azure Blob Storage / Storage Account | facade-plus-local-runtime | no | 6 |
-| azure-functions | Lambda | Azure Functions / Function Apps | facade-plus-local-runtime | no | 9 |
+| azure-functions | Lambda | Azure Functions / Function Apps | facade-plus-local-runtime | no | 10 |
 | api-management | API Gateway | Azure API Management | facade-plus-local-runtime | no | 2 |
 | identity-rbac | IAM/STS | Microsoft Entra ID, Azure RBAC, Managed Identity | facade-plus-local-runtime | no | 3 |
 | key-vault-secrets | Secrets Manager | Key Vault secrets | facade-plus-local-runtime | no | 2 |

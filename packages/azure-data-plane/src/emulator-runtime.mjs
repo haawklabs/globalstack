@@ -257,8 +257,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     ? createNativeFunctionsLifecycle({ router: functionsRouter, provision: nativeFunctionsProvisioner }) : null;
   // A plain-HTTP listener cannot serve httpsOnly apps unless redirects are turned off with GLOBALSTACK_APP_SERVICE_HTTPS_ONLY=0.
   const appServiceRouter = createAppServiceRouter({ store, authorize: createFunctionAppAuthorizer({ store, trusts: functionsTokenTrusts }),
-    enforceHttpsOnly: process.env.GLOBALSTACK_APP_SERVICE_HTTPS_ONLY !== '0', ...appServiceOptions,
-    onDeployment: resourceId => { const resource = store.resources.get(String(resourceId).toLowerCase()); if (resource) appServiceLifecycle?.sync(resource); } });
+    enforceHttpsOnly: process.env.GLOBALSTACK_APP_SERVICE_HTTPS_ONLY !== '0', ...appServiceOptions });
   const appServiceLifecycle = appServiceProvisioner ? createAppServiceLifecycle({ router: appServiceRouter, provision: appServiceProvisioner }) : null;
   functionsRouter.hostDelegate = appServiceRouter;
   storageEventDelivery.functionsRouter = functionsRouter;

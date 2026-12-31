@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -9,6 +9,8 @@ import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createFunctionsRouterServer } from '../../azure-data-plane/src/functions-router.mjs';
 import { minimumFreeDiskBytes, requireFreeDisk } from '../../azure-data-plane/src/docker-workloads.mjs';
+import { checkBridgePolicy } from '../../azure-data-plane/src/bridge-policy.mjs';
+import { createDockerAppServiceProvisioner } from '../../azure-data-plane/src/docker-app-service-provisioner.mjs';
 import { createDefaultWorkloads, deployedBlobEndpointSettings, resolveLocalImage } from '../../azure-data-plane/src/default-workloads.mjs';
 
 const sub = '00000000-0000-0000-0000-000000000000';
@@ -175,6 +177,24 @@ test('a start refused for free disk reports how much is free, how much is requir
     assert.match(reports[index], reason);
   }
   assert.ok(docker.calls.every(args => args[0] === 'image' && args[1] === 'inspect'), JSON.stringify(docker.calls));
+});
+
+test('a web app refused by the host policy names it, and Docker errors stay hidden', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-default-workloads-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const resource = { id: `${group}/providers/Microsoft.Web/sites/web`, name: 'web', kind: 'app,linux,container', properties: { siteConfig: { linuxFxVersion: 'DOCKER|app:local' } } };
+  for (const [failing, reason] of [['-s', /^App Service worker provisioning failed: Managed .*policy/], ['info', /^App Service worker provisioning failed$/]]) {
+    const { exec } = fakeDocker({ 'app:local': imageId, [imageId]: imageId });
+    const reports = [], execute = async (_file, args) => {
+      if (args.includes(failing)) throw new Error('Command failed: private-output');
+      return { stdout: args[0] === 'context' ? 'unix:///var/run/docker.sock' : hostname() };
+    };
+    const { appServiceProvisioner } = createDefaultWorkloads({ store: new ResourceStore(), identityService: {}, runtime: () => null, directory, dockerWorkloads: true,
+      checkBridge: () => checkBridgePolicy({ env: {}, execute }), exec, factories: { appService: options => createDockerAppServiceProvisioner({ ...options, exec }) }, report: message => reports.push(message) });
+    await assert.rejects(appServiceProvisioner({ resource, content: null, signal }), { message: reason });
+    assert.equal(reports.length, 1);
+    assert.match(reports[0].split(' was not started: ')[1], reason);
+  }
 });
 
 test('without Docker workloads a container Function App still answers that it has no worker', async t => {

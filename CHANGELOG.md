@@ -17,6 +17,10 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - Polling addresses and page links work behind a chain of proxies that sends several values in `x-forwarded-proto`.
 - A resource of an unknown namespace outside `Microsoft.` under a resource group answers `404 InvalidResourceNamespace`.
 
+### Changed
+
+- A zip deployment succeeds only when the code can run. Function Apps refuse it, because GlobalStack does not run function code from a zip package. Web apps with a built-in stack answer 501 without Docker workloads or when the stack does not run locally. A web app that could run but is stopped stores the package and runs it on the next start. Otherwise the deployment stays pending until the app has started. If it does not start, the deployment fails with the reason in its log and GlobalStack starts the previous version again if it can. A slot swap answers 409 during a deployment to one of the slots.
+
 ### Removed
 
 - The capability list and coverage report no longer declare reading and writing files in Azure Files or running Synapse queries. The emulator never served either one. File shares, Synapse workspaces and SQL pools remain available as management resources.

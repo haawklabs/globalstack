@@ -1780,7 +1780,7 @@ async function runControlAndDataPlaneMatrix() {
         return { status: result.status };
       });
 
-      await record('zipdeploy accepts deterministic publishing credentials', async () => {
+      await record('zipdeploy with publishing credentials is refused because the package cannot run', async () => {
         const result = await httpRaw(
           routerPort,
           'POST',
@@ -1791,17 +1791,16 @@ async function runControlAndDataPlaneMatrix() {
             authorization: `Basic ${Buffer.from(`${publishingUser}:${publishingPassword}`).toString('base64')}`,
           },
         );
-        assert.equal(result.status, 202);
-        assert.equal(result.body.complete, true);
-        assert.ok(result.body.packageHash);
-        return { status: result.status, deploymentId: result.body.id };
+        assert.equal(result.status, 501);
+        assert.equal(result.body.error.code, 'GlobalStackZipDeployNotImplemented');
+        return { status: result.status };
       });
 
-      await record('latest zipdeploy status exposes package metadata', async () => {
+      await record('refused zipdeploy leaves no deployment record', async () => {
         const result = await httpRaw(
           routerPort,
           'GET',
-          '/api/deployments/latest',
+          '/api/deployments',
           undefined,
           {
             host: `${appName}.scm.azurewebsites.net`,
@@ -1809,27 +1808,8 @@ async function runControlAndDataPlaneMatrix() {
           },
         );
         assert.equal(result.status, 200);
-        assert.equal(result.body.status_text, 'Success');
-        assert.equal(result.body.packageSizeBytes, Buffer.byteLength('fake-zip-payload-v1'));
-        return { status: result.status, packageHash: result.body.packageHash };
-      });
-
-      await record('latest zipdeploy log exposes deployment messages', async () => {
-        const result = await httpRaw(
-          routerPort,
-          'GET',
-          '/api/deployments/latest/log',
-          undefined,
-          {
-            host: `${appName}.scm.azurewebsites.net`,
-            authorization: `Basic ${Buffer.from(`${publishingUser}:${publishingPassword}`).toString('base64')}`,
-          },
-        );
-        assert.equal(result.status, 200);
-        assert.ok(Array.isArray(result.body));
-        assert.equal(result.body[0].type, 'Message');
-        assert.match(result.body[0].message, /deployment completed successfully/i);
-        return { status: result.status, logCount: result.body.length };
+        assert.deepEqual(result.body, []);
+        return { status: result.status };
       });
 
       await record('ARM template deployment can create server farm and function app', async () => {
@@ -2016,7 +1996,7 @@ function markdown(report) {
   lines.push('');
   lines.push('## Claim Boundary');
   lines.push('');
-  lines.push('This run proves local GlobalStack handling for the listed Azure Functions server farm and Function App ARM lifecycle, Function child-resource create/listKeys/listSecrets and bounded trigger-sync behavior, bounded SCM zipdeploy plus deployment-log inspection, bounded Durable orchestration management plus activity-history, replay-marker, timer, fan-out, checkpoint, and unexpected-event rejection routes, captured rejection cases, ARM-template deployment path, and local HTTP-trigger route smoke. It does not mark Azure Functions as 99%-complete or cloudValidated for deployment packaging, full trigger-sync fidelity, scale controller behavior, non-HTTP triggers, full Durable Functions replay/history/activity semantics, deployment slots, runtime image build, managed identity tokens, binding retries, or every live Azure validation edge.');
+  lines.push('This run proves local GlobalStack handling for the listed Azure Functions server farm and Function App ARM lifecycle, Function child-resource create/listKeys/listSecrets and bounded trigger-sync behavior, SCM zipdeploy rejection, bounded Durable orchestration management plus activity-history, replay-marker, timer, fan-out, checkpoint, and unexpected-event rejection routes, captured rejection cases, ARM-template deployment path, and local HTTP-trigger route smoke. It does not mark Azure Functions as 99%-complete or cloudValidated for deployment packaging, full trigger-sync fidelity, scale controller behavior, non-HTTP triggers, full Durable Functions replay/history/activity semantics, deployment slots, runtime image build, managed identity tokens, binding retries, or every live Azure validation edge.');
   lines.push('');
   return `${lines.join('\n')}\n`;
 }
@@ -2028,7 +2008,7 @@ const platformMatrix = await runPlatformMatrix();
 const report = {
   generatedAt: new Date().toISOString(),
   ok: controlAndDataPlane.ok && platformMatrix.ok,
-  scope: 'Azure Functions server farm and Function App ARM lifecycle, Function child-resource and listKeys/listSecrets behavior, bounded trigger-sync actions, SCM zipdeploy plus deployment-log inspection, bounded Durable orchestration management, activity-history, replay-marker, timer, fan-out, checkpoint, and unexpected-event rejection routes, local HTTP-trigger route smoke, ARM-template deployment, and all-platform GlobalStack lifecycle smoke.',
+  scope: 'Azure Functions server farm and Function App ARM lifecycle, Function child-resource and listKeys/listSecrets behavior, bounded trigger-sync actions, SCM zipdeploy rejection, bounded Durable orchestration management, activity-history, replay-marker, timer, fan-out, checkpoint, and unexpected-event rejection routes, local HTTP-trigger route smoke, ARM-template deployment, and all-platform GlobalStack lifecycle smoke.',
   claimBoundary: 'Local parity evidence for the enumerated cases only; not a full Azure Functions cloudValidated claim.',
   controlAndDataPlane,
   platformMatrix,

@@ -104,7 +104,7 @@ streamed without decompression. Unavailable workers return 502;
 timeouts return 504. These failures never fall back to the metadata simulation.
 SCM package deployment and individual function key management return 501 for
 bound sites because those native management paths are not implemented. Host key
-listing can use the native management API as described below. Unbound sites retain the existing metadata simulation.
+listing can use the native management API as described below. Unbound sites retain the existing metadata simulation, but refuse SCM package deployment too.
 
 This binding does not provide automatic container provisioning, package
 installation, app-setting synchronization, Azure managed identity, scaling,
