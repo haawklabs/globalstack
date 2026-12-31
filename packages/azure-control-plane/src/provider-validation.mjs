@@ -3161,6 +3161,8 @@ export function validateNameAndLocation(resourceType, location, providerRoute, s
     const unavailable = checked && unavailableLocation(azureResourceType(namespace, names.join('/')), location);
     if (unavailable) return unavailable;
   }
+  // An earlier version may have accepted the name of a resource that exists.
+  if (stored?.id) return null;
   for (const rule of nameRules) {
     const error = rule(resourceType, providerRoute);
     if (error) return error;

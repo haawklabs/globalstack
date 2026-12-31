@@ -426,6 +426,20 @@ test('a Synapse workspace name follows the rule in the recorded answer', async (
   }
 });
 
+test('a workspace keeps a name that an earlier version accepted', async () => {
+  const type = 'Microsoft.Synapse/workspaces', call = requests.get(type.toLowerCase()), store = new ResourceStore(), send = await groupTransport({ store });
+  const id = name => `${group}/providers/${type}/${name}`, url = name => `${id(name)}?api-version=${call.apiVersion}`;
+  assert.ok(accepted(await send('PUT', url('myws'), bodyOf(call))));
+  for (let reads = 0; reads < 5; reads += 1) await send('GET', url('myws'));
+  Object.assign(store.resources.get(id('myws').toLowerCase()), { id: id('MyWs'), name: 'MyWs' });
+  const again = await send('PUT', url('MyWs'), bodyOf(call));
+  assert.ok(accepted(again), errorOf(again));
+  const validate = name => send('POST', `${group}/providers/Microsoft.Resources/deployments/fresh/validate?api-version=2025-04-01`,
+    templateOf({ type, apiVersion: call.apiVersion, name, ...bodyOf(call) }));
+  assert.equal((await validate('MyWs')).status, 200);
+  assert.equal((await validate('OtherWs')).status, 400);
+});
+
 // Earlier versions stored values that are refused now.
 test('a stored value does not block an update that leaves it alone', async () => {
   const hidden = { administratorLoginPassword: letters(12) };
