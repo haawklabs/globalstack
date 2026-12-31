@@ -681,6 +681,12 @@ export function appSecretMetadata(type, body, values, key) {
   return { ...body, properties: { ...body.properties, configuration: { ...configuration, secrets } } };
 }
 
+export function vaultRetentionDays(properties) {
+  const stored = properties?.softDeleteRetentionInDays;
+  const days = typeof stored === 'object' ? 0 : Math.trunc(Number(stored));
+  return days > 0 && days < 9e7 ? days : 90;
+}
+
 export class ResourceStore {
   #webGenerations = new Map();
 
@@ -720,6 +726,10 @@ export class ResourceStore {
     this.daprSecrets = new Map();
     this.appSecrets = new Map();
     this.deletedVaults = new Map();
+    // Public deleted-vault records must never serialize their recoverable contents.
+    this.vaultRecovery = new WeakMap();
+    // Whether a retention has ended since the last save.
+    this.expired = false;
     this.deletedServices = new Map();
     this.storageDeletions = new Map();
     this.pendingTableCors = new Map();
@@ -2193,7 +2203,7 @@ export class ResourceStore {
       body: { location, properties: { filterType: 'SqlFilter', sqlFilter: { sqlExpression: '1=1' } } } });
   }
 
-  deleteResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }) {
+  deleteResource({ subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId = null }, onRemove) {
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
     const typeParts = typePath.split('/');
@@ -2218,6 +2228,7 @@ export class ResourceStore {
     let deleted = false;
     for (const resourceId of [...this.resources.keys()]) {
       if (resourceId === key || resourceId.startsWith(`${key}/`)) {
+        onRemove?.(this.resources.get(resourceId));
         this.#removeResource(resourceId);
         deleted = true;
       }
@@ -2233,6 +2244,17 @@ export class ResourceStore {
     return [...this.resources.values()]
       .filter(resource => resource.id.toLowerCase().startsWith(prefix))
       .map(resource => linked(deepClone(resource)));
+  }
+
+  /** Drops the deleted vault or secret `name`, or every one without a name, whose retention has ended. */
+  expireDeleted(records, name) {
+    for (const key of name === undefined ? records.keys() : [name]) {
+      const { scheduledPurgeDate: seconds, properties } = records.get(key) ?? {};
+      const date = properties?.scheduledPurgeDate;
+      const deadline = typeof seconds === 'number' ? seconds * 1000 : typeof date === 'string' ? Date.parse(date) : NaN;
+      // Deadlines are stored in whole seconds, rounded down.
+      if (deadline + 1000 <= this.clock.now()) this.expired = records.delete(key);
+    }
   }
 
   /** Replace a stored vault's access policies; returns the vault, or null when it does not exist. */

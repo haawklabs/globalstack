@@ -7,6 +7,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 import { answered } from './support/activity.mjs';
 import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
@@ -320,6 +321,26 @@ test('with a state directory a reset leaves the file of a first start, and the n
 });
 
 const capturedAreas = label => !label.startsWith('graph ') && !['workflow runs', 'portal state'].includes(label);
+
+test('snapshot restore keeps a deleted vault recoverable with its secret', async t => {
+  const { arm, grader, request, ports } = await start(t);
+  const vault = `${group}/providers/Microsoft.KeyVault/vaults/reset-vault`;
+  const version = '?api-version=2023-07-01';
+  const value = crypto.randomUUID();
+  assert.equal((await arm('PUT', group + '?api-version=2021-04-01', { location: 'westus2' })).status, 201);
+  const body = { location: 'westus2', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, accessPolicies: [] } };
+  assert.equal((await arm('PUT', vault + version, body)).status, 200);
+  assert.equal((await arm('PUT', vault + '/secrets/sample' + version, { properties: { value } })).status, 200);
+  assert.equal((await arm('DELETE', vault + version)).status, 200);
+  const snapshot = '/grader/v1/snapshots/deleted';
+  assert.equal((await grader('PUT', snapshot)).status, 201);
+  assert.equal((await grader('POST', snapshot + '/restore')).status, 200);
+  const read = () => request(ports.keyVault, 'GET', '/secrets/sample?api-version=7.4',
+    { headers: { host: 'reset-vault.vault.azure.net', authorization: 'Bearer ' + localIdentity.accessToken } });
+  assert.equal((await read()).status, 404);
+  assert.equal((await arm('PUT', vault + version, { ...body, properties: { ...body.properties, createMode: 'recover' } })).status, 200);
+  assert.equal((await read()).json.value, value);
+});
 
 test('a named snapshot restores the state it saved, clears what it does not hold, and is bounded and closed to agents', { timeout: 180000 }, async t => {
   const emulator = await start(t, { GLOBALSTACK_ALLOW_AGENT_ADMIN: '1', GLOBALSTACK_GRADER_SNAPSHOT_LIMIT: '2' });
