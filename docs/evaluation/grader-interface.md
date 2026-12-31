@@ -236,7 +236,7 @@ Request and response bodies, headers and `Authorization` values are not recorded
 
 ```json
 {
-  "version": "0.1.9",
+  "version": "0.1.10",
   "startedAt": "2026-12-11T11:56:21.626Z",
   "lifecycle": "open",
   "seal": null,
