@@ -1287,13 +1287,13 @@ test('storage account ListServiceSas returns an Azure-shaped token', async () =>
       'POST',
       `${subscriptionPath}/resourceGroups/rg-sas/providers/Microsoft.Storage/storageAccounts/lifesas/ListServiceSas?api-version=2023-01-01`,
       {
-        protocols: 'Https',
-        sharedAccessStartTime: '2024-01-01T00:00:00Z',
-        sharedAccessExpiryTime: '2099-01-01T00:00:00Z',
-        resource: 'b',
-        permissions: 'r',
+        signedProtocol: 'https',
+        signedStart: '2024-01-01T00:00:00Z',
+        signedExpiry: '2099-01-01T00:00:00Z',
+        signedResource: 'b',
+        signedPermission: 'r',
         canonicalizedResource: '/blob/lifesas/deployments/functionapp.zip',
-        contentType: 'application/zip',
+        rsct: 'application/zip',
       },
     );
     assert.equal(sas.status, 200);

@@ -16,6 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { URL } from 'node:url';
 import { supportedCapabilities, capabilityForResourceType, officialEmulatorOptions, storedChildResourceTypes, tier1Capabilities, tier2Capabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { buildHybridCoverage, summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
+import { issueSas } from '../../core/src/storage-sas.mjs';
 import { ResourceStore, appSecretMetadata, balancerCollections, loadBalancerEntry, listKeysResultForResourceId } from '../../core/src/resource-store.mjs';
 import { globalstackVersion } from '../../core/src/version.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
@@ -98,7 +99,7 @@ import {
   serviceBusNamespaceAuthorizationRuleListKeysRoute,
   monitorParentReadRoute,
   operationalInsightsWorkspaceSharedKeysRoute,
-  storageAccountListServiceSasRoute,
+  storageAccountListSasRoute,
   storageAccountListKeysRoute,
   storageAccountParentRoute,
   synthesizeWebAppConfig,
@@ -1713,6 +1714,10 @@ export function createArmRequestHandler({
     const storageParentState = storageParent ? store.resourceProvisioningState(storageParent) : null;
     if (storageParent && resourceType !== 'Microsoft.Storage/storageAccounts' && storageParentState && storageParentState !== 'Succeeded') {
       return storageAccountNotProvisioned();
+    }
+    if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers' && ['Blob', 'Container'].includes(body.properties?.publicAccess)
+      && store.getResource(storageParent)?.properties?.allowBlobPublicAccess === false) {
+      return envelopedError(409, 'PublicAccessNotPermitted', `Public access is not permitted on this storage account.\nRequestId:${randomUUID()}\nTime:${new Date().toISOString()}`);
     }
 
     if (resourceType === 'Microsoft.App/managedEnvironments') {
@@ -3681,24 +3686,22 @@ export function createArmRequestHandler({
           return sendJson(res, 200, keys);
         }
 
-        const storageListServiceSas = storageAccountListServiceSasRoute(providerRoute);
-        if (storageListServiceSas && method === 'POST') {
+        const storageListSas = storageAccountListSasRoute(providerRoute);
+        if (storageListSas && method === 'POST') {
           if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
             return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
           }
-          const account = store.getResource(storageListServiceSas);
+          const account = store.getResource(storageListSas.route);
           if (!account) {
-            return sendError(res, 404, 'ResourceNotFound', `The Resource '${storageListServiceSas.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+            return sendError(res, 404, 'ResourceNotFound', `The Resource '${storageListSas.route.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
           }
           const body = await readBody(req);
           if (!body || typeof body !== 'object' || Array.isArray(body)) {
-            return sendError(res, 400, 'InvalidRequestBody', 'ListServiceSas requires a JSON object.');
+            return sendError(res, 400, 'InvalidRequestBody', 'The request requires a JSON object.');
           }
-          for (const field of ['sharedAccessStartTime', 'sharedAccessExpiryTime']) {
-            if (body[field] != null && typeof body[field] !== 'string') return sendError(res, 400, 'InvalidRequestBody', `${field} must be a string.`);
-          }
-          const sas = store.listStorageAccountServiceSas(storageListServiceSas, body);
-          return sendJson(res, 200, sas);
+          const sas = issueSas({ service: storageListSas.service, accountName: account.name,
+            accountKey: store.listStorageAccountKeys(storageListSas.route).keys[0].value, body });
+          return sendJson(res, sas.status, sas.body);
         }
 
         const monitorParent = method === 'GET' && monitorParentReadRoute(providerRoute, resourceType, apiVersion);

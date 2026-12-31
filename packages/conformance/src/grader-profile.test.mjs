@@ -340,7 +340,7 @@ test('blob storage answers reads and refuses every write', async () => {
     return { 'x-ms-date': date, 'x-ms-version': '2023-11-03', authorization: `SharedKeyLite sharedacct01:${signature}`, ...headers };
   };
   const sas = (path, permissions) => {
-    const expiry = '2099-01-01T00:00:00Z', fields = [permissions, '', expiry, `/blob/sharedacct01${path}`, '', '2024-11-04', 'b', '', '', '', '', ''];
+    const expiry = '2099-01-01T00:00:00Z', fields = [permissions, '', expiry, `/blob/sharedacct01${path}`, '', '', '', '2024-11-04', 'b', '', '', '', '', '', '', ''];
     const signature = createHmac('sha256', Buffer.from(key, 'base64')).update(fields.join('\n')).digest('base64');
     return `${path}?sp=${permissions}&se=${encodeURIComponent(expiry)}&sv=2024-11-04&sr=b&sig=${encodeURIComponent(signature)}`;
   };
