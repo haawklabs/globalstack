@@ -85,6 +85,29 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 | Entra ID authority and Microsoft Graph | none | Yes, ports 10012 and 10013 |
 | Azure Policy | `Microsoft.Authorization`, `Microsoft.PolicyInsights` | No listener |
 
+### Policy report
+
+```bash
+npx globalstack policy report
+```
+
+The report lists every non-compliant resource with the policy, its assignment and effect, and the field that failed with its value. Policies in `DoNotEnforce` mode are included, and exempt resources are only counted. `--json` prints it as JSON. The exit code is `0` without a violation, `1` with one, and `2` when there is no report or when no violation was found but a policy could not be evaluated.
+
+A policy rule describes what is not allowed, so a resource fails when the `if` of the rule holds. The fields that failed are those of the conditions that made it hold:
+
+| In the rule | Fields listed |
+|---|---|
+| `allOf` | Those of every item, because all of them held |
+| `anyOf` | Those of the first item that held. Later items are not evaluated |
+| `not` | Those of the conditions below it that did not hold. The report says `requires` for these, and `flags` for the others |
+| `count` | The array that was counted |
+| `value` | The expression, because there is no field |
+| `auditIfNotExists`, `deployIfNotExists` | No field: the type of the related resource that is missing or does not meet the existence condition |
+
+Conditions on `type` and `kind` select resources and are left out, unless the rule has no other. Secret values are shown as `********`.
+
+The fields are in this report only. The policy states that Azure clients read do not have them. With the grader interface on, the command stops working unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`.
+
 ## Integration and configuration
 
 | Service | Resource provider | Local data plane |

@@ -22,9 +22,26 @@ npx globalstack state reset
 
 `export` writes the current state to a file readable by its owner only; `-` writes to standard output. `import` replaces everything the instance holds with the file, and `reset` removes every resource. Both tell the local data planes, so a vault or storage account that is imported answers on its endpoint and one that is removed stops answering. Export replaces regular files atomically and refuses symbolic links. Import checks the state format before sending data. Pass `--endpoint <url>` for an instance that is not on the default port.
 
-`reset` here is not a return to the just-started state: Azure Policy resources, objects created through Microsoft Graph, logs, metrics and run histories stay. The grader interface has a reset that rebuilds the instance, and named in-memory snapshots, for evaluations; see [Grader interface](evaluation/grader-interface.md#post-graderv1reset).
+`reset` here is not a return to the just-started state: Azure Policy resources, objects created through Microsoft Graph, logs, metrics and run histories stay. To return to a state you saved, use a [named snapshot](#named-snapshots). The grader interface has a reset that rebuilds the instance, for evaluations; see [Grader interface](evaluation/grader-interface.md#post-graderv1reset).
 
 The commands call `/_globalstack/state` on the management API (`GET`, `PUT` and `DELETE`), which requires the local access token. When the [grader interface](evaluation/grader-interface.md) is enabled, that route answers `403` unless `GLOBALSTACK_ALLOW_AGENT_ADMIN=1`. A file of up to 256 MiB can be imported.
+
+## Named snapshots
+
+A snapshot keeps the state of a running instance under a name, so that you can change it and come back:
+
+```bash
+npx globalstack snapshot save before-test
+npx globalstack snapshot restore before-test
+```
+
+`globalstack snapshot list` shows the snapshots, and `globalstack snapshot delete <name>` removes one. A name is 1 to 63 lower-case letters, digits and hyphens. Saving under an existing name replaces it, and a snapshot can be restored more than once.
+
+A restore replaces everything the instance holds. The new state is built before the old one is given up, so for a moment the instance holds both in memory. With [Docker workloads](configuration.md#docker-workloads), or while the instance has a PostgreSQL or MySQL database, the old state has to go first: a restore that then fails ends the process, and `state.json` keeps the state from before. It returns the resources, deployments, data-plane contents, Azure Policy resources, Microsoft Graph objects, logs and metrics as they were saved, and removes what was added since. `restore` prints what a snapshot does not hold, such as messages of the Service Bus and Event Hubs emulators; those areas are as after a start. Cosmos DB items in PostgreSQL and containers of Docker workloads are outside a snapshot, and a restore warns about them. If it cannot finish, for example because the state directory is full, the instance keeps the state it has. Open connections are closed, and Entra tokens issued before the restore stop working. With a state directory, `state.json` is rewritten to the restored state. While the new state is being prepared, a second restore is answered `409`, and other HTTP requests that can write are answered `503` with `Retry-After`. Reads still get the old state.
+
+**Snapshots stay in the memory of the instance and are gone when it stops.** They hold secrets, such as Key Vault values and account keys, and are never written to disk. To keep a state across restarts, or to move it, use `globalstack state export`. An instance keeps at most 16 snapshots with 256 MiB together.
+
+The commands call `/_globalstack/snapshots` on the management API with the local access token. With the grader interface on, that route answers `403` whatever `GLOBALSTACK_ALLOW_AGENT_ADMIN` says, because the grader has [snapshots of its own](evaluation/grader-interface.md#snapshots). No evaluation profile serves it.
 
 ## Document
 
@@ -67,6 +84,8 @@ A resource that was still provisioning when it was saved continues from where it
 A [grader snapshot](evaluation/grader-interface.md#snapshots) holds a state document and, beside it, the Azure Policy state and the Azure activity log. It is kept in memory in another encoding and is not a file in this format. The format itself did not change, so earlier export files import as before.
 
 A private DNS network link whose delete is still running is left out of a saved state, as if the delete had finished.
+
+A named snapshot holds the same as a grader snapshot, and Microsoft Graph objects too.
 
 A Key Vault key made through the management API or a template gets its RSA pair on the first request that needs it: reading that key, or an operation with it. Until then the key list and the answer to a delete show it without `n` and `e`, and a state document holds it without a pair, so two instances that load the same document make different pairs. A grader snapshot taken before the first use restores to the same pair every time, until the snapshot is deleted or replaced or the process ends. One snapshot keeps this for 1,000 such keys and answers with a warning when there are more.
 

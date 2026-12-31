@@ -82,9 +82,9 @@ export class WorldStartError extends Error {}
  * and caches belong to the process, so two worlds in one process still share those. Use one process for each world that must be isolated.
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
-  const { env = {}, grader = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
+  const { env = {}, grader = null, localRoute = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
     stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
-    tlsListener = () => null, tlsDescription = () => null, started = () => true } = context;
+    tlsListener = () => null, tlsDescription = () => null, started = () => true, replacing } = context;
   let checksRoles;
   try { checksRoles = roleChecks(env); } catch (error) { throw new WorldStartError(error.message, { cause: error }); }
   protectLocalKeys(checksRoles ? localIdentity.clientSecret : null);
@@ -192,7 +192,9 @@ export async function createWorld(context = {}, { initial = false } = {}) {
       throw new WorldStartError(`Could not load ${stateDirectory.file}: ${error.message}`, { cause: error });
     }
   }
-  stateDirectory?.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
+  const startSaving = () => stateDirectory?.start(stateSaveSeconds, error => console.error(`Could not save ${stateDirectory.file}: ${error.message}`));
+  // A world that is still being filled must not reach the file.
+  if (initial) startSaving();
 
   const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => servers[name]?.listening)
     .map(({ name, scheme = 'http' }) => [name, { port: servers[name].address().port, scheme }]));
@@ -208,6 +210,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     onResourcePut: args => (disposed ? undefined : runtime.syncResource(args)),
     onResourceDelete: runtime.unsyncResource,
     stateContents,
+    localRoute,
     flow,
     workflowRunner: runtime.workflowRunner,
     dataFactoryRunner: runtime.dataFactoryRunner,
@@ -304,7 +307,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     // A listener that brings no Host and Origin check of its own gets the default one.
     ensureHostAllowlist(server);
     if (localRoutesClosed) closeLocalRoutes(name, server, localRouteRefusal);
-    guardRequests(server, gate, { listener: name, rethrow: Boolean(grader) });
+    guardRequests(server, gate, { listener: name, rethrow: Boolean(grader), replacing });
     if (explained) explainErrors(server, () => servers.portal.listening && `http://${loopbackHost(configuredHost('portal', env))}:${servers.portal.address().port}/explain`);
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
     gate?.track(server);
@@ -320,5 +323,5 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     await runtime.dispose?.();
     if (entra) entra.dispose();
   }
-  return { store, runtime, directory: checksRoles ? entra.directory : null, stateContents, stateDirectory, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
+  return { store, runtime, directory: checksRoles || !grader ? entra.directory : null, stateContents, stateDirectory, startSaving, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };
 }
