@@ -165,6 +165,22 @@ test('with a profile the local routes stay closed, and what the profile leaves o
   assert.equal((await get(env, 'arm', '/_globalstack/health')).status, 200);
 });
 
+test('the public health answer names the messaging namespaces only when the local routes are open', async t => {
+  // No namespace is created, so no emulator starts; the empty PATH makes sure of it.
+  const messaging = { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1', GLOBALSTACK_ACCEPT_MICROSOFT_EULA: 'Y', PATH: await mkdtemp(join(tmpdir(), 'gs-no-docker-')) };
+  t.after(() => rm(messaging.PATH, { recursive: true, force: true }));
+  for (const [settings, allowed, refused] of [[noGrader, [undefined], []], [{ ...roleChecks, ...noGrader }, [administrator], [undefined, 'globalstack-local-token']],
+    [grader, [graderToken], [undefined, 'globalstack-local-token']], [{ ...grader, GLOBALSTACK_ALLOW_AGENT_ADMIN: '1' }, [undefined], []]]) {
+    const env = await emulator(t, { ...settings, ...messaging }), health = async bearer => (await get(env, 'arm', '/_globalstack/health', bearer)).json;
+    for (const bearer of allowed) assert.deepEqual((await health(bearer)).messaging.namespaces, []);
+    for (const bearer of refused) {
+      const answer = await health(bearer);
+      assert.deepEqual([answer.status, 'messaging' in answer], ['ok', false]);
+      assert.ok(answer.endpoints.arm);
+    }
+  }
+});
+
 test('the HTTPS listener and the proxy for Azure hostnames close the local routes too', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gs-local-routes-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

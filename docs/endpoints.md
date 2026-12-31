@@ -198,7 +198,7 @@ The management API has four routes of its own. None of them needs a token.
 
 | Route | Returns |
 |---|---|
-| `/_globalstack/health` | Status, version and open endpoints. `503` with `status: starting` until every listener is open |
+| `/_globalstack/health` | Status, version and open endpoints. With role checks or the grader interface on, the messaging namespaces are in the answer to the administrator or the grader only. `503` with `status: starting` until every listener is open |
 | `/_globalstack/capabilities` | The capability registry |
 | `/_globalstack/coverage` | Support state per capability |
 | `/_globalstack/tls/certificate` | The public certificate of the HTTPS listener as PEM, for clients that must trust it. Never the key. `404 TlsNotEnabled` when the listener is off, `503 Starting` while the emulator starts. |
