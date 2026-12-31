@@ -374,6 +374,17 @@ test('template validation checks documented values and leaves a resource with a 
   }
 });
 
+test('a Synapse workspace name follows the rule in the recorded answer', async () => {
+  const type = 'Microsoft.Synapse/workspaces', call = requests.get(type.toLowerCase());
+  for (const [name, status] of [['a', 201], ['w'.repeat(50), 201], ['w'.repeat(51), 400], ['Upper', 400], ['ends-', 400], ['my-ondemand-ws', 400]]) {
+    const send = await groupTransport();
+    const answer = await send('PUT', `${group}/providers/${type}/${name}?api-version=${call.apiVersion}`, bodyOf(call));
+    assert.equal(answer.status === 400 ? 400 : 201, status, `${name} ${errorOf(answer)}`);
+    if (status === 400) assert.equal(answer.body.error.details[0].code, 'InvalidName', name);
+    else assert.ok(accepted(answer), `${name} ${errorOf(answer)}`);
+  }
+});
+
 // Earlier versions stored values that are refused now.
 test('a stored value does not block an update that leaves it alone', async () => {
   const hidden = { administratorLoginPassword: letters(12) };

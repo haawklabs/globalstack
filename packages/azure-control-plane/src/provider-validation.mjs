@@ -209,8 +209,11 @@ function validateEventHubName(resourceType, providerRoute) {
 function validateSynapseName(resourceType, providerRoute) {
   if (resourceType === 'Microsoft.Synapse/workspaces') {
     const name = serviceBusNameFromTypePath(providerRoute?.typePath, 'workspaces');
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,48}[a-zA-Z0-9]$/.test(name)) {
-      return synapseWorkspaceValidationFailed([]);
+    if (!/^(?!.*-ondemand)[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/.test(name)) {
+      return synapseWorkspaceValidationFailed([{
+        code: 'InvalidName',
+        message: "Workspace name must be at most 50 characters long, must contain only lower-case letters, digits and hyphens but can not start or end with '-', and must not contain the string '-ondemand' anywhere in the name.",
+      }]);
     }
   }
 

@@ -1,52 +1,26 @@
 import { completeLocalCreate } from './complete-local-create.mjs';
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
-import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
 import { createKeyVaultRouter, createKeyVaultRouterServer } from '../../packages/azure-data-plane/src/key-vault-router.mjs';
-import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
+import {
+  authHeader,
+  errorCode,
+  httpDataPlaneJson,
+  providerPathWithoutApiVersion,
+  resourceGroupPath,
+  root,
+  runPlatformMatrix,
+  subscriptionId,
+} from './parity-support.mjs';
 
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
 process.env.GLOBALSTACK_ARM_DIAGNOSTICS = 'include';
 
-const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'e2e', 'azure-key-vault-parity');
-const skipPlatforms = process.argv.includes('--skip-platforms');
-const subscriptionId = process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? '00000000-0000-0000-0000-000000000000';
 const tenantId = process.env.GLOBALSTACK_AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
-const token = process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN ?? 'globalstack-local-token';
-const authHeader = `Bearer ${token}`;
-
-function run(command, args, options = {}) {
-  return new Promise((resolve) => {
-    const child = spawn(command, args, {
-      cwd: options.cwd ?? root,
-      env: options.env ?? process.env,
-      stdio: options.stdio ?? 'inherit',
-    });
-    const timeoutMs = options.timeoutMs ?? 900000;
-    const timeout = setTimeout(() => {
-      child.kill('SIGTERM');
-      resolve({ code: 124 });
-    }, timeoutMs);
-    child.on('error', error => {
-      clearTimeout(timeout);
-      resolve({ code: 127, error: error.message });
-    });
-    child.on('close', code => {
-      clearTimeout(timeout);
-      resolve({ code: code ?? 1 });
-    });
-  });
-}
-
-async function readJson(path) {
-  return JSON.parse(await readFile(path, 'utf8'));
-}
 
 async function withArmServer(fn) {
   const store = new ResourceStore();
@@ -99,58 +73,8 @@ async function httpJson(port, method, path, body, options = {}) {
   };
 }
 
-async function httpDataPlaneJson(port, method, path, body, headers = {}) {
-  return new Promise((resolve, reject) => {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
-    const req = request({
-      host: '127.0.0.1',
-      port,
-      method,
-      path,
-      headers: {
-        'content-type': 'application/json',
-        ...(payload ? { 'content-length': Buffer.byteLength(payload) } : {}),
-        ...headers,
-      },
-    }, (res) => {
-      let text = '';
-      res.on('data', chunk => { text += chunk; });
-      res.on('end', () => {
-        let parsed = null;
-        if (text) {
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            parsed = text;
-          }
-        }
-        resolve({
-          status: res.statusCode,
-          headers: res.headers,
-          body: parsed,
-        });
-      });
-    });
-    req.on('error', reject);
-    if (payload) req.write(payload);
-    req.end();
-  });
-}
-
-function errorCode(result) {
-  return result.body?.error?.code ?? result.body?.code ?? result.body?.Code ?? null;
-}
-
 function providerPath(resourceGroup, providerNamespace, typePath, apiVersion = '2023-07-01') {
   return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/${providerNamespace}/${typePath}?api-version=${apiVersion}`;
-}
-
-function providerPathWithoutApiVersion(resourceGroup, providerNamespace, typePath) {
-  return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/${providerNamespace}/${typePath}`;
-}
-
-function resourceGroupPath(resourceGroup, apiVersion = '2021-04-01') {
-  return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}?api-version=${apiVersion}`;
 }
 
 function vaultBody(overrides = {}) {
@@ -1245,38 +1169,6 @@ async function runControlAndDataPlaneMatrix() {
     secretName,
     keyName,
     cases,
-  };
-}
-
-async function runPlatformMatrix() {
-  if (skipPlatforms) {
-    return {
-      ok: true,
-      skipped: true,
-      reason: '--skip-platforms was provided',
-      expectedPlatforms: azurePlatforms.length,
-      results: [],
-    };
-  }
-
-  const env = {
-    ...process.env,
-    PROVIDER: 'GlobalStack',
-    CLOUD_PROVIDER: 'GlobalStack',
-  };
-  const result = await run('npm', ['run', 'smoke:platform-runners'], { env, timeoutMs: 1800000 });
-  const resultsPath = join(root, 'dist', 'platform-lifecycle-smoke-results.json');
-  const summary = await readJson(resultsPath).catch(() => ({ generatedAt: null, results: [] }));
-  const failed = (summary.results ?? []).filter(item => !item.ok);
-  return {
-    ok: result.code === 0 && failed.length === 0 && (summary.results ?? []).length === azurePlatforms.length,
-    skipped: false,
-    exitCode: result.code,
-    expectedPlatforms: azurePlatforms.length,
-    passedCount: (summary.results ?? []).length - failed.length,
-    failedCount: failed.length,
-    resultsPath,
-    results: summary.results ?? [],
   };
 }
 
