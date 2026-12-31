@@ -160,7 +160,7 @@ export function preflightReport({ store, subscriptionId, request, policyAssigned
       const id = idOf(operation), group = /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)/i.exec(id);
       if (group && operation.kind !== 'resourceGroup' && !exists(group[0].toLowerCase()) && !missingGroups.has(group[0].toLowerCase())) {
         missingGroups.add(group[0].toLowerCase());
-        if (complete) fail('resource group', { code: 'ResourceGroupNotFound', message: `Resource group '${group[1]}' is neither in this instance nor in the template.` }, group[0]);
+        if (complete) fail('resource group', { code: 'ResourceGroupNotFound', message: `Resource group '${group[1]}' could not be found.` }, group[0]);
         else skip('resource group', 'It was found neither in this instance nor in the template.', group[0]);
       }
       if (operation.kind === 'link') continue;

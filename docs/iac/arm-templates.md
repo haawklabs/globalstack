@@ -26,7 +26,7 @@ Both deployment scopes used in the tests work:
 | Resource group | `/subscriptions/{sub}/resourcegroups/{group}/providers/Microsoft.Resources/deployments/{name}` |
 | Subscription | `/subscriptions/{sub}/providers/Microsoft.Resources/deployments/{name}` |
 
-For a subscription-scope deployment, put a `location` next to `properties` in the request body, as Azure requires. Its template can create resource groups and nested deployments into them.
+For a subscription-scope deployment, put a `location` next to `properties` in the request body, as Azure requires. Its template can create resource groups, nested deployments into them, locks and policies. Any other resource at that scope, for example a role assignment, gets `501` with `GlobalStackUnsupportedResourceScope` before anything is written, also in a nested deployment.
 
 ## Check a template before you deploy it
 
@@ -60,6 +60,38 @@ The command does not work while the grader interface is on.
 - Template parameters that fall back to a default are listed in the response with the evaluated default as `value`. Secure parameters are listed without a value.
 - A resource type that GlobalStack does not emulate fails the deployment with `GlobalStackResourceTypeNotEmulated`.
 - Template functions seen working in the checked examples: `parameters`, `resourceGroup`, `subscription`, `resourceId`, `subscriptionResourceId`, `extensionResourceId`, `reference`, `format` and `concat`. `deployer()` returns the caller's `objectId` and `tenantId`, including in nested templates. Parameter defaults also support `newGuid()` and `utcNow()` inside expressions.
+
+## Nested deployments
+
+A nested deployment, which is what a Bicep module compiles to, can target the resource group of its parent, another resource group of the same subscription, or that subscription:
+
+| Bicep | Compiled fields |
+|---|---|
+| `scope: resourceGroup('rg-other')` | `resourceGroup` |
+| `scope: subscription()` | `subscriptionId` |
+| `scope: resourceGroup(subscription().subscriptionId, 'rg-other')` | `subscriptionId` and `resourceGroup` |
+
+- Another subscription, `managementGroup()` and `tenant()` get `501` with `GlobalStackUnsupportedResourceScope`, in validation and in deployment, before anything is written.
+- `templateLink`, `parametersLink`, `onErrorDeployment` and Complete mode get `501` as well. Put the nested template and its parameters in the request.
+- When a target comes from a `reference()`, it is checked only when the nested deployment is reached, after earlier resources were written.
+- With `languageVersion` 2.0 a nested template sees only its own parameters and variables, and `"scope": "outer"` is refused. In other templates `outer` is the default.
+- Two resources with the same ID in one template are refused. When one of them has a false `condition`, GlobalStack accepts the template, but Azure can still refuse it ([Azure/bicep issue 7561](https://github.com/Azure/bicep/issues/7561)).
+- `resourceGroup().location` needs a group that exists or whose name and location are known at the start. It has no value for a group made by a nested deployment that waits for a `reference()`.
+
+## Validate a template
+
+`POST {deploymentId}/validate` takes the same body as the deployment and writes nothing:
+
+```bash
+curl -s -X POST "$GS/subscriptions/$SUB/resourcegroups/rg-example/providers/Microsoft.Resources/deployments/example/validate?api-version=2021-04-01" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  --data @deployment.json
+```
+
+- The answer is `200` with the resources it checked, or an error in Azure's form. What GlobalStack cannot check gets `501` with `GlobalStackValidationNotImplemented`, for example linked templates and resource types it does not emulate.
+- A value that `reference()` or a `list*()` function reads from a resource is not known yet. A resource with such a value outside its tags is checked only in part: the template rules and those for its name and location apply, and most other rules of its provider wait for the deployment. A nested deployment with such a parameter is skipped, and `properties.diagnostics` has a `NestedDeploymentShortCircuited` warning, as on Azure.
+- A template can validate and still fail when it is deployed: a parent resource or a resource it reads may not exist, a policy may deny a write, and most resource types check the region and API version only then.
 
 ## When a step fails
 

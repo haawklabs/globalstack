@@ -236,6 +236,7 @@ test('utcNow() formats the current time and is allowed only in parameter default
 // template-functions-deployment#deployment: name and properties for an inline template; templateLink only for a linked one.
 test('deployment() describes the current inline deployment', async t => {
   const template = {
+    resources: [],
     parameters: { label: { type: 'string', defaultValue: "[deployment().name]" } },
     outputs: {
       label: { type: 'string', value: "[parameters('label')]" },
@@ -251,7 +252,7 @@ test('deployment() describes the current inline deployment', async t => {
     { label: 'describe-me', mode: 'Incremental', version: '1.0.0.0', linked: false });
   // The response reports the value the defaulted parameter was deployed with.
   assert.equal(deployed.body.properties.parameters.label.value, 'describe-me');
-  const linked = await f.deploy('linked-uri', { parameters: { base: { type: 'string', defaultValue: '[deployment().properties.templateLink.uri]' } } });
+  const linked = await f.deploy('linked-uri', { resources: [], parameters: { base: { type: 'string', defaultValue: '[deployment().properties.templateLink.uri]' } } });
   assert.equal(linked.status, 400);
   assert.equal(linked.body.error.code, 'InvalidTemplate');
 });

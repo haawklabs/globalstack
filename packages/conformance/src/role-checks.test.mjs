@@ -385,7 +385,7 @@ test('a template reads only what its caller may read', async t => {
   await env.ok('PUT', `${vault}/secrets/owner`, '2023-07-01', { properties: { value: secret } });
   await env.ok('PUT', account, '2023-05-01', accountBody);
   await env.grant(agent.principal, roles.contributor);
-  const deploy = (name, template, parameters) => env.as(bearer, 'PUT', provider(`Microsoft.Resources/deployments/${name}`), '2021-04-01', { properties: { mode: 'Incremental', parameters, template: {
+  const deploy = (name, template, parameters) => env.as(bearer, name.endsWith('/validate') ? 'POST' : 'PUT', provider(`Microsoft.Resources/deployments/${name}`), '2021-04-01', { properties: { mode: 'Incremental', parameters, template: {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [], ...template } } });
   const output = value => ({ outputs: { value: { type: 'object', value } } });
   const own = await deploy('own', output(`[listKeys('${account}', '2023-05-01')]`));
@@ -396,10 +396,12 @@ test('a template reads only what its caller may read', async t => {
     assert.equal(record.json.properties?.outputs, undefined, name);
     assert.doesNotMatch(answer.text, /primaryEndpoints|"keyName"/);
   }
-  const answer = await deploy('vault', { parameters: { hidden: { type: 'securestring' } }, outputs: { value: { type: 'string', value: "[parameters('hidden')]" } } },
-    { hidden: { reference: { keyVault: { id: vault }, secretName: 'owner' } } });
-  assert.deepEqual([answer.status, answer.json.error?.code], [403, 'AuthorizationFailed'], answer.text);
-  assert.doesNotMatch(answer.text, new RegExp(secret));
+  for (const name of ['vault', 'vault/validate']) {
+    const answer = await deploy(name, { parameters: { hidden: { type: 'securestring' } }, outputs: { value: { type: 'string', value: "[parameters('hidden')]" } } },
+      { hidden: { reference: { keyVault: { id: vault }, secretName: 'owner' } } });
+    assert.deepEqual([answer.status, answer.json.error?.code], [403, 'AuthorizationFailed'], answer.text);
+    assert.doesNotMatch(answer.text, new RegExp(secret));
+  }
 });
 
 test('a policy deploys with the roles of the identity of its assignment', async t => {

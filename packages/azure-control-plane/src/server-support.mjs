@@ -10,7 +10,7 @@ import { URL } from 'node:url';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
+import { storedChildResourceTypes, supportedCapabilities } from '../../core/src/azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } from '../../core/src/resource-type-names.mjs';
 import { listActionResultForResourceId, listKeysResultForResourceId, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
@@ -540,6 +540,9 @@ export function validateTokenRequest(pathname, body) {
   }
   return null;
 }
+
+/** A child type is stored only when it is registered or listed; a known parent does not vouch for an unknown child. */
+export const storedResourceType = type => Boolean(exactCapabilityForResourceType(type)) || storedChildResourceTypes.has(type.toLowerCase());
 
 export function exactCapabilityForResourceType(type) {
   const normalized = String(type ?? '').toLowerCase();
@@ -1460,9 +1463,9 @@ export function dataMigrationTaskCommandRoute(providerRoute) {
   };
 }
 
-export function functionAppPropertiesError(properties, isDeferred = () => false) {
+export function functionAppPropertiesError(properties) {
   if (properties !== undefined && !isPlainObject(properties)) return 'Function App properties must be an object.';
-  if (properties?.reserved != null && !isDeferred(properties.reserved) && typeof properties.reserved !== 'boolean') return 'Function App properties.reserved must be a boolean.';
+  if (properties?.reserved != null && typeof properties.reserved !== 'boolean') return 'Function App properties.reserved must be a boolean.';
 }
 
 /** Whether an app that names no plan can be given one. Anything else gets the answer for a missing plan. */
@@ -1473,6 +1476,9 @@ export function canTakePlan(body, isDeferred = () => false) {
   return object(identity) && ['undefined', 'string'].includes(typeof identity?.type) && object(identity?.userAssignedIdentities)
     && object(config) && list(config?.appSettings) && list(config?.connectionStrings);
 }
+
+/** The kind of a site that names none: the one it has, or a web app for the operating system of its plan. */
+export const missingSiteKind = (site, plan) => site?.kind ?? (plan?.properties?.reserved === true ? 'app,linux' : 'app');
 
 export function regionalFunctionPlan(providerRoute, body, isDeferred) {
   const kinds = typeof body?.kind === 'string' ? body.kind.toLowerCase().split(',').map(part => part.trim()) : [];
@@ -1693,7 +1699,7 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
     }
     if (!valueOf) continue;
     const value = valueOf(name, definition);
-    if (nullable && value === null) continue;
+    if ((nullable && value === null) || isDeferredArmReference(value)) continue;
     if (!parameterTypeMatches(definition.type, value)) {
       return { message: `Template parameter JToken type is not valid. Expected '${expectedJTokenTypes(definition.type)}'. Actual '${actualJTokenType(value)}'. Please see https://aka.ms/arm-pass-parameter-values for usage details.`, at: `${at}.type` };
     }
@@ -1722,6 +1728,47 @@ export const guardKey = Symbol('guard');
 /** What an inner template or a template function sees of its surroundings: the deployment, not its parameters and variables. */
 function scopeOf(context) {
   return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey] };
+}
+
+/** A field that Azure needs before a deployment starts, so before a resource can be read. */
+function startValue(value, field) {
+  if (!isDeferredArmReference(value) && !hasDeferredExpression(value)) return value;
+  throw templateError(`A template resource cannot use reference() or a list function in its ${field}, because the value is needed before the deployment starts.`);
+}
+
+/** Templates and parameters behind a link are never fetched, for a deployment or for a nested one. */
+export function refuseLinks(properties) {
+  if (!properties?.templateLink && !properties?.parametersLink) return;
+  throw Object.assign(new Error('GlobalStack does not fetch templateLink or parametersLink. Put the template and its parameters in the request.'),
+    { status: 501, code: 'GlobalStackDeploymentNotImplemented' });
+}
+
+/** The resource group that a nested deployment writes to, or null when that is the subscription itself. */
+export function nestedResourceGroup(resource, context) {
+  const [scope, subscriptionId, resourceGroup] = ['scope', 'subscriptionId', 'resourceGroup'].map(field => startValue(evaluateArmValue(resource[field], context), field));
+  if (!scope && !subscriptionId) return resourceGroup || context.__resourceGroupName;
+  const [, subscription, group] = !scope ? [scope, subscriptionId, resourceGroup]
+    : !subscriptionId && !resourceGroup && /^\/subscriptions\/([^/]+)(?:\/resourceGroups\/([^/]+))?\/?$/i.exec(scope) || [];
+  if (String(subscription).toLowerCase() === context.__subscriptionId.toLowerCase()) return group || null;
+  throw Object.assign(new Error(`A nested deployment can only target the subscription of its parent or a resource group in it, not '${scope || subscriptionId}'.`),
+    { status: 501, code: 'GlobalStackUnsupportedResourceScope' });
+}
+
+/**
+ * What a nested template sees: the deployment or, with the outer scope, also the parameters and variables of its parent.
+ * It refuses options that do not work here. They hold no unknown value, so such an error is `certain` before the deployment starts.
+ */
+export function nestedScope(resource, context) {
+  const { mode, expressionEvaluationOptions: options } = resource.properties ?? {};
+  const scope = String(options?.scope).toLowerCase(), symbolic = String(context.__languageVersion).startsWith('2.');
+  refuseLinks(resource.properties);
+  if (Object.hasOwn(resource.properties ?? {}, 'onErrorDeployment') || (typeof mode === 'string' && mode.toLowerCase() === 'complete')) {
+    throw Object.assign(new Error('Nested deployment rollback and Complete mode are not implemented.'), { status: 501, code: 'GlobalStackDeploymentNotImplemented' });
+  }
+  const wrong = symbolic && scope === 'outer' ? "Template language version '2.0' does not support 'Outer' expression evaluation."
+    : mode !== undefined && (typeof mode !== 'string' || mode.toLowerCase() !== 'incremental') ? 'Invalid nested deployment mode.' : null;
+  if (wrong) throw Object.assign(templateError(wrong), { certain: true });
+  return symbolic || scope === 'inner' ? scopeOf(context) : context;
 }
 
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
@@ -1780,7 +1827,7 @@ export function copyContexts(copy, context, kind = 'output') {
     const error = new Error('Unsupported copy mode for this loop.');
     error.code = 'GlobalStackCopyNotImplemented'; error.status = 501; throw error;
   }
-  const count = evaluateArmValue(copy.count, context);
+  const count = startValue(evaluateArmValue(copy.count, context), 'copy count');
   if (!Number.isInteger(count) || count < 0 || count > 800) fail('Copy count must be an integer between 0 and 800.');
   step(count * (4 + Object.keys(context).length / 4));
   return Array.from({ length: count }, (_, index) => ({ ...context, ...(kind === 'property' ? {} : { __copyIndex: index }),
@@ -1832,6 +1879,7 @@ function callTemplateFunction(member, args, parameters) {
 
 export function addTemplateVariables(template, context) {
   context.__functions = templateFunctions(template);
+  context.__languageVersion = template.languageVersion;
   const variables = {};
   // A nested template evaluated in the outer scope reads the variables of the template that contains it.
   step(Object.keys(context.__variables ?? {}).length / 2);
@@ -1875,12 +1923,11 @@ function validationExpressionValue(value, parameters) {
   return value;
 }
 
-// Azure resolves reference() after the referenced resource exists, so template
-// validation can only carry the value. Only array and object constructors may
-// hold it; any function that computes with it is reported as unsupported.
-class DeferredArmReference {
-  constructor(id) { this.id = id; Object.freeze(this); }
-}
+// Azure resolves reference() and list*() after the resource exists, so template
+// validation can only carry the value. Array and object constructors may hold
+// it; any other function that computes with it gives another such value.
+class DeferredArmReference {}
+export const deferredArmReference = Object.freeze(new DeferredArmReference());
 
 export function isDeferredArmReference(value) {
   return value instanceof DeferredArmReference;
@@ -1894,7 +1941,7 @@ export function withInlineTemplate(body) {
   catch { return body; }
 }
 
-export const deferredReferenceMessage = 'A reference() value cannot be computed during local template validation.';
+const deferredReferenceMessage = 'A reference() value cannot be computed during local template validation.';
 
 function deferredReferenceError() {
   const error = new Error(deferredReferenceMessage);
@@ -2416,6 +2463,12 @@ function evaluateArmExpressionText(expression, parameters) {
     return produced(`${String(base).replace(/\/$/, '')}/providers/${armResourcePath(type, names)}`);
   }
 
+  const readMatch = parameters.__validationReferences && text.match(/^(?:reference|list[A-Za-z0-9]*)\((.*)\)(?:\.[A-Za-z_][A-Za-z0-9_.]*)?$/s);
+  if (readMatch) {
+    splitArmArgs(readMatch[1]).forEach(arg => evaluateArmArgument(arg, parameters));
+    return deferredArmReference;
+  }
+
   const referenceOutputMatch = text.match(/^reference\((.*)\)\.outputs\.([^.\]]+)\.value((?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/s);
   if (referenceOutputMatch) {
     const [target] = splitArmArgs(referenceOutputMatch[1]);
@@ -2452,16 +2505,6 @@ function evaluateArmExpressionText(expression, parameters) {
       value = value[found];
     }
     return value;
-  }
-
-  if (referenceMatch && parameters.__validationReferences) {
-    const args = splitArmArgs(referenceMatch[1]).map(arg => evaluateArmArgument(arg, parameters));
-    const [id, apiVersion, mode] = args;
-    // Symbolic references and non-full modes are outside this bounded pass.
-    if (args.length > 3 || typeof id !== 'string' || !/^\/subscriptions\/[^/]+\/.*\/providers\/[^/]+\/[^/]+\/[^/]+/i.test(id)
-      || (apiVersion !== undefined && typeof apiVersion !== 'string')
-      || (mode !== undefined && String(mode).toLowerCase() !== 'full')) throw deferredReferenceError();
-    return new DeferredArmReference(id);
   }
 
   // listKeys(id, apiVersion): the result of the provider's listKeys route where one exists, otherwise deterministic
@@ -2743,7 +2786,7 @@ const isBracketed = text => text.startsWith('[') && text.endsWith(']');
 function escapeArmLiterals(value) {
   if (typeof value === 'string') return isBracketed(value.trim()) ? value.replace(/^(\s*)\[/, '$1[[') : value;
   if (Array.isArray(value)) return value.map(escapeArmLiterals);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [isBracketed(key) ? `[${key}` : key, escapeArmLiterals(item)]));
+  if (value && typeof value === 'object' && !isDeferredArmReference(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [isBracketed(key) ? `[${key}` : key, escapeArmLiterals(item)]));
   return value;
 }
 
@@ -2781,7 +2824,8 @@ function evaluateArmContainer(value, parameters, expandCopies, originalKeys) {
     return { ...evaluateArmValue(rest, parameters), ...expandCopyLoops(copy, parameters) };
   }
   return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-    const evaluatedKey = isBracketed(key) ? evaluateArmValue(key, parameters) : key;
+    let evaluatedKey = isBracketed(key) ? evaluateArmValue(key, parameters) : key;
+    if (isDeferredArmReference(evaluatedKey)) evaluatedKey = key;
     if (typeof evaluatedKey !== 'string') {
       const error = new Error('An ARM object property name must evaluate to a string.');
       error.code = 'InvalidTemplate'; error.status = 400; throw error;
@@ -2789,6 +2833,16 @@ function evaluateArmContainer(value, parameters, expandCopies, originalKeys) {
     originalKeys?.set(evaluatedKey, key);
     return [evaluatedKey, evaluateArmValue(item, parameters, expandCopies)];
   }));
+}
+
+// The evaluation stops at the first reference(). A name after it that the template does not declare is an error all the same.
+function checkDeclaredNames(expression, parameters) {
+  const text = expression.trim(), { base = text, accessors = [] } = splitArmAccessChain(text) ?? {};
+  const [, name, list = ''] = /^([A-Za-z0-9_.]+)\((.*)\)$/s.exec(base) ?? [], args = splitArmArgs(list);
+  if (/^(?:parameters|variables)$/i.test(name) && args[0]?.startsWith("'")) evaluateArmExpression(base, parameters);
+  // A branch that is not chosen can name anything.
+  if (/^if$/i.test(name)) args.splice(1);
+  for (const part of [...args, ...accessors.flatMap(({ index }) => index ?? [])]) checkDeclaredNames(part, parameters);
 }
 
 function evaluateArmText(value, parameters) {
@@ -2800,7 +2854,13 @@ function evaluateArmText(value, parameters) {
   const deferring = parameters.__deferResourceReferences && !parameters.__variableScope;
   if (!isBracketed(trimmed)) return value;
   if (trimmed.startsWith('[[')) return deferring ? value : value.replace(/^(\s*)\[\[/, '$1[');
-  const result = definedArmValue(evaluateArmExpression(trimmed.slice(1, -1), parameters), trimmed);
+  let result;
+  try { result = definedArmValue(evaluateArmExpression(trimmed.slice(1, -1), parameters), trimmed); }
+  catch (error) {
+    if (error.message !== deferredReferenceMessage) throw error;
+    checkDeclaredNames(trimmed.slice(1, -1), parameters);
+    return deferredArmReference;
+  }
   // A deferred first pass is evaluated again later, so literal results that start with '[' are escaped
   // to stop them being read as expressions. Expressions with reference() return a deferred placeholder instead.
   return deferring && !isDeferredText(trimmed, parameters) ? escapeArmLiterals(typeof result === 'string' ? checkValue(result) : produced(result)) : result;
@@ -2810,7 +2870,7 @@ function evaluateArmText(value, parameters) {
 export function operationId({ kind, id, name, subscriptionId, providerRoute: route }) {
   if (kind === 'resourceGroup') return `/subscriptions/${subscriptionId}/resourceGroups/${name}`;
   if (kind === 'deployment' || kind === 'link') return id ?? null;
-  return kind === 'resource' ? `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}` : null;
+  return kind === 'resource' ? `${route.scopeId ?? `/subscriptions/${route.subscriptionId}${route.resourceGroupName ? `/resourceGroups/${route.resourceGroupName}` : ''}`}/providers/${route.providerNamespace}/${route.typePath}` : null;
 }
 
 /**
@@ -3038,6 +3098,46 @@ function armTemplateResourceEntries(template) {
   return [];
 }
 
+const createsGroups = /^microsoft\.resources\/(?:resourcegroups|deployments)$/i;
+const needsGroup = ({ type, scope }) => scope === undefined && /^microsoft\./i.test(type) && !createsGroups.test(type) && !/^microsoft\.authorization\/(?:locks|policy\w+)$/i.test(type);
+
+/**
+ * The location of each resource group that the template or a nested deployment in it creates, by its name in lower case.
+ * It also refuses what cannot be deployed here, before the deployment around it has started and written anything.
+ */
+export function declaredGroupLocations(template, context) {
+  const locations = {};
+  for (const { rawResource: resource } of armTemplateResourceEntries(template)) {
+    const misplaced = !context.__resourceGroupName && needsGroup(resource);
+    if (!(misplaced || createsGroups.test(resource.type)) || resource.existing === true) continue;
+    for (const each of resource.copy === undefined ? [context] : copyContexts(resourceCopy(resource.copy), context, 'resource')) {
+      const enabled = resource.condition === undefined || evaluateArmValue(resource.condition, each);
+      if (enabled === false) continue;
+      if (misplaced) {
+        if (enabled !== true) continue;
+        throw Object.assign(new Error(`A deployment to a subscription can only write resource groups, nested deployments, locks and policies, not '${resource.type}'.`),
+          { status: 501, code: 'GlobalStackUnsupportedResourceScope' });
+      }
+      if (resource.type.toLowerCase() === 'microsoft.resources/deployments') {
+        try { if (enabled === true) Object.assign(locations, nestedGroupLocations(resource, each)); }
+        catch (error) { if (error.status === 501 || error.certain) throw error; }
+        continue;
+      }
+      const name = evaluateArmValue(resource.name, each), location = evaluateArmValue(resource.location, each);
+      if (typeof name === 'string' && typeof location === 'string') locations[name.toLowerCase()] = location;
+    }
+  }
+  return locations;
+}
+
+function nestedGroupLocations(resource, context) {
+  const scope = nestedScope(resource, context), group = nestedResourceGroup(resource, context), { template, parameters = {} } = resource.properties;
+  if (group && !armTemplateResourceEntries(template).some(({ rawResource }) => createsGroups.test(rawResource?.type))) return {};
+  const values = Object.fromEntries(Object.entries(evaluateArmValue(parameters, context)).map(([name, entry]) => [name, hasDeferredExpression(entry) ? { value: deferredArmReference } : entry]));
+  const deployment = { name: evaluateArmValue(resource.name, context), location: evaluateArmValue(resource.location, context) };
+  return declaredGroupLocations(template, addTemplateVariables(template, parameterContext(template, values, { ...scope, __resourceGroupName: group, __deployment: deployment })));
+}
+
 export function expandDeploymentTemplate(request) {
   return withTemplateMeter(() => expandMeteredTemplate(request));
 }
@@ -3125,11 +3225,7 @@ function expandMeteredTemplate({
     try { cosmosAccountKinds[String(evaluateArmValue(rawResource.name, context)).toLowerCase()] = evaluateArmValue(rawResource.kind, context); } catch { /* resolved later */ }
   }
   // Resolve group locations before nested templates, regardless of declaration order.
-  for (const { rawResource } of armTemplateResourceEntries(template)) {
-    if (rawResource.type !== 'Microsoft.Resources/resourceGroups') continue;
-    const group = evaluateArmValue(rawResource, context);
-    groupLocations[String(group.name).toLowerCase()] = group.location;
-  }
+  Object.assign(groupLocations, declaredGroupLocations(template, context));
   const operations = [];
   const symbolicResourceNames = new Map();
   const deploymentContext = context;
@@ -3158,13 +3254,23 @@ function expandMeteredTemplate({
   };
   const addOperation = operation => { operations.push(Object.assign(operation, { requires: new Set(), elsewhere: operation.existing ? [operation.existing.toLowerCase()] : [] })); return operation; };
   const stringField = (value, field, resource) => {
+    startValue(value, field);
     if (typeof value !== 'string' || !value) throw templateError(`The template resource '${String(resource?.name ?? resource?.type ?? '').slice(0, 200)}' is not valid: the ${field} must be a non-empty string.`);
     return value;
+  };
+  const writes = new Set();
+  const declareWrite = id => {
+    if (writes.has(id.toLowerCase())) throw templateError(`The resource '${id}' is defined multiple times in a template.`);
+    writes.add(id.toLowerCase());
   };
   let resourceCount = 0;
   function emitResource(rawResource, symbolicName = null, parentResource = null, context = deploymentContext, copyName = null) {
     if (!isPlainObject(rawResource)) throw templateError('A template resource must be an object.');
     const named = { symbolicName, copyName, index: context.__copyIndex };
+    const declareSymbol = (name, id) => {
+      declare(symbolicName, name, id);
+      if (symbolicName && copyName) declare(`${symbolicName}[${context.__copyIndex}]`, name, id);
+    };
     if (rawResource.copy !== undefined) {
       const { copy: rawCopy, ...resource } = rawResource;
       const copy = resourceCopy(rawCopy);
@@ -3178,6 +3284,7 @@ function expandMeteredTemplate({
     }
     if (rawResource.condition !== undefined) {
       const { condition, ...unconditional } = rawResource;
+      startValue(evaluateArmValue(condition, context), 'condition');
       const enabled = evaluateArmValue(condition, { ...context, __deferResourceReferences: false });
       if (typeof enabled !== 'boolean') {
         operations.push({ kind: 'error', status: 400, code: 'InvalidTemplate', message: 'A resource condition must evaluate to a boolean.' });
@@ -3204,13 +3311,15 @@ function expandMeteredTemplate({
     if (rawResource.existing !== true && ++resourceCount > templateLimits.resources) throw templateError(`The number of template resources limit exceeded. Limit: '${templateLimits.resources}'.`);
     stringField(rawResource.type, 'type', rawResource);
     if (rawResource.type.toLowerCase() === 'microsoft.resources/resourcegroups') {
+      startValue(evaluateArmValue(rawResource.name, context), 'name');
       const resource = evaluateArmValue(rawResource, { ...context, __deferResourceReferences: false });
       expandedPart(resource, deployment);
       stringField(resource.name, 'name', rawResource);
-      declare(symbolicName, resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
+      declareSymbol(resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       const target = { ...named, type: resource.type, name: resource.name, ids: resourceGroupIds(resource.type, resource.name) };
       const dependsOn = dependsOnOf(resource.dependsOn);
       if (rawResource.existing === true) { declareTarget(addOperation({ kind: 'link', dependsOn, existing: target.ids[0] }), target); return; }
+      declareWrite(target.ids[0]);
       writtenResource();
       declareName(resource.name, `/subscriptions/${subscriptionId}/resourceGroups/${resource.name}`);
       declareTarget(addOperation({
@@ -3226,7 +3335,6 @@ function expandMeteredTemplate({
       const resource = {
         type: rawResource.type,
         name: evaluateArmValue(rawResource.name, context),
-        resourceGroup: evaluateArmValue(rawResource.resourceGroup, context),
         properties: rawResource.properties ?? {},
       };
       const nestedParameters = {};
@@ -3237,27 +3345,18 @@ function expandMeteredTemplate({
             : { value: evaluateArmValue(definition?.value, context) };
       }
       stringField(resource.name, 'name', rawResource);
-      const nestedResourceGroupName = resource.resourceGroup ?? resourceGroupName;
+      const nestedResourceGroupName = nestedResourceGroup(rawResource, context), nestedContext = nestedScope(resource, context);
       const nestedId = deploymentResourceId(subscriptionId, nestedResourceGroupName, resource.name);
       // resourceId() without a group names the group of this template, also for a module that deploys to another one.
       const target = { ...named, type: resource.type, name: resource.name, ids: [nestedId],
         loose: [deploymentResourceId(subscriptionId, resourceGroupName, resource.name)] };
       const dependsOn = dependsOnOf(evaluateArmValue(rawResource.dependsOn ?? [], context));
       if (rawResource.existing === true) {
-        declare(symbolicName, resource.name, nestedId);
+        declareSymbol(resource.name, nestedId);
         declareTarget(addOperation({ kind: 'link', dependsOn, existing: nestedId }), target);
         return;
       }
-      // Both validation and execution expand the module before applying sibling writes.
-      const mode = resource.properties.mode;
-      if (Object.hasOwn(resource.properties, 'onErrorDeployment') || (typeof mode === 'string' && mode.toLowerCase() === 'complete')) {
-        throw Object.assign(new Error('Nested deployment rollback and Complete mode are not implemented.'), {
-          status: 501, code: 'GlobalStackDeploymentNotImplemented',
-        });
-      }
-      if (mode !== undefined && (typeof mode !== 'string' || mode.toLowerCase() !== 'incremental')) {
-        throw templateError('Invalid nested deployment mode.');
-      }
+      declareWrite(nestedId);
       declareName(resource.name, nestedId);
       const expandNested = parameterValues => {
         for (const [name, entry] of Object.entries(parameterValues)) {
@@ -3265,18 +3364,17 @@ function expandMeteredTemplate({
             const error = new Error(`The nested deployment parameter '${name}' must be an object with a value.`); error.code = 'InvalidTemplate'; error.status = 400; throw error;
           }
         }
-        // An inner-scope template sees only its own parameters and variables; an outer-scope one reads its parent's.
-        const innerScope = String(resource.properties?.expressionEvaluationOptions?.scope).toLowerCase() === 'inner';
         const nested = expandDeploymentTemplate({
           template: resource.properties?.template,
           parameters: parameterValues,
           subscriptionId,
           resourceGroupName: nestedResourceGroupName,
           resourceGroupLocations: groupLocations,
-          inheritedParameters: innerScope ? scopeOf(context) : context,
+          inheritedParameters: nestedContext,
           deploymentOutputs,
           deploymentName: resource.name,
           deploymentMode: resource.properties?.mode,
+          deploymentLocation: evaluateArmValue(rawResource.location, context),
           secretReference,
           depth: depth + 1,
         });
@@ -3285,7 +3383,7 @@ function expandMeteredTemplate({
         deploymentOutputs[resource.name] = nested.outputs;
         return nested;
       };
-      declare(symbolicName, resource.name, nestedId);
+      declareSymbol(resource.name, nestedId);
       if (hasDeferredExpression(nestedParameters)) {
         // Azure evaluates a nested deployment's parameters when that deployment starts, after its dependencies.
         // Parameters that read a resource cannot be resolved here, so the module is expanded when it is reached.
@@ -3348,7 +3446,7 @@ function expandMeteredTemplate({
       const base = resource.scope === undefined ? `/subscriptions/${resource.subscriptionId ?? subscriptionId}${group ? `/resourceGroups/${group}` : ''}`
         : String(resource.scope).startsWith('/') ? String(resource.scope).replace(/\/$/, '') : `${deploymentScope}/providers/${resource.scope}`;
       const id = `${base}/providers/${providerNamespace}/${typePath}`;
-      declare(symbolicName, resource.name, id);
+      declareSymbol(resource.name, id);
       declareTarget(addOperation({ kind: 'link', dependsOn, existing: id }), { ...target, ids: [id], loose: [ownId] });
       return;
     }
@@ -3371,6 +3469,7 @@ function expandMeteredTemplate({
         return;
       }
     }
+    declareWrite(target.ids[0]);
     // The resource keeps the scope it was made in; a large one takes a table of its own.
     const scopeKeys = Object.keys(context).length;
     kept(scopeKeys * (scopeKeys > 128 ? 24 : 4));
@@ -3393,7 +3492,7 @@ function expandMeteredTemplate({
     });
     operation.reads = [operation.body, context];
     declareTarget(operation, target);
-    declare(symbolicName, resource.name, `${scopeId ?? deploymentScope}/providers/${providerNamespace}/${typePath}`);
+    declareSymbol(resource.name, `${scopeId ?? deploymentScope}/providers/${providerNamespace}/${typePath}`);
     declareName(resource.name, `${scopeId ?? deploymentScope}/providers/${providerNamespace}/${typePath}`);
     for (const { symbolicName: childSymbolicName, rawResource: childRawResource } of armTemplateResourceEntries(rawResource)) {
       emitResource(childRawResource, childSymbolicName, resource, context);

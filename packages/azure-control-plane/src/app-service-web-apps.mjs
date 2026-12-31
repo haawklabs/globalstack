@@ -261,8 +261,8 @@ export function withoutKeptSettings(body, sent, { body: { properties: seen }, ke
   return { body: { ...body, properties } };
 }
 
-export function validateAppSettings(properties, isDeferred = () => false) {
-  const valid = isDeferred(properties) || object(properties) && Object.values(properties).every(value => typeof value === 'string' || isDeferred(value));
+export function validateAppSettings(properties) {
+  const valid = object(properties) && Object.values(properties).every(value => typeof value === 'string');
   return valid ? null : badRequest('Application settings must be a dictionary of string values.');
 }
 
