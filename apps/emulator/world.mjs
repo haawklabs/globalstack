@@ -219,7 +219,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     searchRouter: runtime.searchRouter,
     keyVaultRouter: runtime.keyVaultRouter,
     endpoints: listening,
-    messaging: () => messaging.describe(),
+    messaging: async req => localRoutesClosed && await localRouteRefusal(req) ? null : messaging.describe(),
     tls: () => tlsDescription(),
     started,
     tlsCertificate: () => tlsListener()?.material.cert ?? null,
@@ -287,6 +287,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // These answer without checking who asks.
   if (checksRoles) for (const name of ['portal', 'appConfiguration', 'iotHub']) if (servers[name]) administratorOnly(servers[name], isAdministrator);
   const authorizer = checksRoles ? createArmAuthorizer({ store, ...authorization, localToken: localIdentity.accessToken, subscriptionId: () => localIdentity.subscriptionId }) : null;
+  const localRoutesClosed = checksRoles || Boolean(grader && !grader.agentAdmin);
   async function localRouteRefusal(req) {
     if (grader?.authorized(req)) {
       // The handlers know the local token only.
@@ -302,7 +303,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   for (const [name, server] of Object.entries(servers)) {
     // A listener that brings no Host and Origin check of its own gets the default one.
     ensureHostAllowlist(server);
-    if (checksRoles || (grader && !grader.agentAdmin)) closeLocalRoutes(name, server, localRouteRefusal);
+    if (localRoutesClosed) closeLocalRoutes(name, server, localRouteRefusal);
     guardRequests(server, gate, { listener: name, rethrow: Boolean(grader) });
     if (explained) explainErrors(server, () => servers.portal.listening && `http://${loopbackHost(configuredHost('portal', env))}:${servers.portal.address().port}/explain`);
     grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);

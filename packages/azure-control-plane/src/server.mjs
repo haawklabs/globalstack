@@ -419,7 +419,7 @@ export function createArmRequestHandler({
   containerGroupRuntime = null,
   // Returns the listening endpoints of the surrounding emulator process for the health response.
   endpoints = null,
-  // Returns the state of Microsoft's messaging emulators per namespace, or null when they are off.
+  // async req => the state of Microsoft's messaging emulators per namespace, or null when they are off or the caller may not see it.
   messaging = null,
   tls = null,
   // Returns the public certificate of the HTTPS listener as PEM text, or null when the listener is off. Never the key.
@@ -2866,12 +2866,13 @@ export function createArmRequestHandler({
       }
 
       if (method === 'GET' && pathname === '/_globalstack/health') {
+        const namespaces = await messaging?.(req);
         return sendJson(res, 200, {
           status: 'ok',
           service: 'globalstack-azure-control-plane',
           version: globalstackVersion,
           ...(endpoints ? { endpoints: endpoints() } : {}),
-          ...(messaging?.() ? { messaging: messaging() } : {}),
+          ...(namespaces ? { messaging: namespaces } : {}),
           ...(tls?.() ? { tls: tls() } : {}),
           time: new Date().toISOString(),
         });

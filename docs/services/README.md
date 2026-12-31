@@ -283,6 +283,8 @@ An Event Hubs namespace also has a loopback Kafka port, `kafkaPort` in the healt
 curl -s http://127.0.0.1:4770/_globalstack/health | jq '.messaging'
 ```
 
+With [role checks](../evaluation/role-checks.md) or the [grader interface](../evaluation/grader-interface.md) on, this part of the answer needs the token of the administrator or the grader, as the [inspection routes](../endpoints.md#inspection-routes) do. Add `-H "Authorization: Bearer $GLOBALSTACK_AZURE_ACCESS_TOKEN"` or the grader token.
+
 Limits:
 
 - The emulators do not check SAS keys or tokens: any key name and key is accepted on both routes, so the keys from `listKeys` work and so does a wrong key. Authorization rules and their rights are not enforced. Do not bind the AMQPS listener to an address other machines can reach.
