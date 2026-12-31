@@ -243,8 +243,6 @@ export function tableFromDocuments(documents, meter = unmetered) {
   };
 }
 
-export const serializeJson = (...args) => drain(jsonOutputSteps(...args));
-
 export function* jsonOutputSteps(table, formatSettings = {}, meter = unmetered) {
   const pattern = formatSettings.filePattern ?? 'setOfObjects';
   const names = table.columns.map(column => column.name);
@@ -372,8 +370,6 @@ function legacyMappings(translator) {
 
 // Applies the Copy translator. sinkColumns, when known (relational sinks),
 // supply target types and drive default by-name mapping.
-export const applyTranslator = (...args) => drain(translatorSteps(...args));
-
 export function* translatorSteps(table, translator, { sinkColumns = null, meter = unmetered } = {}) {
   if (translator && translator.type && translator.type !== 'TabularTranslator') {
     throw new CopyError(`ErrorCode=UserErrorInvalidTranslator,Message=Translator type '${translator.type}' is not supported by the local Data Factory runtime.`);

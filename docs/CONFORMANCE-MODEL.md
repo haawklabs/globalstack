@@ -121,8 +121,6 @@ Do not change it to `true` unless all of these are true for the capability scope
 
 An explicit gap is not a failure of the project. It is a correctness boundary. Removing a gap without evidence is worse than leaving it visible.
 
-Use `docs/conformance/provider-validation-implementation-checklist.md` to track which captured behaviors have been normalized into the local emulator.
-
 ## Azure Bodies Stay Azure
 
 Resource Manager answers carry only what Azure sends:

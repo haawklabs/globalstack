@@ -36,6 +36,7 @@ td.path{max-width:340px;overflow:hidden;text-overflow:ellipsis}.feed table{table
 .feed :is(th,td){overflow:hidden;text-overflow:ellipsis;padding:6px 8px}
 .traffic th:first-child{width:80px}.traffic th:nth-child(4){width:30%}.traffic th:nth-child(5){width:74px}.traffic th:last-child{width:62px}
 .changes th:first-child,.deployments th:nth-child(4){width:80px}
+.security th:first-child{width:80px}
 .changes th:last-child,.deployments th:nth-child(3),.deployments th:last-child{width:110px}
 .feed{max-height:330px;overflow:auto}.empty{color:var(--muted);padding:18px 14px}
 .right{display:grid;gap:16px;align-content:start}
@@ -54,7 +55,7 @@ h3{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted
 <section class="panel" id="resPanel"><h2>Resources</h2><div id="groups"></div></section>
 <div class="right">
 <section class="panel"><h2><span class="grow">Flow between resources</span><select id="window"><option value="60">last minute</option><option value="300" selected>last 5 minutes</option><option value="1800">last 30 minutes</option><option value="0">all</option></select></h2><div class="mapwrap"><svg id="map"></svg></div></section>
-<section class="panel"><h2><span class="grow tabs"><button data-tab="traffic" class="on">Live traffic</button><button data-tab="changes">Changes</button><button data-tab="deployments">Deployments</button></span></h2><div class="feed" id="feed"></div></section>
+<section class="panel"><h2><span class="grow tabs"><button data-tab="traffic" class="on">Live traffic</button><button data-tab="changes">Changes</button><button data-tab="deployments">Deployments</button><button data-tab="security">Security</button></span></h2><div class="feed" id="feed"></div></section>
 </div></main>
 <aside id="drawer"><header><h1 id="dTitle">Resource</h1><button class="x" id="dClose" aria-label="Close">×</button></header><div class="body" id="dBody"></div></aside>
 <script>
@@ -68,7 +69,7 @@ function kindOf(r){const t=(r.type||'').toLowerCase();if(childNames[t]&&t!=='mic
 for(const [k,l,c,tier] of kinds)if(t===k||t.startsWith(k+'/'))return [l,c,tier];return [t.split('/').at(-1)||'Resource','#8a92a3',4]}
 const el=(tag,attrs={},text)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
 const svgEl=(tag,attrs={},text)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
-let state={groups:[],deployments:[],activity:[]},hops=[],after=0,tab='traffic',hostIndex=new Map(),inflight=new Map(),seenHosts=new Map();
+let report=null,checking=0,state={groups:[],deployments:[],activity:[]},hops=[],after=0,tab='traffic',hostIndex=new Map(),inflight=new Map(),seenHosts=new Map();
 function failed(status){return status===0||status>=500}
 function refused(h){return h.from!=='client'&&(Number(h.status)===401||Number(h.status)===403)}
 function otherClient(h){return h.status>=400&&h.status<500&&!refused(h)}
@@ -143,12 +144,17 @@ function renderFeed(){const box=document.getElementById('feed');box.replaceChild
  if(tab==='traffic'){t.append(row(['Time','From','To','Request','Status','ms'],'th'));for(const h of hops.slice(-300).reverse())t.append(row([h.at.slice(11,19),nodeFor(h.from).label,nodeFor(h.to).label,(h.method||'')+' '+(h.path||''),pill(h),String(h.ms??'')]));if(!hops.length)return box.append(el('div',{class:'empty'},'No calls yet. Run a test to see traffic.'))}
  if(tab==='changes'){t.append(row(['Time','Operation','Resource','Group','Status'],'th'));for(const a of state.activity)t.append(row([String(a.at).slice(11,19),a.operation,a.resource,a.group||'',el('span',{class:'pill '+(a.status==='Succeeded'?'ok':'bad')},a.status)]));if(!state.activity.length)return box.append(el('div',{class:'empty'},'No changes yet.'))}
  if(tab==='deployments'){t.append(row(['Deployment','Group','State','Time','Duration'],'th'));for(const d of state.deployments)t.append(row([d.name,d.group||'',el('span',{class:'pill '+(d.state==='Succeeded'?'ok':d.state==='Failed'?'bad':'warn')},d.state||''),String(d.timestamp||'').slice(11,19),d.duration||'']));if(!state.deployments.length)return box.append(el('div',{class:'empty'},'No deployments yet.'))}
+ if(tab==='security'){if(!report||!report.count)return box.append(el('div',{class:'empty'},report?'No security findings.':'Security findings are not loaded.'));
+  t.append(row(['Severity','Rule','Resource','Property','Fix'],'th'));for(const f of report.findings)t.append(row([el('span',{class:'pill '+(f.severity==='high'?'bad':'warn')},f.severity),f.ruleId,el('span',{title:f.resourceId},f.resourceId.split('/').at(-1)),f.property,report.fixes[f.ruleId]]));
+  if(report.count>report.findings.length)t.append(row(['','','','','Showing '+report.findings.length+' of '+report.count+' findings. Run globalstack check for all.']))}
  box.append(t)}
 function row(cells,tag='td'){const tr=el('tr');cells.forEach((c,i)=>{const td=el(tag);if(c instanceof Node)td.append(c);else{td.textContent=c;if(tag==='td'&&c)td.title=c}if(tag==='td'&&i===3)td.className='path';tr.append(td)});return tr}
 // Live updates are pushed over Server-Sent Events; rendering is coalesced to one pass per animation frame.
 let frame=0;const schedule=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;render()})};
 function render(){document.getElementById('sLive').textContent=inflight.size;document.getElementById('sHops').textContent=hops.length;document.getElementById('sErr').textContent=hops.filter(h=>failed(Number(h.status))).length;document.getElementById('sRefused').textContent=hops.filter(refused).length;document.getElementById('sClient').textContent=hops.filter(otherClient).length;renderGroups();renderMap();renderFeed()}
-function applySnapshot(s){state=s;hostIndex=new Map();for(const g of s.groups)for(const res of g.resources)for(const h of res.hosts){hostIndex.set(h,res);seenHosts.set(h,res)}for(const h of s.hops||[]){if(h.seq>after){hops.push(h);after=h.seq}}if(hops.length>3000)hops=hops.slice(-3000);schedule()}
+function applySnapshot(s){state=s;if(tab==='security')loadFindings();hostIndex=new Map();for(const g of s.groups)for(const res of g.resources)for(const h of res.hosts){hostIndex.set(h,res);seenHosts.set(h,res)}for(const h of s.hops||[]){if(h.seq>after){hops.push(h);after=h.seq}}if(hops.length>3000)hops=hops.slice(-3000);schedule()}
+// Read only while the tab is open, and once more when something changed meanwhile.
+async function loadFindings(){if(checking){checking=2;return}do{checking=1;try{const r=await fetch('/api/check',{cache:'no-store'});report=r.ok?await r.json():null;schedule()}catch{}}while(checking===2);checking=0}
 function connect(){const source=new EventSource('/api/stream');const status=document.getElementById('updated');
  source.onopen=()=>{status.textContent='live'};source.onerror=()=>{status.textContent='reconnecting'};
  source.addEventListener('snapshot',e=>applySnapshot(JSON.parse(e.data)));
@@ -170,6 +176,6 @@ async function openResource(id){const r=await fetch('/api/resource?id='+encodeUR
  body.append(el('h3',{},'Resource JSON'));body.append(el('pre',{},JSON.stringify(res,null,2)));document.getElementById('drawer').classList.add('open')}
 document.getElementById('dClose').onclick=()=>document.getElementById('drawer').classList.remove('open');
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('drawer').classList.remove('open')});
-document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));renderFeed()});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(tab==='security')loadFindings();document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));renderFeed()});
 document.getElementById('window').onchange=renderMap;window.onresize=schedule;connect();
 </script></body></html>`;

@@ -159,15 +159,6 @@ await resetRenderedPlatformTemplates();
 
 const commonEntry = await readTemplate('runner/common/entrypoint.sh');
 const commonAzure = await readTemplate('runner/common/globalstack-azure.sh');
-const bicepStages = [
-  'common.sh',
-  'build.sh',
-  'lint.sh',
-  'unit-tests.sh',
-  'deploy.sh',
-  'integration-tests.sh',
-  'destroy.sh',
-];
 // Sample tasks kept as files under templates/sample-tasks/<platform id>.
 const templatedSampleFiles = {
   'azure-azd': ['README.md', 'azure.yaml', 'infra/main.bicep', 'infra/storage.bicep', 'infra/main.parameters.json'],

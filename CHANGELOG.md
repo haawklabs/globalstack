@@ -4,8 +4,15 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 
 ## [Unreleased]
 
+### Added
+
+- `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
+- Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
+- `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
+
 ### Changed
 
+- A key vault that is created with API version `2026-02-01` or later and without `enableRbacAuthorization` uses Azure roles, as on Azure. Existing vaults keep their permission model.
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
 - A nested deployment goes to the target it names. One for another subscription, a management group or the tenant is refused with `501` before anything is written; it was written into the current subscription and reported as `Succeeded`. With only the ID of the own subscription it deploys to the subscription and no longer to the resource group. See [Nested deployments](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#nested-deployments).
@@ -19,16 +26,19 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - Template validation refuses a nested deployment into a resource group that does not exist and that the template does not create, finds an undefined parameter or variable next to a `reference()`, and answers `501` for a child resource type that GlobalStack does not emulate.
 - A deployment refuses a template that defines a resource twice or has no `resources`, as validation did.
 - `reference()` finds one copy of a resource loop by its symbolic name, such as `reference('ids[0]')`, `resourceGroup().location` works for resource groups made in a loop, and `deployment().location` has a value in a nested deployment to the subscription.
+- A shared access signature for Blob storage with `spr=https` that arrives over HTTP answers `403 AuthorizationProtocolMismatch`, as Microsoft documents, instead of `400 AccountRequiresHttps`. From an address outside its `sip` range it answers `403 AuthorizationSourceIPMismatch` instead of `403 AuthorizationFailure`.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.
 - Blob storage reports the public access level of a container in List Containers and Get Container Properties.
+- An open portal gets at most four snapshots per second, and none while it has not read the last one. Importing a large state with the portal open no longer runs the emulator out of memory.
 - An error inside a request handler answers `500` and no longer ends the emulator when the grader interface is off. Blob, Queue and Table Storage answer it in their own error format.
 - Azure OpenAI rate limits count the tokens a request used and no longer reserve `max_tokens`, so a small deployment admits a request with a large completion budget. `retry-after` gives the time until capacity is free, and answers have `retry-after-ms` and the `x-ratelimit-reset-*` headers. See [Rate limits](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#rate-limits).
 - Azure OpenAI embeddings honour `encoding_format: "base64"` and refuse unknown formats.
 - The Responses API returns the refusal of a local model as a `refusal` part, also when streaming, and names an unsupported `prompt` that is sent without `input`.
 - A Cognitive Services account whose `customSubDomainName` belongs to another account is refused with `409`.
 - Replay refuses recordings of an unknown format version.
+- `GET /providers/Microsoft.Resources/operations` lists the operations. It answered `501`, and the list was behind a path that always answered `403`.
 
 ## [0.1.10] - 2026-12-31
 

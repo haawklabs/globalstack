@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import test from 'node:test';
 import { createReplayTransport } from './arm-replay-transport.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';

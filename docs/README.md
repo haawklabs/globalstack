@@ -43,10 +43,8 @@ Use the rest of this file as the routing table for work on the repository. If yo
 2. `CONFORMANCE-MODEL.md`
 3. `ARCHITECTURE.md`
 4. `SERVICE-SCOPE.md`
-5. `ARTIFACT-REGISTRY.md`
-6. `REPO-MAP.md`
-7. `product/PRODUCT-REPO-BOUNDARIES.md`
-8. `product/EXTENSIONS.md`
+5. `product/PRODUCT-REPO-BOUNDARIES.md`
+6. `product/EXTENSIONS.md`
 
 Contributor workflow and local checks are described in `CONTRIBUTING.md` and `DEVELOPMENT.md` at the repository root.
 
@@ -66,19 +64,18 @@ Contributor workflow and local checks are described in `CONTRIBUTING.md` and `DE
 | Harden Azure Container Registry coverage | `docs/coverage/container-registry-parity-pack.md` | `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | Container Registry captures, parity pack, local image transfers, and real Azure capture backlog |
 | Harden Azure Kubernetes Service coverage | `docs/coverage/aks-metadata-parity-pack.md` | `docs/coverage/aks-real-azure-differential.md`, `docs/hybrid/README.md`, `CONFORMANCE-MODEL.md` | AKS captures, metadata parity pack, kubeconfig action metadata, and guarded real Azure differential backlog |
 | Change emulator behavior | `CONFORMANCE-MODEL.md` | `ARCHITECTURE.md`, `../CONTRIBUTING.md` | Capture fixtures and replay tests |
-| Add or update provider validation | `CONFORMANCE-MODEL.md` | `docs/conformance/provider-validation-implementation-checklist.md` | `fixtures/azure-captures/` |
+| Add or update provider validation | `CONFORMANCE-MODEL.md` | `ARCHITECTURE.md` | `fixtures/azure-captures/` |
 | Add a real Azure capture | `CONFORMANCE-MODEL.md` | `WORKSPACE-GUIDE.md` | `fixtures/azure-captures/` and cleanup proof |
 | Add lifecycle behavior | `CONFORMANCE-MODEL.md` | `ARCHITECTURE.md` | `fixtures/azure-lifecycle-captures/` |
 | Add a Tier 1 or Tier 2 capability | `SERVICE-SCOPE.md` | `ARCHITECTURE.md` | Capability registry |
 | Publish a version | `RELEASING.md` | `../CHANGELOG.md`, `product/SECURITY-REVIEW.md` | `.github/workflows/release.yml` and `scripts/repository/release-notes.mjs` |
-| Work on platform images | `runbooks/PLATFORM-RUNNER-LIFECYCLE.md` | `ARCHITECTURE.md`, `REPO-MAP.md` | `scripts/render/render-platform-templates.mjs`, `templates/runner/stages/`, and generated `dist/platform-images/` |
-| Clean repo runtime noise or decide what belongs in git | `product/PRODUCT-REPO-BOUNDARIES.md` | `ARTIFACT-REGISTRY.md`, `REPO-MAP.md` | Product source stays in git; runtime logs, reports, and workdirs do not |
-| Decide whether something belongs in core product code or an add-on | `product/EXTENSIONS.md` | `ARCHITECTURE.md`, `REPO-MAP.md` | Core runtime stays in `apps/` and `packages/`; optional add-ons belong under `extensions/` |
-| Understand repo layout or file ownership | `ARTIFACT-REGISTRY.md` | `REPO-MAP.md`, `ARCHITECTURE.md` | Artifact registry plus generated repo map |
-| Add new files or product surfaces | `ARTIFACT-REGISTRY.md` | `CONFORMANCE-MODEL.md`, `ARCHITECTURE.md` | Existing ownership model and source-of-truth order |
+| Work on platform images | `runbooks/PLATFORM-RUNNER-LIFECYCLE.md` | `ARCHITECTURE.md` | `scripts/render/render-platform-templates.mjs`, `templates/runner/stages/`, and generated `dist/platform-images/` |
+| Clean repo runtime noise or decide what belongs in git | `product/PRODUCT-REPO-BOUNDARIES.md` | `ARCHITECTURE.md` | Product source stays in git; runtime logs, reports, and workdirs do not |
+| Decide whether something belongs in core product code or an add-on | `product/EXTENSIONS.md` | `ARCHITECTURE.md` | Core runtime stays in `apps/` and `packages/`; optional add-ons belong under `extensions/` |
+| Understand repo layout or add new files | `ARCHITECTURE.md` | `CONFORMANCE-MODEL.md` | Workspace packages and source-of-truth order |
 | Review design decisions | `docs/decisions/` | `CONFORMANCE-MODEL.md` | ADRs |
 | Check official/local emulator options | `docs/hybrid/README.md` | `SERVICE-SCOPE.md` | Capability registry and generated hybrid coverage |
-| Run smoke deploys | `WORKSPACE-GUIDE.md` | `REPO-MAP.md` | `scripts/runtime/smoke-deploy-azure-usecases.mjs` |
+| Run smoke deploys | `WORKSPACE-GUIDE.md` | `ARCHITECTURE.md` | `scripts/runtime/smoke-deploy-azure-usecases.mjs` |
 
 ### Source Of Truth Order
 
@@ -99,7 +96,6 @@ If hand-written docs disagree with captures, tests, or the capability registry, 
 
 ```bash
 npm run docs:nav
-npm run docs:artifacts
 npm run repo:clean-runtime:dry-run
 npm run conformance:classify
 npm run conformance:expectations
@@ -110,7 +106,7 @@ npm run smoke:platform-runners
 ### Validation Commands
 
 ```bash
-npm run smoke
+npm run ci:local
 npm run providers:gaps
 ```
 
