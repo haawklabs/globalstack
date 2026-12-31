@@ -48,8 +48,9 @@ function readFilters(query) {
       if (!METHODS.includes(value.toUpperCase())) return { problem: "'operation' must be an HTTP method." };
       read.operation = value.toUpperCase();
     } else {
-      read[name] = readTime(value);
-      if (Number.isNaN(read[name])) return { problem: `'${name}' must be a time such as 2026-01-31T12:00:00Z. Encode a plus sign as %2B.` };
+      const time = readTime(value);
+      if (name === 'since') read.since = time; else read.until = time;
+      if (Number.isNaN(time)) return { problem: `'${name}' must be a time such as 2026-01-31T12:00:00Z. Encode a plus sign as %2B.` };
     }
   }
   return read.since > read.until ? { problem: "'since' is later than 'until'." } : { read };

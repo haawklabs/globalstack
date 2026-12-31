@@ -37,7 +37,7 @@ export async function start(t, { evaluationMode = true, settings = {} } = {}) {
   const ready = await Promise.race([once(child, 'message').then(([message]) => message), exited.then(() => null)]);
   assert.equal(ready?.type, 'ready', stderr);
   const arm = (method, path, body) => send(ready.ports.arm, `${path}?api-version=2022-09-01`, { method,
-    headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    headers: { authorization: `Bearer ${evaluationMode && path.startsWith('/_globalstack/') ? token : 'globalstack-local-token'}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   const grader = async path => (await send(ready.ports.grader, `/grader/v1/${path}`, { headers: { authorization: `Bearer ${token}` } })).body;
   const deploymentPath = name => `${group}/providers/Microsoft.Resources/deployments/${name}`;
   assert.equal((await arm('PUT', group, { location: 'eastus' })).status, 201);

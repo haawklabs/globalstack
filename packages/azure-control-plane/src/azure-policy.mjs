@@ -65,8 +65,6 @@ function resourceLocation(id) {
   return { subscriptionId: match?.[1] ?? null, resourceGroupName: match?.[2] ?? null };
 }
 
-const scopeOfId = (id, segment) => String(id).slice(0, lower(id).lastIndexOf(`/providers/microsoft.authorization/${segment.toLowerCase()}/`));
-
 function systemData(existing) {
   const now = new Date().toISOString();
   return { createdBy: existing?.systemData?.createdBy ?? localIdentity.clientId, createdByType: 'Application', createdAt: existing?.systemData?.createdAt ?? now,

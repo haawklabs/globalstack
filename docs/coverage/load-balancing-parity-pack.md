@@ -8,7 +8,6 @@ This pack is the local acceptance suite for Azure Application Gateway and Azure 
 - Command: `npm run e2e:load-balancing-parity`
 - Output: `dist/e2e/azure-load-balancing-parity/results.json`
 - Report: `dist/e2e/azure-load-balancing-parity/report.md`
-- Validation gate: `npm run validate`
 
 ## Covered Behaviors
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { buildAzureLiveApiCatalog } from '../../packages/core/src/azure-live-api-catalog.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
-import { neutralizeCaptureText } from '../capture/capture-redaction.mjs';
+import { maskSignedUrls, neutralizeCaptureText } from '../capture/capture-redaction.mjs';
 
 const root = workspaceRoot(import.meta.url);
 const outRoot = join(root, 'dist', 'conformance');
@@ -77,7 +77,7 @@ function sanitize(value) {
     return out;
   }
   if (typeof value === 'string') {
-    return value
+    return maskSignedUrls(value)
       .replaceAll(subscriptionId, '<subscription-id>')
       .replaceAll(tenantId, '<tenant-id>');
   }
@@ -257,13 +257,6 @@ async function withLocalArm(fn) {
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
-}
-
-async function azRest(method, path, body) {
-  void method;
-  void path;
-  void body;
-  throw new Error('azRest is no longer used; use azureRequest so status codes and headers are captured directly.');
 }
 
 async function getAzureAccessToken() {

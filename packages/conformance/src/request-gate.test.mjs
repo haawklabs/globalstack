@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate as turn, setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { connect as connectTls } from 'node:tls';
 import { createRequestGate, gateSettings } from '../../../apps/emulator/request-gate.mjs';
 import { guardRequests } from '../../../apps/emulator/request-guard.mjs';
 import { listKeysResultForResourceId } from '../../core/src/resource-store.mjs';

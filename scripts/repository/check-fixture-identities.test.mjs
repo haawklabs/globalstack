@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkFixtureIdentities, findIdentityProblems, isPlaceholderGuid } from './check-fixture-identities.mjs';
+import { sanitizeText } from '../capture/capture-redaction.mjs';
 
 const realLooking = '7c1e4f3a-2b9d-4e6f-9a1b-3c5d7e9f1a2b';
 
@@ -63,4 +64,11 @@ test('a root without fixtures is rejected, not passed', async t => {
 test('a value that is not valid percent-encoding is checked, not thrown', () => {
   assert.deepEqual(findIdentityProblems(JSON.stringify({ clientId: '100%' })), []);
   assert.equal(findIdentityProblems(JSON.stringify({ clientId: `${realLooking}%` })).length, 1);
+});
+
+test('a signed URL is reported unless it is redacted', () => {
+  const url = value => JSON.stringify({ location: `https://management.azure.com/operations/1?t=1&c=${value}&s=${value}&h=${value}` });
+  assert.equal(findIdentityProblems(url('Ab1-'.repeat(12))).length, 3);
+  assert.deepEqual(findIdentityProblems(url('<redacted>')), []);
+  assert.deepEqual(findIdentityProblems(sanitizeText(url('Ab1-'.repeat(12)))), []);
 });
