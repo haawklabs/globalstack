@@ -150,7 +150,7 @@ jobs:
           cd integrations/inspect
           # Without Inspect these tests are skipped, which would read as a pass.
           "$python" -B -c "import inspect_ai"
-          "$python" -B -m unittest discover -s tests -p 'test_*_inspect.py'
+          "$python" -B tests/run_inspect.py
   inventory:
     name: Detect tracked languages
     runs-on: ubuntu-24.04

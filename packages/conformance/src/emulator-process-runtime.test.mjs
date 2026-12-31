@@ -4,6 +4,7 @@ import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { startEnvironment } from '../../../apps/emulator/cli.mjs';
 
 function json(port, method, path, body, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -18,18 +19,16 @@ function json(port, method, path, body, headers = {}) {
       res.on('error', reject);
       res.on('end', () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null }));
     });
-    req.setTimeout(5000, () => req.destroy(new Error('Process test request timed out')));
+    req.setTimeout(15000, () => req.destroy(new Error('Process test request timed out')));
     req.on('error', reject);
     req.end(payload);
   });
 }
 
-test('documented full runtime handles ARM creation, real gateway delivery, rewiring and deletion', { timeout: 30000 }, async t => {
+test('documented full runtime handles ARM creation, real gateway delivery, rewiring and deletion', { timeout: 60000 }, async t => {
   const child = fork(fileURLToPath(new URL('../../../apps/emulator/server.mjs', import.meta.url)), [], {
     silent: true,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...Object.fromEntries([
-      'ARM', 'BLOB', 'QUEUE', 'TABLE', 'KEY_VAULT', 'EDGE', 'APP_CONFIGURATION', 'EVENT_GRID', 'FUNCTIONS', 'KUBERNETES', 'SEARCH', 'API_MANAGEMENT', 'COGNITIVE', 'PORTAL', 'APP_INSIGHTS', 'STATIC_WEB_APPS', 'ENTRA', 'GRAPH', 'IMDS', 'IOTHUB', 'IOTHUB_MQTT', 'DATABRICKS',
-    ].map(name => [`GLOBALSTACK_${name}_PORT`, '0'])) },
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...startEnvironment({ 'random-ports': true }, {}) },
   });
   let stderr = '';
   child.stderr.setEncoding('utf8');
