@@ -234,7 +234,7 @@ test('registry webhooks keep their address and headers for getCallbackConfig alo
   assert.deepEqual(['sku', 'kind', 'identity'].filter(key => key in created.body), []);
   assert.deepEqual(created.body.properties, { status: 'enabled', scope: '5', actions: ['push'], provisioningState: 'Succeeded' });
   assert.deepEqual((await send('GET', '/webhooks')).body.value, [created.body]);
-  for (const path of ['', '/webhooks/hook1/listEvents']) assert.ok(!JSON.stringify((await send(path ? 'POST' : 'GET', path)).body).includes('example.com'));
+  for (const path of ['', '/webhooks/hook1/listEvents']) assert.ok(!JSON.stringify((await send(path ? 'POST' : 'GET', path)).body).includes(serviceUri.split('/').at(-1)));
 
   const patched = await send('PATCH', '/webhooks/hook1', { tags: { a: '1' }, properties: { status: 'disabled', scope: null, customHeaders: null } });
   assert.deepEqual([patched.status, patched.body.tags, patched.body.properties.status, patched.body.properties.scope], [200, { a: '1' }, 'disabled', '5']);
