@@ -5,6 +5,7 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { capabilityById, capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { validateWebPlan } from '../../azure-control-plane/src/web-plan-validation.mjs';
+import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 import { createReplayTransport } from './arm-replay-transport.mjs';
 import { close, listen, subscriptionId, token } from './app-service-fixture.mjs';
 
@@ -110,15 +111,16 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
     assert.ok(deployed.status < 300, JSON.stringify(deployed.body));
     assert.deepEqual((await replay('GET', literal)).body.properties.outputs.settings.value, { '': output, output });
   }
-  const scope = base.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/', web = store.resources.get((path + '/config/web').toLowerCase());
+  const scope = base.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/', app = () => store.resources.get(path.toLowerCase());
+  const setConfig = siteConfig => store.change(app(), { properties: { ...app().properties, siteConfig } });
   await replay('PUT', scope + 'policyDefinitions/lists?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
     if: { field: 'Microsoft.Web/sites/config/appSettings', exists: true }, then: { effect: 'deny' } } } });
   await replay('PUT', scope + 'policyAssignments/lists?api-version=2023-04-01', { properties: { policyDefinitionId: scope + 'policyDefinitions/lists' } });
   for (const properties of [{ appSettings }, { alwaysOn: true }, { appSettings: null, alwaysOn: false }]) {
-    const before = structuredClone(web.properties);
+    const before = structuredClone(app().properties.siteConfig);
     for (const method of ['PUT', 'PATCH']) {
       assert.equal((await replay(method, path + '/config/web' + api, { properties })).status, 403);
-      assert.deepEqual(web.properties, before);
+      assert.deepEqual(app().properties.siteConfig, before);
     }
   }
   const apiVersion = api.split('=')[1], deployment = base.split('/providers/')[0] + '/providers/Microsoft.Resources/deployments/kept?api-version=2022-09-01';
@@ -128,9 +130,11 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
       { type: 'Microsoft.Web/sites/config', apiVersion, name: path.split('/').at(-1) + '/web', properties: { appSettings: null, alwaysOn: false } }] } } });
   assert.equal(deployed.body.error?.code, 'InvalidTemplateDeployment');
   assert.equal(store.resources.has((base + '/serverfarms/extra').toLowerCase()), false);
-  store.change(web, { properties: { ...web.properties, appSettings: [null] } });
+  // A malformed stored list is not kept, so policy does not see it either.
   for (const method of ['PUT', 'PATCH']) {
-    assert.equal((await replay(method, path + '/config/web' + api, { properties: { alwaysOn: false } })).status, 403);
+    setConfig({ ...siteConfig, appSettings: [null] });
+    assert.equal((await replay(method, path + '/config/web' + api, { properties: { alwaysOn: false } })).status, 200);
+    assert.deepEqual(app().properties.siteConfig, { connectionStrings, alwaysOn: false });
   }
   await replay('DELETE', scope + 'policyAssignments/lists?api-version=2023-04-01');
   for (const method of ['PUT', 'PATCH']) {
@@ -146,7 +150,7 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
   await replay('PUT', scope + 'policyDefinitions/tagged?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
     if: { field: 'type', like: 'Microsoft.Web/sites*' }, then: { effect: 'append', details: [{ field: 'tags.team', value: 'ops' }] } } } });
   await replay('PUT', scope + 'policyAssignments/tagged?api-version=2023-04-01', { properties: { policyDefinitionId: scope + 'policyDefinitions/tagged' } });
-  store.change(store.resources.get((path + '/config/web').toLowerCase()), { properties: { appSettings: [null] } });
+  setConfig({ appSettings: [null] });
   const settings = await replay('PUT', path + '/config/web' + api, { properties: { alwaysOn: false } });
   assert.ok(settings.status < 300, JSON.stringify(settings.body));
   const current = store.resources.get(path.toLowerCase());
@@ -157,7 +161,7 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
   assert.equal(after.tags?.team, 'ops');
   assert.notDeepEqual(after.properties.siteConfig.appSettings, [null]);
   // What a policy clears is not restored from the stored settings.
-  store.change(store.resources.get((path + '/config/web').toLowerCase()), { properties: { appSettings } });
+  setConfig({ appSettings });
   await replay('PUT', scope + 'policyDefinitions/tagged?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
     if: { field: 'type', equals: 'Microsoft.Web/sites/config' }, then: { effect: 'modify', details: { roleDefinitionIds: ['/providers/Microsoft.Authorization/roleDefinitions/17d1049b-9a84-46fb-8f53-869881c3d3ab'],
       operations: [{ operation: 'addOrReplace', field: 'Microsoft.Web/sites/config/appSettings', value: null }] } } } } });
@@ -165,7 +169,7 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
   for (const sent of [{ alwaysOn: true, appSettings: [] }, { alwaysOn: true }]) {
     const cleared = await replay('PUT', path + '/config/web' + api, { properties: sent });
     assert.ok(cleared.status < 300, JSON.stringify(cleared.body));
-    assert.ok(!store.resources.get((path + '/config/web').toLowerCase()).properties.appSettings?.length);
+    assert.ok(!app().properties.siteConfig.appSettings?.length);
   }
   // Another document can have a key with the same name.
   await replay('PUT', scope + 'policyDefinitions/tagged?api-version=2023-04-01', { properties: { mode: 'All', policyRule: {
@@ -178,8 +182,8 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
   await replay('DELETE', scope + 'policyAssignments/tagged?api-version=2023-04-01');
   // A write without a kind keeps the kind, so the stored lists follow the rules of that kind.
   await replay('PUT', base + '/serverfarms/web' + api, { location: 'eastus', kind: 'linux', sku: { name: 'S1' }, properties: { reserved: true } });
-  const properties = { serverFarmId: base + '/serverfarms/web', siteConfig: { alwaysOn: false } }, app = base + '/sites/portal';
-  for (const id of [app, app + '/slots/next']) {
+  const properties = { serverFarmId: base + '/serverfarms/web', siteConfig: { alwaysOn: false } }, portal = base + '/sites/portal';
+  for (const id of [portal, portal + '/slots/next']) {
     const made = await replay('PUT', id + api, { location: 'eastus', kind: 'app,linux', properties });
     assert.ok(made.status < 300, JSON.stringify(made.body));
     const legacy = store.resources.get(id.toLowerCase());
@@ -188,7 +192,7 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
     assert.ok(rewritten.status < 300, JSON.stringify(rewritten.body));
     assert.notDeepEqual(store.resources.get(id.toLowerCase()).properties.siteConfig.appSettings, [{}]);
   }
-  const slot = app + '/slots/worker', cased = { MODE: 'a', mode: 'b' };
+  const slot = portal + '/slots/worker', cased = { MODE: 'a', mode: 'b' };
   const worker = await replay('PUT', slot + api, { location: 'eastus', kind: 'functionapp,linux',
     properties: { ...properties, siteConfig: { appSettings: Object.entries(cased).map(([name, value]) => ({ name, value })) } } });
   assert.ok(worker.status < 300, JSON.stringify(worker.body));
@@ -209,7 +213,7 @@ test('Function Apps keep case-sensitive settings and accept connection types wit
   assert.equal((await replay('GET', bare + api)).body.properties.siteConfig, store.resources.get(bare.toLowerCase()).properties.siteConfig);
   // The name of the resource group does not decide which app a slot belongs to.
   store.putResourceGroup(subscriptionId, 'slots', { location: 'eastus' });
-  const other = app.replace(/\/resourceGroups\/[^/]+/, '/resourceGroups/slots');
+  const other = portal.replace(/\/resourceGroups\/[^/]+/, '/resourceGroups/slots');
   await replay('PUT', other + api, { location: 'eastus', kind: 'app,linux', properties });
   const record = store.resources.get(other.toLowerCase());
   store.change(record, { properties: { ...record.properties, siteConfig: { appSettings: [{}] } } });
@@ -232,20 +236,23 @@ test('config/web merges settings and updates the worker only on success', async 
     const path = 'sites/shop/config/web';
     const properties = { alwaysOn: false, appSettings: [{ name: 'MODE', value: 'local' }], ftpsState: 'Disabled' };
     if (sku !== 'B1') {
+      const count = calls.length;
       for (const properties of [null, { appSettings: [null] }, { connectionStrings: false }]) {
-        assert.equal((await call('PUT', path, { properties })).status, 400);
+        for (const method of ['PUT', 'PATCH']) assert.equal((await call(method, path, { properties })).status, 400);
       }
-      assert.equal(store.resources.has((base + '/' + path).toLowerCase()), false);
-      const config = (await call('GET', path)).body;
-      const linuxFxVersion = 'DOTNET-ISOLATED|8.0';
-      const put = await call('PUT', path, { properties: { linuxFxVersion } });
+      assert.equal(calls.length, count);
+      const linuxFxVersion = 'DOTNET-ISOLATED|8.0', put = await call('PUT', path, { properties: { linuxFxVersion } });
       assert.equal(put.status, 200, sku);
-      assert.deepEqual(put.body.properties, { linuxFxVersion, provisioningState: 'Succeeded', ...hiddenSettings });
+      assert.deepEqual(put.body.properties, { http20Enabled: true, linuxFxVersion, ...hiddenSettings });
+      assert.equal((await call('POST', 'sites/shop/config/appsettings/list')).body.properties.MODE, value);
       const patch = await call('PATCH', path, { properties });
       assert.equal(patch.status, 200);
       assert.deepEqual(patch.body.properties, { ...put.body.properties, ...properties, ...hiddenSettings });
-      assert.deepEqual((await call('GET', path)).body, config);
-      assert.deepEqual((await call('GET', 'sites/shop')).body.properties.siteConfig, { http20Enabled: true, ...hiddenSettings });
+      assert.deepEqual((await call('GET', path)).body.properties, patch.body.properties);
+      assert.deepEqual((await call('GET', 'sites/shop')).body.properties.siteConfig, patch.body.properties);
+      assert.equal((await call('POST', 'sites/shop/config/appsettings/list')).body.properties.MODE, 'local');
+      assert.deepEqual(calls.at(-1).properties.siteConfig, { http20Enabled: true, linuxFxVersion, ...properties });
+      assert.equal(store.resources.has((base + '/' + path).toLowerCase()), false);
       continue;
     }
     assert.equal((await call('PATCH', path, { properties })).status, 200, sku);
@@ -755,8 +762,9 @@ test('application settings, connection strings and site configuration update the
   assert.equal(patched.body.properties.appCommandLine, 'node main.js'); assert.equal(patched.body.properties.alwaysOn, true);
   assert.equal(patched.body.properties.appSettings, null);
   assert.equal((await send('PATCH', 'sites/shop/config/web', { properties: { linuxFxVersion: 'bad' } })).status, 400);
-  const replaced = await send('PUT', 'sites/shop/config/web', { properties: { linuxFxVersion: 'PYTHON|3.12' } });
-  assert.equal(replaced.body.properties.alwaysOn, undefined); assert.equal(replaced.body.properties.appSettings, null);
+  const merged = await send('PUT', 'sites/shop/config/web', { properties: { linuxFxVersion: 'PYTHON|3.12', healthCheckPath: null } });
+  const { healthCheckPath, ...others } = patched.body.properties;
+  assert.deepEqual(merged.body.properties, { ...others, linuxFxVersion: 'PYTHON|3.12' });
   assert.equal((await send('GET', 'sites/shop/config/web')).body.properties.linuxFxVersion, 'PYTHON|3.12');
   assert.equal(store.resources.get(`${base}/sites/shop`.toLowerCase()).properties.siteConfig.connectionStrings[0].connectionString, 'Server=x');
 
@@ -863,6 +871,133 @@ test('apps without settings can be written back from a read and swapped', async 
   assert.equal((await send('POST', 'sites/shop/slots/staging/slotsswap', { targetSlot: 'production', preserveVnet: true })).status, 200);
 });
 
+test('config/appsettings and config/web change the settings of a Function App, its slot and its worker', async t => {
+  const store = new ResourceStore(), started = [];
+  store.putResourceGroup(subscriptionId, group, { location: 'swedencentral' });
+  const runtime = createEmulatorRuntime({ store, nativeFunctionsProvisioner: async ({ resource }) => {
+    started.push(resource.properties.siteConfig.appSettings); return { origin: 'http://127.0.0.1:1234', dispose: async () => {} };
+  } });
+  t.after(() => runtime.dispose());
+  const replay = createReplayTransport({ store, onResourcePut: runtime.syncResource, onResourceDelete: runtime.unsyncResource });
+  const call = (method, path, body) => replay(method, base + '/' + path + api, body);
+  const list = async path => (await call('POST', path + '/config/appsettings/list')).body.properties;
+  await call('PUT', 'serverfarms/plan', { location: 'swedencentral', kind: 'linux', sku: { name: 'S1' }, properties: { reserved: true } });
+  const app = value => ({ ...linuxApp('DOCKER|worker:local', { appSettings: [{ name: 'MODE', value }] }), kind: 'functionapp,linux,container' });
+  const template = (name, properties, operation = '') => replay(operation ? 'POST' : 'PUT', base.replace('Microsoft.Web', 'Microsoft.Resources') + `/deployments/settings${operation}?api-version=2022-09-01`, { properties: { mode: 'Incremental', template: {
+    $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', resources: [
+      { type: 'Microsoft.Web/sites/config', apiVersion: '2024-11-01', name: 'jobs/' + name, properties }] } } });
+  for (const path of ['sites/jobs', 'sites/jobs/slots/staging']) {
+    assert.ok((await call('PUT', path, app('one'))).status < 300);
+    const written = await call('PUT', path + '/config/appsettings', { properties: { MODE: 'two', mode: 'other' } });
+    assert.equal(written.status, 200, JSON.stringify(written.body));
+    assert.deepEqual(written.body.properties, { MODE: 'two', mode: 'other' });
+    assert.deepEqual(await list(path), { MODE: 'two', mode: 'other' });
+    assert.equal((await call('GET', path)).body.properties.siteConfig.linuxFxVersion, 'DOCKER|worker:local');
+    assert.equal((await call('PUT', path + '/config/appsettings', { properties: { MODE: 1 } })).status, 400);
+    assert.equal((await call('PUT', path + '/config/connectionstrings', { properties: { db: { value: 'x', type: 'Custom' } } })).status, 200);
+    assert.deepEqual(await list(path), { MODE: 'two', mode: 'other' });
+  }
+  await runtime.nativeFunctionsLifecycle.settle();
+  assert.deepEqual(started.at(-1), [{ name: 'MODE', value: 'two' }, { name: 'mode', value: 'other' }]);
+  assert.ok((await call('PUT', 'sites/jobs', app('three'))).status < 300);
+  assert.deepEqual(await list('sites/jobs'), { MODE: 'three' });
+  assert.ok((await template('appsettings', { MODE: 'four' })).status < 300);
+  assert.deepEqual(await list('sites/jobs'), { MODE: 'four' });
+  await runtime.nativeFunctionsLifecycle.settle();
+  assert.deepEqual(started.at(-1), [{ name: 'MODE', value: 'four' }]);
+  const count = started.length;
+  assert.ok((await template('web', { minTlsVersion: '1.2' })).status < 300);
+  await runtime.nativeFunctionsLifecycle.settle();
+  assert.equal(started.length, count + 1);
+  const { linuxFxVersion, minTlsVersion } = (await call('GET', 'sites/jobs/config/web')).body.properties;
+  assert.deepEqual({ linuxFxVersion, minTlsVersion }, { linuxFxVersion: 'DOCKER|worker:local', minTlsVersion: '1.2' });
+  for (const [value, status] of [['five', 200], ["[reference(resourceId('Microsoft.Web/sites', 'jobs')).state]", 200], [1, 400], [null, 400]]) {
+    const checked = await template('appsettings', { MODE: value }, '/validate');
+    assert.equal(checked.status, status, JSON.stringify(checked.body));
+    if (status === 400) assert.equal(checked.body.error.details[0].message, 'Application settings must be a dictionary of string values.');
+  }
+
+  assert.equal((await call('PATCH', 'sites/jobs/config/web', { properties: { appSettings: [{ name: 'MODE', value: 'four' }, { name: 'mode', value: 'web' }] } })).status, 200);
+  assert.deepEqual(await list('sites/jobs'), { MODE: 'four', mode: 'web' });
+  await runtime.nativeFunctionsLifecycle.settle();
+  assert.deepEqual(started.at(-1), [{ name: 'MODE', value: 'four' }, { name: 'mode', value: 'web' }]);
+
+  // An earlier version kept what was written to config/appsettings or config/web beside the site.
+  const state = (await replay('GET', '/_globalstack/state')).body, id = `${base}/sites/jobs/config/appsettings`;
+  assert.deepEqual(state.resources.filter(({ key }) => key.endsWith('/config/appsettings')), []);
+  const web = id.replace('appsettings', 'web');
+  state.resources.push({ key: id.toLowerCase(), value: { id, name: 'appsettings', type: 'Microsoft.Web/sites/config', properties: { MODE: 'stale' } } },
+    { key: web.toLowerCase(), value: { id: web, name: 'web', type: 'Microsoft.Web/sites/config', properties: { linuxFxVersion: 'DOCKER|stale:local', appSettings: [{ name: 'MODE', value: 'stale' }] } } });
+  assert.equal((await replay('PUT', '/_globalstack/state', state)).status, 200);
+  assert.deepEqual(await list('sites/jobs'), { MODE: 'four', mode: 'web' });
+  assert.deepEqual((await call('GET', 'sites/jobs/config')).body.value, []);
+  assert.ok([id, web].every(item => !store.resources.has(item.toLowerCase())));
+  assert.equal((await call('GET', 'sites/jobs/config/web')).body.properties.linuxFxVersion, 'DOCKER|worker:local');
+  assert.equal((await call('PUT', 'sites/none/config/appsettings', { properties: { MODE: 'one' } })).status, 404);
+});
+
+test('policy decides on a write of config/appsettings', async () => {
+  const { call, paths, value, assign, modify, deploy } = await keptSettings();
+  const types = ['Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config'], list = async path => (await call('POST', path + '/config/appsettings/list')).body.properties;
+  const deny = await assign('settings', { allOf: [{ field: 'type', in: types }, { field: 'name', like: '*appsettings' }] });
+  for (const path of paths) {
+    assert.equal((await call('PUT', path + '/config/appsettings', { properties: { MODE: 'new' } })).status, 403, path);
+    assert.equal((await deploy(path + '/config/appsettings', { properties: { MODE: 'new' } })).body.error?.code, 'InvalidTemplateDeployment');
+    assert.deepEqual(await list(path), { MODE: value });
+  }
+  await deny();
+  for (const [set, status] of [['forced', 200], [1, 400]]) {
+    for (const path of paths) {
+      const type = types[Number(path.includes('/slots/'))], before = await list(path);
+      const undo = await assign('settings', { field: 'type', equals: type }, modify({ operation: 'addOrReplace', field: type + '/MODE', value: set }));
+      assert.equal((await call('PUT', path + '/config/appsettings', { properties: { MODE: 'new' } })).status, status, path);
+      assert.deepEqual(await list(path), status === 200 ? { MODE: set } : before);
+      await undo();
+    }
+  }
+});
+
+test('a policy decides once on a write of site configuration, directly and through a template', async () => {
+  const { call, paths, value, assign, modify, deploy, stored } = await keptSettings();
+  const list = async path => (await call('POST', path + '/config/appsettings/list')).body.properties;
+  const web = 'Microsoft.Web/sites/config', added = { name: 'ADDED', value: 'x' };
+  for (const path of paths) {
+    const type = path.includes('/slots/') ? 'Microsoft.Web/sites/slots/config' : web;
+    for (const write of [(name, properties) => call('PUT', `${path}/config/${name}`, { properties }), (name, properties) => deploy(`${path}/config/${name}`, { properties })]) {
+      assert.equal((await call('PUT', path + '/config/appsettings', { properties: { MODE: value } })).status, 200);
+      const undo = [await assign('append', { allOf: [{ field: 'type', equals: web }, { field: 'name', like: '*web' }] }, { effect: 'append', details: [{ field: web + '/appSettings[*]', value: added }] }),
+        await assign('mark', { allOf: [{ field: 'type', equals: type }, { field: 'name', like: '*appsettings' }] }, modify({ operation: 'addOrReplace', field: type + '/MODE', value: `[concat(field('${type}/MODE'), '+')]` }))];
+      const written = await write('web', { minTlsVersion: '1.2' });
+      assert.ok(written.status < 300, JSON.stringify(written.body));
+      const config = stored(path).properties.siteConfig;
+      assert.deepEqual(config.appSettings, [{ name: 'MODE', value }, added], path);
+      assert.equal(config.minTlsVersion, '1.2');
+      assert.ok((await write('appsettings', { MODE: 'new' })).status < 300);
+      assert.deepEqual(await list(path), { MODE: 'new+' }, path);
+      for (const remove of undo) await remove();
+      for (const [name, properties, field, changed, read] of [
+        ['connectionstrings', { db: { value: 'new', type: 'Custom' } }, 'db.value', { db: { value: 'new+', type: 'Custom' } },
+          async () => (await call('POST', path + '/config/connectionstrings/list')).body.properties],
+        ['slotConfigNames', { appSettingNames: ['MODE'] }, 'appSettingNames[0]', ['MODE+'],
+          async () => (await call('GET', path + '/config/slotConfigNames')).body.properties.appSettingNames]]) {
+        if (name === 'slotConfigNames' && type !== web) continue;
+        const condition = { allOf: [{ field: 'type', equals: type }, { field: 'name', like: '*' + name }] }, before = await read();
+        const allow = await assign('mark', condition), denied = await write(name, properties);
+        assert.ok(denied.status === 403 || denied.body.error?.code === 'InvalidTemplateDeployment', `${path} ${name} ${JSON.stringify(denied.body)}`);
+        assert.deepEqual(await read(), before);
+        await allow();
+        for (const [value, expected] of [[1, before], [`[concat(field('${type}/${field}'), '+')]`, changed]]) {
+          const reset = await assign('mark', condition, modify({ operation: 'addOrReplace', field: `${type}/${field}`, value }));
+          const result = await write(name, properties);
+          if (value !== 1) assert.ok(result.status < 300, JSON.stringify(result.body));
+          assert.deepEqual(await read(), expected, `${path} ${name}`);
+          await reset();
+        }
+      }
+    }
+  }
+});
+
 test('template deployments of sites/config children update the web app and slot settings', async t => {
   const { send, plan, store } = await fixture(t);
   await plan('plan', { name: 'S1', tier: 'Standard' });
@@ -954,7 +1089,6 @@ async function keptSettings() {
   const app = linuxApp('NODE|22-lts', { alwaysOn: true, cors: { supportCredentials: true }, appSettings: [{ name: 'MODE', value }], connectionStrings: [{ name: 'db', connectionString }] });
   const worker = { ...app, kind: 'functionapp,linux' }, paths = ['sites/shop', 'sites/shop/slots/blue', 'sites/jobs'];
   for (const path of paths) assert.ok((await call('PUT', path, path === 'sites/jobs' ? worker : app)).status < 300);
-  assert.ok((await call('PUT', 'sites/jobs/config/web', { properties: app.properties.siteConfig })).status < 300);
   const scope = base.split('/resourceGroups/')[0] + '/providers/Microsoft.Authorization/', version = '?api-version=2023-04-01';
   const assign = async (name, condition, then = { effect: 'deny' }) => {
     const policyDefinitionId = scope + 'policyDefinitions/' + name;
@@ -1038,8 +1172,7 @@ test('policy sees the site and slot settings that a write keeps', async () => {
 
 test('config/web is evaluated once as the properties that it stores', async () => {
   const { store, call, app, paths, value, assign, modify, deploy, events, stored } = await keptSettings();
-  const type = 'Microsoft.Web/sites/config', config = path => (stored(path + '/config/web') ?? stored(path)).properties;
-  const settings = path => path === 'sites/jobs' ? config(path) : config(path).siteConfig;
+  const type = 'Microsoft.Web/sites/config', config = path => stored(path).properties, settings = path => config(path).siteConfig;
   await assign('parents', { field: 'type', in: ['Microsoft.Web/sites', 'Microsoft.Web/sites/slots', type.replace('sites', 'sites/slots')] });
   const allow = await assign('child', { allOf: [{ field: 'type', equals: type }, { field: type + '/http20Enabled', equals: true }, { field: type + '/appSettings[0].value', equals: value },
     { field: type + '/cors', exists: true }, ...['tags', 'location', 'identity.type'].map(field => ({ field, exists: false }))] });
@@ -1055,9 +1188,14 @@ test('config/web is evaluated once as the properties that it stores', async () =
     assert.equal((await events()).length, count + 2);
     assert.equal((await deploy(path + '/config/web', { properties: put.properties })).body.error?.code, 'InvalidTemplateDeployment');
     assert.deepEqual(settings(path), kept);
-    // PUT replaces the settings of a web app or slot, and is merged into those of a Function App.
-    assert.equal((await call('PUT', path + '/config/web', body)).status, path === 'sites/jobs' ? 403 : 200);
-    store.change(stored(path + '/config/web') ?? stored(path), { properties: before });
+    // A PUT keeps what it leaves out, and null clears a field.
+    assert.equal((await call('PUT', path + '/config/web', body)).status, 403);
+    for (const method of ['PUT', 'PATCH']) {
+      assert.equal((await call(method, path + '/config/web', { properties: { ...body.properties, cors: null } })).status, 200);
+      const { cors, ...rest } = kept;
+      assert.deepEqual(settings(path), { ...rest, http20Enabled: true });
+      store.change(stored(path), { properties: before });
+    }
   }
   assert.equal(stored('serverfarms/extra'), undefined);
   await allow();
@@ -1081,13 +1219,11 @@ test('config/web is evaluated once as the properties that it stores', async () =
     assert.deepEqual(settings(path), { ...before, http20Enabled: false, alwaysOn: false });
   }
   await undo();
-  // As for other types, policy sees a provisioning state that was sent and not the one that the store computes.
+  // Policy sees a provisioning state only when it was sent.
   const state = await assign('sent', { allOf: [{ field: 'type', equals: type }, { anyOf: [
     { field: type + '/provisioningState', exists: true }, { field: type + '/.', containsKey: 'provisioningState' }] }] });
-  assert.equal(settings('sites/jobs').provisioningState, 'Succeeded');
   assert.equal((await call('PUT', 'sites/jobs/config/web', { properties: {} })).status, 200);
   assert.equal((await call('PUT', 'sites/jobs/config/web', { properties: { provisioningState: 'Failed' } })).status, 403);
-  assert.equal(settings('sites/jobs').provisioningState, 'Succeeded');
   await state();
   for (const [change, status] of [[{ operation: 'addOrReplace', value: 42 }, 400], [{ operation: 'addOrReplace', value: [] }, 400], [{ operation: 'remove' }, 501]]) {
     const whole = await assign('whole', { field: 'type', equals: type }, modify({ ...change, field: type + '/.' }));
@@ -1116,11 +1252,9 @@ test('config/web is evaluated once as the properties that it stores', async () =
   await assign('cors', { field: 'type', equals: type }, modify({ operation: 'remove', field: type + '/cors' }));
   for (const path of paths) {
     const before = structuredClone(settings(path)), removed = await call('PATCH', path + '/config/web', { properties: { ftpsState: 'Disabled' } });
-    // The document of a Function App keeps what a write leaves out, so a removal is refused there.
-    assert.equal(removed.status, path === 'sites/jobs' ? 501 : 200);
-    assert.equal(removed.body.error?.code, path === 'sites/jobs' ? 'GlobalStackPolicyEffectNotSupported' : undefined);
+    assert.equal(removed.status, 200);
     const { cors, ...rest } = before;
-    assert.deepEqual(settings(path), path === 'sites/jobs' ? before : { ...rest, ftpsState: 'Disabled' });
+    assert.deepEqual(settings(path), { ...rest, ftpsState: 'Disabled' });
   }
 });
 

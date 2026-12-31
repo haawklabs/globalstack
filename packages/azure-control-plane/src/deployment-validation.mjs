@@ -20,6 +20,7 @@ import { isFunctionAppKind, capturedProviderValidation, validateShareWrite } fro
 import { envelopedError, invalidResourceLocation, locationRequired, malformedLocation, validateTagShape } from './provider-validation-support.mjs';
 import { isGatewayPreflight, validateGateway } from './vpn-preflight.mjs';
 import { managedHsmPreflight } from './managed-hsm-preflight.mjs';
+import { validateAppSettings } from './app-service-web-apps.mjs';
 
 export const webhookType = 'Microsoft.ContainerRegistry/registries/webhooks';
 export const replicationType = 'Microsoft.ContainerRegistry/registries/replications';
@@ -800,7 +801,9 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
           const plan = kept || regional?.id;
           const body = plan ? { ...operation.body, kind, properties: { ...properties, serverFarmId: plan } } : operation.body;
           const share = type.toLowerCase() === 'microsoft.storage/storageaccounts/fileservices/shares';
-          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred) || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
+          const appSettings = /^microsoft\.web\/sites(\/slots)?\/config$/i.test(type) && /\/appsettings$/i.test(id);
+          const rejected = share && validateShareWrite(operation.body ?? {}, isDeferred)
+            || appSettings && validateAppSettings(properties, value => isDeferredArmReference(value) || isDeferred(value)) || capturedProviderValidation({ method: 'PUT', resourceType, body: body ?? {}, providerRoute: route,
             apiVersion: monitorScope ? operation.apiVersion : undefined,
             isDeferred, serverFarm, referencesExistingServerFarm: Boolean((kept ? plans.has(kept.toLowerCase()) || storedResource(kept) : plan) || serverFarm || validId && (storedResource(planId) || resourceExists(planId))) });
           // Metric alert PUT errors carry the code and message directly on the response body.

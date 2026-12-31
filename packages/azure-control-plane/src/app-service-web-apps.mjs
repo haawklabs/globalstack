@@ -189,14 +189,12 @@ function webAppTarget(store, providerRoute) {
 
 const settingLists = ['appSettings', 'connectionStrings'];
 
-// What a config/web write stores. A Function App has a document of its own, which every write is merged into.
-function webConfig({ store, target, slotted, site }, sent, patch) {
-  const own = !slotted && !isWebAppKind(site?.kind);
-  const stored = own ? target && store.resources.get(`${target.id}/config/web`.toLowerCase())?.properties : target?.properties?.siteConfig;
-  // The store computes the provisioning state of that document, so policy sees only one that was sent.
-  const properties = { ...(own || patch ? stored : {}), ...(own && { provisioningState: undefined }), ...sent, appSettings: sent.appSettings, connectionStrings: sent.connectionStrings };
-  preserveSiteSettings(properties, stored, own ? undefined : isWebAppKind(target?.kind));
-  for (const key of ['provisioningState', ...settingLists]) if (properties[key] === undefined) delete properties[key];
+// What a config/web write stores: fields that are left out stay and null clears one, except for the lists, where a GET shows null.
+function webConfig(target, sent) {
+  const stored = target?.properties?.siteConfig;
+  const properties = { ...stored, ...sent, appSettings: sent.appSettings, connectionStrings: sent.connectionStrings };
+  for (const name in sent) if (sent[name] === null) delete properties[name];
+  preserveSiteSettings(properties, stored, isWebAppKind(target?.kind));
   return { stored, properties };
 }
 
@@ -208,7 +206,7 @@ export function withKeptSettings(store, providerRoute, write) {
   if (!object(write.body) || !object(sent)) return write;
   if (/^microsoft\.web\/sites(\/slots)?\/config$/.test(type) && /\/web$/i.test(write.id)) {
     const route = webAppTarget(store, providerRoute);
-    return { ...write, ...webConfigWrite(route, webConfig({ ...route, store }, sent)) };
+    return { ...write, ...webConfigWrite(route, webConfig(route.target, sent)) };
   }
   const key = { 'microsoft.web/sites': 'siteConfig', 'microsoft.web/sites/slots': 'siteConfig', 'microsoft.cache/redis': 'redisConfiguration' }[type];
   const stored = store.resources.get(write.id.toLowerCase())?.properties?.[key], omitted = sent[key] == null, value = sent[key] ?? stored;
@@ -263,9 +261,14 @@ export function withoutKeptSettings(body, sent, { body: { properties: seen }, ke
   return { body: { ...body, properties } };
 }
 
+export function validateAppSettings(properties, isDeferred = () => false) {
+  const valid = isDeferred(properties) || object(properties) && Object.values(properties).every(value => typeof value === 'string' || isDeferred(value));
+  return valid ? null : badRequest('Application settings must be a dictionary of string values.');
+}
+
 const configWrites = new Set(['appsettings', 'connectionstrings', 'web', 'slotconfignames']);
 // Config documents shared by web apps and Function Apps.
-const sharedSiteConfig = new Set(['connectionstrings', 'publishingcredentials', 'slotconfignames']);
+const sharedSiteConfig = new Set([...configWrites, 'publishingcredentials']);
 const missing = (providerRoute, targetPath) => ({ status: 404, body: { error: { code: 'ResourceNotFound',
   message: `The Resource 'Microsoft.Web/${targetPath}' under resource group '${providerRoute.resourceGroupName}' was not found.` } } });
 
@@ -277,55 +280,44 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
   const route = webAppTarget(store, providerRoute);
   if (!route || route.rest.length !== 2 || route.rest[0] !== 'config' || !configWrites.has(route.rest[1]) || !['PUT', 'PATCH'].includes(method)) return null;
   const { target, site, slotted, rest, parts, targetRoute } = route;
-  if (!slotted && !isWebAppKind(site?.kind) && !sharedSiteConfig.has(rest[1])) {
-    if (rest[1] !== 'web') return null;
-    if (!target) return missing(providerRoute, route.targetPath);
-    if (!object(body?.properties)) return badRequest('The parameter SiteConfig has an invalid value.');
-    const error = validateSiteSettings(body.properties);
-    if (error) return error;
-    const seen = webConfig({ ...route, store }, body.properties), gate = evaluate(webConfigWrite(route, seen));
-    if (gate.error) return gate.error;
-    preserveSiteSettings(body.properties, seen.stored, false);
-    if (!gate.changed) return null;
-    const { properties } = gate.view, unusable = withoutSettings(properties);
-    if (unusable) return unusable;
-    for (const key of settingLists) if (seen.properties[key] != null) properties[key] ??= [];
-    const removed = Object.keys(seen.properties).filter(key => !Object.hasOwn(properties, key));
-    if (removed.some(key => Object.hasOwn(seen.stored ?? {}, key))) return removesKept();
-    for (const key of removed) delete body.properties[key];
-    const changed = Object.fromEntries(Object.entries(properties).filter(([key, value]) => !isDeepStrictEqual(value, seen.properties[key])));
-    Object.assign(body.properties, changed);
-    return validateSiteSettings(changed);
-  }
   if (!target) return missing(providerRoute, route.targetPath);
   const name = rest[1], config = target.properties?.siteConfig ?? {};
-  const update = (siteConfig, sent = siteConfig) => {
+  // The names of a Function App may differ only in case.
+  const update = (siteConfig, sent = isWebAppKind(target.kind) ? siteConfig : {}) => {
     const error = validateSiteConfig(sent);
     if (error) return error;
     store.change(target, { properties: { ...target.properties, siteConfig } });
     if (typeof onResourcePut === 'function') onResourcePut({ store, providerRoute: targetRoute, resourceType: target.type, body: target, apiVersion, resource: structuredClone(target) });
     return null;
   };
+  // What policy makes of the sent properties, which are checked before and after.
+  const decide = validate => {
+    const invalid = validate(body?.properties);
+    if (invalid) return { error: invalid };
+    const gate = evaluate({ ...webConfigWrite(route, { properties: body.properties }), type: `${target.type}/config` });
+    if (gate.error) return gate;
+    const properties = gate.changed ? gate.view.properties : body.properties;
+    return { properties, error: validate(properties) };
+  };
   if (name === 'appsettings' && method === 'PUT') {
-    if (!object(body?.properties) || !Object.values(body.properties).every(value => typeof value === 'string')) {
-      return badRequest('Application settings must be a dictionary of string values.');
-    }
-    return update({ ...config, appSettings: Object.entries(body.properties).map(([key, value]) => ({ name: key, value })) })
+    const { properties, error } = decide(validateAppSettings);
+    return error
+      ?? update({ ...config, appSettings: Object.entries(properties).map(([key, value]) => ({ name: key, value })) })
       ?? ok(configResource(target, 'appsettings', settingsDictionary(target)));
   }
   if (name === 'connectionstrings' && method === 'PUT') {
-    if (!object(body?.properties) || !Object.values(body.properties).every(value => object(value) && typeof value.value === 'string')) {
-      return badRequest('Connection strings must map names to { value, type }.');
-    }
-    return update({ ...config, connectionStrings: Object.entries(body.properties)
+    const { properties, error } = decide(sent => object(sent) && Object.values(sent).every(value => object(value) && typeof value.value === 'string')
+      ? null : badRequest('Connection strings must map names to { value, type }.'));
+    return error ?? update({ ...config, connectionStrings: Object.entries(properties)
       .map(([key, value]) => ({ name: key, connectionString: value.value, type: value.type ?? 'Custom' })) })
       ?? ok(configResource(target, 'connectionstrings', connectionDictionary(target)));
   }
   if (name === 'web') {
     if (!object(body?.properties)) return badRequest('The parameter SiteConfig has an invalid value.');
-    const { properties: next } = webConfig({ ...route, store }, body.properties, method === 'PATCH');
+    const { properties: next } = webConfig(target, body.properties);
     // Only the lists that were sent, or that a policy set, are checked here.
-    const checked = (now, sent) => validateSiteConfig({ ...now, ...Object.fromEntries(settingLists.map(key => [key, sent(key) ? now[key] : undefined])) });
+    const validate = isWebAppKind(target.kind) ? validateSiteConfig : validateSiteSettings;
+    const checked = (now, sent) => validate({ ...now, ...Object.fromEntries(settingLists.map(key => [key, sent(key) ? now[key] : undefined])) });
     const error = checked(next, key => body.properties[key] != null);
     if (error) return error;
     const gate = evaluate(webConfigWrite(route, { stored: config, properties: next }));
@@ -335,11 +327,10 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
     return invalid || (update(properties, {}) ?? ok(configResource(target, 'web', target.properties.siteConfig)));
   }
   if (name === 'slotconfignames' && method === 'PUT' && !slotted) {
-    const p = body?.properties;
     const names = value => value === undefined || value === null || (Array.isArray(value) && value.every(item => typeof item === 'string'));
-    if (!object(p) || !names(p.appSettingNames) || !names(p.connectionStringNames) || !names(p.azureStorageConfigNames)) {
-      return badRequest('Slot configuration names must be arrays of strings.');
-    }
+    const { properties: p, error } = decide(sent => object(sent) && names(sent.appSettingNames) && names(sent.connectionStringNames) && names(sent.azureStorageConfigNames)
+      ? null : badRequest('Slot configuration names must be arrays of strings.'));
+    if (error) return error;
     const properties = { appSettingNames: p.appSettingNames ?? null, connectionStringNames: p.connectionStringNames ?? null, azureStorageConfigNames: p.azureStorageConfigNames ?? null };
     store.putResource({ ...providerRoute, typePath: `sites/${parts[1]}/config/slotConfigNames`, body: { properties }, apiVersion,
       capability: capabilityForResourceType('Microsoft.Web/sites/config') });
