@@ -518,8 +518,8 @@ test('anonymous Blob requests follow the public access of the account and the co
   for (const method of ['GET', 'HEAD']) assert.equal(await code(method, '/blob/f.txt?include=versions'), 200);
   assert.deepEqual(await code('GET', '/blob/f.txt?versionid=2026-01-01T00:00:00.0000000Z'), [501, 'NotImplemented']);
 
-  for (const publicAccess of [['Container'], { toString: 0 }, 'CoNtAiNeR']) {
-    assert.ok((await management('PUT', `${account}/blobServices/default/containers/odd${api}`, { properties: { publicAccess } })).status < 300);
+  for (const [publicAccess, status] of [[['Container'], 400], [{ toString: 0 }, 400], ['CoNtAiNeR', 201]]) {
+    assert.equal((await management('PUT', `${account}/blobServices/default/containers/odd${api}`, { properties: { publicAccess } })).status, status);
     assert.deepEqual(await code('GET', '/odd?restype=container&comp=list'), noAuth);
   }
   const listed = await management('GET', `${account}/blobServices/default/containers/blob${api}`);

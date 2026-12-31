@@ -339,6 +339,8 @@ export const tier1Capabilities = [
     realAzureCaptureRequired: ['firewall default behavior', 'server parameter validation', 'backup/HA errors'],
     knownGaps: [
       'Local PostgreSQL covers SQL data plane only.',
+      'SKU names follow the documented size families: Standard_B sizes with Burstable, Standard_D with GeneralPurpose and Standard_E with MemoryOptimized. New sizes of these families are accepted, whether or not the region offers them.',
+      'Versions 11 to 19 are accepted and stored. No version selects an engine: creating a server starts none, and the local PostgreSQL is always 16.',
       'Firewall rules have a bounded ARM lifecycle only; SQL connection enforcement is not implemented.',
       'No Azure maintenance, HA, backup, restore, or private link parity in MVP.',
     ],
@@ -425,6 +427,7 @@ export const tier1Capabilities = [
     knownGaps: [
       "With GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1 and GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y the default process runs Microsoft's Service Bus emulator, with a SQL Server container, for each namespace and loads the deployed queues, topics, subscriptions and rules into it. Subscription rules are management records. The external emulator handles delivery. Without both variables a namespace is a management record with keys and no messaging listener. GlobalStack's own AMQP gateway runs only with the native Functions platform used by the scenarios.",
       "The Service Bus emulator sets the limits: at most 3 namespaces at once, 50 queues and topics per namespace, 50 subscriptions per topic, lock duration at most 5 minutes, message time to live at most 1 hour, and no partitioned entities. The emulator's own administration endpoint is not exposed; entities are managed through the management API. It does not check SAS keys, so any key is accepted. An entity change restarts the namespace's emulator, which drops connections and discards its messages.",
+      'The SKU of a namespace is Basic, Standard or Premium, and a Premium capacity is 1, 2, 4, 8 or 16 for each messaging partition. Capacity on the other tiers is stored and not checked.',
       'Event Grid fanout needs GlobalStack routing.',
       'No full topic filter, retry, DLQ, or push delivery parity in MVP.',
     ],
@@ -715,6 +718,8 @@ export const tier2Capabilities = [
     realAzureCaptureRequired: ['server parameter validation', 'backup/HA errors', 'firewall default behavior'],
     knownGaps: [
       'Local MySQL covers SQL data plane only.',
+      'SKU names follow the documented size families: Standard_B sizes with Burstable, Standard_D with GeneralPurpose and Standard_E with MemoryOptimized. New sizes of these families are accepted, whether or not the region offers them.',
+      'Versions 5.7, 5.7.44, 8.0.21, 8.4 and 9.5 are accepted and stored. No version selects an engine: creating a server starts none, and the local MySQL is always 8.4.',
       'No Azure maintenance, HA, backup, restore, firewall, private link, or server parameter parity in MVP.',
     ],
   },

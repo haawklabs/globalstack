@@ -10,7 +10,7 @@ export const maxFunctionDeliveries = 8;
 export function functionDestinationProblem(store, functionId) {
   const siteId = /^(.*)\/functions\/[^/]+$/i.exec(functionId ?? '')?.[1];
   const site = siteId && store ? storedResource(store, siteId) : null;
-  return !site || site.properties?.publicNetworkAccess === 'Disabled' ? 'NativeFunctionDestinationUnavailable' : null;
+  return !site || /^disabled$/i.test(site.properties?.publicNetworkAccess) ? 'NativeFunctionDestinationUnavailable' : null;
 }
 export class StorageEventDelivery {
   constructor({ store, storageRouter, now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
@@ -105,7 +105,7 @@ export class StorageEventDelivery {
       let reason;
       if (!queue || !account) reason = 'DestinationNotFound';
       else if (!queueSenderAuthorized(this.store, principal, queueId)) reason = 'AuthorizationFailed';
-      else if (account.properties?.publicNetworkAccess === 'Disabled'
+      else if (/^disabled$/i.test(account.properties?.publicNetworkAccess)
         || account.properties?.networkAcls?.defaultAction === 'Deny' && !String(account.properties.networkAcls.bypass).split(',').map(value => value.trim()).includes('AzureServices')) reason = 'NetworkAccessDenied';
       else {
         try {
@@ -125,7 +125,7 @@ export class StorageEventDelivery {
       let reason;
       if (!account || !container) reason = 'DestinationNotFound';
       else if (!blobDeadLetterAuthorized(this.store, principal, containerId)) reason = 'AuthorizationFailed';
-      else if (account.properties?.publicNetworkAccess === 'Disabled'
+      else if (/^disabled$/i.test(account.properties?.publicNetworkAccess)
         || account.properties?.networkAcls?.defaultAction === 'Deny' && !String(account.properties.networkAcls.bypass).split(',').map(value => value.trim()).includes('AzureServices')) reason = 'NetworkAccessDenied';
       else {
         const now = new Date(this.now());

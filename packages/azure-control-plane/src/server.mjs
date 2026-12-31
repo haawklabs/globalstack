@@ -42,6 +42,7 @@ import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimit
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired, validateMonitorEnvelope } from './provider-validation-support.mjs';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
+import { validateNamespaceSku, validateServerSku } from './sku-validation.mjs';
 import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, patchableStorageBooleans, storagePostDeleteNotFound, validateAzureFilesPayload, checksResourceEnvelope, validateKeyVaultName, validateResourceInputs, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
@@ -602,6 +603,7 @@ export function createArmRequestHandler({
       && (rule.action === undefined || rule.action === 'Allow')));
     return rules(value.ipRules, 'value') && (!partial || rules(value.ipv6Rules, 'value')) && rules(value.virtualNetworkRules, 'id') && (value.resourceAccessRules === undefined || Array.isArray(value.resourceAccessRules));
   }
+  const serverTypes = new Set(['Microsoft.DBforPostgreSQL/flexibleServers', 'Microsoft.DBforMySQL/flexibleServers']);
   const serverFields = ['version', 'administratorLoginPassword', 'availabilityZone', 'backup', 'dataEncryption', 'highAvailability', 'maintenanceWindow', 'network', 'storage', 'publicNetworkAccess', 'replicationRole'];
   const monitorScopeType = 'Microsoft.Insights/privateLinkScopes';
   const monitorLinkType = monitorScopeType + '/scopedResources';
@@ -640,8 +642,8 @@ export function createArmRequestHandler({
       disableLocalAuth: value => typeof value === 'boolean',
       isAutoInflateEnabled: value => typeof value === 'boolean',
       maximumThroughputUnits: value => Number.isInteger(value) && value >= 0,
-      minimumTlsVersion: value => ['1.0', '1.1', '1.2'].includes(value),
-      publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
+      minimumTlsVersion: value => ['1.0', '1.1', '1.2', '1.3'].includes(value),
+      publicNetworkAccess: value => ['Enabled', 'Disabled', 'SecuredByPerimeter'].includes(value),
       kafkaEnabled: value => typeof value === 'boolean',
       zoneRedundant: value => typeof value === 'boolean',
     } },
@@ -661,14 +663,14 @@ export function createArmRequestHandler({
     'Microsoft.Storage/storageAccounts': { label: 'storage account', properties: {
       largeFileSharesState: value => ['Enabled', 'Disabled'].includes(value),
       ...Object.fromEntries(patchableStorageBooleans.map(name => [name, value => typeof value === 'boolean'])),
-      minimumTlsVersion: value => ['TLS1_0', 'TLS1_1', 'TLS1_2'].includes(value),
-      publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
+      minimumTlsVersion: value => ['TLS1_0', 'TLS1_1', 'TLS1_2', 'TLS1_3'].includes(value),
+      publicNetworkAccess: value => ['Enabled', 'Disabled', 'SecuredByPerimeter'].includes(value),
       networkAcls: validStorageNetworkAcls,
       accessTier: value => ['Hot', 'Cool', 'Cold'].includes(value),
       encryption: value => value !== null && typeof value === 'object' && !Array.isArray(value),
     }, identity: true },
     'Microsoft.CognitiveServices/accounts': { label: 'Cognitive Services account', properties: {
-      publicNetworkAccess: value => ['Enabled', 'Disabled'].includes(value),
+      publicNetworkAccess: value => ['Enabled', 'Disabled', 'SecuredByPerimeter'].includes(value),
       disableLocalAuth: value => typeof value === 'boolean',
     } },
   };
@@ -780,6 +782,13 @@ export function createArmRequestHandler({
     const sqlDatabase = resourceType === 'Microsoft.Sql/servers/databases';
     const shareError = validateShareBody(resourceType, body);
     if (shareError) return shareError;
+    if (serverTypes.has(resourceType) || resourceType === 'Microsoft.EventHub/namespaces') {
+      // A new SKU of these types is not implemented, but one that cannot be valid gets the answer of a PUT.
+      const stored = storedResource(operationId({ kind: 'resource', providerRoute }));
+      const sku = stored && body.sku && { name: stored.sku?.name, ...body.sku };
+      const skuError = sku?.name && (serverTypes.has(resourceType) ? validateServerSku({ sku }, stored) : validateNamespaceSku(resourceType, { sku }, stored));
+      if (skuError) return skuError;
+    }
     if (!Object.keys(body).every(key => keys.includes(key)) || (cluster && !Object.hasOwn(body, 'tags'))) {
       if (cluster) return gap('Managed cluster PATCH supports only tags.');
       if (label === 'file share') return gap('Local file share PATCH supports only properties.');
@@ -849,7 +858,7 @@ export function createArmRequestHandler({
     if (vaultSku != null && typeof vaultSku !== 'string') return envelopedError(400, 'BadRequest', 'The key vault sku is invalid.');
     if (vault || resourceType === 'Microsoft.Cache/redis') {
       const merged = mergePatch(existing.properties, body.properties);
-      const refused = capturedProviderValidation({ store, method: 'PUT', resourceType, providerRoute, apiVersion,
+      const refused = capturedProviderValidation({ store, stored: existing, method: 'PUT', resourceType, providerRoute, apiVersion,
         body: { location: existing.location, tags: body.tags ?? existing.tags, properties: merged, ...(vault ? { sku: merged.sku } : {}) } });
       if (refused) return refused;
     }
@@ -1824,7 +1833,7 @@ export function createArmRequestHandler({
       return envelopedError(400, 'BadRequest', 'Enabling the purge protection for a vault is an irreversible action.');
     }
     if (direct && resourceType === 'Microsoft.KeyVault/vaults/secrets' && validateKeyVaultName(resourceType, providerRoute)) return { status: 404 };
-    const validation = capturedProviderValidation({ store, method: 'PUT', resourceType, body, providerRoute, apiVersion,
+    const validation = capturedProviderValidation({ store, stored: store.resources.get(resourceId.toLowerCase()), method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
           .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
@@ -2484,7 +2493,8 @@ export function createArmRequestHandler({
           evaluated = { ...evaluated, properties: { ...evaluated?.properties, largeFileSharesState: undefined } };
         }
         const rejected = network ? networkSecurityPlane.validateGroup(route, operation.apiVersion, evaluated ?? {})
-          : capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: route });
+          : capturedProviderValidation({ method: 'PUT', resourceType: 'Microsoft.Storage/storageAccounts', body: evaluated ?? {}, providerRoute: route,
+            stored: store.resources.get(operationId(operation).toLowerCase()) });
         if (rejected?.status === 501) return rejected;
         if (rejected) return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
           message: `The template deployment '${body.name ?? 'deployment'}' is not valid according to the validation procedure. See inner errors for details.`,

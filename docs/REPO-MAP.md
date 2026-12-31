@@ -139,6 +139,7 @@ flowchart TD
 - `packages/azure-control-plane/src/deployment-queue.mjs`
 - `packages/azure-control-plane/src/deployment-recovery.mjs`
 - `packages/azure-control-plane/src/deployment-validation.mjs`
+- `packages/azure-control-plane/src/documented-values.mjs`
 - `packages/azure-control-plane/src/event-hub-write.mjs`
 - `packages/azure-control-plane/src/event-hubs-keys.mjs`
 - `packages/azure-control-plane/src/key-vault-management.mjs`
@@ -159,6 +160,7 @@ flowchart TD
 - `packages/azure-control-plane/src/server-support.mjs`
 - `packages/azure-control-plane/src/server.mjs`
 - `packages/azure-control-plane/src/service-bus-basic.mjs`
+- `packages/azure-control-plane/src/sku-validation.mjs`
 - `packages/azure-control-plane/src/sql-database-settings.mjs`
 - `packages/azure-control-plane/src/state-endpoint.mjs`
 - `packages/azure-control-plane/src/static-web-apps-arm.mjs`
@@ -456,6 +458,7 @@ flowchart TD
 - `packages/conformance/src/fixed-ports.test.mjs`
 - `packages/conformance/src/flow-study.test.mjs`
 - `packages/conformance/src/forwarded-headers.test.mjs`
+- `packages/conformance/src/fresh-invalid-values.test.mjs`
 - `packages/conformance/src/function-app-auth.test.mjs`
 - `packages/conformance/src/functions-egress.test.mjs`
 - `packages/conformance/src/functions-extension-bundle.test.mjs`
