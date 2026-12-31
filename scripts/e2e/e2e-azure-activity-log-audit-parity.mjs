@@ -394,9 +394,18 @@ async function runControlPlaneMatrix() {
       return { status: result.status, workspaceId: result.body.properties.workspaceId };
     });
 
+    await record('system topic event subscription without a destination fails closed', async () => {
+      const collection = `systemTopics/${systemTopicName}/eventSubscriptions`;
+      const result = await httpJson(armPort, 'PUT', providerPath(resourceGroup, 'Microsoft.EventGrid', `${collection}/sub-${suffix}`), {});
+      assert.equal(result.status, 501);
+      assert.equal(errorCode(result), 'GlobalStackEventDeliveryNotImplemented');
+      const listed = await httpJson(armPort, 'GET', providerPath(resourceGroup, 'Microsoft.EventGrid', collection));
+      assert.equal(listed.status, 200);
+      assert.deepEqual(listed.body.value, []);
+      return { status: result.status, errorCode: errorCode(result) };
+    });
+
     for (const [name, method, path] of [
-      ['unsupported system topic event subscription route fails closed', 'PUT', providerPath(resourceGroup, 'Microsoft.EventGrid', `systemTopics/${systemTopicName}/eventSubscriptions/sub-${suffix}`)],
-      ['unsupported system topic list event subscriptions action fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.EventGrid', `systemTopics/${systemTopicName}/eventSubscriptions`)],
       ['unsupported system topic regenerate key action fails closed', 'POST', providerPath(resourceGroup, 'Microsoft.EventGrid', `systemTopics/${systemTopicName}/regenerateKey`)],
       ['unsupported diagnostic setting child route fails closed', 'GET', providerPath(resourceGroup, 'Microsoft.Insights', `diagnosticSettings/${diagnosticName}/categories`, '2021-05-01-preview')],
     ]) {

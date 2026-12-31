@@ -362,8 +362,8 @@ export function verifyActivityPage(page) {
   return page.nextAfter !== null || hash === page.head;
 }
 
-// Routes on agent-facing listeners that export, import, reset or restore state, check a template, explain policies, or read the recorded flows.
-const adminRoutes = { arm: pathname => /^\/_globalstack\/(state|snapshots|preflight|policy\/report)(\/|$)/.test(pathname), portal: pathname => pathname.startsWith('/api/') };
+// Routes on agent-facing listeners that export, import, reset or restore state, check a template, explain policies, or read the recorded flows or security findings.
+const adminRoutes = { arm: pathname => /^\/_globalstack\/(state|snapshots|preflight|policy\/report|check|calls)(\/|$)/.test(pathname), portal: pathname => pathname.startsWith('/api/') };
 const graderRoute = /^\/grader\/v1\/(resources|activity|summary|reset|snapshots|faults|seal\/resources|seal\/activity|seal)(?:\/([^/]+)(\/restore)?)?$/;
 const graderPrefix = /^\/grader\/v1(\/|$)/;
 // Carries the key of a restore with `replay=1` on the grader's own requests to the agent-facing listeners.
@@ -934,5 +934,5 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     }
   }, { allowedHosts: [configuredHost('grader')] }));
 
-  return { instrument, watch, server, log };
+  return { instrument, watch, server, log, authorized, agentAdmin: settings.allowAgentAdmin };
 }

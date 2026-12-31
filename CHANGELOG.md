@@ -9,17 +9,25 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - `globalstack snapshot save`, `restore`, `list` and `delete` keep the state of a running instance under a name and return to it. See [Named snapshots](https://github.com/haawklabs/globalstack/blob/main/docs/state.md#named-snapshots).
 - `globalstack preflight` checks a compiled ARM template against validation, API versions, regions, names and policies without deploying it, and says what it did not check. See [ARM templates](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#check-a-template-before-you-deploy-it).
 - `globalstack policy report` lists the resources that break an assigned policy, with the field that failed. See [Policy report](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#policy-report).
+- `GET /_globalstack/calls` returns the recorded calls between resources, filtered by source, target, operation and time, and says when a call can be missing. See [Recorded calls](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#recorded-calls).
+- Assertions that a call happened, happened in order or did not happen, for JavaScript tests (`globalstack-azure/testing/calls.cjs`) and Python tests (`globalstack_calls.py` in the same directory). See [Assertions in tests](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#assertions-in-tests).
+- `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
+- Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
+- `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
 
 ### Changed
 
+- A key vault that is created with API version `2026-02-01` or later and without `enableRbacAuthorization` uses Azure roles, as on Azure. Existing vaults keep their permission model.
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
 
 ### Fixed
 
 - A grader reset or restore that fails, for example because the state directory is full, no longer empties the instance and its `state.json`: the state from before stays in use. HTTP requests that can write are answered `503` while the new state is prepared. With Docker workloads, or for a restore while there is a PostgreSQL or MySQL database, the process ends instead and keeps the file.
-- With `GLOBALSTACK_ROLE_CHECKS` on, only the administrator can read `/_globalstack/policy/events`.
 - `globalstack state` sends `GLOBALSTACK_AZURE_ACCESS_TOKEN` when it is set, so it works with role checks on.
+- The portal shows every attempt of an API gateway that retries or fails over, all WebSocket handshakes on it and failed calls made by its policies and MCP tools.
+- A call to an ingress or load balancer of a local Kubernetes cluster ends in the portal when its client leaves, and its connection to the node is closed. A WebSocket handshake at an API gateway closes its connection to the backend in the same case.
+- A shared access signature for Blob storage with `spr=https` that arrives over HTTP answers `403 AuthorizationProtocolMismatch`, as Microsoft documents, instead of `400 AccountRequiresHttps`. From an address outside its `sip` range it answers `403 AuthorizationSourceIPMismatch` instead of `403 AuthorizationFailure`.
 - A template with an unknown namespace outside `Microsoft.` is refused with `InvalidResourceNamespace`: validate and deployment answer 404, and a what-if operation fails. New system-assigned identities get the configured tenant, and policies see the zones that a network write keeps.
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.
@@ -30,6 +38,8 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The Responses API returns the refusal of a local model as a `refusal` part, also when streaming, and names an unsupported `prompt` that is sent without `input`.
 - A Cognitive Services account whose `customSubDomainName` belongs to another account is refused with `409`.
 - Replay refuses recordings of an unknown format version.
+- `GET /providers/Microsoft.Resources/operations` lists the operations. It answered `501`, and the list was behind a path that always answered `403`.
+- With role checks or the grader interface on, every path below `/_globalstack/` on every listener needs the token of the administrator or the grader, except the public ones. Published Event Grid events, API Management backends and the names and state of other services could be read without a token. See [Inspection routes](https://github.com/haawklabs/globalstack/blob/main/docs/endpoints.md#inspection-routes).
 
 ## [0.1.10] - 2026-12-31
 

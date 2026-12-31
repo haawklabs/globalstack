@@ -89,6 +89,33 @@ The Azure CLI refuses a plain HTTP management endpoint. Start the emulator with 
 
 Terraform providers and other tools that insist on HTTPS are covered in [IaC tools](../iac/README.md).
 
+## Fail the job on a security finding
+
+After the deployment, `globalstack check` reports security misconfigurations in the resources that the running emulator holds:
+
+```bash
+globalstack check --fail-on medium
+```
+
+Each finding has a rule ID, a severity, the resource ID, the property at fault and a fix. `--json` prints the same as JSON. The exit code is `1` when a finding has the chosen severity or a higher one, and `2` when the check could not run. Without `--fail-on`, only `high` findings fail the command. The portal shows the same findings under **Security**.
+
+| Rule | Severity | Reports |
+|---|---|---|
+| `storage.public-blob-access` | high | A storage account that allows public blob access |
+| `storage.shared-key-access` | medium | A storage account that accepts shared keys, which is the default |
+| `storage.minimum-tls` | medium | A storage account that accepts a TLS version before 1.2, which is the default |
+| `key-vault.purge-protection` | medium | A vault without purge protection, which is the default |
+| `key-vault.public-network-access` | medium | A vault that every network can reach, which is the default |
+| `key-vault.permission-model` | low | A vault that uses access policies in place of Azure roles, which is the default for a vault created with an API version before 2026-02-01 |
+| `app-settings.plain-secret` | high | An app setting or connection string of an App Service or Function App, or a container variable of a Container App or job, that looks like a secret and is not a reference to one. The value is never printed |
+| `network.open-management-port` | high | A network security group rule that lets any source reach port 22, 3389, 5985 or 5986, or all ports |
+| `database.open-firewall` | high | A SQL, PostgreSQL or MySQL server firewall rule that admits every address |
+| `resource.not-checked` | high | A resource whose properties have the wrong type, so that the rules cannot read them |
+
+Each resource and each network or firewall rule is judged on its own. A `Deny` rule with a higher priority, or a server with public access turned off, does not remove a finding. Two rules that only together admit every address are not reported.
+
+`app-settings.plain-secret` is a heuristic. It reports known forms of credentials, such as a connection string with a password, any value under the name of a password, and a value that looks generated under the name of a key, token or secret. A short or readable token under such a name is not reported, and neither is a secret under a name that says nothing.
+
 ## Stop the emulator and keep its log
 
 The emulator ends with the job. To stop it earlier, or to see its output, add the `stop` action with `if: always()`. It sends `SIGTERM` to the process, waits up to 30 seconds and prints the log in a collapsed group. It never fails the job.

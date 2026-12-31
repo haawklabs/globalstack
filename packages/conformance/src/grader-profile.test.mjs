@@ -120,6 +120,7 @@ test('a profile works without the grader interface', async t => {
   refused(await plain.arm('GET', '/_globalstack/snapshots'), 'snapshots');
   refused(await plain.arm('GET', '/_globalstack/policy/report'), 'policy report');
   refused(await plain.arm('POST', '/_globalstack/preflight', {}), 'preflight');
+  refused(await plain.arm('GET', '/_globalstack/calls'), 'recorded calls');
 });
 
 test('only the listed listeners open', async () => {
@@ -294,8 +295,8 @@ test('text that only looks like a list call deploys', async () => {
 
 test('management routes that are no resource write are refused too', async () => {
   const ids = await run.ids();
-  const routes = [['POST', '/batch'], ['GET', `${sub}/providers/Microsoft.Resources/deployments`], ['GET', `${sub}/providers/Microsoft.Resources/deployments/d/operations`], ['GET', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['GET', '/_globalstack/capabilities'], ['GET', '/_globalstack/coverage'],
-    ['GET', '/providers/Microsoft.Web/webAppStacks'], ['POST', '/providers/Microsoft.ResourceGraph/resources'], ['GET', '/providers/Microsoft.Management/managementGroups/m'],
+  const routes = [['POST', '/batch'], ['GET', `${sub}/providers/Microsoft.Resources/deployments`], ['GET', `${sub}/providers/Microsoft.Resources/deployments/d/operations`], ['GET', '/_globalstack/state'], ['PUT', '/_globalstack/state'], ['DELETE', '/_globalstack/state'], ['GET', '/_globalstack/check'], ['GET', '/_globalstack/capabilities'], ['GET', '/_globalstack/coverage'],
+    ['GET', '/providers/Microsoft.Web/webAppStacks'], ['GET', '/providers/Microsoft.Resources/operations'], ['POST', '/providers/Microsoft.ResourceGraph/resources'], ['GET', '/providers/Microsoft.Management/managementGroups/m'],
     ['POST', `${sub}/providers/Microsoft.Storage/checkNameAvailability`], ['POST', `${sub}/providers/Microsoft.KeyVault/register`], ['POST', `${account}/listKeys`], ['POST', `${account}/ListAccountSas`],
     ['POST', `${group}/moveResources`], ['POST', `${group}/exportTemplate`], ['PUT', `${group}/providers/Microsoft.Resources/tags/default`], ['GET', `${account}/providers/Microsoft.Resources/tags/default`],
     ['PUT', `${sub}/providers/Microsoft.Authorization/locks/l`], ['DELETE', `${group}/providers/Microsoft.Authorization/locks/l`],

@@ -150,9 +150,9 @@ function send(res, status, body = '', headers = {}) {
 }
 
 export function sendXmlError(res, status, code, message, requestId = 'globalstack-storage-router', authDetail) {
+  res.explainError?.({ code });
   const safeDetail = authDetail?.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD');
-  const element = code === 'AccountRequiresHttps' ? 'AccountName' : 'AuthenticationErrorDetail';
-  const detail = safeDetail ? `<${element}>${xmlEscape(safeDetail)}</${element}>` : '';
+  const detail = safeDetail ? `<AuthenticationErrorDetail>${xmlEscape(safeDetail)}</AuthenticationErrorDetail>` : '';
   const body = `<?xml version="1.0" encoding="utf-8"?><Error><Code>${xmlEscape(code)}</Code><Message>${xmlEscape(message)}\nRequestId:${requestId}\nTime:${new Date().toISOString()}</Message>${detail}</Error>`;
   // HEAD errors have no entity body. Advertising XML bytes that are not sent
   // makes native SDKs parse an empty stream instead of handling the error code.
@@ -163,6 +163,11 @@ export function sendXmlError(res, status, code, message, requestId = 'globalstac
     'x-ms-version': '2023-11-03',
     date: nowUtc(),
   });
+}
+
+function sendTableError(res, status, body, headers = { 'content-type': 'application/json' }) {
+  res.explainError?.(body.error ?? body['odata.error']);
+  send(res, status, JSON.stringify(body), headers);
 }
 
 async function readBody(req) {
@@ -390,8 +395,8 @@ function xmlFailure(_req, res) {
 function tableFailure(req, res) {
   if (new URL(req.url, 'http://localhost').searchParams.get('comp') === 'acl') return xmlFailure(req, res);
   const requestId = randomUUID();
-  send(res, 500, JSON.stringify({ 'odata.error': { code: 'InternalError',
-    message: { lang: 'en-US', value: `${internalErrorMessage}\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
+  sendTableError(res, 500, { 'odata.error': { code: 'InternalError',
+    message: { lang: 'en-US', value: `${internalErrorMessage}\nRequestId:${requestId}\nTime:${isoNow()}` } } },
   { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
 }
 
@@ -1112,8 +1117,8 @@ export class StorageDataPlaneRouter {
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch {
-        return send(res, 400, JSON.stringify({ 'odata.error': { code: 'InvalidUri',
-          message: { lang: 'en-US', value: `The requested URI is invalid.\nRequestId:${requestId}\nTime:${isoNow()}` } } }),
+        return sendTableError(res, 400, { 'odata.error': { code: 'InvalidUri',
+          message: { lang: 'en-US', value: `The requested URI is invalid.\nRequestId:${requestId}\nTime:${isoNow()}` } } },
           { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
       }
       const acl = url.searchParams.get('comp') === 'acl';
@@ -1123,13 +1128,14 @@ export class StorageDataPlaneRouter {
       const accountName = storageAccountFromHost(req.headers.host, 'table', this.endpointSuffix);
       const account = accountName && this.account(accountName);
       if (acl && !account) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account was not found.', requestId);
-      if (!accountName) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: 'The storage account host was not found.' } }), { 'content-type': 'application/json' });
-      if (!account) return send(res, 404, JSON.stringify({ error: { code: 'ResourceNotFound', message: `The storage account '${accountName}' was not found.` } }), { 'content-type': 'application/json' });
+      if (!account) {
+        return sendTableError(res, 404, { error: { code: 'ResourceNotFound', message: accountName ? `The storage account '${accountName}' was not found.` : 'The storage account host was not found.' } });
+      }
       const format = url.searchParams.get('$format') ?? req.headers.accept ?? 'application/atom+xml';
       const common = { ...tableResponseHeaders(format), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() };
       const failure = (status, code, message) => acl ? sendXmlError(res, status, code, message, requestId)
-        : send(res, status, JSON.stringify({ 'odata.error': { code,
-        message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }), common);
+        : sendTableError(res, status, { 'odata.error': { code,
+        message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }, common);
       if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return failure(403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.');
       if (/^Bearer /i.test(req.headers.authorization ?? '')) {
@@ -1247,15 +1253,15 @@ export class StorageDataPlaneRouter {
       }
       if (req.method === 'POST' && path && path !== 'Tables') {
         const table = account.tables.get(lower(decodeURIComponent(path)));
-        if (!table) return send(res, 404, JSON.stringify({ error: { code: 'TableNotFound', message: 'The specified table does not exist.' } }), { 'content-type': 'application/json' });
+        if (!table) return sendTableError(res, 404, { error: { code: 'TableNotFound', message: 'The specified table does not exist.' } });
         let body;
         try {
           body = parseBoundedJson((await readBody(req)).toString('utf8') || '{}');
         } catch {
-          return send(res, 400, JSON.stringify({ error: { code: 'BadRequest', message: 'Entity body must be valid JSON.' } }), { 'content-type': 'application/json' });
+          return sendTableError(res, 400, { error: { code: 'BadRequest', message: 'Entity body must be valid JSON.' } });
         }
         if (!body || typeof body.PartitionKey !== 'string' || typeof body.RowKey !== 'string') {
-          return send(res, 400, JSON.stringify({ error: { code: 'BadRequest', message: 'PartitionKey and RowKey are required.' } }), { 'content-type': 'application/json' });
+          return sendTableError(res, 400, { error: { code: 'BadRequest', message: 'PartitionKey and RowKey are required.' } });
         }
         const key = entityKey(body.PartitionKey, body.RowKey);
         // Insert must not silently replace an existing entity, including its metadata.
@@ -1313,7 +1319,7 @@ export class StorageDataPlaneRouter {
         const [, tableName, partitionKey, rowKey] = entityMatch.map(value => decodeURIComponent(value).replaceAll("''", "'"));
         const table = account.tables.get(lower(tableName));
         const entity = table?.entities.get(entityKey(partitionKey, rowKey));
-        if (!entity) return send(res, 404, JSON.stringify({ error: { code: 'EntityNotFound', message: 'The specified entity does not exist.' } }), { 'content-type': 'application/json' });
+        if (!entity) return sendTableError(res, 404, { error: { code: 'EntityNotFound', message: 'The specified entity does not exist.' } });
         return send(res, 200, JSON.stringify(entityBody(entity)), {
           etag: entity['odata.etag'],
           'content-type': 'application/json;odata=nometadata',
@@ -1323,7 +1329,7 @@ export class StorageDataPlaneRouter {
         });
       }
 
-      return send(res, 405, JSON.stringify({ error: { code: 'MethodNotAllowed', message: `Method ${req.method} is not allowed for table storage.` } }), { 'content-type': 'application/json' });
+      return sendTableError(res, 405, { error: { code: 'MethodNotAllowed', message: `Method ${req.method} is not allowed for table storage.` } });
     }, tableFailure);
   }
 }

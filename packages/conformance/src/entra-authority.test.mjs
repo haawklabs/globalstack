@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { deserialize, serialize } from 'node:v8';
-import { createLocalJWKSet, jwtVerify } from 'jose';
+import { createLocalJWKSet, createRemoteJWKSet, decodeProtectedHeader, generateKeyPair, jwtVerify, SignJWT } from 'jose';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
 import { withEntraTrust } from '../../azure-data-plane/src/entra-authority.mjs';
 import { adminAppId, certificateAssertion, decode, entraFixture, entraIssuer, selfSignedCertificate, subscription, tenant } from './entra-fixture.mjs';
@@ -92,6 +93,37 @@ test('custom API tokens carry the app ID audience and the assigned application r
   const { secretText } = await f.admin('POST', `/applications/${noSp.id}/addPassword`, {});
   const missing = await f.token({ grant_type: 'client_credentials', client_id: noSp.appId, client_secret: secretText, scope: 'https://graph.microsoft.com/.default' });
   assert.deepEqual([missing.body.error, missing.body.error_codes], ['invalid_client', [7000229]]);
+});
+
+test('an API that verifies tokens with the published keys authorizes by app role', async t => {
+  const f = await entraFixture(t);
+  const roleId = 'c1f0a7de-2b34-4c56-9d78-1e2f3a4b5c6d';
+  const orders = await f.confidentialApp('orders-api', { appRoles: [{ id: roleId, value: 'Orders.Write', displayName: 'Write orders', allowedMemberTypes: ['Application'], isEnabled: true }] });
+  const { jwks_uri: jwksUri, issuer } = await (await fetch(`${f.login}/${tenant}/v2.0/.well-known/openid-configuration`)).json();
+  const keys = createRemoteJWKSet(new URL(jwksUri));
+  const api = createServer(async (req, res) => {
+    const token = req.headers.authorization?.replace(/^Bearer /, '') ?? '';
+    const verified = await jwtVerify(token, keys, { issuer, audience: orders.app.appId }).catch(() => null);
+    res.writeHead(!verified ? 401 : verified.payload.roles?.includes('Orders.Write') ? 201 : 403).end();
+  });
+  await new Promise(resolve => api.listen(0, '127.0.0.1', resolve));
+  t.after(() => { api.closeAllConnections(); api.close(); });
+  const post = async token => (await fetch(`http://127.0.0.1:${api.address().port}/orders`, { method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : {} })).status;
+
+  const worker = await f.confidentialApp('orders-worker'), reader = await f.confidentialApp('orders-reader');
+  await f.admin('POST', `/servicePrincipals/${orders.sp.id}/appRoleAssignedTo`, { principalId: worker.sp.id, resourceId: orders.sp.id, appRoleId: roleId });
+  const scope = `${orders.app.appId}/.default`;
+  const allowed = await f.appToken(worker.app.appId, worker.secret, scope), refused = await f.appToken(reader.app.appId, reader.secret, scope);
+  assert.equal(await post(allowed), 201);
+  assert.equal(await post(refused), 403);
+  assert.equal(await post(), 401);
+  assert.equal(await post(await f.appToken(worker.app.appId, worker.secret)), 401, 'a token for another audience');
+
+  const [header, , signature] = refused.split('.');
+  const claims = { ...decode(refused), roles: ['Orders.Write'] };
+  assert.equal(await post(`${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${signature}`), 401, 'a role added after signing');
+  const { privateKey } = await generateKeyPair('RS256');
+  assert.equal(await post(await new SignJWT(claims).setProtectedHeader(decodeProtectedHeader(refused)).sign(privateKey)), 401, 'a key that is not published');
 });
 
 test('certificate client assertions authenticate through application key credentials', async t => {

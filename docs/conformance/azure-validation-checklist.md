@@ -12,8 +12,8 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 ## Progress
 
-- Candidate calls: 500
-- Candidate create/update calls: 125
+- Candidate calls: 520
+- Candidate create/update calls: 130
 - Real Azure fixtures with verified cleanup: 932
 
 ## Tier 1
@@ -993,6 +993,52 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [ ] `not-found`: pending
 
+### container-registry / Microsoft.ContainerRegistry/registries/replications / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/replications / Get
+
+- [ ] `not-found`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/replications / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/replications / Delete
+
+- [ ] `not-found`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/webhooks / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/webhooks / Get
+
+- [ ] `not-found`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/webhooks / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### container-registry / Microsoft.ContainerRegistry/registries/webhooks / Delete
+
+- [ ] `not-found`: pending
+
 ### aks-metadata / Microsoft.ContainerService/managedClusters / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 400; cleanup verified
@@ -1228,6 +1274,51 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 
 - [ ] `not-found`: pending
 
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes / Get
+
+- [ ] `not-found`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes / Delete
+
+- [ ] `not-found`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes/scopedResources / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes/scopedResources / Get
+
+- [ ] `not-found`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes/scopedResources / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### monitor-metrics-alerts / Microsoft.Insights/privateLinkScopes/scopedResources / Delete
+
+- [ ] `not-found`: pending
+
 ### virtual-network / Microsoft.Network/virtualNetworks / CreateOrUpdate
 
 - [x] `valid-minimal`: captured HTTP 201; cleanup verified
@@ -1254,6 +1345,29 @@ This generated checklist tracks real Azure conformance work. An item is checked 
 ### virtual-network / Microsoft.Network/virtualNetworks / Delete
 
 - [x] `not-found`: captured HTTP 204; cleanup verified
+
+### virtual-network / Microsoft.Network/virtualNetworkGateways / CreateOrUpdate
+
+- [ ] `valid-minimal`: pending
+- [ ] `missing-api-version`: pending
+- [ ] `unsupported-api-version`: pending
+- [ ] `invalid-location`: pending
+- [ ] `empty-body`: pending
+- [ ] `missing-location`: pending
+- [ ] `null-properties`: pending
+- [ ] `invalid-tags-shape`: pending
+
+### virtual-network / Microsoft.Network/virtualNetworkGateways / Get
+
+- [ ] `not-found`: pending
+
+### virtual-network / Microsoft.Network/virtualNetworkGateways / ListByResourceGroup
+
+- [ ] `empty-list`: pending
+
+### virtual-network / Microsoft.Network/virtualNetworkGateways / Delete
+
+- [ ] `not-found`: pending
 
 ### virtual-network / Microsoft.Network/virtualNetworks/virtualNetworkPeerings / CreateOrUpdate
 

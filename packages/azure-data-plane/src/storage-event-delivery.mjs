@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { startHop } from './flow-recorder.mjs';
+import { resourceHosts } from './portal-router.mjs';
 import { storedResource, queueSenderAuthorized, systemTopicDestination, systemTopicDeadLetter,
   blobDeadLetterAuthorized, storageEventMatches, eventHubDestination } from '../../core/src/event-grid-storage-contract.mjs';
 
@@ -13,10 +15,23 @@ export function functionDestinationProblem(store, functionId) {
   return !site || site.properties?.publicNetworkAccess === 'Disabled' ? 'NativeFunctionDestinationUnavailable' : null;
 }
 export class StorageEventDelivery {
-  constructor({ store, storageRouter, now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
+  constructor({ store, storageRouter, flow = null, now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
     this.store = store; this.storageRouter = storageRouter; this.now = now; this.schedule = schedule; this.cancel = cancel;
     this.pending = new Map(); this.deadLetters = new Map(); this.diagnostics = []; this.timer = null; this.sequences = new Map();
     this.inFlight = new Map(); this.disposed = false;
+    this.flow = flow;
+    this.deployed = new Map();
+    flow?.coverage.add(source => {
+      const all = [...this.deployed.values()], topic = all.find(item => !item.site && item.host === source);
+      return topic ? all.filter(item => item.site).map(item => [item.host, Math.max(item.since, topic.since)]) : [];
+    });
+  }
+
+  // Follows the system topics and sites that are deployed. Every delivery between them is recorded.
+  cover(id, resource = null) {
+    const key = id.toLowerCase();
+    if (!resource) this.deployed.delete(key);
+    else if (!this.deployed.has(key)) this.deployed.set(key, { host: resourceHosts(resource)[0], site: resource.type.toLowerCase() === 'microsoft.web/sites', since: this.flow?.now() });
   }
 
   record(item, state, reason) {
@@ -76,10 +91,9 @@ export class StorageEventDelivery {
         // Each Event Grid delivery to a function is a hop in the portal's flow view.
         const app = /\/sites\/([^/]+)\/functions\/([^/]+)/i.exec(functionId), topic = String(item.topicId ?? '').split('/').at(-1).toLowerCase();
         const hop = app && this.flow ? { from: `${topic}.eventgrid.azure.net`, to: `${app[1].toLowerCase()}.azurewebsites.net`, kind: 'event', method: 'POST', path: `/runtime/webhooks/eventgrid/${app[2]}` } : null;
-        const hopId = hop ? this.flow.begin(hop) : null, hopStarted = Date.now();
-        const finishHop = status => { if (hop) this.flow.record({ ...hop, id: hopId, status, ms: Date.now() - hopStarted }); };
+        const finishHop = startHop(hop && this.flow, hop);
         Promise.resolve(this.functionsRouter.deliverEventGrid(functionId, item.event, { signal: controller.signal }))
-          .then(result => { finishHop(result?.status ?? 200); return result; }, error => { finishHop(500); throw error; })
+          .then(result => { finishHop(result?.status ?? (result?.reason ? 0 : 200)); return result; }, error => { finishHop(500); throw error; })
           .then(result => {
             if (this.pending.get(key) !== item || this.disposed) return;
             if (!storedResource(this.store, item.subscriptionId) || !storedResource(this.store, item.topicId)) {

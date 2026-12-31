@@ -295,14 +295,14 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
-    await record('file share delete missing returns no content', async () => {
+    await record('file share delete missing succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', providerPath(resourceGroup, 'Microsoft.Storage', `${accountBase}/fileServices/default/shares/${missingShareName}`));
-      assert.equal(result.status, 204);
+      assert.equal(result.status, 200);
       return { status: result.status };
     });
 
     for (const [name, pathName, body, expectedCode] of [
-      ['file share invalid name is rejected', `${accountBase}/fileServices/default/shares/ab`, fileShareBody(), 'InvalidResourceName'],
+      ['file share invalid name is rejected', `${accountBase}/fileServices/default/shares/ab`, fileShareBody(), 'OutOfRangeInput'],
       ['file share invalid quota is rejected', sharePath, fileShareBody({ properties: { shareQuota: 0 } }), 'InvalidHeaderValue'],
       ['file share invalid protocol is rejected', sharePath, fileShareBody({ properties: { enabledProtocols: 'FTP' } }), 'InvalidHeaderValue'],
       ['file share invalid access tier is rejected', sharePath, fileShareBody({ properties: { accessTier: 'Archive' } }), 'InvalidHeaderValue'],
