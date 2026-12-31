@@ -118,10 +118,10 @@ Protocol references: [Cosmos item creation](https://learn.microsoft.com/en-us/re
 [item point reads](https://learn.microsoft.com/en-us/rest/api/cosmos-db/get-a-document),
 and [authorization headers](https://learn.microsoft.com/en-us/rest/api/cosmos-db/access-control-on-cosmosdb-resources).
 
-`cosmos-item-lifecycle.mjs` supplies the single-process queue required for that
-integration. Repeated registration preserves the container lifetime. Deletion
-invalidates it synchronously, waits for actual storage work, removes its items,
-and blocks the replacement lifetime until cleanup succeeds. Old queued requests
+`cosmos-item-lifecycle.mjs` in this folder supplies the single-process queue
+required for that integration. Only the tests here use it. Repeated registration
+preserves the container lifetime. Deletion invalidates it synchronously, waits
+for actual storage work, removes its items, and blocks the replacement lifetime until cleanup succeeds. Old queued requests
 are rejected. A failed item operation can be retried without poisoning unrelated
 work; failed cleanup continues to block replacement access. The PostgreSQL test
 holds a real insert with a database lock, requests deletion and recreation, then

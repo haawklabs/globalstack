@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generatedAt": "2026-12-31T11:15:59.077Z",
+    "generatedAt": "2026-12-31T11:31:21.830Z",
     "source": "globalstack-hybrid-registry",
     "tiers": [
       1,
@@ -151,7 +151,7 @@
       "ports": [
         "5000:5000"
       ],
-      "notes": "Not an Azure emulator. Used behind an Azure Container Registry metadata facade."
+      "notes": "Not an Azure emulator. The hybrid Compose file can run it beside GlobalStack for comparison."
     }
   ],
   "capabilities": [
@@ -726,6 +726,9 @@
         "globalstack-facade"
       ],
       "backingEngines": [
+        "globalstack-registry-router"
+      ],
+      "comparisonEmulators": [
         "local-oci-registry"
       ],
       "implementedOperations": [
@@ -751,8 +754,9 @@
         "Replications.List",
         "Replications.Update",
         "Replications.Delete",
-        "Oci.ManifestPutGetDeleteLocal",
-        "Acr.CatalogAndTagsLocal"
+        "Oci.BlobUploadDownloadLocal",
+        "Oci.ManifestPutGetLocal",
+        "Oci.TagsListLocal"
       ],
       "contractTested": false,
       "cloudValidated": false,
@@ -764,7 +768,8 @@
       "knownGaps": [
         "Premium network rules are stored but do not restrict access to the local registry.",
         "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-        "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+        "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+        "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
       ],
       "implementationKind": "facade-plus-local-runtime",
       "realAzureApiComplete": false
@@ -5142,12 +5147,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Registries.Get": {
@@ -5157,12 +5163,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Registries.ListByResourceGroup": {
@@ -5172,12 +5179,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Registries.Delete": {
@@ -5187,12 +5195,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "ScopeMaps.CreateOrUpdate": {
@@ -5202,12 +5211,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "ScopeMaps.Get": {
@@ -5217,12 +5227,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "ScopeMaps.List": {
@@ -5232,12 +5243,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "ScopeMaps.Update": {
@@ -5247,12 +5259,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "ScopeMaps.Delete": {
@@ -5262,12 +5275,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.CreateOrUpdate": {
@@ -5277,12 +5291,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.Get": {
@@ -5292,12 +5307,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.List": {
@@ -5307,12 +5323,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.Update": {
@@ -5322,12 +5339,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.Delete": {
@@ -5337,12 +5355,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.Ping": {
@@ -5352,12 +5371,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.GetCallbackConfig": {
@@ -5367,12 +5387,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Webhooks.ListEvents": {
@@ -5382,12 +5403,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Replications.CreateOrUpdate": {
@@ -5397,12 +5419,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Replications.Get": {
@@ -5412,12 +5435,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Replications.List": {
@@ -5427,12 +5451,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Replications.Update": {
@@ -5442,12 +5467,13 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
       "Replications.Delete": {
@@ -5457,42 +5483,61 @@
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
-      "Oci.ManifestPutGetDeleteLocal": {
+      "Oci.BlobUploadDownloadLocal": {
         "implemented": true,
         "implementationKind": "facade-plus-local-runtime",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       },
-      "Acr.CatalogAndTagsLocal": {
+      "Oci.ManifestPutGetLocal": {
         "implemented": true,
         "implementationKind": "facade-plus-local-runtime",
         "realAzureApiComplete": false,
         "contractTested": false,
         "cloudValidated": false,
         "backingEngines": [
-          "local-oci-registry"
+          "globalstack-registry-router"
         ],
         "knownGaps": [
           "Premium network rules are stored but do not restrict access to the local registry.",
           "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
-          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, blob upload/download, or full Azure auth parity in MVP."
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
+        ]
+      },
+      "Oci.TagsListLocal": {
+        "implemented": true,
+        "implementationKind": "facade-plus-local-runtime",
+        "realAzureApiComplete": false,
+        "contractTested": false,
+        "cloudValidated": false,
+        "backingEngines": [
+          "globalstack-registry-router"
+        ],
+        "knownGaps": [
+          "Premium network rules are stored but do not restrict access to the local registry.",
+          "Scope maps are records only and cannot grant or restrict local registry access. Lists omit built in maps. Registry tokens and their credentials are unsupported.",
+          "Replications are metadata only. Webhooks keep the last 100 pings locally, never contact their endpoint and deliver no push or delete events. The host of a webhook address is not checked. No ACR Tasks, content trust, private link, repository attributes, or full Azure auth parity in MVP.",
+          "The default process serves image push, image pull and the tag list of a repository from its own code, without the OCI registry image. It cannot delete manifests or list repositories, and accepts only Basic admin credentials."
         ]
       }
     },

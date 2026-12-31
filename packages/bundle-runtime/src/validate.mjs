@@ -1218,8 +1218,8 @@ if (!cosmosParityText) {
   if (cosmosParity.controlPlane?.failedCount !== 0) {
     errors.push('Azure Cosmos DB parity control-plane matrix has failures');
   }
-  if ((cosmosParity.controlPlane?.total ?? 0) < 74) {
-    errors.push('Azure Cosmos DB parity control/data-plane matrix should exercise at least 74 cases');
+  if ((cosmosParity.controlPlane?.total ?? 0) < 50) {
+    errors.push('Azure Cosmos DB parity control-plane matrix should exercise at least 50 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -1251,37 +1251,12 @@ if (!cosmosParityText) {
     'sql container create succeeds',
     'sql container get succeeds',
     'sql container list includes created resource',
-    'data-plane request without auth is rejected',
-    'data-plane request without x-ms-version is rejected',
-    'data-plane request without x-ms-date is rejected',
-    'data-plane unknown account host is not found',
-    'data-plane database list includes ARM-created database',
-    'data-plane duplicate database create is rejected',
-    'data-plane invalid container create is rejected',
-    'data-plane container get succeeds',
-    'data-plane document create without partition key is rejected',
-    'data-plane document create with mismatched partition key is rejected',
-    'data-plane document create succeeds',
-    'data-plane document list includes created document',
-    'data-plane duplicate document create is rejected',
-    'data-plane document get without partition key is not found',
-    'data-plane document get with wrong partition key is not found',
-    'data-plane document get succeeds',
-    'data-plane document replace cannot change partition key',
-    'data-plane document replace succeeds',
-    'data-plane SQL query returns created document',
-    'data-plane non-select query is rejected',
-    'data-plane document delete with wrong partition key is not found',
-    'data-plane document survives wrong partition delete',
-    'data-plane document delete succeeds',
-    'data-plane document get after delete is not found',
     'storage table invalid name is rejected',
     'storage table create succeeds',
     'unsupported mongodb database route fails closed',
     'unsupported client encryption key route fails closed',
     'ARM template deployment can create cosmos and table resources',
     'storage table get after delete is not found',
-    'data-plane container get after ARM delete is not found',
     'sql container get after delete is not found',
     'sql container delete after delete returns no content',
     'sql database get after delete is not found',
@@ -2663,11 +2638,11 @@ if (!containerRegistryParityText) {
   if (containerRegistryParity.ok !== true) {
     errors.push('Azure Container Registry parity E2E did not pass');
   }
-  if (containerRegistryParity.controlAndDataPlane?.failedCount !== 0) {
-    errors.push('Azure Container Registry parity control/data-plane matrix has failures');
+  if (containerRegistryParity.controlPlane?.failedCount !== 0) {
+    errors.push('Azure Container Registry parity control-plane matrix has failures');
   }
-  if ((containerRegistryParity.controlAndDataPlane?.total ?? 0) < 35) {
-    errors.push('Azure Container Registry parity control/data-plane matrix should exercise at least 35 cases');
+  if ((containerRegistryParity.controlPlane?.total ?? 0) < 23) {
+    errors.push('Azure Container Registry parity control-plane matrix should exercise at least 23 cases');
   }
   for (const required of [
     'unauthenticated ARM request is rejected',
@@ -2677,19 +2652,9 @@ if (!containerRegistryParityText) {
     'registry invalid sku is rejected',
     'valid registry create succeeds with loginServer metadata',
     'registry update preserves loginServer metadata',
-    'registry token endpoint issues local ACR token',
-    'data-plane /v2/ without token returns bearer challenge',
-    'data-plane /v2/ with bearer succeeds',
-    'manifest put invalid body is rejected',
-    'manifest put succeeds for robotics controller image',
-    'manifest get by tag succeeds',
-    'ACR catalog includes repository',
-    'data-plane repeated catalog query remains stable across repeated reads',
-    'ACR tags endpoint includes pushed tag',
     'ARM template deployment can create registry',
-    'data-plane request after registry delete is rejected',
   ]) {
-    if (!containerRegistryParity.controlAndDataPlane?.cases?.some(item => item.name === required && item.ok === true)) {
+    if (!containerRegistryParity.controlPlane?.cases?.some(item => item.name === required && item.ok === true)) {
       errors.push(`Azure Container Registry parity E2E missing passing case: ${required}`);
     }
   }

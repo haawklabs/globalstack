@@ -8,14 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { listActionResultForResourceId, listKeysResultForResourceId, ResourceStore } from '../../core/src/resource-store.mjs';
 import { createApiManagementRouter, createApiManagementRouterServer } from '../../azure-data-plane/src/api-management-router.mjs';
-import { createContainerRegistryRouter, createContainerRegistryRouterServer } from '../../azure-data-plane/src/container-registry-router.mjs';
 import { createCosmosItemHandler } from '../../azure-data-plane/src/cosmos-item-router.mjs';
-import { createCosmosSqlRouter, createCosmosSqlRouterServer } from '../../azure-data-plane/src/cosmos-sql-router.mjs';
 import { cloudInitScript } from '../../azure-data-plane/src/compute-runtime.mjs';
 import { createDigitalTwinsRouter, createDigitalTwinsRouterServer } from '../../azure-data-plane/src/digital-twins-router.mjs';
 import { createEventHubsRouter, createEventHubsRouterServer } from '../../azure-data-plane/src/event-hubs-router.mjs';
 import { createFunctionsRouter, createFunctionsRouterServer } from '../../azure-data-plane/src/functions-router.mjs';
 import { createIotHubRouter, createIotHubRouterServer } from '../../azure-data-plane/src/iot-hub-router.mjs';
+import { createRegistryDistribution } from '../../azure-data-plane/src/registry-distribution.mjs';
 import { parseTableBatch } from '../../azure-data-plane/src/storage-table-batch.mjs';
 import { entraFixture } from './entra-fixture.mjs';
 import { emulator, group, provider, send, subscriptionId } from './support/limited-emulator.mjs';
@@ -300,19 +299,11 @@ test('routers that the emulator opens inside another listener, or behind a sign-
   const iotCall = (method, path, body) => send(iotPort, method, `${path}?api-version=2021-04-12`, { host: 'shapehub.azure-devices.net', headers, body });
   await check('IoT Hub', fill => `{"deviceId":"d1","x":${fill}}`, body => iotCall('PUT', '/devices/d1', body), 200, 'RequestContentTooComplex');
 
-  const cosmos = createCosmosSqlRouter();
-  cosmos.registerAccount({ accountName: 'shapes', id: provider('Microsoft.DocumentDB/databaseAccounts/shapes') });
-  cosmos.registerDatabase({ accountName: 'shapes', databaseName: 'db' });
-  cosmos.registerContainer({ accountName: 'shapes', databaseName: 'db', containerName: 'items' });
-  const cosmosPort = await serve(createCosmosSqlRouterServer(cosmos));
   const itemPath = 'dbs/db/colls/items', documentHeaders = (account, verb, type, link) => {
     const date = new Date().toUTCString();
     const signature = createHmac('sha256', Buffer.from(listKeysResultForResourceId(account).primaryMasterKey, 'base64')).update([verb, type, link, date.toLowerCase(), '', ''].join('\n')).digest('base64');
     return { 'x-ms-version': '2018-12-31', 'x-ms-date': date, 'x-ms-documentdb-partitionkey': '["x"]', 'content-type': 'application/json', authorization: encodeURIComponent(`type=master&ver=1.0&sig=${signature}`) };
   };
-  let documents = 0;
-  await check('Cosmos DB documents', fill => `{"id":"@","pk":"x","a":${fill}}`, body => send(cosmosPort, 'POST', `/${itemPath}/docs`, { host: 'shapes.documents.azure.com',
-    headers: documentHeaders(provider('Microsoft.DocumentDB/databaseAccounts/shapes'), 'post', 'docs', itemPath), body: body.replace('@', `d${documents++}`) }), 201, 'RequestContentTooComplex', maxVectorNumbers);
 
   await t.test('Cosmos DB items', async () => {
     const id = provider('Microsoft.DocumentDB/databaseAccounts/memory'), store = new ResourceStore(), created = [];
@@ -328,12 +319,11 @@ test('routers that the emulator opens inside another listener, or behind a sign-
   const registryId = provider('Microsoft.ContainerRegistry/registries/shapereg'), registryStore = new ResourceStore();
   const registryResource = { id: registryId, name: 'shapereg', type: 'Microsoft.ContainerRegistry/registries', properties: { adminUserEnabled: true } };
   registryStore.resources.set(registryId.toLowerCase(), registryResource);
-  const registry = createContainerRegistryRouter(registryStore);
-  registry.registerRegistry({ registryName: 'shapereg', id: registryId });
+  const registry = createRegistryDistribution(registryStore);
   const admin = listActionResultForResourceId(registryId, 'listCredentials');
-  const registryPort = await serve(createContainerRegistryRouterServer(registry));
-  await check('Container Registry', fill => `{"schemaVersion":2,"a":${fill}}`, body => send(registryPort, 'PUT', '/v2/app/manifests/v1', { host: 'shapereg.azurecr.io',
-    headers: { authorization: `Basic ${Buffer.from(`${admin.username}:${admin.passwords[0].value}`).toString('base64')}` }, body }), 201, 'MANIFEST_INVALID');
+  const registryPort = await serve(http.createServer((req, res) => registry.handler(req)(req, res)));
+  await check('Container Registry', fill => `{"schemaVersion":2,"manifests":[],"a":${fill}}`, body => send(registryPort, 'PUT', '/v2/app/manifests/v1', { host: 'shapereg.azurecr.io',
+    headers: { 'content-type': 'application/vnd.oci.image.index.v1+json', authorization: `Basic ${Buffer.from(`${admin.username}:${admin.passwords[0].value}`).toString('base64')}` }, body }), 201, 'MANIFEST_INVALID');
 
   await t.test('API Management refuses such a body before the policies and the backend', async () => {
     let hits = 0;

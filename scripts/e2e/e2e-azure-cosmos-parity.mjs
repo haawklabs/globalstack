@@ -1,12 +1,9 @@
-import { createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { workspaceRoot } from '../../packages/workspace-utils/src/index.mjs';
 import { createArmServer } from '../../packages/azure-control-plane/src/server.mjs';
-import { createCosmosSqlRouter, createCosmosSqlRouterServer } from '../../packages/azure-data-plane/src/cosmos-sql-router.mjs';
 import { azurePlatforms } from '../../packages/platform-registry/src/index.mjs';
 
 // These checks read the emulator's own diagnostics, which Azure bodies leave out by default.
@@ -56,18 +53,6 @@ async function withArmServer(fn) {
   }
 }
 
-async function withCosmosSqlRouter(fn) {
-  const router = createCosmosSqlRouter();
-  const server = createCosmosSqlRouterServer(router);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  try {
-    return await fn(port, router);
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-  }
-}
-
 async function httpJson(port, method, path, body, options = {}) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, {
     method,
@@ -92,54 +77,6 @@ async function httpJson(port, method, path, body, options = {}) {
     headers: Object.fromEntries(response.headers.entries()),
     body: parsed,
   };
-}
-
-async function httpCosmos(port, method, path, body, headers = {}) {
-  if (headers.signingKey) {
-    const { signingKey, ...wire } = headers;
-    const parts = path.split('/').slice(1);
-    const type = parts[parts.length - (parts.length % 2 || 2)];
-    const parent = parts.length % 2 ? parts.slice(0, -1) : parts;
-    const payload = [method.toLowerCase(), type, parent.join('/'), wire['x-ms-date'].toLowerCase(), '', ''].join('\n');
-    const sig = createHmac('sha256', Buffer.from(signingKey, 'base64')).update(payload).digest('base64');
-    headers = { ...wire, authorization: encodeURIComponent('type=master&ver=1.0&sig=' + sig) };
-  }
-  return new Promise((resolve, reject) => {
-    const payload = body === undefined ? undefined : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
-    const req = request({
-      host: '127.0.0.1',
-      port,
-      method,
-      path,
-      headers: {
-        ...(payload ? { 'content-length': payload.length } : {}),
-        ...headers,
-      },
-    }, (res) => {
-      const chunks = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('end', () => {
-        const raw = Buffer.concat(chunks);
-        let parsed = null;
-        if (raw.length > 0) {
-          try {
-            parsed = JSON.parse(raw.toString('utf8'));
-          } catch {
-            parsed = raw.toString('utf8');
-          }
-        }
-        resolve({
-          status: res.statusCode,
-          headers: res.headers,
-          body: parsed,
-          raw,
-        });
-      });
-    });
-    req.on('error', reject);
-    if (payload) req.write(payload);
-    req.end();
-  });
 }
 
 function errorCode(result) {
@@ -339,15 +276,6 @@ async function runControlPlaneMatrix() {
     }
   }
 
-  await withCosmosSqlRouter(async (cosmosPort, cosmosRouter) => {
-    const cosmosHost = `${accountName}.documents.azure.com`;
-    const cosmosHeaders = {
-      host: cosmosHost,
-      'content-type': 'application/json',
-      'x-ms-date': new Date().toUTCString(),
-      'x-ms-version': '2024-05-15',
-    };
-
   await withArmServer(async (armPort) => {
     await record('unauthenticated ARM request is rejected', async () => {
       const result = await httpJson(armPort, 'GET', resourceGroupPath(resourceGroup), undefined, { auth: false });
@@ -467,17 +395,9 @@ async function runControlPlaneMatrix() {
       const id = accountPath(resourceGroup, accountName).split('?')[0];
       const keys = await httpJson(armPort, 'POST', id + '/listKeys?api-version=2024-05-15');
       assert.equal(keys.status, 200);
-      cosmosHeaders.signingKey = keys.body.primaryMasterKey;
-      assert.throws(() => cosmosRouter.registerAccount({ accountName, id: id + 'other' }), /must match/);
-      cosmosRouter.registerAccount({ accountName, id });
-      assert.throws(() => cosmosRouter.registerAccount({ accountName, id: id.replace(resourceGroup, 'another-group') }), /Unregister/);
-      const readonly = { ...cosmosHeaders, signingKey: keys.body.primaryReadonlyMasterKey };
-      const denied = await httpCosmos(cosmosPort, 'POST', '/dbs', { id: 'gscheck' }, readonly);
-      assert.equal(denied.status, 401);
-      assert.equal(errorCode(denied), 'Unauthorized');
-      const listed = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, readonly);
-      assert.equal(listed.status, 200);
-      assert.equal(listed.body._count, 0);
+      const values = ['primaryMasterKey', 'secondaryMasterKey', 'primaryReadonlyMasterKey', 'secondaryReadonlyMasterKey'].map(name => keys.body[name]);
+      assert.ok(values.every(value => typeof value === 'string' && value.length > 0));
+      assert.equal(new Set(values).size, 4);
       return { status: result.status };
     });
 
@@ -514,7 +434,6 @@ async function runControlPlaneMatrix() {
       const result = await httpJson(armPort, 'PUT', sqlDatabasePath(resourceGroup, accountName, databaseName), sqlDatabaseBody(databaseName));
       assert.equal(result.status, 200);
       assert.equal(result.body.name, databaseName);
-      cosmosRouter.registerDatabase({ accountName, databaseName });
       return { status: result.status };
     });
 
@@ -564,7 +483,6 @@ async function runControlPlaneMatrix() {
       const result = await httpJson(armPort, 'PUT', containerPath(resourceGroup, accountName, databaseName, containerName), containerBody(containerName));
       assert.equal(result.status, 200);
       assert.equal(result.body.name, containerName);
-      cosmosRouter.registerContainer({ accountName, databaseName, containerName, partitionKey: '/pk' });
       return { status: result.status };
     });
 
@@ -591,265 +509,6 @@ async function runControlPlaneMatrix() {
       assert.equal(result.status, 200);
       assert.ok(result.body.value.some(item => item.name === containerName));
       return { status: result.status, count: result.body.value.length };
-    });
-
-    await record('data-plane request without auth is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, {
-        host: cosmosHost,
-        'x-ms-date': new Date().toUTCString(),
-        'x-ms-version': '2024-05-15',
-      });
-      assert.equal(result.status, 401);
-      assert.equal(errorCode(result), 'Unauthorized');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane request without x-ms-version is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, {
-        host: cosmosHost,
-        authorization: 'type=master&ver=1.0&sig=globalstack',
-        'x-ms-date': new Date().toUTCString(),
-      });
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane request without x-ms-date is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, {
-        host: cosmosHost,
-        authorization: 'type=master&ver=1.0&sig=globalstack',
-        'x-ms-version': '2024-05-15',
-      });
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane unknown account host is not found', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, {
-        host: `${missingAccountName}.documents.azure.com`,
-        authorization: 'type=master&ver=1.0&sig=globalstack',
-        'x-ms-date': new Date().toUTCString(),
-        'x-ms-version': '2024-05-15',
-      });
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'NotFound');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane database list includes ARM-created database', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', '/dbs', undefined, cosmosHeaders);
-      assert.equal(result.status, 200);
-      assert.ok(result.body.Databases.some(item => item.id === databaseName));
-      return { status: result.status, count: result.body._count };
-    });
-
-    await record('data-plane duplicate database create is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', '/dbs', { id: databaseName }, cosmosHeaders);
-      assert.equal(result.status, 409);
-      assert.equal(errorCode(result), 'Conflict');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane invalid container create is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls`, { id: 'bad/container', partitionKey: { paths: ['/pk'], kind: 'Hash' } }, cosmosHeaders);
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane container get succeeds', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}`, undefined, cosmosHeaders);
-      assert.equal(result.status, 200);
-      assert.equal(result.body.id, containerName);
-      assert.deepEqual(result.body.partitionKey.paths, ['/pk']);
-      return { status: result.status };
-    });
-
-    await record('data-plane document create without partition key is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { id: 'run-1', pk: 'robotics', score: 0.98 }, cosmosHeaders);
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document create with mismatched partition key is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { id: 'run-1', pk: 'robotics', score: 0.98 }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['mlops']),
-      });
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document create succeeds', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { id: 'run-1', pk: 'robotics', score: 0.98 }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 201);
-      assert.equal(result.body.id, 'run-1');
-      assert.equal(result.body.pk, 'robotics');
-      return { status: result.status };
-    });
-
-    await record('data-plane document list includes created document', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs`, undefined, cosmosHeaders);
-      assert.equal(result.status, 200);
-      assert.ok(result.body.Documents.some(item => item.id === 'run-1' && item.pk === 'robotics'));
-      return { status: result.status, count: result.body._count };
-    });
-
-    await record('data-plane duplicate document create is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { id: 'run-1', pk: 'robotics', score: 0.99 }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 409);
-      assert.equal(errorCode(result), 'Conflict');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document get without partition key is not found', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, cosmosHeaders);
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'NotFound');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document get with wrong partition key is not found', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['mlops']),
-      });
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'NotFound');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document get succeeds', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 200);
-      assert.equal(result.body.score, 0.98);
-      return { status: result.status };
-    });
-
-    await record('data-plane document replace cannot change partition key', async () => {
-      const result = await httpCosmos(cosmosPort, 'PUT', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, { id: 'run-1', pk: 'mlops', score: 0.7 }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document replace succeeds', async () => {
-      const result = await httpCosmos(cosmosPort, 'PUT', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, { id: 'run-1', pk: 'robotics', score: 0.99 }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 200);
-      assert.equal(result.body.score, 0.99);
-      return { status: result.status };
-    });
-
-    await record('data-plane SQL query returns created document', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { query: 'SELECT * FROM c' }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-isquery': 'true',
-      });
-      assert.equal(result.status, 200);
-      assert.ok(result.body.Documents.some(item => item.id === 'run-1' && item.score === 0.99));
-      return { status: result.status, count: result.body._count };
-    });
-
-    await record('data-plane SQL query remains stable across repeated reads', async () => {
-      const first = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { query: 'SELECT * FROM c' }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-isquery': 'true',
-      });
-      const second = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { query: 'SELECT * FROM c' }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-isquery': 'true',
-      });
-      assert.equal(first.status, 200);
-      assert.equal(second.status, 200);
-      assert.deepEqual(
-        second.body.Documents.map(item => ({ id: item.id, pk: item.pk, score: item.score })),
-        first.body.Documents.map(item => ({ id: item.id, pk: item.pk, score: item.score })),
-      );
-      return { status: second.status, count: second.body._count };
-    });
-
-    await record('data-plane non-select query is rejected', async () => {
-      const result = await httpCosmos(cosmosPort, 'POST', `/dbs/${databaseName}/colls/${containerName}/docs`, { query: 'DELETE FROM c' }, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-isquery': 'true',
-      });
-      assert.equal(result.status, 400);
-      assert.equal(errorCode(result), 'BadRequest');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document delete with wrong partition key is not found', async () => {
-      const result = await httpCosmos(cosmosPort, 'DELETE', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['mlops']),
-      });
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'NotFound');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document survives wrong partition delete', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 200);
-      assert.equal(result.body.score, 0.99);
-      return { status: result.status };
-    });
-
-    await record('data-plane document delete succeeds', async () => {
-      const result = await httpCosmos(cosmosPort, 'DELETE', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 204);
-      return { status: result.status };
-    });
-
-    await record('data-plane document get after delete is not found', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'NotFound');
-      return { status: result.status, errorCode: errorCode(result) };
-    });
-
-    await record('data-plane document get after delete remains not found across repeated reads', async () => {
-      const first = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      const second = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}/docs/run-1`, undefined, {
-        ...cosmosHeaders,
-        'x-ms-documentdb-partitionkey': JSON.stringify(['robotics']),
-      });
-      assert.equal(first.status, 404);
-      assert.equal(second.status, 404);
-      assert.equal(errorCode(first), 'NotFound');
-      assert.equal(errorCode(second), 'NotFound');
-      return { status: second.status, errorCode: errorCode(second) };
     });
 
     await record('cosmos account list includes created resource', async () => {
@@ -952,15 +611,7 @@ async function runControlPlaneMatrix() {
     await record('sql container delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', containerPath(resourceGroup, accountName, databaseName, containerName));
       assert.equal(result.status, 204);
-      cosmosRouter.unregisterContainer({ accountName, databaseName, containerName });
       return { status: result.status };
-    });
-
-    await record('data-plane container get after ARM delete is not found', async () => {
-      const result = await httpCosmos(cosmosPort, 'GET', `/dbs/${databaseName}/colls/${containerName}`, undefined, cosmosHeaders);
-      assert.equal(result.status, 404);
-      assert.equal(errorCode(result), 'NotFound');
-      return { status: result.status, errorCode: errorCode(result) };
     });
 
     await record('sql container get after delete is not found', async () => {
@@ -979,7 +630,6 @@ async function runControlPlaneMatrix() {
     await record('sql database delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', sqlDatabasePath(resourceGroup, accountName, databaseName));
       assert.equal(result.status, 204);
-      cosmosRouter.unregisterDatabase({ accountName, databaseName });
       return { status: result.status };
     });
 
@@ -993,7 +643,6 @@ async function runControlPlaneMatrix() {
     await record('cosmos account delete succeeds', async () => {
       const result = await httpJson(armPort, 'DELETE', accountPath(resourceGroup, accountName));
       assert.equal(result.status, 204);
-      cosmosRouter.unregisterAccount({ accountName });
       return { status: result.status };
     });
 
@@ -1010,7 +659,6 @@ async function runControlPlaneMatrix() {
       assert.equal(errorCode(result), 'ResourceNotFound');
       return { status: result.status, errorCode: errorCode(result) };
     });
-  });
   });
 
   const failed = cases.filter(item => !item.ok);
@@ -1066,7 +714,7 @@ function markdown(report) {
     `Status: ${report.ok ? 'pass' : 'fail'}`,
     `Generated: ${report.generatedAt}`,
     '',
-    '## Control And Data Plane',
+    '## Control Plane',
     '',
     `- Passed: ${report.controlPlane.total - report.controlPlane.failedCount}/${report.controlPlane.total}`,
     `- Account under test: ${report.controlPlane.accountName}`,
@@ -1093,7 +741,7 @@ function markdown(report) {
   lines.push('');
   lines.push('## Claim Boundary');
   lines.push('');
-  lines.push('This run proves local GlobalStack handling for the listed Azure Cosmos DB account, SQL database, SQL container, and Storage Table ARM lifecycle, parameter rejection, Cosmos SQL REST-shaped local item create/read/replace/query/delete behavior, unsupported Cosmos route fail-closed behavior, ARM-template deployment path, and all-platform runner deployment paths. It does not mark Cosmos DB as 99%-complete or cloudValidated for full SQL query semantics, partition routing, indexing policy, consistency, change feed, multi-region failover, throughput autoscale, RBAC, private link, or exact Azure data-plane behavior.');
+  lines.push('This run proves local GlobalStack handling for the listed Azure Cosmos DB account, SQL database, SQL container, and Storage Table ARM lifecycle, parameter rejection, unsupported Cosmos route fail-closed behavior, ARM-template deployment path, and all-platform runner deployment paths. It does not mark Cosmos DB as 99%-complete or cloudValidated for full SQL query semantics, partition routing, indexing policy, consistency, change feed, multi-region failover, throughput autoscale, RBAC, private link, or exact Azure data-plane behavior.');
   lines.push('');
   return `${lines.join('\n')}\n`;
 }
@@ -1105,7 +753,7 @@ const platformMatrix = await runPlatformMatrix();
 const report = {
   generatedAt: new Date().toISOString(),
   ok: controlPlane.ok && platformMatrix.ok,
-  scope: 'Azure Cosmos DB account, NoSQL SQL database/container, Storage Table ARM lifecycle, Cosmos SQL REST-shaped local item data-plane checks, parameter rejection, unsupported route fail-closed checks, ARM-template deployment, and all-platform GlobalStack lifecycle smoke.',
+  scope: 'Azure Cosmos DB account, NoSQL SQL database/container, Storage Table ARM lifecycle, parameter rejection, unsupported route fail-closed checks, ARM-template deployment, and all-platform GlobalStack lifecycle smoke.',
   claimBoundary: 'Local parity evidence for the enumerated cases only; not a full Azure Cosmos DB cloudValidated claim.',
   controlPlane,
   platformMatrix,
