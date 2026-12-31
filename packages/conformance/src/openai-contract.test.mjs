@@ -9,8 +9,9 @@ import { inspect } from 'node:util';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createCognitiveServicesRouter, createCognitiveServicesRouterServer, writeChatStream } from '../../azure-data-plane/src/cognitive-services-router.mjs';
-import { apiVersionProblem, chatContextProblem, filterPolicy, filterResults, responsesContextProblem } from '../../azure-data-plane/src/openai-contract.mjs';
+import { DeploymentRateLimiter, apiVersionProblem, chatContextProblem, filterPolicy, filterResults, responsesContextProblem } from '../../azure-data-plane/src/openai-contract.mjs';
 import { CapturedResponse, OpenAiCassette, cassetteConfigFromEnv, cassetteKey, proxyConfigFromEnv, scriptFromEnv } from '../../azure-data-plane/src/openai-backends.mjs';
+import { AnswerTokens } from '../../azure-data-plane/src/openai-usage.mjs';
 import { countChatPromptTokens, countTokens, pretokenize } from '../../azure-data-plane/src/openai-tokens.mjs';
 
 const version = 'api-version=2024-10-21';
@@ -169,22 +170,83 @@ test('content filters block prompts with a 400 and annotate filtered completions
   assert.deepEqual(filterResults({ hate: 'low' }, { prompt: false, policy: filterPolicy() }).hate, { filtered: false, severity: 'low' });
 });
 
+// "Hello! How can I assist you today?" is 9 tokens and the prompt "hi" is 8.
+const limitsOf = ({ headers }) => ['remaining-requests', 'remaining-tokens', 'reset-requests', 'reset-tokens'].map(name => Number(headers[`x-ratelimit-${name}`]));
+const longAnswer = tokens => new Response(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: `a${' a'.repeat(tokens - 1)}` }, finish_reason: 'stop' }] }));
+const withGuard = model => async (url, options) => JSON.parse(options.body).model === 'llama-guard3:1b' ? new Response(JSON.stringify({ choices: [{ message: { content: 'safe' } }] })) : model(url, options);
+
 test('deployment capacity sets RPM and TPM limits with Azure 429 headers', async t => {
-  const { chat } = await environment(t, { chatCapacity: 1 });
+  let now = 1e12;
+  const { chat } = await environment(t, { chatCapacity: 1, routerOptions: { now: () => now } });
   const messages = [{ role: 'user', content: 'hi' }];
-  const first = await chat({ messages, max_tokens: 10 });
-  assert.equal(first.status, 200);
+  const first = await chat({ messages, max_tokens: 1024 });
+  assert.equal(first.status, 200, 'the completion budget reserves nothing');
   assert.equal(first.headers['x-ratelimit-limit-requests'], '6'); assert.equal(first.headers['x-ratelimit-limit-tokens'], '1000');
-  assert.equal(first.headers['x-ratelimit-remaining-requests'], '5'); assert.equal(first.headers['x-ratelimit-remaining-tokens'], String(1000 - 8 - 10));
-  const tokens = await chat({ messages, max_tokens: 990 });
-  assert.equal(tokens.status, 429);
-  assert.match(tokens.body.error.message, /^Requests to the ChatCompletions_Create Operation under Azure OpenAI API version 2024-10-21 have exceeded token rate limit of your current OpenAI S0 pricing tier\. Please retry after \d+ seconds?\./);
-  assert.equal(tokens.body.error.code, '429');
-  assert.ok(Number(tokens.headers['retry-after']) > 0); assert.equal(tokens.headers['x-ratelimit-remaining-tokens'], '982');
+  assert.deepEqual(limitsOf(first), [5, 1000 - 8 - 9, 60, 60]); assert.equal(first.headers['retry-after-ms'], undefined);
+  now += 10500;
   for (let index = 0; index < 5; index += 1) assert.equal((await chat({ messages })).status, 200);
   const calls = await chat({ messages });
   assert.equal(calls.status, 429); assert.match(calls.body.error.message, /exceeded call rate limit/);
-  assert.equal(calls.headers['x-ratelimit-remaining-requests'], '0'); assert.ok(Number(calls.headers['retry-after']) > 0);
+  assert.deepEqual(limitsOf(calls), [0, 1000 - 6 * 17, 60, 60]);
+  assert.deepEqual([calls.headers['retry-after'], calls.headers['retry-after-ms']], ['50', '49500']);
+  now += 49500;
+  assert.equal((await chat({ messages })).status, 200);
+});
+
+test('used tokens block the next request until enough of them leave the window', async t => {
+  let now = 1e12;
+  const { chat } = await environment(t, { chatCapacity: 1, routerOptions: { now: () => now }, fetchImpl: withGuard((url, options) => longAnswer(JSON.parse(options.body).max_tokens)) });
+  assert.equal((await chat({ messages: hi, max_tokens: 50 })).status, 200);
+  now += 20000;
+  const large = await chat({ messages: hi, max_tokens: 1000 });
+  assert.equal(large.status, 200); assert.deepEqual(limitsOf(large), [4, 0, 60, 60]);
+  now += 1000;
+  const refused = await chat({ messages: hi, max_tokens: 1 });
+  assert.equal(refused.status, 429); assert.equal(refused.body.error.code, '429');
+  assert.match(refused.body.error.message, /^Requests to the ChatCompletions_Create Operation under Azure OpenAI API version 2024-10-21 have exceeded token rate limit of your current OpenAI S0 pricing tier\. Please retry after 59 seconds\./);
+  assert.deepEqual([refused.headers['retry-after'], refused.headers['retry-after-ms']], ['59', '59000']);
+  assert.deepEqual(limitsOf(refused), [4, 0, 59, 59]);
+  now += 58999;
+  assert.equal((await chat({ messages: hi, max_tokens: 1 })).status, 429, 'the oldest request has left, the large one has not');
+  now += 1;
+  assert.equal((await chat({ messages: hi, max_tokens: 1 })).status, 200);
+});
+
+test('generated tokens count from the moment of the answer, also for concurrent requests', async t => {
+  let now = 1e12, release;
+  const answered = new Promise(resolve => { release = resolve; });
+  const waiting = [];
+  const { chat } = await environment(t, { chatCapacity: 1, routerOptions: { now: () => now }, fetchImpl: withGuard(async url => {
+    if (waiting.length < 2) { waiting.push(url); await answered; }
+    return longAnswer(600);
+  }) });
+  const running = [chat({ messages: hi }), chat({ messages: hi })];
+  while (waiting.length < 2) await new Promise(resolve => setTimeout(resolve, 5));
+  now += 30000; release();
+  assert.deepEqual((await Promise.all(running)).map(({ status }) => status), [200, 200]);
+  now += 59999;
+  const refused = await chat({ messages: hi });
+  assert.equal(refused.status, 429); assert.deepEqual([refused.headers['retry-after'], refused.headers['retry-after-ms']], ['1', '1']);
+  assert.deepEqual(limitsOf(refused), [6, 0, 0, 1]);
+  now += 1;
+  assert.equal((await chat({ messages: hi })).status, 200);
+});
+
+test('streams, Responses and embeddings count the tokens they used, and a failed call only its prompt', async t => {
+  let fail = false;
+  const models = fakeModels();
+  const { chat, call } = await environment(t, { chatCapacity: 1, fetchImpl: (...args) => fail ? new Response('', { status: 500 }) : models.fetchImpl(...args) });
+  assert.equal(limitsOf(await chat({ messages: hi, stream: true, max_tokens: 500 }))[1], 1000 - 17);
+  const first = await call('POST', '/openai/v1/responses', { model: 'chat', input: 'hi', max_output_tokens: 500 });
+  assert.equal(first.body.usage.total_tokens, 17); assert.equal(limitsOf(first)[1], 1000 - 2 * 17);
+  const next = await call('POST', '/openai/v1/responses', { model: 'chat', input: 'hi', previous_response_id: first.body.id });
+  assert.ok(next.body.usage.input_tokens > 17); assert.equal(limitsOf(next)[1], 1000 - 2 * 17 - next.body.usage.total_tokens, 'the earlier turns count as input');
+  fail = true;
+  const failed = await chat({ messages: hi });
+  assert.equal(failed.status, 502); assert.equal(limitsOf(failed)[1], 1000 - 2 * 17 - next.body.usage.total_tokens - 8);
+  fail = false;
+  const embedded = await call('POST', `/openai/deployments/embed/embeddings?${version}`, { input: ['hello', 'Hello world'], dimensions: 8 });
+  assert.equal(embedded.body.usage.total_tokens, 3); assert.equal(limitsOf(embedded)[1], 100000 - 3);
 });
 
 test('streamed chat chunks follow the Azure shapes and end with [DONE]', async t => {
@@ -573,11 +635,48 @@ test('a failed choice stops the remaining calls', async t => {
   assert.ok(model.calls.length <= 4, `${model.calls.length} calls`);
 });
 
-test('the rate limit counts the completion budget once per choice', async t => {
+test('generated tokens count when the model answered, before the safety check of the answer', async t => {
+  let now = 1e12, fail = true;
+  const models = fakeModels();
+  const { chat } = await environment(t, { chatCapacity: 1, routerOptions: { now: () => now }, fetchImpl: async (url, options) => {
+    const { model, messages } = JSON.parse(options.body);
+    if (model === 'llama-guard3:1b' && /assist/.test(messages[0].content)) { now += 30000; if (fail) return new Response('', { status: 500 }); }
+    return models.fetchImpl(url, options);
+  } });
+  const failed = await chat({ messages: hi });
+  assert.equal(failed.status, 502); assert.deepEqual(limitsOf(failed), [5, 1000 - 17, 30, 30], 'the headers are as old as the answer');
+  now += 30000;
+  const next = await chat({ messages: hi });
+  assert.equal(limitsOf(next)[1], 1000 - 17, 'the tokens of the first answer have left the window');
+  fail = false; now += 60000;
+  assert.deepEqual(limitsOf(await chat({ messages: hi })), [5, 1000 - 17, 30, 30]);
+});
+
+test('a failed Responses call counts its whole prompt', async t => {
+  let fail = false;
+  const models = fakeModels();
+  const { call } = await environment(t, { chatCapacity: 1, fetchImpl: (...args) => fail ? new Response('', { status: 500 }) : models.fetchImpl(...args) });
+  const first = await call('POST', '/openai/v1/responses', { model: 'chat', input: 'hi' });
+  const tools = [{ type: 'function', name: 'find', parameters: { type: 'object', properties: {} } }], request = { model: 'chat', input: 'hi', previous_response_id: first.body.id, tools };
+  const { input_tokens: input, total_tokens: total } = (await call('POST', '/openai/v1/responses', request)).body.usage;
+  fail = true;
+  const failed = await call('POST', '/openai/v1/responses', request);
+  assert.ok(failed.status >= 500); assert.equal(limitsOf(failed)[1], 1000 - 17 - total - input);
+});
+
+test('the rate limit takes time in proportion to the number of requests', () => {
+  let now = 0;
+  const limiter = new DeploymentRateLimiter({ now: () => now }), started = performance.now();
+  for (let index = 0; index < 60_000; index += 1) limiter.take('d', 100_000, 1).count(1);
+  now = 60000;
+  assert.equal(limiter.take('d', 100_000, 1).count(0)['x-ratelimit-remaining-tokens'], '99999999');
+  assert.ok(performance.now() - started < 3000, `${performance.now() - started} ms`);
+});
+
+test('the rate limit counts the generated tokens of every choice', async t => {
   const { chat } = await environment(t, { chatCapacity: 1 });
-  const ok = await chat({ messages: hi, max_tokens: 100, n: 3 });
-  assert.equal(ok.status, 200); assert.equal(ok.headers['x-ratelimit-remaining-tokens'], String(1000 - 8 - 300));
-  assert.equal((await chat({ messages: hi, max_tokens: 100, n: 7 })).status, 429);
+  const ok = await chat({ messages: hi, max_tokens: 500, n: 3 });
+  assert.equal(ok.status, 200); assert.equal(ok.headers['x-ratelimit-remaining-tokens'], String(1000 - 8 - 3 * 9));
 });
 
 test('parallel_tool_calls false returns one call even when the model server ignores it', async t => {
@@ -675,6 +774,87 @@ test('proxy mode forwards to the real deployment with its own credential and kee
   for (let index = 0; index < 3; index += 1) await chat({ messages: [{ role: 'user', content: 'hi' }] });
   const limited = await chat({ messages: [{ role: 'user', content: 'hi' }] });
   assert.equal(limited.status, 429); assert.equal(limited.headers['x-ratelimit-remaining-requests'], '0');
+});
+
+test('proxy mode counts the tokens of the real answer', async t => {
+  const event = data => `data: ${JSON.stringify(data)}\n\n`, delta = (index, part) => event({ choices: [{ index, delta: part }], usage: null });
+  const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+  const stream = (...parts) => new Response(parts.join(''), { headers: { 'content-type': 'text/event-stream' } });
+  const answers = [
+    [json({ choices: [], usage: { prompt_tokens: 20, completion_tokens: 30, total_tokens: 50 } }), 50],
+    [stream(delta(0, { content: 'Hel' }), delta(1, { content: 'Hello' }), delta(0, { content: 'lo world' }), delta(0, { tool_calls: [{ index: 0, function: { name: 'find', arguments: '' } }] }), 'data: [DONE]\n\n'), 8 + 2 + 1 + 1],
+    [stream(delta(0, { content: 'Hello' }), event({ choices: [], usage: { prompt_tokens: 20, completion_tokens: 30 } }), 'data: [DONE]\n\n'), 50],
+    [json({ error: { code: '429', message: 'busy' }, usage: { prompt_tokens: 0, completion_tokens: 0 } }, 429, { 'retry-after': '3', 'retry-after-ms': '2500' }), 8],
+    [json({ choices: [null, { message: null }, { message: { content: 5, tool_calls: [null, { function: null }] } }] }), 8],
+    [stream(delta(0, { tool_calls: [null] }), 'data: null\n\n', 'data: {\n\n', delta(0, { content: 'Hello' })), 8 + 1],
+    [json({ id: 'r', output: [], usage: { input_tokens: 4, output_tokens: 6 } }), 10],
+    [stream(event({ type: 'response.created', response: { usage: null } }), event({ type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: 'Hello' }), event({ type: 'response.completed', response: { usage: { input_tokens: 4, output_tokens: 6 } } })), 10],
+  ];
+  const queue = answers.map(([answer]) => answer);
+  const { chat, call, router } = await environment(t, { routerOptions: { proxy: { endpoint: 'http://upstream.local', apiKey: 'k' }, proxyFetch: async () => queue.shift() }, fetchImpl: noLocalModels });
+  let used = 0;
+  for (const [index, [, tokens]] of answers.entries()) {
+    const answer = index < 6 ? await chat({ messages: hi, stream: [1, 2, 5].includes(index) }) : await call('POST', '/openai/v1/responses', { model: 'chat', input: 'hi', stream: index === 7 });
+    used += tokens;
+    // The headers of a stream are sent before its tokens are known.
+    if (![1, 2, 5, 7].includes(index)) assert.equal(limitsOf(answer)[1], 100000 - used, `answer ${index}`);
+    if (index === 3) assert.deepEqual([answer.status, answer.headers['retry-after'], answer.headers['retry-after-ms']], [429, '3', '2500']);
+  }
+  assert.equal([...router.limiter.usage.values()][0].tokens.total, used);
+});
+
+test('an answer of the Responses API without usage counts its messages and calls', () => {
+  const output = [{ type: 'message', content: [{ type: 'output_text', text: 'Hello world' }, { type: 'refusal', refusal: ' Hello' }] }, null,
+    { type: 'function_call', name: 'find', arguments: '' }, { type: 'custom_tool_call', name: 'find', input: ' Hello' }, { type: 'reasoning', content: [{ text: 'hidden' }] }];
+  const whole = new AnswerTokens('o200k_base');
+  whole.readWhole(JSON.stringify({ output }));
+  assert.deepEqual(whole.total(), [2 + 1 + 1 + 2, undefined]);
+  const events = [{ type: 'response.output_item.added', output_index: 0, item: { type: 'function_call', name: 'find' } }, { type: 'response.function_call_arguments.delta', output_index: 0, delta: ' Hello' },
+    { type: 'response.function_call_arguments.done', output_index: 0, arguments: ' Hello' }, { type: 'response.refusal.delta', output_index: 1, content_index: 0, delta: 'Hello' }];
+  const streamed = new AnswerTokens('o200k_base');
+  for (const byte of Buffer.from(events.map(event => `event: ${event.type}\r\ndata: ${JSON.stringify(event)}\r\n\r\n`).join(''))) streamed.write(Uint8Array.of(byte));
+  assert.deepEqual(streamed.total(), [3, undefined]);
+});
+
+test('counting a stream holds only a little of it and leaves out an event that is too large', () => {
+  for (const end of ['\n', '\r\n']) {
+    const meter = new AnswerTokens('o200k_base', { maxEvent: 200, maxText: 40 });
+    const write = text => {
+      meter.write(Buffer.from(text));
+      assert.ok(meter.line.length + meter.data.join('').length <= 200 && [...meter.texts.values()].join('').length <= 40);
+    };
+    const event = content => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}${end}${end}`;
+    for (let index = 0; index < 100; index += 1) write(event(' Hello'));
+    write('data: "'); for (let index = 0; index < 100; index += 1) write('too large ');
+    write(`"${end}${end}`); write(event(' Hello'));
+    assert.deepEqual(meter.total(), [101, undefined]);
+    write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 7 } })}${end}${end}`);
+    assert.deepEqual(meter.total(), [7, 3]);
+  }
+});
+
+test('proxy mode passes an answer on at once when no limit applies or when it is too large to hold', async t => {
+  for (const [chatCapacity, cassette] of [[0], [100], [100, { dir: await temporaryDir(t), mode: 'record' }]]) {
+    let finish;
+    const body = new ReadableStream({ start(controller) {
+      controller.enqueue(Buffer.from('{"choices":[],"usage":')); controller.enqueue(Buffer.from('{"prompt_tokens":20,'));
+      finish = () => { controller.enqueue(Buffer.from('"completion_tokens":30}}')); controller.close(); };
+    } });
+    const { call, router } = await environment(t, { chatCapacity, routerOptions: { proxy: { endpoint: 'http://upstream.local', apiKey: 'k' }, ...(cassette ? { cassette } : {}),
+      proxyFetch: async () => new Response(body, { headers: { 'content-type': 'application/json' } }) }, fetchImpl: noLocalModels });
+    router.proxy.maxHeldBytes = 30;
+    const forward = router.proxy.forward.bind(router.proxy);
+    // The answer goes on only after its first part was passed on, so holding it would never end.
+    router.proxy.forward = (res, ...rest) => {
+      const { write } = res;
+      let parts = 0;
+      res.write = (...args) => { const result = write.apply(res, args); if ((parts += 1) === 2) finish(); return result; };
+      return forward(res, ...rest);
+    };
+    const answer = await Promise.race([call('POST', `/openai/deployments/chat/chat/completions?${version}`, { messages: hi }), new Promise((_, reject) => { setTimeout(() => reject(new Error('the answer was held')), 5000).unref(); })]);
+    assert.equal(answer.status, 200); assert.equal(answer.body.usage.completion_tokens, 30);
+    assert.equal(answer.headers['x-ratelimit-remaining-tokens'], chatCapacity ? String(100000 - 8) : undefined);
+  }
 });
 
 test('proxy mode can authenticate with the host managed identity', async t => {
@@ -1286,7 +1466,7 @@ test('an answer too large for a recording is a clear error', async () => {
 });
 
 test('a stream whose frames are too large is refused before it starts', async t => {
-  const { chat } = await environment(t, { fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content: 'a '.repeat(4096) } })).fetchImpl });
+  const { chat } = await environment(t, { chatCapacity: 1000, fetchImpl: settingsModel(() => ({ message: { role: 'assistant', content: 'a '.repeat(4096) } })).fetchImpl });
   assert.equal((await chat({ messages: hi, n: 128 })).status, 200);
   const refused = await chat({ messages: hi, n: 128, stream: true });
   assert.equal(refused.status, 502);

@@ -114,7 +114,7 @@ export function booleanProblem(body, name) {
   return invalidRequest(`Invalid type for '${name}': expected a boolean, but got ${typeName(value)} instead.`, name, 'invalid_type');
 }
 
-/** Validates a chat completions body; returns { error } or { promptTokens, maxTokens }. */
+/** Validates a chat completions body; returns { error } or { tokens } (of the prompt). */
 export function validateChat(body, model) {
   if (!isObject(body)) return { error: invalidRequest("Invalid type for 'messages': expected an array, but got null instead.", 'messages', 'invalid_type') };
   const unknown = Object.keys(body).find(key => !chatParameters.has(key));
@@ -153,7 +153,7 @@ export function validateChat(body, model) {
   }
   const promptTokens = countChatPromptTokens(body.messages, { encoding: model.encoding, tools: body.tools });
   const context = chatContextProblem(model, promptTokens, maxTokens);
-  return context ? { error: context } : { promptTokens, maxTokens };
+  return context ? { error: context } : { tokens: promptTokens };
 }
 
 /** The context_length_exceeded error when a prompt plus completion budget overflows the model's window, else null. */
@@ -241,29 +241,71 @@ export function promptFilteredError(results) {
 }
 
 // Deployment rate limits. Standard and GlobalStandard capacity is in units of 1,000 TPM, with 6 RPM per unit.
-// Requests are estimated as prompt tokens plus the completion budget, as Azure does when a request arrives.
+// Tokens count when they are used, not when they are asked for: the prompt on admission and the generated tokens with the answer.
 export class DeploymentRateLimiter {
   constructor({ now = () => Date.now(), windowMs = 60000 } = {}) { this.now = now; this.windowMs = windowMs; this.usage = new Map(); }
 
   limits(capacity) { return { requests: capacity * 6, tokens: capacity * 1000 }; }
 
-  /** Admits or refuses one request; returns { ok, retryAfter, reason, headers }. */
-  take(key, capacity, tokens) {
-    if (!capacity) return { ok: true, headers: {} };
-    const now = this.now(), limit = this.limits(capacity);
-    const entries = (this.usage.get(key) ?? []).filter(entry => now - entry.at < this.windowMs);
-    const used = entries.reduce((sum, entry) => sum + entry.tokens, 0);
-    const overRequests = entries.length + 1 > limit.requests, overTokens = used + tokens > limit.tokens;
-    const ok = !overRequests && !overTokens;
-    if (ok) entries.push({ at: now, tokens });
-    this.usage.set(key, entries);
-    const usedNow = entries.reduce((sum, entry) => sum + entry.tokens, 0);
-    const headers = { 'x-ratelimit-limit-requests': String(limit.requests), 'x-ratelimit-limit-tokens': String(limit.tokens),
-      'x-ratelimit-remaining-requests': String(Math.max(0, limit.requests - entries.length)),
-      'x-ratelimit-remaining-tokens': String(Math.max(0, limit.tokens - usedNow)) };
-    if (ok) return { ok, headers };
-    const retryAfter = entries.length ? Math.max(1, Math.ceil((entries[0].at + this.windowMs - now) / 1000)) : Math.ceil(this.windowMs / 1000);
-    return { ok, retryAfter, reason: overRequests ? 'call' : 'token', headers: { ...headers, 'retry-after': String(retryAfter) } };
+  /**
+   * Admits or refuses one request; returns { ok, count }, or { ok, retryAfter, reason, headers } when refused. `count(generated, prompt)` adds generated
+   * tokens at the time of the call, corrects the prompt tokens when `prompt` is given, and returns the headers as they are then.
+   * Without a capacity there is no limit and no `count`.
+   */
+  take(key, capacity, promptTokens) {
+    if (!capacity) return { ok: true };
+    const now = this.now(), limit = this.limits(capacity), usage = this.usage.get(key) ?? { requests: new UsageWindow(this.windowMs), tokens: new UsageWindow(this.windowMs) };
+    this.usage.set(key, usage);
+    for (const window of Object.values(usage)) window.expire(now);
+    const overRequests = usage.requests.total >= limit.requests, overTokens = usage.tokens.total >= limit.tokens;
+    if (!overRequests && !overTokens) {
+      usage.requests.add(now, 1);
+      const prompt = usage.tokens.add(now, promptTokens);
+      const count = (generated, actualPrompt) => {
+        if (actualPrompt !== undefined) usage.tokens.correct(prompt, actualPrompt);
+        if (generated) usage.tokens.add(this.now(), generated);
+        return this.headers(usage, limit);
+      };
+      return { ok: true, count };
+    }
+    const wait = Math.max(usage.requests.waitBelow(limit.requests, now), usage.tokens.waitBelow(limit.tokens, now));
+    const retryAfter = Math.ceil(wait / 1000);
+    return { ok: false, retryAfter, reason: overRequests ? 'call' : 'token',
+      headers: { ...this.headers(usage, limit), 'retry-after': String(retryAfter), 'retry-after-ms': String(wait) } };
+  }
+
+  headers({ requests, tokens }, limit) {
+    const now = this.now();
+    for (const window of [requests, tokens]) window.expire(now);
+    // Microsoft gives no unit for the reset headers. Whole seconds fit its examples.
+    return { 'x-ratelimit-limit-requests': String(limit.requests), 'x-ratelimit-limit-tokens': String(limit.tokens),
+      'x-ratelimit-remaining-requests': String(Math.max(0, limit.requests - requests.total)),
+      'x-ratelimit-remaining-tokens': String(Math.max(0, limit.tokens - tokens.total)),
+      'x-ratelimit-reset-requests': String(Math.ceil(requests.waitEmpty(now) / 1000)), 'x-ratelimit-reset-tokens': String(Math.ceil(tokens.waitEmpty(now) / 1000)) };
+  }
+}
+
+// What was used in the last `ms` milliseconds, oldest first, with a running total.
+class UsageWindow {
+  constructor(ms) { this.ms = ms; this.entries = []; this.total = 0; }
+
+  add(at, amount) { const entry = { at, amount }; this.entries.push(entry); this.total += amount; return entry; }
+
+  correct(entry, amount) { if (!entry.expired) { this.total += amount - entry.amount; entry.amount = amount; } }
+
+  expire(now) {
+    let gone = 0;
+    for (; gone < this.entries.length && now - this.entries[gone].at >= this.ms; gone += 1) { this.entries[gone].expired = true; this.total -= this.entries[gone].amount; }
+    if (gone) this.entries.splice(0, gone);
+  }
+
+  waitEmpty(now) { return this.entries.length ? this.entries.at(-1).at + this.ms - now : 0; }
+
+  /** The time until enough of the oldest entries have left for the total to be below `limit`. */
+  waitBelow(limit, now) {
+    if (this.total < limit) return 0;
+    let left = this.total;
+    return this.entries.find(entry => (left -= entry.amount) < limit).at + this.ms - now;
   }
 }
 
