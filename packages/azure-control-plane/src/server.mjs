@@ -2996,7 +2996,7 @@ export function createArmRequestHandler({
         });
       }
 
-      if (method === 'GET' && lowerSegments(pathname).join('/') === 'subscriptions/providers/microsoft.resources/operations') {
+      if (method === 'GET' && lowered.join('/') === 'providers/microsoft.resources/operations') {
         return sendJson(res, 200, providerOperations());
       }
 

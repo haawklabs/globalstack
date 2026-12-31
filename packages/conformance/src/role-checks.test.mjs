@@ -58,6 +58,7 @@ test('an identity of the local directory has only the roles it is given, also af
   let bearer = await env.token(agent);
   await env.ok('PUT', account, '2023-05-01', accountBody);
   assert.deepEqual((await env.as(bearer, 'GET', '/subscriptions')).json, { value: [], count: { type: 'Total', value: 0 } });
+  assert.equal((await env.as(bearer, 'GET', '/providers/Microsoft.Resources/operations')).status, 200);
   const denied = async (method, path, action, scope = path, version, body) => {
     const answer = await env.as(bearer, method, path, version, body);
     assert.deepEqual([answer.status, answer.json.error], [403, { code: 'AuthorizationFailed', message: `The client '${agent.id}' with object id '${agent.principal}' does not have authorization `

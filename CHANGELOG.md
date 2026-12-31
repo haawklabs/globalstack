@@ -26,6 +26,7 @@ All notable changes to GlobalStack are documented in this file. The format is ba
 - The Responses API returns the refusal of a local model as a `refusal` part, also when streaming, and names an unsupported `prompt` that is sent without `input`.
 - A Cognitive Services account whose `customSubDomainName` belongs to another account is refused with `409`.
 - Replay refuses recordings of an unknown format version.
+- `GET /providers/Microsoft.Resources/operations` lists the operations. It answered `501`, and the list was behind a path that always answered `403`.
 
 ## [0.1.10] - 2026-12-31
 

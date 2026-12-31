@@ -841,6 +841,7 @@ flowchart TD
 - `npm run build:images`
 - `npm run capture:azure`
 - `npm run check:fixture-identities`
+- `npm run check:generated-docs`
 - `npm run check:local`
 - `npm run check:published-content`
 - `npm run ci:local`
