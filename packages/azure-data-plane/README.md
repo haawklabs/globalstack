@@ -27,11 +27,13 @@ The default local limits are 8 MiB per request, 32 MiB per response and a
 tier limits. Connection failures and timeouts cannot become successful metadata
 responses.
 
-This is not full APIM policy support. JWT validation, subscription lifecycle,
-policy inheritance/transforms, rate limiting, custom certificates, WebSockets
-and Azure error-body fidelity still require implementation or live comparison.
-The existing subscription-key presence check is a local facade, not a validated
-authorization boundary. Operator-supplied backend URLs can access the host's
+This is not full APIM policy support. Inbound policies cover JWT validation, rate
+limits, CORS, headers, query parameters, URL rewriting, request bodies, `choose`,
+managed identity authentication and the AI gateway policies. A policy with an
+unsupported element is refused when it is saved. The list is in
+`src/apim-policy.mjs`.
+
+Operator-supplied backend URLs can access the host's
 network; restrict egress and use trusted configuration. No redirect is followed
 automatically and URL-embedded backend credentials are rejected.
 
@@ -46,16 +48,16 @@ The local query evaluator supports plain token matching, `searchMode`,
 `searchFields`, full-query fuzzy terms with zero to two edits, pagination,
 retrievable-field projection and requested result counts. Fuzzy terms support
 adjacent transpositions and at most 50 dictionary expansions. It uses a simple
-Unicode tokenizer, not Azure's complete analyzer/Lucene implementation. Plain
-text scores are constant; BM25 ranking, language analyzers, phrases, Boolean
-syntax, wildcard expressions and fielded syntax are not implemented.
+Unicode tokenizer, not Azure's complete analyzer/Lucene implementation. Text
+queries are ranked with BM25. Language analyzers, phrases, Boolean syntax,
+wildcard expressions and fielded syntax are not implemented.
 
 One explicit vector query against one cosine field runs an exhaustive nearest
 neighbor calculation with the configured dimensions and requested `k`. Scores
 use `1 / (2 - cosineSimilarity)`. It does not model HNSW graph construction,
-approximate recall or Azure performance. Hybrid fusion, semantic ranking,
-integrated vectorization and additional query options return an explicit 501
-until implemented. Unsupported options must not silently become successful
+approximate recall or Azure performance. Text and vector
+queries can be combined, and semantic ranking needs `GLOBALSTACK_LOCAL_MODELS_URL`.
+Integrated vectorization and additional query options return an explicit 501. Unsupported options must not silently become successful
 unfiltered or unrelated result sets. These limits remain gaps for complete
 application search workloads.
 
@@ -104,7 +106,7 @@ streamed without decompression. Unavailable workers return 502;
 timeouts return 504. These failures never fall back to the metadata simulation.
 SCM package deployment and individual function key management return 501 for
 bound sites because those native management paths are not implemented. Host key
-listing can use the native management API as described below. Unbound sites retain the existing metadata simulation, but refuse SCM package deployment too.
+listing can use the native management API as described below. Function calls and SCM package deployment of unbound sites return 501.
 
 This binding does not provide automatic container provisioning, package
 installation, app-setting synchronization, Azure managed identity, scaling,
@@ -255,8 +257,9 @@ configured; its acceptance is not evidence of identity authorization.
 It verifies configured workload-token trust and current Sender role assignments,
 rejects client SAS and unsupported message semantics, and acknowledges a send only
 after the operator-selected backend acknowledges it. Namespace or queue replacement
-invalidates an existing authorization binding. Receive links, management operations,
-sessions, scheduling and transactions are not implemented by this gateway.
+invalidates an existing authorization binding. Receive links and sessions
+work when the caller supplies a backend for them. Management operations, scheduling
+and transactions are not implemented by this gateway.
 
 The local limits are 16 connections and aggregate pending sends, 16 link opens and
 8 queue grants per connection, 256 KiB per encoded send and 8 MiB of received AMQP

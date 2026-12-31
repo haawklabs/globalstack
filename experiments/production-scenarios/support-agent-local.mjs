@@ -60,8 +60,9 @@ try {
       outputs: Object.fromEntries(Object.entries(response.body?.properties?.outputs ?? {}).map(([key, value]) => [key, value.value])) };
   };
   // The shared model account exists before every run on Azure; locally it is created from the scenario 2 models template.
+  // The checks use more than the template's 10,000 tokens a minute, and some of them must not retry.
   const models = await deploy('support-models', JSON.parse(await readFile(new URL('./financial-infra/compiled/models.json', import.meta.url), 'utf8')),
-    { runId: 'shared-openai', serviceName: service, accountName: sharedOpenai });
+    { runId: 'shared-openai', serviceName: service, accountName: sharedOpenai, chatCapacity: 50 });
   check('AGT.lifecycle.deploy:models', models.state === 'Succeeded', models);
   const foundation = await deploy('support-foundation', await compiled('foundation'), { runId: 'local', serviceName: service });
   check('AGT.lifecycle.deploy:foundation', foundation.state === 'Succeeded', { state: foundation.state, error: foundation.error });

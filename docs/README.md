@@ -16,7 +16,11 @@ These pages are also published at [docs.haawklabs.com/globalstack](https://docs.
 | Change ports, hosts, identity or backends | [Configuration](configuration.md) |
 | Check which network connections GlobalStack can make | [Network behaviour](security/network-behaviour.md) |
 | See which services are supported and how deeply | [Services](services/README.md) |
-| Fix an error | [Troubleshooting](troubleshooting.md) |
+| Check a template before I deploy it | [ARM templates](iac/arm-templates.md#check-a-template-before-you-deploy-it) |
+| Save, restore or export the state | [State](state.md) |
+| Find security misconfigurations and fail a CI job on them | [GitHub Actions](ci/github-actions.md#fail-the-job-on-a-security-finding) |
+| List the resources that break a policy | [Policy report](services/README.md#policy-report) |
+| Fix an error, or look up its code | [Troubleshooting](troubleshooting.md) |
 | Grade what an AI agent did against the emulator | [Grader interface](evaluation/grader-interface.md) |
 | See who is trusted in an agent evaluation and what a result means | [Threat model for agent evaluation](evaluation/threat-model.md) |
 | Serve only what one evaluation workload needs and refuse the rest | [Evaluation profiles](evaluation/evaluation-profiles.md) |
