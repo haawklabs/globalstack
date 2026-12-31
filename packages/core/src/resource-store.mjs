@@ -674,6 +674,10 @@ export class ResourceStore {
     return new Date(this.clock.now()).toISOString();
   }
 
+  monitorEtag(key, previous) {
+    return `"${deterministicGuid(`${key}|${previous}|${this.random.uuid()}`)}"`;
+  }
+
   webResourceGeneration(id) {
     const key = String(id).toLowerCase();
     return this.resources.has(key) ? this.#webGenerations.get(key) : undefined;
@@ -698,6 +702,7 @@ export class ResourceStore {
     // What the grader reads about each deployment beyond its record; see deployment-evidence.mjs.
     this.deploymentEvidence = null;
     this.asyncOperations = new Map();
+    this.clearAsyncOperations();
     this.heldProvisioning = new Map();
     this.serviceKeys = new Map();
     this.searchKeys = new Map();
@@ -1723,6 +1728,21 @@ export class ResourceStore {
         }
       }
     }
+    if (type === 'Microsoft.Insights/privateLinkScopes' || type === 'Microsoft.Insights/privateLinkScopes/scopedResources') {
+      const now = this.nowIso();
+      resource.etag = this.monitorEtag(key, existing?.etag);
+      resource.systemData = { createdAt: existing?.systemData?.createdAt ?? now, lastModifiedAt: now };
+      if (type === 'Microsoft.Insights/privateLinkScopes') {
+        resource.kind = null;
+        const settings = body.properties?.accessModeSettings;
+        resource.properties = { scopeId: existing?.properties.scopeId ?? deterministicGuid(`${key}|${this.random.uuid()}`), provisioningState: 'Succeeded' };
+        if (settings) resource.properties.accessModeSettings = deepClone(settings);
+      } else {
+        delete resource.location;
+        delete resource.tags;
+        resource.properties = { linkedResourceId: body.properties.linkedResourceId, provisioningState: 'Succeeded' };
+      }
+    }
     if (type === 'Microsoft.Sql/servers/databases' && (body.sku || existing?.sku)) resource.sku = resource.properties.currentSku;
     if (type === 'Microsoft.ContainerRegistry/registries') {
       if (body.sku?.name === 'Premium') {
@@ -2054,6 +2074,13 @@ export class ResourceStore {
     }
   }
 
+  clearAsyncOperations() {
+    this.asyncOperations.clear();
+    // The IDs in asyncOperations by how they end. One lasting iterator finds the oldest: a new one would first pass every deleted ID.
+    const queue = (ids = new Set()) => ({ ids, order: ids.values() });
+    this.operationQueues = { Succeeded: queue(), Failed: queue() };
+  }
+
   registerAsyncOperation(operationId, { providerRoute, result }) {
     if (!operationId || !providerRoute) return;
     const resourceId = normalizeResourceId(
@@ -2063,21 +2090,32 @@ export class ResourceStore {
       providerRoute.typePath,
       providerRoute.scopeId ?? null,
     ).toLowerCase();
-    this.asyncOperations.set(String(operationId).toLowerCase(), {
-      resourceId,
-      terminalStatus: result?.deferredProvisioningError ? 'Failed' : 'Succeeded',
-      error: result?.deferredProvisioningError ? deepClone(result.deferredProvisioningError) : null,
+    const id = String(operationId).toLowerCase(), error = result?.operationError ?? result?.deferredProvisioningError;
+    const terminalStatus = error ? 'Failed' : 'Succeeded';
+    this.asyncOperations.set(id, {
+      // A refused change leaves the stored resource as it is.
+      resourceId: result?.operationError ? null : resourceId,
+      terminalStatus,
+      error: error ? deepClone(error) : null,
       retryAfterSeconds: result?.retryAfterSeconds ?? 0,
       ...(result?.deletion ? { deletion: result.deletion } : {}),
+      ...(result?.until ? { until: result.until } : {}),
     });
-    if (this.asyncOperations.size <= 1000) return;
-    // An operation that is not kept polls as Succeeded, so one that failed or still runs stays.
-    for (const [id, operation] of this.asyncOperations) {
-      if (operation.terminalStatus !== 'Succeeded' || lifecycleStateFor(this.resources.get(operation.resourceId))?.heldUntil > this.clock.now()) continue;
-      this.asyncOperations.delete(id);
-      return;
+    // Failed operations stay readable longer, and do not push out the others.
+    const { ids, order } = this.operationQueues[terminalStatus];
+    ids.add(id);
+    // Two for each one added, so that the queue shrinks again after many ran at once.
+    for (let left = 2; left && ids.size > (error ? 10_000 : 1000); left -= 1) {
+      const oldest = order.next().value;
+      ids.delete(oldest);
+      // One that is not kept polls as Succeeded, unless it failed, so one that still runs goes to the back instead.
+      if (!error && this.#runsUntil(this.asyncOperations.get(oldest)) > this.clock.now()) ids.add(oldest);
+      else this.asyncOperations.delete(oldest);
     }
   }
+
+  /** An operation that knows its own end does not follow a later hold of the resource, such as that of a deletion. */
+  #runsUntil(operation) { return operation?.until ?? lifecycleStateFor(this.resources.get(operation?.resourceId))?.heldUntil; }
 
   asyncOperationStatus(operationId) {
     const operation = this.asyncOperations.get(String(operationId ?? '').toLowerCase());
@@ -2089,8 +2127,9 @@ export class ResourceStore {
     }
     const resource = this.resources.get(operation.resourceId);
     // The in-progress body is the one captured from Azure in fixtures/azure-scenario-captures/network-security-and-prefix.json.
-    if (lifecycleStateFor(resource)?.heldUntil > this.clock.now()) return { status: 'InProgress' };
-    if (resource) {
+    if (this.#runsUntil(operation) > this.clock.now()) return { status: 'InProgress' };
+    // The hold ends the resource of an operation that knows its own end.
+    if (resource && operation.until === undefined) {
       this.completeResourceAsync(resource, {
         terminalStatus: operation.terminalStatus,
         error: operation.error,
@@ -2206,11 +2245,18 @@ export class ResourceStore {
     if (reuse && this.resources.has(key)) this.#recordStorageDeletion(key, reuse.delay);
     if (!reuse && providerNamespace.toLowerCase() === 'microsoft.storage') this.#forgetStorageChildren(key);
     let deleted = false;
-    for (const resourceId of [...this.resources.keys()]) {
-      if (resourceId === key || resourceId.startsWith(`${key}/`)) {
-        onRemove?.(this.resources.get(resourceId));
-        this.#removeResource(resourceId);
-        deleted = true;
+    if (type.toLowerCase() === 'microsoft.insights/privatelinkscopes/scopedresources') {
+      if (!this.resources.has(key)) return false;
+      for (const { id } of this.resources.linkedTo(key)) this.#removeResource(id.toLowerCase());
+      this.#removeResource(key);
+      deleted = true;
+    } else {
+      for (const resourceId of [...this.resources.keys()]) {
+        if (resourceId === key || resourceId.startsWith(`${key}/`)) {
+          onRemove?.(this.resources.get(resourceId));
+          this.#removeResource(resourceId);
+          deleted = true;
+        }
       }
     }
     if (deleted) this.onceKept(() => this.scopeRemoved());
@@ -2277,7 +2323,9 @@ export class ResourceStore {
     const collectionDepth = collectionPrefix.split('/').length;
     const typeParts = typePath.split('/');
     const resourceType = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
-    return this.resources.ofType(resourceType)
+    const records = resourceType.toLowerCase() === 'microsoft.insights/privatelinkscopes/scopedresources'
+      ? this.resources.linkedTo(collectionPrefix) : this.resources.ofType(resourceType);
+    return records
       .filter(resource => {
         const id = resource.id.toLowerCase();
         return id.startsWith(rgPrefix)

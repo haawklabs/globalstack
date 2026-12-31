@@ -31,7 +31,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | container-registry | ECR | Azure Container Registry | Microsoft.ContainerRegistry/registries<br>Microsoft.ContainerRegistry/registries/scopeMaps<br>Microsoft.ContainerRegistry/registries/replications<br>Microsoft.ContainerRegistry/registries/webhooks | facade-plus-local-runtime | local-oci-registry | no | 12 total; 7 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 3 |
 | aks-metadata | EKS | Azure Kubernetes Service | Microsoft.ContainerService/managedClusters<br>Microsoft.ContainerService/managedClusters/maintenanceConfigurations<br>Microsoft.ContainerService/managedClusters/agentPools | facade-plus-local-runtime | globalstack-aks-runtime<br>rancher-k3s-cluster | no | 13 total; 8 provider-validation; 1 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
 | monitor-logs | CloudWatch Logs | Log Analytics / Application Insights / Azure Monitor Logs | Microsoft.OperationalInsights/workspaces<br>Microsoft.OperationalInsights/workspaces/savedSearches<br>Microsoft.Insights/components<br>Microsoft.Insights/diagnosticSettings | facade-plus-local-runtime | globalstack-log-store | no | 27 total; 14 provider-validation; 3 arm-surface; 5 provider-accepted; 1 parent-routing; 0 infra-gap | 2 |
-| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | Microsoft.Insights/metricAlerts<br>Microsoft.Insights/actionGroups<br>Microsoft.Insights/activityLogAlerts | facade-plus-local-runtime | globalstack-metric-store | no | 31 total; 20 provider-validation; 3 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 1 |
+| monitor-metrics-alerts | CloudWatch Metrics/Alarms | Azure Monitor metrics and alerts | Microsoft.Insights/metricAlerts<br>Microsoft.Insights/actionGroups<br>Microsoft.Insights/activityLogAlerts<br>Microsoft.Insights/privateLinkScopes<br>Microsoft.Insights/privateLinkScopes/scopedResources | facade-plus-local-runtime | globalstack-metric-store | no | 31 total; 20 provider-validation; 3 arm-surface; 4 provider-accepted; 2 parent-routing; 0 infra-gap | 2 |
 | virtual-network | VPC | Virtual Network / Private Endpoint / Private DNS | Microsoft.Network/virtualNetworks<br>Microsoft.Network/virtualNetworkGateways<br>Microsoft.Network/virtualNetworks/virtualNetworkPeerings<br>Microsoft.Network/privateEndpoints<br>Microsoft.Network/privateEndpoints/privateDnsZoneGroups<br>Microsoft.Network/privateDnsZones | facade-plus-local-runtime | globalstack-network-model | no | 41 total; 13 provider-validation; 3 arm-surface; 8 provider-accepted; 3 parent-routing; 12 infra-gap | 2 |
 
 ## Tier 2
@@ -166,6 +166,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### monitor-metrics-alerts
 
+- Monitor private link scopes do not enforce data-plane isolation.
 - No production alert evaluator, aggregation engine, action execution, or scheduled query rule parity in MVP.
 
 ### virtual-network

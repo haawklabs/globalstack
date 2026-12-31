@@ -281,7 +281,7 @@ test('dns registry follows private zone record and vnet link lifecycle', async (
         },
       },
     );
-    assert.equal(link.status, 201);
+    assert.equal(link.status, 202);
 
     const resolved = runtime.dnsRegistry.resolvePrivateDns({
       fqdn: 'api.sync.internal.test',
