@@ -1007,12 +1007,12 @@ export function scopedDiagnosticSettingsRoute(providerRoute) {
 }
 
 export function scopedEventGridEventSubscriptionRoute(providerRoute) {
-  const marker = '/providers/Microsoft.EventGrid/eventSubscriptions/';
-  const index = providerRoute.typePath.indexOf(marker);
+  const marker = '/providers/microsoft.eventgrid/eventsubscriptions/';
+  const index = providerRoute.typePath.toLowerCase().indexOf(marker);
   if (index < 0) return null;
   const scopeTypePath = providerRoute.typePath.slice(0, index);
   const subscriptionName = providerRoute.typePath.slice(index + marker.length);
-  if (!scopeTypePath || !subscriptionName) return null;
+  if (!scopeTypePath || !/^[^/]+(?:\/getFullUrl)?$/i.test(subscriptionName)) return null;
   return {
     scopeRoute: {
       ...providerRoute,
@@ -3122,7 +3122,11 @@ function armTemplateResourceEntries(template) {
 
 const createsGroups = /^microsoft\.resources\/(?:resourcegroups|deployments)$/i;
 const roleTypes = /^microsoft\.authorization\/role(?:assignments|definitions)$/i;
-const needsGroup = ({ type, scope }) => scope === undefined && /^microsoft\./i.test(type) && !createsGroups.test(type) && !/^microsoft\.authorization\/(?:locks|policy\w+|roleassignments)$/i.test(type);
+const needsGroup = ({ type, scope }) => scope === undefined && /^microsoft\./i.test(type) && !createsGroups.test(type) && !/^microsoft\.authorization\/(?:locks|policy\w+|role(?:assignments|definitions))$/i.test(type);
+export const isRole = route => Boolean(route) && roleTypes.test(`${route.providerNamespace}/${route.typePath.split('/')[0]}`);
+
+export const storedId = id => String(id).replace(/^(\/subscriptions\/[^/]+)\/resourceGroups\/[^/]+(\/providers\/Microsoft\.Authorization\/roleDefinitions\/[^/]+)$/i, '$1$2');
+
 /** True for the route of a role assignment or definition at a subscription. Its scope is the subscription, which is no resource. */
 export const isSubscriptionRole = route => Boolean(route?.scopeId) && !route.resourceGroupName;
 

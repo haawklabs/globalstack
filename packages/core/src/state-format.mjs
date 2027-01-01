@@ -1,3 +1,5 @@
+import { roleDefinitionProblem } from '../../azure-control-plane/src/provider-validation.mjs';
+import { guid, roleGuid } from '../../azure-control-plane/src/role-permissions.mjs';
 import { appSecretMetadata } from './resource-store.mjs';
 import { storeOwnedResource } from './group-inventory.mjs';
 import { canonicalResourceId, canonicalResourceType } from './resource-type-names.mjs';
@@ -10,6 +12,8 @@ export const stateFormatVersion = 1;
 const sections = ['resourceGroups', 'appSecrets', 'serviceKeys', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'registryWebhooks', 'registryWebhookEvents', 'deletedVaults', 'deletedServices', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
 const recordSections = new Set(['resourceGroups', 'resources', 'deployments', 'registryWebhooks']);
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const withoutNullEntries = value => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null));
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -49,6 +53,29 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   return document;
 }
 
+function validRoleRecord({ key, value: { id, type, name, properties, globalstack } }) {
+  const kind = /^Microsoft\.Authorization\/role(Assignments|Definitions)$/i.exec(type)?.[1].toLowerCase();
+  if (!kind) return true;
+  if (key !== id.toLowerCase()) return false;
+  if (kind === 'definitions') {
+    const match = /^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(id);
+    return match && guid(match[1]) && guid(name) === roleGuid(id) && !roleDefinitionProblem(name, { properties }, match[1]);
+  }
+  const { scope, principalId, roleDefinitionId, condition, conditionVersion } = properties;
+  const lifecycle = globalstack?.lifecycleState, pending = lifecycle?.nextGrantFields;
+  if (globalstack?.retainedAssignment !== undefined && (globalstack.retainedAssignment !== true
+    || !Number.isSafeInteger(lifecycle?.heldUntil) || !['Succeeded', 'Failed'].includes(lifecycle.terminalStatus))) return false;
+  if (pending !== undefined && (globalstack?.retainedAssignment !== true || lifecycle.terminalStatus !== 'Succeeded'
+    || !pending || typeof pending !== 'object' || Array.isArray(pending) || Object.entries(pending).some(([field, value]) =>
+      !['condition', 'conditionVersion', 'principalType'].includes(field) || value !== null && (typeof value !== 'string' || value.length > 8192)))) return false;
+  return typeof scope === 'string' && /^\/subscriptions\/[a-f0-9-]{36}(?:\/[^/\\?#]+)*$/i.test(scope)
+    && typeof roleDefinitionId === 'string' && /^\/subscriptions\/[a-f0-9-]{36}\/providers\/Microsoft\.Authorization\/roleDefinitions\/[^/]+$/i.test(roleDefinitionId)
+    && guid(scope.split('/', 4)[2]) && guid(roleDefinitionId.split('/', 4)[2]) && roleGuid(roleDefinitionId) && guid(principalId)
+    && name && !/[/\\?#]/.test(name) && id.toLowerCase() === `${scope}/providers/Microsoft.Authorization/roleAssignments/${name}`.toLowerCase()
+    && (condition == null || typeof condition === 'string' && condition.length <= 8192)
+    && (conditionVersion == null || typeof conditionVersion === 'string' && conditionVersion.length <= 64);
+}
+
 /** Parses and checks a state document given as JSON text or an object. Throws StateFormatError. */
 export function parseState(input) {
   let document = input;
@@ -84,6 +111,7 @@ export function parseState(input) {
         + (section === 'resources' ? 'id, name and type must be strings, and properties an object.' : 'id and name must be strings.'));
     }
   }
+  if (document.resources?.some(entry => !validRoleRecord(entry))) throw new StateFormatError('InvalidStateFile', 'A stored role definition or assignment is invalid.');
   if (document.managementLocks?.some(({ key, value }) => typeof value?.id !== 'string' || value.id.toLowerCase() !== key
     || typeof value.name !== 'string' || !value.name || !value.id.endsWith('/providers/Microsoft.Authorization/locks/' + value.name)
     || !['CanNotDelete', 'ReadOnly'].includes(value.properties?.level))) {
@@ -117,6 +145,17 @@ function withListedType(record) {
 // Earlier versions stored a written config/appsettings or config/web of a Function App here, where the app and the reads did not use it.
 const unusedSiteSettings = resource => /^Microsoft\.Web\/sites\/config$/i.test(resource.type) && /\/config\/(appsettings|web)$/i.test(resource.id);
 
+function moveWebhookAddress(resource) {
+  if (!/^Microsoft\.EventGrid\/(systemTopics\/)?eventSubscriptions$/i.test(resource.type)) return;
+  for (const destination of [resource.properties?.destination, resource.properties?.deliveryWithResourceIdentity?.destination]) {
+    if (destination?.endpointType !== 'WebHook') continue;
+    const { endpointBaseUrl, endpointUrl, ...properties } = destination.properties ?? {};
+    const address = destination.endpointUrl ?? endpointUrl ?? endpointBaseUrl;
+    delete destination.endpointUrl;
+    if (address != null) destination.properties = { ...properties, endpointUrl: address };
+  }
+}
+
 /** Replaces the contents of a resource store with a parsed state document. Records are not validated again. */
 export function restoreState(store, input) {
   const document = parseState(input);
@@ -128,6 +167,7 @@ export function restoreState(store, input) {
         if (section === 'resources') {
           const resource = withoutLinkedProperties(withListedType(copy));
           if (unusedSiteSettings(resource)) continue;
+          moveWebhookAddress(resource);
           if (resource.type === 'Microsoft.App/containerApps') {
             const environmentId = resource.properties?.managedEnvironmentId ?? resource.properties?.environmentId;
             if (environmentId) Object.assign(resource.properties, { environmentId, managedEnvironmentId: environmentId });
@@ -147,6 +187,26 @@ export function restoreState(store, input) {
           storeOwnedResource(store.resources, key, store.appSecrets.has(key)
             ? resource : appSecretMetadata(resource.type, resource, store.appSecrets, key));
         } else store[section].set(key, copy);
+      }
+    }
+    for (const type of ['Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config']) {
+      for (const child of store.resources.ofType(type)) {
+        const id = child.id.toLowerCase();
+        if (!id.endsWith('/config/azurestorageaccounts')) continue;
+        const parent = store.resources.get(id.slice(0, -'/config/azurestorageaccounts'.length));
+        if (!parent) continue;
+        const siteConfig = parent.properties.siteConfig ?? {};
+        const mounts = withoutNullEntries(child.properties ?? {});
+        if (!object(mounts.provisioningState)) delete mounts.provisioningState;
+        if (!Object.values(mounts).every(object)) continue;
+        const document = object(mounts.document) ? withoutNullEntries(mounts.document) : mounts.document;
+        const siblings = Object.keys(mounts).length > 1;
+        const wrapped = object(document) && Object.values(document).every(object);
+        // A nested dictionary alongside other mounts has no unambiguous wrapper shape.
+        if (wrapped && siblings && Object.keys(document).length) continue;
+        const effective = wrapped && !siblings ? document : mounts;
+        store.change(parent, { properties: { ...parent.properties, siteConfig: { ...siteConfig, azureStorageAccounts: effective } } });
+        store.resources.delete(id);
       }
     }
     for (const sub of store.resources.ofType('Microsoft.ServiceBus/namespaces/topics/subscriptions')) {

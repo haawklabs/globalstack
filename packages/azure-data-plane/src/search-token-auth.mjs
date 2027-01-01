@@ -1,6 +1,6 @@
+import { mayOperate } from './role-access.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 
-// Public built-in Azure role identifiers, not credentials.
 export const searchRoles = {
   service: '7ca78c08-252a-4471-8644-bb5ff32d4ba0',
   writer: '8ebe5a00-799e-43f5-93ac-243d3dce84a7',
@@ -10,7 +10,7 @@ const lower = value => String(value ?? '').toLowerCase();
 const error = (status, code, message) => ({ status, code, message });
 export function searchTokenAuthorizer({ store, trusts = [] }) {
   const verify = createWorkloadTokenVerifier({ trusts, audiences: ['https://search.azure.com', 'https://search.azure.com/'] });
-  return async ({ req, url, service, indexName }) => {
+  return async ({ req, url, service, indexName, batch = null }) => {
     const id = service.resourceId;
     const sub = /^\/subscriptions\/([^/]+)\/resourceGroups\/[^/]+\/providers\/Microsoft.Search\/searchServices\/[^/]+$/i.exec(id ?? '')?.[1];
     const principal = await verify({ authorization: req.headers.authorization, subscription: sub });
@@ -23,24 +23,21 @@ export function searchTokenAuthorizer({ store, trusts = [] }) {
       return error(501, 'NotImplemented', 'The requested Search index name is outside the supported workload-token subset.');
     }
     const path = url.pathname, method = req.method;
-    let roles;
+    let operation, operations = null;
     const schemaPath = /^\/indexes\('[^']+'\)$/.test(path);
     const pipelinePath = /^\/(datasources|indexers)\('[^']+'\)(?:\/search\.(run|status))?$/.test(path);
     if (method === 'GET' && ['/indexes', '/datasources', '/indexers'].includes(path)
       || schemaPath && ['GET', 'PUT', 'POST', 'DELETE'].includes(method)
-      || pipelinePath && ['GET', 'PUT', 'POST', 'DELETE'].includes(method)) roles = [searchRoles.service];
-    else if (indexName && method === 'POST' && path.endsWith('/docs/search.index')) roles = [searchRoles.writer];
-    else if (indexName && (method === 'GET' && path.endsWith('/docs/count') || method === 'POST' && /\/docs\/(search|search\.post\.search)$/.test(path))) roles = [searchRoles.reader, searchRoles.writer];
-    else return error(501, 'NotImplemented', 'This Search operation is not implemented for workload tokens.');
-    const target = lower(indexName ? `${id}/indexes/${indexName}` : id);
-    for (const assignment of store.resources.values()) {
-      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
-      const properties = assignment.properties ?? {}, scope = lower(properties.scope);
-      const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft.Authorization\/roleDefinitions\/([^/]+)$/i.exec(properties.roleDefinitionId ?? '');
-      if (!scope || !(scope === target || target.startsWith(scope + '/')) || lower(properties.principalId) !== principal
-        || properties.condition || properties.conditionVersion || lower(role?.[1]) !== lower(sub)) continue;
-      if (roles.includes(lower(role?.[2]))) return null;
+      || pipelinePath && ['GET', 'PUT', 'POST', 'DELETE'].includes(method)) {
+      operation = `search.${/^\/(index|datasource|indexer)(?:e?s)\b/.exec(path)[1]}.${{ GET: 'read', DELETE: 'delete' }[method] ?? 'write'}`;
     }
-    return error(403, 'Forbidden', 'The workload does not have a supported role permitting this Search operation.');
+    else if (indexName && method === 'POST' && path.endsWith('/docs/search.index')) {
+      operation = 'search.document.batch';
+      operations = batch && [...new Set(batch.map(change => `search.document.${change?.['@search.action'] === 'delete' ? 'delete' : 'write'}`))];
+    }
+    else if (indexName && (method === 'GET' && path.endsWith('/docs/count') || method === 'POST' && /\/docs\/(search|search\.post\.search)$/.test(path))) operation = 'search.document.read';
+    else return error(501, 'NotImplemented', 'This Search operation is not implemented for workload tokens.');
+    const permitted = mayOperate({ store, principal, scope: indexName ? `${id}/indexes/${indexName}` : id, operations: operations ?? [operation] });
+    return permitted ? null : error(403, 'Forbidden', 'The workload does not have a supported role permitting this Search operation.');
   };
 }

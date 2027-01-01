@@ -34,7 +34,7 @@ const rules = (value, field) => value == null ? undefined : Array.isArray(value)
   ? value.map(rule => ({ action: rule?.action == null ? undefined : string(rule.action) ?? '', [field]: string(rule?.[field]) }))
   : false;
 
-// Keep only fields read by networkRefusal, privateLinkPath and storageTokenAuthorizer.
+// Keep only fields read by networkRefusal, privateLinkPath and the role check of storageTokenAuthorizer.
 const accessProperties = {
   'microsoft.storage/storageaccounts': p => ({ publicNetworkAccess: string(p.publicNetworkAccess), networkAcls: {
     defaultAction: string(p.networkAcls?.defaultAction), ipRules: rules(p.networkAcls?.ipRules, 'value'),
@@ -49,7 +49,10 @@ const accessProperties = {
   'microsoft.network/privatednszones': () => ({}),
   'microsoft.network/privatednszones/virtualnetworklinks': p => ({ virtualNetwork: { id: string(p.virtualNetwork?.id) } }),
   'microsoft.authorization/roleassignments': p => ({ scope: string(p.scope), principalId: string(p.principalId),
-    roleDefinitionId: string(p.roleDefinitionId), condition: Boolean(p.condition), conditionVersion: Boolean(p.conditionVersion) }),
+    roleDefinitionId: string(p.roleDefinitionId), condition: p.condition ? true : null, conditionVersion: p.conditionVersion ? true : null }),
+  'microsoft.authorization/roledefinitions': p => ({ assignableScopes: entries(p.assignableScopes, string),
+    permissions: entries(p.permissions, block => ({ dataActions: entries(block?.dataActions, string),
+      notDataActions: entries(block?.notDataActions, string), condition: block?.condition ? true : null })) }),
 };
 // A documentation address (RFC 5737), so the public read comes from no address of this machine.
 const publicAddress = '203.0.113.10';

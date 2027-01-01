@@ -5,14 +5,6 @@ import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 // Azure AI Language PII detection (analyze-text) served by a local Microsoft Presidio analyzer.
 export const presidioAnalyzerImage = 'mcr.microsoft.com/presidio-analyzer:2.2.360@sha256:fe81e4a3d9cae40255246c163ffaf1c12983ab6105ecac9e2c72492a5dc39bcf';
 
-// Public built-in Azure role IDs, not credentials.
-export const languageRoles = {
-  cognitiveServicesUser: 'a97b65f3-24c7-4388-baec-2e87135dc908',
-  languageOwner: 'f07febfe-79bc-46b1-8b37-790e26e6e498',
-  languageWriter: 'f2310ca1-dc64-4889-bb49-c8e0fa3d47a8',
-  languageReader: '7628b7b8-a8b2-4cdc-b46f-e9b35248918e',
-};
-
 export const languageApiVersions = new Set(['2022-05-01', '2023-04-01', '2024-11-01']);
 export const languageAccountKinds = new Set(['textanalytics', 'language']);
 const modelVersion = '2023-09-01';
@@ -48,7 +40,7 @@ function send(res, status, body) {
   if (status >= 400) res.explainError?.(body?.error);
   const payload = JSON.stringify(body);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(payload),
-    'apim-request-id': randomUUID(), 'x-envoy-upstream-service-time': '1' });
+    'apim-request-id': res.req?.requestId ?? randomUUID(), 'x-envoy-upstream-service-time': '1' });
   res.end(payload);
 }
 
@@ -232,7 +224,7 @@ export function createLanguagePiiRouter({ analyzerUrl = process.env.GLOBALSTACK_
       if (req.headers['ocp-apim-subscription-key'] !== undefined && resource?.properties?.disableLocalAuth === true) {
         return send(res, 403, { error: { code: 'AuthenticationTypeDisabled', message: 'Key based authentication is disabled for this resource.' } });
       }
-      if (!await context.authorize(req, account, Object.values(languageRoles))) {
+      if (!await context.authorize(req, account, 'language.analyze')) {
         return send(res, 401, { error: { code: '401', message: 'Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.' } });
       }
       const parsed = await readBody(req);

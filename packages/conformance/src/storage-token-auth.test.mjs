@@ -101,7 +101,7 @@ test('operator trusts reject unsafe keys and malformed configuration', async () 
   assert.throws(() => storageTokenAuthorizer({ trusts: {} }));
 });
 
-test('local storage login uses the same trust and account reader grant for blob and service reads', async t => {
+test('local storage login distinguishes blob content reads from service reads', async t => {
   const appId = crypto.randomUUID(), clientSecret = crypto.randomUUID();
   const local = await createEntraAuthority({ tenantId: tenant, subscriptionIds: [sub], clients: [{ appId, clientSecret, objectId: principal }] });
   t.after(() => local.dispose());
@@ -129,10 +129,9 @@ test('local storage login uses the same trust and account reader grant for blob 
   store.resources.set('reader', { type: 'Microsoft.Authorization/roleAssignments', properties: { scope, principalId: principal,
     roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/${blobDataRoles.reader}` } });
   const foreign = await token();
-  for (const path of [properties, '/landing?restype=container&comp=list']) {
-    assert.equal(await send('GET', path, signed), 200);
-    assert.equal(await send('GET', path, foreign), 401);
-  }
+  assert.equal(await send('GET', '/landing?restype=container&comp=list', signed), 200);
+  assert.equal(await send('GET', properties, signed), 403);
+  assert.equal(await send('GET', properties, foreign), 401);
   assert.equal(await send('PUT', properties, signed), 403);
 });
 

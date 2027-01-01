@@ -262,13 +262,6 @@ function etag(resource) {
   return `"${hash.slice(0, 8)}-0000-0100-0000-${hash.slice(8, 20)}"`;
 }
 
-function mask(value) {
-  if (Array.isArray(value)) return value.map(mask);
-  if (!plain(value)) return value;
-  if (value.type === 'SecureString') return { type: 'SecureString', value: '**********' };
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mask(item)]));
-}
-
 function dataFactoryView(resource) {
   if (!resource) return null;
   const properties = Object.fromEntries(Object.entries(resource.properties ?? {}).filter(([, value]) => value !== undefined));
@@ -277,9 +270,8 @@ function dataFactoryView(resource) {
     return { id: resource.id, name, type: 'Microsoft.DataFactory/factories', location: resource.location, tags: resource.tags ?? {},
       ...(resource.identity ? { identity: resource.identity } : {}), properties, eTag: etag(resource) };
   }
-  const kind = lower(resource.type.split('/').at(-1));
   delete properties.provisioningState;
-  return { id: resource.id, name, type: resource.type, properties: kind === 'linkedservices' ? mask(properties) : properties,
+  return { id: resource.id, name, type: resource.type, properties,
     etag: etag(resource) };
 }
 

@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
-  invalidNamespace, declaredGroupLocations, deferredArmReference, isSubscriptionRole, nestedResourceGroup, nestedScope, parameterContext, providerNamespaces, refuseLinks, resourceCopy, missingSiteKind, storedResourceType, templateParameterViolation,
+  invalidNamespace, declaredGroupLocations, deferredArmReference, isRole, nestedResourceGroup, nestedScope, parameterContext, providerNamespaces, refuseLinks, resourceCopy, missingSiteKind, storedResourceType, templateParameterViolation,
   deployerKey, generatedKey, guardKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
@@ -557,7 +557,8 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       inheritedParameters: { __strictValidation: true, [deployerKey]: deployer, [guardKey]: guard, [generatedKey]: generated },
       deferOutputFailures: Boolean(resourceGroupName),
     });
-    onExpanded?.(expanded.operations);
+    const refused = onExpanded?.(expanded.operations);
+    if (refused) return refused;
     const waiting = expanded.operations.filter(({ kind }) => kind === 'deployment');
     const groups = new Set([resourceGroupName, ...Object.keys(resourceGroupLocations), ...expanded.operations.filter(({ kind }) => kind === 'resourceGroup').map(({ name }) => name)].map(name => String(name).toLowerCase()));
     for (const operation of level === 'Template' ? [] : expanded.operations) {
@@ -599,7 +600,7 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
       // The caller of this pass runs the checks of the deployment for these.
-      if (isSubscriptionRole(route)) {
+      if (isRole(route)) {
         recordResource(id, type, operation);
         continue;
       }

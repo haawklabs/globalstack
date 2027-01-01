@@ -1,3 +1,5 @@
+import { roleGuid } from './role-permissions.mjs';
+import { isRole, storedId } from './server-support.mjs';
 import { sqlAudit, validAudit, validVirtualNetworkRule, databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews } from './deployment-preview.mjs';
@@ -25,8 +27,8 @@ import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mj
 import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
 import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
-import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
-import { createArmResponseReplacer, readableCertificates, resourceResponse, withoutClusterCredentials, withoutGatewaySecrets, withoutStoredSecrets } from './arm-response.mjs';
+import { acceptsApiVersion, azureResourceType, unsupportedResourceTypeVersion, validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { createArmResponseReplacer, readableCertificates, resourceResponse, withStoredWriteOnly, writeOnlyProperties, readableResource, withoutClusterCredentials, withoutGatewaySecrets, withoutStorageAndClusterSecrets } from './arm-response.mjs';
 import { deploymentParameterValues, recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, recoversVault, nothingToRecover, softDeleteVault, collectVaultChild, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
@@ -43,7 +45,7 @@ import { emptyObject, envelopedError, invalidResourceLocation, locationRequired,
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
 import { validateNamespaceSku, validateServerSku } from './sku-validation.mjs';
-import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, patchableStorageBooleans, storagePostDeleteNotFound, validateAzureFilesPayload, checksResourceEnvelope, validateKeyVaultName, validateResourceInputs, validateShareWrite } from './provider-validation.mjs';
+import { isFunctionAppKind, acceptsDeleteMissing, capturedProviderValidation, roleDefinitionProblem, capturedPutMissingParent, defaultStorageService, storageServiceUpdate, missingStorageDelete, storageAccountNotProvisioned, patchableStorageBooleans, storagePostDeleteNotFound, validateAzureFilesPayload, checksResourceEnvelope, validateKeyVaultName, validateResourceInputs, validateShareWrite } from './provider-validation.mjs';
 import { validateBasicMessaging } from './service-bus-basic.mjs';
 import { computeAvailabilityCheck } from './compute-availability.mjs';
 import { regionName, registryError, replicationType, validateDeployment, validateRegistryChild, webhookType } from './deployment-validation.mjs';
@@ -148,7 +150,7 @@ import {
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
 import { checkTags, StoreRefusal } from '../../core/src/stored-records.mjs';
-import { assignmentKey, storeOwnedResource } from '../../core/src/group-inventory.mjs';
+import { assignmentKey, effectiveAssignment, selfAndAbove, storeOwnedResource } from '../../core/src/group-inventory.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
@@ -466,6 +468,56 @@ export function createArmRequestHandler({
     const may = armAuthorizer.allowedAmong(caller), refused = attached.find(identity => !may(identity, assign));
     return refused === undefined ? null : { status: 403, body: { error: armAuthorizer.linkedDenial(caller, id, action, { id: refused, action: assign }) } };
   }
+  function roleDefinitionRefusal(caller, id, verb, previous, next = []) {
+    if (!Array.isArray(previous) || previous.some(scope => typeof scope !== 'string' || !scope)) {
+      return envelopedError(400, 'InvalidRequestContent', 'The stored role has invalid assignable scopes.');
+    }
+    const scopes = [...new Map([...previous, ...next].map(scope => [scope.toLowerCase(), scope])).values()];
+    for (const scope of scopes) {
+      const blocked = lockedOperation(store, verb === 'delete' ? 'DELETE' : 'PUT', `${scope}/providers/Microsoft.Authorization/roleDefinitions/${roleGuid(id)}`);
+      if (blocked) return blocked;
+    }
+    if (!armAuthorizer || !caller || caller.owner) return null;
+    const action = `Microsoft.Authorization/roleDefinitions/${verb}`, may = armAuthorizer.allowedAmong(caller);
+    const refused = scopes.find(scope => !may(scope, action));
+    return refused === undefined ? null : { status: 403, body: { error: armAuthorizer.linkedDenial(caller, id, action, { id: refused, action }) } };
+  }
+
+  function assignmentUpdateProblem(existing, properties, unknown = []) {
+    if (existing && ['principalId', 'roleDefinitionId'].some(name => !unknown.includes(name)
+      && (typeof properties?.[name] !== 'string' || String(existing.properties?.[name]).toLowerCase() !== properties[name].toLowerCase()))) {
+      return envelopedError(400, 'RoleAssignmentUpdateNotPermitted', 'The principal, role and scope of an existing role assignment cannot be changed.');
+    }
+    return null;
+  }
+
+  function assignedRoleRefusal(key) {
+    if (store.resources.ofType('Microsoft.Authorization/roleAssignments').some(({ properties }) =>
+      typeof properties?.roleDefinitionId === 'string' && properties.roleDefinitionId.toLowerCase() === key)) {
+      return envelopedError(400, 'RoleDefinitionHasAssignments', 'Remove assignments before deleting this role definition.');
+    }
+    return null;
+  }
+
+  function putRoleDefinition(caller, requestedId, body) {
+    const id = storedId(requestedId), key = id.toLowerCase();
+    const existing = store.resources.get(key);
+    const { roleName, description, assignableScopes, permissions } = body.properties;
+    const tags = plain(body.tags) ? body.tags : undefined;
+    if (tags && Object.values(tags).some(value => typeof value !== 'string')) return envelopedError(400, 'InvalidRequestContent', 'Tag values must be strings.');
+    checkTags('Microsoft.Authorization/roleDefinitions', tags);
+    const refused = roleDefinitionRefusal(caller, requestedId, 'write', existing ? existing.properties?.assignableScopes : [], assignableScopes);
+    if (refused) return refused;
+    const blocks = permissions.map(({ actions = [], notActions = [], dataActions = [], notDataActions = [] }) =>
+      ({ actions, notActions, dataActions, notDataActions }));
+    const updatedOn = store.nowIso();
+    const resource = { id, name: roleGuid(id), type: 'Microsoft.Authorization/roleDefinitions',
+      ...(tags === undefined ? {} : { tags }),
+      properties: { roleName, description, type: 'CustomRole', assignableScopes, updatedOn,
+        createdOn: existing?.properties?.createdOn ?? updatedOn, permissions: blocks } };
+    storeOwnedResource(store.resources, key, structuredClone(resource));
+    return { status: 201, body: resource };
+  }
   const resourceGroupType = 'Microsoft.Resources/subscriptions/resourceGroups';
   // Policies see the zones that the store keeps when a write leaves them out.
   function withKeptZones(write) {
@@ -473,21 +525,26 @@ export function createArmRequestHandler({
     return zones ? { ...write, body: { ...write.body, zones } } : write;
   }
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
-  function policyGate({ id, type, name, body, kept, apiVersion = null, dryRun = false }) {
-    if (body && type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
+  function policyGate({ id, type, name, body, kept, unknownMountKeys, apiVersion = null, dryRun = false }) {
+    if (body && type === 'Microsoft.App/managedEnvironments/storages') body = withoutStorageAndClusterSecrets(body, type);
     if (type === 'Microsoft.App/containerApps' && (body?.properties?.environmentId || body?.properties?.managedEnvironmentId)) {
       const { environmentId, managedEnvironmentId } = body.properties;
       body = { ...body, properties: { ...body.properties, environmentId: environmentId || managedEnvironmentId, managedEnvironmentId: managedEnvironmentId || environmentId } };
     }
     try {
-      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun,
+      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun, unknownMountKeys,
         hide: kept && (view => ({ ...view, properties: withoutKeptSecrets(view.properties, kept) })) });
-      // The evaluated values of a webhook can hold its private callback address and headers, or a copy that a policy made.
-      if (type === webhookType) for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
+      // A policy can copy private values into other fields before a deny.
+      if (type === webhookType || type === 'Microsoft.Web/sites/config' && /\/config\/web$/i.test(id) && body?.properties?.azureStorageAccounts != null) {
+        for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
+      }
       if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } }, view: outcome.view };
       if (type === 'Microsoft.App/containerApps' && outcome.changed
         && ['managedEnvironmentId', 'environmentId'].some(name => outcome.view.properties?.[name] !== body?.properties?.[name])) {
         return { error: envelopedError(501, 'GlobalStackResourceTypeNotEmulated', 'A policy that changes the environment of an app is not supported locally.') };
+      }
+      if (outcome.changed && /^Microsoft\.Authorization\/role(?:Assignments|Definitions)$/i.test(type)) {
+        return { error: envelopedError(501, 'GlobalStackPolicyEffectNotSupported', 'A policy cannot change a role assignment or definition.') };
       }
       return { changed: outcome.changed, view: outcome.view };
     } catch (error) {
@@ -700,13 +757,14 @@ export function createArmRequestHandler({
   // Read as stored: getResource would move the resource on.
   function storedAsIs(id) {
     const route = providerRouteFromResourceId(id);
-    return route ? store.resources.get(operationId({ kind: 'resource', providerRoute: route }).toLowerCase()) : undefined;
+    return route ? store.resources.get(storedId(operationId({ kind: 'resource', providerRoute: route })).toLowerCase()) : undefined;
   }
 
   const without = (resource, field) => ({ ...resource, properties: { ...resource.properties, [field]: undefined } });
 
   // Reads the raw store, so that a check does not advance provisioning lifecycles.
   const storedResource = id => {
+    id = storedId(id);
     const resource = store.resources.get(String(id).toLowerCase());
     if (resource) return store.linked()(structuredClone(resource));
     const match = /^(.*\/providers\/Microsoft\.Network\/[^/]+\/[^/]+)\/([^/]+)\/([^/]+)$/i.exec(id);
@@ -740,9 +798,9 @@ export function createArmRequestHandler({
 
   function invalidHiddenValues(resourceType, properties) {
     const config = resourceType === 'Microsoft.Cache/redis' ? properties?.redisConfiguration : null;
-    if (config != null && (!plain(config) || Object.entries(config).some(([key, value]) => /storage-connection-string/i.test(key) && value !== null && typeof value !== 'string'))) {
-      return envelopedError(400, 'InvalidRequestBody', 'Invalid redisConfiguration or storage connection string.');
-    }
+    if (config != null && !plain(config)) return envelopedError(400, 'InvalidRequestBody', 'Invalid redisConfiguration.');
+    const connection = Object.entries(config ?? {}).find(([key, value]) => /storage-connection-string/i.test(key) && value != null && typeof value !== 'string');
+    if (connection) return envelopedError(400, 'InvalidRequestBody', `The value of properties.redisConfiguration.${connection[0]} must be a string.`);
     const field = resourceType === 'Microsoft.ApiManagement/service' && ['certificates', 'hostnameConfigurations'].find(name => properties?.[name] != null
       && !(Array.isArray(properties[name]) && properties[name].every(item => plain(item)
         && ['certificatePassword', 'encodedCertificate'].every(key => item[key] == null || typeof item[key] === 'string'))));
@@ -881,8 +939,10 @@ export function createArmRequestHandler({
     const state = existing.properties.provisioningState;
     if (state === 'Failed') return envelopedError(409, 'Conflict', `Cannot PATCH the ${label} because provisioning failed.`);
     if (state !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
+    // Secrets are not merged in, so that the write below sees which ones the PATCH gave.
+    const base = writeOnlyProperties.has(resourceType.toLowerCase()) ? readableResource(existing).properties : existing.properties;
     const properties = resourceType === webhookType ? { ...existing.properties, ...store.registryWebhooks.get(existing.id.toLowerCase()), ...body.properties }
-      : fields ? mergePatch(existing.properties, body.properties) : body.properties;
+      : fields ? mergePatch(base, body.properties) : body.properties;
     if (storage && properties.networkAcls) {
       properties.networkAcls = mergePatch(existing.properties.networkAcls, properties.networkAcls);
     }
@@ -951,14 +1011,14 @@ export function createArmRequestHandler({
     return { status: 200, body: { id, name, type: resourceType, properties } };
   }
 
+  const maskRefused = property => envelopedError(400, 'InvalidRequestContent',
+    `The value of ${property} cannot be kept for this write. Send the secret again.`);
+
   function putProviderResource(request) {
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  // `planned` is for a role at the subscription that a deployment is about to write: `get` and `taken` read the stored
-  // resources and assignments with what it writes earlier, and `unknown` names the properties without a value so far.
-  // The write is then only checked, without policies, and the answer is null when nothing refuses it.
-  function writeProviderResource({ providerRoute, apiVersion, body, policyAction, ifMatch, policyBase = null, tagUpdate = false, provisioningFault = null, direct = false, caller = null, homeReplication = false, planned = null }) {
+  function writeProviderResource({ providerRoute, apiVersion, body, policyAction, ifMatch, policyBase = null, tagUpdate = false, provisioningFault = null, direct = false, caller = null, homeReplication = false }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -1030,24 +1090,18 @@ export function createArmRequestHandler({
         return { status: 404, body: { error: { code: 'ResourceNotFound', message: 'The extension resource scope was not found.', details: [] } } };
       }
       if (resourceType === 'Microsoft.EventGrid/eventSubscriptions') {
-        body = { ...body, properties: { ...body?.properties, scope: providerRoute.scopeId } };
+        body = { ...body, properties: { ...body?.properties, scope } };
       }
     }
     if (resourceType === 'Microsoft.Authorization/roleAssignments' && body?.properties) {
       body = { ...body, properties: { ...body.properties, scope } };
-      const existing = (planned ?? store.resources).get(`${scope}/providers/${resourceType}/${providerRoute.typePath.split('/')[1]}`.toLowerCase());
-      if (existing && ['principalId', 'roleDefinitionId'].some(name => !planned?.unknown.includes(name) && (typeof body.properties[name] !== 'string' || String(existing.properties?.[name]).toLowerCase() !== body.properties[name].toLowerCase()))) {
-        return { status: 400, body: { error: { code: 'RoleAssignmentUpdateNotPermitted', message: 'The principal, role and scope of an existing role assignment cannot be changed.' } } };
-      }
+      const existing = store.resources.get(`${scope}/providers/${resourceType}/${providerRoute.typePath.split('/')[1]}`.toLowerCase());
+      const immutable = assignmentUpdateProblem(existing, body.properties);
+      if (immutable) return immutable;
       // Resource groups and resources accept a second assignment, which Azure refuses too.
-      if (atSubscription && !existing && (planned?.taken(assignmentKey(body)) ?? store.resources.linkedTo(assignmentKey(body)).length > 0)) {
+      if (atSubscription && !existing && store.resources.linkedTo(assignmentKey(body)).length > 0) {
         return envelopedError(409, 'RoleAssignmentExists', 'The role assignment already exists.');
       }
-    }
-    // A role definition must be assignable where it is written.
-    if (atSubscription && resourceType === 'Microsoft.Authorization/roleDefinitions' && Array.isArray(body?.properties?.assignableScopes)
-      && !body.properties.assignableScopes.some(item => typeof item === 'string' && item.toLowerCase() === scope.toLowerCase())) {
-      return envelopedError(501, 'GlobalStackRoleNotSupported', 'A custom role at a subscription needs that subscription as an assignable scope.');
     }
     if (!apiVersion) {
       return {
@@ -1149,17 +1203,27 @@ export function createArmRequestHandler({
     const hidden = policyBase ? null : invalidHiddenValues(resourceType, body?.properties);
     if (hidden) return hidden;
     const keepStored = (properties, key, value) => { if (value === undefined) delete properties[key]; else properties[key] = structuredClone(value); };
-    if (resourceType === 'Microsoft.Cache/redis' && body.properties) {
-      const config = body.properties.redisConfiguration;
-      const stored = store.resources.get(resourceId.toLowerCase())?.properties.redisConfiguration;
-      const resent = policyBase && isDeepStrictEqual(config, stored);
+    const redis = resourceType === 'Microsoft.Cache/redis';
+    const redisInput = redis && body.properties?.redisConfiguration;
+    const redisStored = redis && store.resources.get(resourceId.toLowerCase());
+    if (redis && body.properties) {
+      const stored = redisStored?.properties.redisConfiguration;
       // Null keeps what is stored, as if it was left out.
-      if (config === null) delete body.properties.redisConfiguration;
-      if (config && stored && !resent) {
-        for (const [key, value] of Object.entries(stored)) {
-          if (/storage-connection-string/i.test(key) && config[key] == null) config[key] = value;
+      if (redisInput === null) delete body.properties.redisConfiguration;
+      const binding = 'storage-subscription-id';
+      if (redisInput && stored) {
+        const config = { ...redisInput };
+        if (!Object.hasOwn(config, binding) && Object.hasOwn(stored, binding)) config[binding] = stored[binding];
+        if (config[binding] === stored[binding]) {
+          for (const [key, value] of Object.entries(stored)) {
+            if (/storage-connection-string/i.test(key) && value === '' && config[key] == null) config[key] = '';
+          }
         }
+        body = { ...body, properties: { ...body.properties, redisConfiguration: config } };
       }
+      const prepared = withStoredWriteOnly(resourceType, body, redisStored);
+      if (prepared.refused) return maskRefused(prepared.refused);
+      body = prepared.body;
     }
     if (resourceType === 'Microsoft.ApiManagement/service') {
       const stored = store.resources.get(resourceId.toLowerCase())?.properties;
@@ -1235,7 +1299,7 @@ export function createArmRequestHandler({
     let write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
     // These writes ask policy themselves, once, with what they store.
-    const siteSettings = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/config\/(web|appsettings|connectionstrings)$|\/sites\/[^/]+\/config\/slotconfignames$/i.test(resourceId);
+    const siteSettings = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/config\/(web|appsettings|connectionstrings|azurestorageaccounts)$|\/sites\/[^/]+\/config\/slotconfignames$/i.test(resourceId);
     if (!siteSettings) write = withKeptZones(withKeptSettings(store, providerRoute, write));
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
@@ -1256,7 +1320,7 @@ export function createArmRequestHandler({
       }
     }
     const namesNoPlan = [undefined, null, ''].includes(body?.properties?.serverFarmId);
-    const gate = siteSettings || planned ? {} : policyGate({ ...write, apiVersion });
+    const gate = siteSettings ? {} : policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed && malformed) return malformed;
     if (gate.changed) {
@@ -1355,6 +1419,29 @@ export function createArmRequestHandler({
         return { ...item, properties: { ...given, ...(data != null && { data }), ...(given.password == null && password != null && { password }) } };
       });
       body = { ...body, properties: { ...body.properties, sslCertificates } };
+    }
+    const existingSecrets = writeOnlyProperties.has(resourceType.toLowerCase()) ? store.resources.get(resourceId.toLowerCase()) : undefined;
+    if (resourceType === 'Microsoft.EventGrid/eventSubscriptions' && plain(body)) {
+      const invalid = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute });
+      if (invalid) return invalid;
+      const { destination, ...fields } = body;
+      const properties = { ...body.properties };
+      if (destination != null && properties.destination == null) properties.destination = destination;
+      if (properties.deliveryWithResourceIdentity?.destination && !properties.destination && existingSecrets?.properties.destination) properties.destination = null;
+      else if (properties.destination && !Object.hasOwn(properties, 'deliveryWithResourceIdentity') && existingSecrets?.properties.deliveryWithResourceIdentity) properties.deliveryWithResourceIdentity = null;
+      body = { ...fields, properties };
+    }
+    if (!redis || gate.changed) {
+      const config = redis && body.properties?.redisConfiguration;
+      if (plain(config)) {
+        // An unchanged inherited credential still belongs to its original destination after policy runs.
+        body.properties.redisConfiguration = Object.fromEntries(Object.entries(config).filter(([key, value]) =>
+          !(/storage-connection-string/i.test(key) && redisInput?.[key] == null && value != null && value !== ''
+            && isDeepStrictEqual(value, redisStored?.properties.redisConfiguration?.[key]))));
+      }
+      const secrets = withStoredWriteOnly(resourceType, body, existingSecrets);
+      if (secrets.refused) return maskRefused(secrets.refused);
+      body = secrets.body;
     }
     const isSite = resourceType === 'Microsoft.Web/sites';
     const site = isSite && store.resources.get(resourceId.toLowerCase());
@@ -1457,7 +1544,7 @@ export function createArmRequestHandler({
     if (/^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType)) {
       const applied = applyWebAppConfigWrite({ store, providerRoute, method: 'PUT', body, apiVersion, onResourcePut,
         evaluate: write => policyGate({ ...write, apiVersion }) });
-      if (applied) return applied;
+      if (applied) return applied.refused ? maskRefused(applied.refused) : applied;
     }
     if (resourceType === 'Microsoft.Web/sites/slots') {
       const prepared = prepareSlotPut(store, providerRoute, body);
@@ -1677,7 +1764,7 @@ export function createArmRequestHandler({
         || ![file.accountName, file.accountKey, file.shareName].every(value => typeof value === 'string' && value.trim())) {
         return envelopedError(400, 'ValidationError', 'Specify accountName, accountKey, shareName and a ReadOnly or ReadWrite accessMode.');
       }
-      body = withoutStoredSecrets(body, resourceType);
+      body = withoutStorageAndClusterSecrets(body, resourceType);
     }
     if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents') {
       if (!hasText('componentType') || !hasText('version')) {
@@ -1853,7 +1940,7 @@ export function createArmRequestHandler({
       return envelopedError(400, 'BadRequest', 'Enabling the purge protection for a vault is an irreversible action.');
     }
     if (direct && resourceType === 'Microsoft.KeyVault/vaults/secrets' && validateKeyVaultName(resourceType, providerRoute)) return { status: 404 };
-    const validation = capturedProviderValidation({ store: planned ? { resources: planned } : store, stored: store.resources.get(resourceId.toLowerCase()), method: 'PUT', resourceType, body, providerRoute, apiVersion,
+    const validation = capturedProviderValidation({ store, stored: store.resources.get(resourceId.toLowerCase()), method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
           .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
@@ -1862,7 +1949,7 @@ export function createArmRequestHandler({
         ? store.resources.get(resourceId.toLowerCase().split('/subnets/')[0])?.properties?.addressSpace?.addressPrefixes
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
-    if (validation || planned) return validation;
+    if (validation) return validation;
     if (policyBase && resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares'
       && body.properties?.enabledProtocols != null && body.properties.enabledProtocols !== policyBase.properties.enabledProtocols) {
       return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
@@ -1965,23 +2052,7 @@ export function createArmRequestHandler({
     }
     const conflict = storageParent && store.storageDeletionConflict(resourceId, resourceType);
     if (conflict) return { status: 409, body: { error: { code: conflict, message: 'Deletion is still in progress. Retry after deletion completes.' } } };
-    if (resourceType === 'Microsoft.Authorization/roleDefinitions') {
-      const name = providerRoute.typePath.split('/').at(-1);
-      const id = `/subscriptions/${providerRoute.subscriptionId}/providers/Microsoft.Authorization/roleDefinitions/${name}`;
-      const key = id.toLowerCase();
-      const existing = store.resources.get(key);
-      if (builtinRoleDefinition(name, providerRoute.subscriptionId)
-          || (existing && existing.properties.assignableScopes?.[0] !== body.properties.assignableScopes[0])) {
-        return { status: 409, body: { error: { code: 'RoleDefinitionAlreadyExists', message: 'Role definition ID in use.' } } };
-      }
-      const { roleName, description, permissions, assignableScopes } = body.properties;
-      const updatedOn = store.nowIso();
-      const resource = { id, name, type: resourceType, properties: { roleName, description, type: 'CustomRole', assignableScopes,
-        createdOn: existing?.properties.createdOn ?? updatedOn, updatedOn,
-        permissions: permissions.map(({ actions }) => ({ actions, notActions: [], dataActions: [], notDataActions: [] })) } };
-      store.resources.set(key, structuredClone(resource));
-      return { status: 201, body: resource };
-    }
+    if (resourceType === 'Microsoft.Authorization/roleDefinitions') return putRoleDefinition(caller, resourceId, body);
     if (resourceType === 'Microsoft.EventGrid/systemTopics') {
       const topicValidation = validateSystemTopic(store, `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}/providers/Microsoft.EventGrid/${providerRoute.typePath}`, body);
       if (topicValidation) return topicValidation;
@@ -2085,6 +2156,7 @@ export function createArmRequestHandler({
     const primary = account?.properties?.primaryLocation ?? body.location ?? account?.location;
     const region = typeof primary === 'string' && typeof storageSku?.name === 'string' && /^Standard_(RA)?GZ?RS$/.test(storageSku.name)
       ? primary.replace(/\s/g, '').toLowerCase() : null;
+    const priorGrant = resourceType === 'Microsoft.Authorization/roleAssignments' && store.resources.get(resourceId.toLowerCase());
     const stored = () => store.putResource({
       secondaryLocation: region ? regionCatalog().find(({ name }) => name === region)?.metadata.pairedRegion?.[0] : undefined,
       ...providerRoute,
@@ -2150,6 +2222,16 @@ export function createArmRequestHandler({
         until: Date.now() + fault.durationMs, terminalStatus: fault.error ? 'Failed' : 'Succeeded', error: fault.error });
       result.asyncAccepted = true;
       if (fault.error) result.deferredProvisioningError = fault.error;
+      if (priorGrant && effectiveAssignment(priorGrant)) {
+        const current = store.resources.get(resourceId.toLowerCase()), lifecycle = current.globalstack.lifecycleState;
+        for (const key of ['condition', 'conditionVersion', 'principalType']) {
+          if (!fault.error) (lifecycle.nextGrantFields ??= {})[key] = current.properties[key] ?? null;
+          current.properties[key] = priorGrant.properties[key] ?? null;
+        }
+        current.globalstack.retainedAssignment = true;
+        store.touch(current);
+        result.resource = structuredClone(current);
+      }
     }
     if (deletedVault) {
       for (const child of recovery?.children ?? []) storeOwnedResource(store.resources, child.id.toLowerCase(), child);
@@ -2294,11 +2376,24 @@ export function createArmRequestHandler({
     };
   }
 
+  function profileDeploymentRefusal(operations) {
+    if (!profile) return null;
+    for (const operation of operations) {
+      if ((operation.kind === 'deployment' || operation.end) && parseSubscriptionDeploymentRoute(operation.id)) {
+        return profile.refusedWrite('Microsoft.Resources/deployments', null, false);
+      }
+    }
+    return null;
+  }
+
   function validateTemplate(caller, scope, body, generated = new Map()) {
     const guard = templateGuard(caller);
     let roles = false;
-    const checked = operation => operation.kind === 'deployment' || Boolean(operation.end) || isSubscriptionRole(operation.providerRoute);
-    const validation = validateDeployment({ evaluationMode, generated, onExpanded: operations => { roles = operations.some(checked); }, deployer: caller?.deployer, guard, checkComputeAvailability, isOpenAiRestricted, ...scope, ...templateSources(scope.subscriptionId, guard), body,
+    const checked = operation => operation.kind === 'deployment' || Boolean(operation.end) || isRole(operation.providerRoute);
+    const validation = validateDeployment({ evaluationMode, generated, onExpanded: operations => {
+      roles = operations.some(checked);
+      return profileDeploymentRefusal(operations);
+    }, deployer: caller?.deployer, guard, checkComputeAvailability, isOpenAiRestricted, ...scope, ...templateSources(scope.subscriptionId, guard), body,
       resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
     const { validationLevel, ...properties } = body?.properties ?? {};
     if (validation.status !== 200 || !roles || validationLevel === 'Template') return validation;
@@ -2499,51 +2594,62 @@ export function createArmRequestHandler({
       }
       return { body: { properties }, unknown: missing };
     }
-    // What is certain now to refuse the roles at the subscription, by operation. The rest is refused when it is written.
-    function subscriptionRoleRefusals(deployed, lookupFor) {
-      const refusals = new Map(), earlier = new Map(), assigned = new Set(), isRole = (route, type) => route?.typePath.startsWith(`${type}/`) && route.providerNamespace === 'Microsoft.Authorization';
-      // A role that is missing now can still be defined for the subscription, by a resource of this deployment or in a nested one that waits.
-      // The operations are in the order in which they run, so a nested one that comes later is of no help.
+    // Check known role writes before the deployment mutates resources.
+    function roleRefusals(deployed, lookupFor) {
+      const refusals = new Map(), earlier = new Map(), assigned = new Set();
+      const resources = { get: key => earlier.get(key) ?? store.resources.get(key) };
       let waits = false;
-      const defined = new Set(deployed.filter(({ providerRoute }) => isRole(providerRoute, 'roleDefinitions')).filter(operation => {
-        const { assignableScopes } = knownBody(operation, lookupFor(operation)).body.properties ?? {};
-        return !Array.isArray(assignableScopes) || assignableScopes.some(scope => typeof scope === 'string' && scope.toLowerCase() === `/subscriptions/${subscriptionId}`.toLowerCase());
-      }).map(({ providerRoute }) => providerRoute.typePath.split('/')[1].toLowerCase()));
+      const definition = route => isRole(route) && /^roleDefinitions\//i.test(route.typePath);
+      const pendingDefinitions = new Set();
       const wellFormed = { principalId: '00000000-0000-0000-0000-000000000000', roleDefinitionId: builtinRoleDefinition('acdd72a7-3385-48ef-bd42-f606fba81ae7', subscriptionId).id };
       for (const operation of deployed) {
         waits ||= operation.kind === 'deployment';
-        if (!isSubscriptionRole(operation.providerRoute)) continue;
+        if (!isRole(operation.providerRoute)) continue;
         const { providerRoute, apiVersion } = operation, id = operationId(operation), { body, unknown } = knownBody(operation, lookupFor(operation));
-        const assignment = isRole(providerRoute, 'roleAssignments'), open = ['principalId', 'roleDefinitionId'].some(name => unknown.includes(name));
-        const planned = { get: key => earlier.get(key) ?? store.resources.get(key), unknown, taken: key => !open && (assigned.has(key) || store.resources.linkedTo(key).length > 0) };
+        const assignment = !definition(providerRoute), open = ['principalId', 'roleDefinitionId'].some(name => unknown.includes(name));
         // The validation stops at the first missing value, so these let it check the others. Nothing is compared with them.
         for (const [name, value] of assignment ? Object.entries(wellFormed) : []) if (unknown.includes(name)) body.properties[name] = value;
-        const rejected = !assignment && unknown.length
-          ? envelopedError(501, 'GlobalStackRoleNotSupported', `The custom role '${id}' has a value that is known only during the deployment.`)
-          : apiVersionError(operation, body) ?? writeProviderResource({ providerRoute, apiVersion, body, planned });
-        const definable = assignment && rejected?.body.error.code === 'GlobalStackRoleNotSupported'
-          && (waits || defined.has(String(body.properties.roleDefinitionId).toLowerCase().split('/').at(-1)));
+        const key = storedId(id).toLowerCase(), previous = resources.get(key);
+        const scope = providerRoute.scopeId ?? `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`;
+        const item = assignment && body?.properties ? { ...body, properties: { ...body.properties, scope } } : body;
+        const grantKey = assignment && item?.properties && !open ? assignmentKey(item) : null;
+        const assignmentTaken = grantKey && isSubscriptionRole(providerRoute) && !previous
+          && (assigned.has(grantKey) || store.resources.linkedTo(grantKey).length > 0);
+        const rejected = lockedOperation(store, 'PUT', id) ?? apiVersionError(operation, body) ?? (assignment
+          ? assignmentUpdateProblem(previous, body?.properties, unknown)
+            ?? (assignmentTaken ? envelopedError(409, 'RoleAssignmentExists', 'The role assignment already exists.')
+              : capturedProviderValidation({ store: { resources }, method: 'PUT', resourceType: 'Microsoft.Authorization/roleAssignments',
+                providerRoute, body: item }))
+          : (unknown.length ? null : roleDefinitionProblem(providerRoute.typePath.split('/')[1], body, providerRoute.subscriptionId)
+            ?? roleDefinitionRefusal(caller, id, 'write', previous ? previous.properties?.assignableScopes : [], body.properties.assignableScopes)));
+        const definable = assignment && rejected?.body?.error?.code === 'GlobalStackRoleNotSupported'
+          && (waits || pendingDefinitions.has(String(body.properties.roleDefinitionId).toLowerCase()));
+        if (!assignment && !rejected) {
+          if (unknown.length) pendingDefinitions.add(key);
+          else earlier.set(key, { type: 'Microsoft.Authorization/roleDefinitions', properties: body.properties });
+        }
         if (rejected && !definable) {
           refusals.set(operation, rejected.status === 501 ? rejected : { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
             message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
             details: [rejected.body.error] } } });
         }
-        if (!assignment || open) continue;
-        const item = { properties: { ...body.properties, scope: providerRoute.scopeId } };
+        if (!grantKey || rejected && !definable) continue;
         earlier.set(id.toLowerCase(), item);
-        assigned.add(assignmentKey(item));
+        assigned.add(grantKey);
       }
       return refusals;
     }
     // A template resource is held to the same API versions and regions as a direct request.
     function apiVersionError({ providerRoute, apiVersion }, body) {
-      return providerRoute.scopeId && !isSubscriptionRole(providerRoute) || !apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
+      return providerRoute.scopeId && !isSubscriptionRole(providerRoute) && !isRole(providerRoute) || !apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
         groupLocation: store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)?.location,
         providerRoute, apiVersion, body, findResource: route => store.getResource(route) });
     }
-    const starts = new WeakMap(), selfAndAbove = id => id.split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/'));
+    const starts = new WeakMap(), deep = id => id.split('/', 66).length === 66;
     // Checks that run over a set of expanded operations before any of them is applied.
     function preflight(operations, deployed = operations) {
+      const outside = profileDeploymentRefusal(operations);
+      if (outside) return outside;
       // A template error in any resource is reported before the first resource is written.
       const invalid = operations.find(operation => operation.kind === 'error');
       if (invalid) return { status: invalid.status, body: { error: { code: invalid.code, message: invalid.message, details: [] } } };
@@ -2554,9 +2660,9 @@ export function createArmRequestHandler({
       if (!starts.has(deployed)) {
         const ids = deployed.filter(operation => operation.kind === 'resource').map(operation => operationId(operation).toLowerCase());
         const first = deployed.findIndex(operation => operation.kind === 'deployment');
-        starts.set(deployed, { nested: first >= 0, written: new Set(ids), above: new Set(ids.flatMap(selfAndAbove)), afterNested: new Set(first < 0 ? [] : deployed.slice(first)) });
+        starts.set(deployed, { nested: first >= 0, written: new Set(ids), above: new Set(ids.filter(id => !deep(id)).flatMap(id => [...selfAndAbove(id)])), deepWrites: ids.filter(deep), afterNested: new Set(first < 0 ? [] : deployed.slice(first)) });
       }
-      const start = starts.get(deployed), { nested, written, above, afterNested } = start;
+      const start = starts.get(deployed), { nested, written, above, afterNested, deepWrites } = start;
       // An inline child that this deployment writes, itself or with its parent, is read once the write is done.
       // The same holds for any child when a nested deployment is still to be read.
       const settledResource = id => {
@@ -2567,7 +2673,9 @@ export function createArmRequestHandler({
       // So can a nested deployment that waits, if it runs before.
       const untouchedBefore = operation => id => {
         const key = String(id).toLowerCase();
-        return afterNested.has(operation) || above.has(key) || selfAndAbove(key).some(at => written.has(at)) ? null : storedResource(id);
+        const overlaps = other => other === key || key.startsWith(other + '/') || other.startsWith(key + '/');
+        return afterNested.has(operation) || (deep(key) ? [...written].some(overlaps)
+          : above.has(key) || [...selfAndAbove(key)].some(at => written.has(at)) || deepWrites.some(overlaps)) ? null : storedResource(id);
       };
       for (const operation of operations) {
         if (operation.kind !== 'resource' || operation.providerRoute.scopeId) continue;
@@ -2631,11 +2739,10 @@ export function createArmRequestHandler({
           }
         }
       }
-      start.refusals ??= subscriptionRoleRefusals(deployed, untouchedBefore);
+      start.refusals ??= roleRefusals(deployed, untouchedBefore);
       const refused = operations.find(operation => start.refusals.has(operation));
       if (refused) return start.refusals.get(refused);
-      // Policy preflight: a deny fails the whole deployment before any resource is written. Bodies that need
-      // reference() to resources the deployment creates are evaluated when they are written instead.
+      // Preflight stops on conclusive denials. Unresolved references and omitted mount keys are checked at the write.
       for (const operation of policy.hasAssignments() ? operations : []) {
         let target;
         if (operation.kind === 'resourceGroup') {
@@ -2652,15 +2759,14 @@ export function createArmRequestHandler({
           if (type.toLowerCase() === 'microsoft.keyvault/vaults' && recoversVault(evaluated)) continue;
           const setting = databaseSetting(route);
           if (setting) evaluated.properties = normalizedSettingProperties(setting, evaluated.properties);
-          target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
-            type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
-          target.body = withKeptShareProtocol(type, target.id, evaluated);
-          target = withKeptZones(withKeptSettings(store, route, target));
+          const id = operationId(operation), name = route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/');
+          target = withKeptZones(withKeptSettings(store, route, { id, type, name, body: withKeptShareProtocol(type, id, evaluated) }));
           // Policies see the defaults, as they do on a direct write.
           const checked = isRegistryChild(type) && validateRegistryChild(type, target.id, evaluated);
           if (checked && !checked.status) target.body = checked;
         } else continue;
         const gate = policyGate({ ...target, apiVersion: operation.apiVersion ?? null, dryRun: true });
+        if (gate.error?.body.error.code === 'GlobalStackPolicyEffectNotSupported' && isRole(operation.providerRoute)) return gate.error;
         if (gate.error?.body.error.code === policyLimitCode) {
           return { status: 400, body: { error: { code: policyLimitCode,
             message: `The template deployment '${deploymentName}' was not started, because a policy could not be evaluated within the limits of the emulator. Please see details for more information.`,
@@ -2742,7 +2848,7 @@ export function createArmRequestHandler({
       const setting = databaseSetting(operation.providerRoute);
       if (setting) evaluatedBody.properties = normalizedSettingProperties(setting, evaluatedBody.properties);
       evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
-        ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, withoutStoredSecrets(evaluatedBody, operationType)));
+        ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, withoutStorageAndClusterSecrets(evaluatedBody, operationType)));
       if (isPolicyResourceType(operationType)) {
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -2754,7 +2860,7 @@ export function createArmRequestHandler({
       }
       // What an earlier step wrote can change a value that the check before the deployment read.
       const action = `${operationType}/write`, id = operationId(operation);
-      const denied = armAuthorizer && caller && operationType === 'Microsoft.Authorization/roleAssignments'
+      const denied = armAuthorizer && caller && isRole(operation.providerRoute)
         && !armAuthorizer.allowed(caller, id, action, { existingId: id, properties: evaluatedBody?.properties ?? null })
         ? { status: 403, body: { error: armAuthorizer.denial(caller, id, action) } } : null;
       let result = denied ?? apiVersionError(operation, evaluatedBody) ?? identityRefusal(caller, id, action, evaluatedBody) ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
@@ -3205,24 +3311,37 @@ export function createArmRequestHandler({
         return await handleScopedRoleAssignment(req, res, method, providerRoute, apiVersion);
       }
 
-      // Role definitions are readable at every scope of a subscription and always include Azure's built-in roles.
-      if (method === 'GET' || method === 'DELETE') {
-        const groupRole = /^(\/subscriptions\/([^/]+)\/resourceGroups\/[^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(pathname);
-        if (groupRole) {
-          const key = `/subscriptions/${groupRole[2]}/providers/Microsoft.Authorization/roleDefinitions/${groupRole[3]}`.toLowerCase();
-          const role = store.resources.get(key);
-          if (role?.properties?.assignableScopes?.some(scope => scope.toLowerCase() === groupRole[1].toLowerCase())) {
-            if (method === 'DELETE') {
-              if (store.resources.ofType('Microsoft.Authorization/roleAssignments').some(item => item.properties.roleDefinitionId.toLowerCase() === key)) {
-                return sendError(res, 400, 'RoleDefinitionHasAssignments', 'Remove assignments before deleting this role definition.');
-              }
-              store.resources.delete(key);
-            }
-            return sendJson(res, 200, role);
-          }
+      const namedPath = `/${rawSegments.join('/')}`;
+      const definitionPath = /^(\/subscriptions\/([^/]+)(?:\/resourceGroups\/([^/]+))?)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(namedPath);
+      if (definitionPath && ['GET', 'PUT', 'DELETE'].includes(method)) {
+        const [, scope, subscriptionId, group, name] = definitionPath;
+        const apiVersion = url.searchParams.get('api-version');
+        const providerRoute = { subscriptionId, resourceGroupName: group ?? null, ...(!group && { scopeId: scope }),
+          providerNamespace: 'Microsoft.Authorization', typePath: `roleDefinitions/${name}` };
+        if (!apiVersion && method !== 'GET') return missingApiVersion(res);
+        const body = method === 'PUT' ? await readBody(req) : undefined;
+        const invalid = apiVersion && validateAgainstProviderMetadata({ method, providerCatalog, providerRoute, apiVersion, body });
+        if (invalid) return sendJson(res, invalid.status, invalid.body);
+        if (method === 'PUT') {
+          const result = putProviderResource({ providerRoute, apiVersion, body, caller: req.armCaller, direct: true });
+          return sendJson(res, result.status, result.body);
+        }
+        const key = storedId(namedPath).toLowerCase(), role = store.resources.get(key);
+        const builtin = builtinRoleDefinition(name, subscriptionId, apiVersion);
+        if (method === 'GET' && (builtin || role)) return sendJson(res, 200, builtin ?? role);
+        if (method === 'DELETE') {
+          if (!roleGuid(namedPath)) return sendError(res, 400, 'InvalidRequestContent', 'A role definition ID requires a GUID.');
+          if (builtin) return sendError(res, 501, 'GlobalStackRouteNotImplemented', 'A built-in role cannot be deleted.');
+          if (!role) return sendJson(res, 204);
+          const refused = roleDefinitionRefusal(req.armCaller, namedPath, 'delete', role.properties?.assignableScopes);
+          if (refused) return sendJson(res, refused.status, refused.body);
+          const assigned = assignedRoleRefusal(key);
+          if (assigned) return sendJson(res, assigned.status, assigned.body);
+          store.resources.delete(key);
+          return sendJson(res, 200, role);
         }
       }
-      const roleDefinitionPath = method === 'GET' ? /^\/subscriptions\/([^/]+)(?:\/.+)?\/providers\/Microsoft\.Authorization\/roleDefinitions(?:\/([^/]+))?$/i.exec(pathname) : null;
+      const roleDefinitionPath = method === 'GET' ? /^\/subscriptions\/([^/]+)(?:\/.+)?\/providers\/Microsoft\.Authorization\/roleDefinitions(?:\/([^/]+))?$/i.exec(namedPath) : null;
       if (roleDefinitionPath) {
         const apiVersion = url.searchParams.get('api-version');
         const custom = store.listSubscriptionRoleDefinitions(roleDefinitionPath[1]);
@@ -3590,7 +3709,60 @@ export function createArmRequestHandler({
         }
       }
 
-      const providerRoute = normalizeProviderRoute(parseProviderRoute(pathname));
+      const groupProvider = normalizeProviderRoute(parseProviderRoute(pathname));
+      const subscriptionEvent = lowered[0] === 'subscriptions' && lowered.slice(2, 5).join('/') === 'providers/microsoft.eventgrid/eventsubscriptions'
+        && rawSegments[5] && (rawSegments.length === 6 || rawSegments.length === 7 && lowered[6] === 'getfullurl')
+        ? { subscriptionId: rawSegments[1], resourceGroupName: null, providerNamespace: 'Microsoft.EventGrid',
+          scopeId: `/subscriptions/${rawSegments[1]}`, typePath: rawSegments.slice(4).join('/') } : null;
+      const scopedEvent = groupProvider && scopedEventGridEventSubscriptionRoute(groupProvider);
+      const eventRoute = subscriptionEvent ?? scopedEvent?.subscriptionRoute ??
+        (groupProvider?.providerNamespace === 'Microsoft.EventGrid' && /^(?:systemTopics\/[^/]+\/)?eventSubscriptions\/[^/]+(?:\/getFullUrl)?$/i.test(groupProvider.typePath) ? groupProvider : null);
+      if (eventRoute) {
+        if (unregistered.has('microsoft.eventgrid')) return sendError(res, 409, 'MissingSubscriptionRegistration', 'The subscription is not registered for Event Grid.');
+        const action = /\/getFullUrl$/i.test(eventRoute.typePath) && eventRoute.typePath.split('/').length % 2 === 1;
+        if (action && method !== 'POST') return sendError(res, 405, 'MethodNotAllowed', 'Use POST to request the full address.');
+        const typePath = action ? eventRoute.typePath.slice(0, -'/getFullUrl'.length) : eventRoute.typePath;
+        const typeName = typePath.split('/').filter((_, index) => index % 2 === 0).join('/');
+        const apiVersion = url.searchParams.get('api-version');
+        if (!apiVersion) return missingApiVersion(res);
+        const metadata = azureResourceType('Microsoft.EventGrid', typeName);
+        const overlay = providerCatalog?.[`microsoft.eventgrid/${typeName.toLowerCase()}`];
+        const type = overlay ? { ...metadata, ...overlay, historical: true } : metadata;
+        if (!acceptsApiVersion(type, apiVersion)) {
+          if (method === 'PUT' && !action && typeName.toLowerCase() === 'eventsubscriptions'
+              && !subscriptionEvent && !scopedEvent) {
+            const error = unsupportedResourceTypeVersion(type, apiVersion);
+            return sendJson(res, error.status, error.body);
+          }
+          return sendError(res, 400, 'NoRegisteredProviderFound', 'The Event Grid API version is unsupported.');
+        }
+        if (eventRoute.resourceGroupName && !store.getResourceGroup(eventRoute.subscriptionId, eventRoute.resourceGroupName)) {
+          return sendError(res, 404, 'ResourceGroupNotFound', 'The resource group was not found.');
+        }
+        const parent = scopedEvent && store.getResource(scopedEvent.scopeRoute);
+        if (scopedEvent && !parent) return sendError(res, 404, 'ResourceNotFound', 'The event subscription scope was not found.');
+        const route = { ...eventRoute, typePath, ...(parent && { scopeId: parent.id }) };
+        if (action) {
+          const result = store.listResourceAction(route, 'getfullurl');
+          if (!result) return sendError(res, 404, 'ResourceNotFound', 'The event subscription was not found.');
+          if (Object.hasOwn(result, 'noFullUrl')) return sendError(res, 400, 'InvalidRequest', 'Only a webhook destination has a full address.');
+          return sendJson(res, 200, result, { 'cache-control': 'no-store' });
+        }
+        if (subscriptionEvent || scopedEvent) {
+          const resource = store.getResource(route);
+          if (method === 'GET') return resource ? sendJson(res, 200, resource) : sendError(res, 404, 'ResourceNotFound', 'The event subscription was not found.');
+          if (method === 'PUT') {
+            const outcome = putProviderResource({ providerRoute: route, apiVersion, body: await readBody(req), caller: req.armCaller });
+            return sendJson(res, outcome.status, outcome.body);
+          }
+          if (method === 'DELETE') {
+            if (!store.deleteResource(route)) return sendError(res, 404, 'ResourceNotFound', 'The event subscription was not found.');
+            onResourceDelete?.({ store, providerRoute: route, resourceType: resource.type, resource });
+            return sendJson(res, 200);
+          }
+        }
+      }
+      const providerRoute = groupProvider;
       if (providerRoute && providerRoute.typePath) {
         const apiVersion = url.searchParams.get('api-version');
         const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -3746,9 +3918,10 @@ export function createArmRequestHandler({
         const publishProfile = sitePublishProfile({ store, providerRoute, method });
         if (publishProfile?.xml) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end(publishProfile.xml); }
         if (publishProfile) return sendJson(res, publishProfile.status, publishProfile.body);
-        const webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
+        let webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
           onResourcePut, onResourceDelete, appServiceRouter, evaluate: write => policyGate({ ...write, apiVersion }) })
           ?? await handleSiteSettingsArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion });
+        if (webAppResult?.refused) webAppResult = maskRefused(webAppResult.refused);
         if (webAppResult) {
           if (webAppResult.body === undefined) { res.writeHead(webAppResult.status, { 'content-length': 0 }); return res.end(); }
           return sendJson(res, webAppResult.status, webAppResult.body);
@@ -3920,7 +4093,7 @@ export function createArmRequestHandler({
         }
         const listAction = resourceListActionRoute(providerRoute);
         if (listAction && (method === 'POST' || (method === 'GET' && listAction.action === 'readonlykeys'))) {
-          if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
+          if (providerRoute.resourceGroupName && !store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
             return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
           }
           const result = store.listResourceAction(listAction.route, listAction.action);
@@ -4102,79 +4275,6 @@ export function createArmRequestHandler({
           const parent = store.getResource(scopedAssignment.scopeRoute) ?? searchRouter?.resolveIndexScope(scopedAssignment.scopeRoute);
           if (!parent) return sendError(res, 404, 'ResourceNotFound', 'The role assignment scope does not exist.');
           return await handleScopedRoleAssignment(req, res, method, { ...scopedAssignment.assignmentRoute, scopeId: parent.id }, apiVersion);
-        }
-
-        const scopedEventSubscriptionRoute = scopedEventGridEventSubscriptionRoute(providerRoute);
-        if (scopedEventSubscriptionRoute) {
-          if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
-            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
-          }
-          const scopeResource = store.getResource(scopedEventSubscriptionRoute.scopeRoute);
-          if (!scopeResource) {
-            return sendError(res, 404, 'ResourceNotFound', `The Resource '${scopedEventSubscriptionRoute.scopeRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
-          }
-          const scopedSubscriptionIdentity = {
-            ...scopedEventSubscriptionRoute.subscriptionRoute,
-            scopeId: scopeResource.id,
-          };
-          const capability = exactCapabilityForResourceType('Microsoft.EventGrid/eventSubscriptions');
-          if (method === 'PUT') {
-            const body = await readBody(req);
-            if (!plain(body)) return sendError(res, 400, 'InvalidRequestContent', 'The request body must be an object.');
-            const validation = capturedProviderValidation({
-              method,
-              resourceType: 'Microsoft.EventGrid/eventSubscriptions',
-              body,
-              providerRoute: scopedSubscriptionIdentity,
-            });
-            if (validation) return sendJson(res, validation.status, validation.body);
-            const { resource, created } = store.putResource({
-              ...scopedSubscriptionIdentity,
-              body: {
-                ...body,
-                properties: {
-                  ...(body.properties ?? {}),
-                  scope: scopeResource.id,
-                },
-              },
-              apiVersion,
-              capability,
-            });
-            if (typeof onResourcePut === 'function') {
-              onResourcePut({
-                store,
-                providerRoute: scopedSubscriptionIdentity,
-                resourceType: 'Microsoft.EventGrid/eventSubscriptions',
-                body,
-                apiVersion,
-                capability,
-                resource,
-              });
-            }
-            return sendJson(res, created ? 201 : 200, resource);
-          }
-          if (method === 'GET') {
-            const resource = store.getResource(scopedSubscriptionIdentity);
-            if (!resource) {
-              return sendError(res, 404, 'ResourceNotFound', `The Resource '${scopedEventSubscriptionRoute.subscriptionRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
-            }
-            return sendJson(res, 200, resource);
-          }
-          if (method === 'DELETE') {
-            const resource = store.getResource(scopedSubscriptionIdentity);
-            const existed = store.deleteResource(scopedSubscriptionIdentity);
-            if (!existed) {
-              return sendError(res, 404, 'ResourceNotFound', `The Resource '${scopedEventSubscriptionRoute.subscriptionRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
-            }
-            if (typeof onResourceDelete === 'function') {
-              onResourceDelete({
-                providerRoute: scopedSubscriptionIdentity,
-                resourceType: 'Microsoft.EventGrid/eventSubscriptions',
-                resource,
-              });
-            }
-            return sendJson(res, 200);
-          }
         }
 
         const webHostKeysRoute = webHostListKeysRoute(providerRoute);

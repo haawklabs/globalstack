@@ -4,27 +4,11 @@ import { gunzipSync } from 'node:zlib';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { checkJsonShape, parseBoundedJson } from '../../core/src/json-limits.mjs';
+import { mayOperate } from './role-access.mjs';
 
 const maxBodyBytes = 4 * 1024 * 1024;
 const maxInflatedBytes = 16 * 1024 * 1024;
 const lower = value => String(value ?? '').toLowerCase();
-// Built-in roles that include Microsoft.Insights/components/query/read or Microsoft.OperationalInsights/workspaces/query/read:
-// Owner, Contributor, Reader, Monitoring Reader/Contributor, Log Analytics Reader/Contributor.
-const readerRoles = new Set(['8e3af657-a8ff-443c-a75c-2fe8c4bcb635', 'b24988ac-6180-42a0-ab88-20f7382dd24c', 'acdd72a7-3385-48ef-bd42-f606fba81ae7',
-  '43d0d8ad-25c7-4714-9337-8ba259a9fe05', '749f88d5-cbae-40b8-bcfc-e573ddc772fa', '73c42c96-874c-492b-b04d-ab87d138a893', '92aaf0da-9dab-42b6-94a3-d43ce8d16293']);
-
-function hasReaderRole(resourceStore, principal, resourceId) {
-  const target = lower(resourceId), subscription = /^\/subscriptions\/([^/]+)/i.exec(resourceId)?.[1];
-  for (const assignment of resourceStore.resources.values()) {
-    if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
-    const properties = assignment.properties ?? {}, scope = lower(properties.scope);
-    const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft.Authorization\/roleDefinitions\/([^/]+)$/i.exec(properties.roleDefinitionId ?? '');
-    if (!scope || !(scope === target || target.startsWith(scope + '/')) || lower(properties.principalId) !== principal
-      || properties.condition || properties.conditionVersion || lower(role?.[1]) !== lower(subscription)) continue;
-    if (readerRoles.has(lower(role?.[2]))) return true;
-  }
-  return false;
-}
 
 async function readBody(req) {
   const chunks = [];
@@ -61,7 +45,7 @@ export function localConnectionString({ instrumentationKey, appId, ingestionEndp
  */
 export function createAppInsightsHandler({ store, trusts = null, resourceStore = null }) {
   // With trusts configured, queries need an Entra token for the API's audience (and, with a resource store,
-  // a reader role on the component or workspace). Without trusts only a credential header is required.
+  // the query permission on the component or workspace). Without trusts only a credential header is required.
   const verifiers = trusts ? {
     apps: createWorkloadClaimsVerifier({ trusts, audiences: ['https://api.applicationinsights.io', 'https://api.applicationinsights.io/'] }),
     workspaces: createWorkloadClaimsVerifier({ trusts, audiences: ['https://api.loganalytics.io', 'https://api.loganalytics.io/'] }),
@@ -72,7 +56,8 @@ export function createAppInsightsHandler({ store, trusts = null, resourceStore =
     if (!resourceId) return null;
     const principal = await verifiers[kind]({ authorization, subscription: /^\/subscriptions\/([^/]+)/i.exec(resourceId)?.[1] });
     if (!principal) return [401, { error: { code: 'InvalidTokenError', message: 'The provided authentication is not valid for this resource' } }];
-    if (resourceStore && !hasReaderRole(resourceStore, principal.principal, resourceId)) {
+    if (resourceStore && !mayOperate({ store: resourceStore, principal: principal.principal, scope: resourceId,
+      operations: [kind === 'apps' ? 'insights.app.query' : 'insights.workspace.query'] })) {
       return [403, { error: { code: 'InsufficientAccessError', message: 'The provided credentials have insufficient access to perform the requested operation' } }];
     }
     return null;
@@ -100,6 +85,7 @@ export function createAppInsightsHandler({ store, trusts = null, resourceStore =
         if (!req.headers.authorization && (verifiers || !req.headers['x-api-key'])) {
           return send(res, 403, { error: { code: 'InvalidAuthenticationTokenAudience', message: 'Valid authentication was not provided' } });
         }
+        if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: { code: 'MethodNotAllowed', message: 'Use GET or POST.' } });
         const denied = await authorize(query[1].toLowerCase(), decodeURIComponent(query[2]), req.headers.authorization);
         if (denied) return send(res, ...denied);
         let text;
@@ -110,7 +96,7 @@ export function createAppInsightsHandler({ store, trusts = null, resourceStore =
             if (error.status === 413) throw error;
             return send(res, 400, { error: { code: 'BadArgumentError', message: 'The request body is not valid JSON.' } });
           }
-        } else return send(res, 405, { error: { code: 'MethodNotAllowed', message: 'Use GET or POST.' } });
+        }
         const id = decodeURIComponent(query[2]);
         const result = query[1].toLowerCase() === 'apps' ? store.queryApp({ appId: id, query: text }) : store.queryWorkspace({ workspaceId: id, query: text });
         return send(res, result.status, result.body);

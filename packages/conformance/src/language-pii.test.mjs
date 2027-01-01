@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createCognitiveServicesRouter, createCognitiveServicesRouterServer } from '../../azure-data-plane/src/cognitive-services-router.mjs';
-import { indexConverter, languageRoles, redact, resolveOverlaps, startPresidioAnalyzer } from '../../azure-data-plane/src/language-pii.mjs';
+import { indexConverter, redact, resolveOverlaps, startPresidioAnalyzer } from '../../azure-data-plane/src/language-pii.mjs';
 import { subscription, workloadIdentityFixture } from './workload-identity-fixture.mjs';
 
 const docker = process.env.GLOBALSTACK_TEST_DOCKER === '1';
@@ -43,7 +43,7 @@ async function environment(t, { analyzerUrl, analyze } = {}) {
   assert.ok([200, 201].includes(created.status), JSON.stringify(created.body));
   assert.equal(created.body.properties.endpoint, 'https://lang1.cognitiveservices.azure.com/');
   const assigned = await f.arm('PUT', `${accountId}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`, { properties: {
-    roleDefinitionId: `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/${languageRoles.languageReader}`,
+    roleDefinitionId: `/subscriptions/${subscription}/providers/Microsoft.Authorization/roleDefinitions/7628b7b8-a8b2-4cdc-b46f-e9b35248918e`,
     principalId: f.principals.processor, principalType: 'ServicePrincipal' } }, '2022-04-01');
   assert.ok([200, 201].includes(assigned.status), JSON.stringify(assigned.body));
   const key = (await f.arm('POST', `${accountId}/listKeys`, undefined, '2024-10-01')).body.key1;

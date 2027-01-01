@@ -4,7 +4,7 @@ import { secretDeclarations } from './deployment-evidence.mjs';
 import { recoversVault } from './key-vault-management.mjs';
 import { lockedOperation } from './management-locks.mjs';
 import { capturedPutMissingParent } from './provider-validation.mjs';
-import { isSubscriptionRole, nearestCapabilityParentRoute } from './server-support.mjs';
+import { isRole, isSubscriptionRole, nearestCapabilityParentRoute } from './server-support.mjs';
 
 const checkOf = { RequestDisallowedByPolicy: 'policy', NoRegisteredProviderFound: 'API version', InvalidResourceType: 'API version',
   ResourceGroupNotFound: 'resource group', LocationNotAvailableForResourceType: 'region', InvalidResourceLocation: 'region', ScopeLocked: 'lock' };
@@ -209,7 +209,7 @@ export function preflightReport({ store, subscriptionId, request, policyAssigned
     }
     const findResource = parent => store.getResource(parent)
       ?? planned.get(`/subscriptions/${parent.subscriptionId}/resourceGroups/${parent.resourceGroupName}/providers/${parent.providerNamespace}/${parent.typePath}`.toLowerCase());
-    const error = providerRoute.scopeId && !isSubscriptionRole(providerRoute) ? null : validateAgainstProviderMetadata({ method: 'PUT', providerRoute, apiVersion, body, findResource,
+    const error = providerRoute.scopeId && !isSubscriptionRole(providerRoute) && !isRole(providerRoute) ? null : validateAgainstProviderMetadata({ method: 'PUT', providerRoute, apiVersion, body, findResource,
       groupLocation: store.getResourceGroup(subscriptionId, providerRoute.resourceGroupName)?.location });
     if (error) fail('API version', error.body.error, id);
     if (!error && typeof body.location === 'string' && type?.locations.includes(regionName(body.location))) pass('region', id);

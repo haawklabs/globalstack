@@ -40,7 +40,7 @@ export function createWorkloadClaimsVerifier({ trusts = [], audiences, audienceC
         });
         if (protectedHeader.jku || protectedHeader.jwk || protectedHeader.x5u || typeof protectedHeader.kid !== 'string'
           || (!audienceCase && ![payload.aud].flat().some(given => audiences.some(value => lower(value) === lower(given))))
-          || !uuid.test(payload.oid) || lower(payload.tid) !== trust.tenantId
+          || typeof payload.oid !== 'string' || !uuid.test(payload.oid) || lower(payload.tid) !== trust.tenantId
           || ![payload.exp, payload.nbf, payload.iat].every(Number.isSafeInteger)
           || payload.iat > Math.floor(Date.now() / 1000) || payload.exp <= payload.iat || payload.exp <= payload.nbf) continue;
         principal = Object.freeze({ principal: lower(payload.oid), tenant: lower(payload.tid),

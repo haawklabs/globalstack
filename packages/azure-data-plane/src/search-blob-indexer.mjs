@@ -1,11 +1,7 @@
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
+import { mayOperate } from './role-access.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
-const storageReadRoles = new Set([
-  '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1',
-  'ba92f5b4-2d11-453d-a403-e96b0029c9fe',
-  'b7e6dc6d-f1e8-4753-8033-0f276bb0955b',
-]);
 const storageIdPattern = /^\/subscriptions\/([^/]+)\/resourceGroups\/[^/]+\/providers\/Microsoft\.Storage\/storageAccounts\/([a-z0-9]{3,24})$/i;
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
 const unsupported = message => ({ status: 501, code: 'NotImplemented', message });
@@ -72,18 +68,9 @@ export function validateBlobIndexer(body, service) {
 
 function canReadProjection(store, service, storageId, containerName) {
   const principal = lower(store?.resources.get(lower(service.resourceId))?.identity?.principalId);
-  const subscription = storageIdPattern.exec(storageId)?.[1];
-  const scope = lower(`${storageId}/blobServices/default/containers/${containerName}`);
-  if (!principal || !subscription) return false;
-  for (const resource of store.resources.values()) {
-    if (lower(resource.type) !== 'microsoft.authorization/roleassignments') continue;
-    const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(resource.properties?.roleDefinitionId ?? '');
-    const assignedScope = lower(resource.properties?.scope);
-    if (assignedScope && lower(role?.[1]) === lower(subscription) && storageReadRoles.has(lower(role?.[2]))
-      && lower(resource.properties?.principalId) === principal && !resource.properties?.condition
-      && !resource.properties?.conditionVersion && (scope === assignedScope || scope.startsWith(`${assignedScope}/`))) return true;
-  }
-  return false;
+  const scope = `${storageId}/blobServices/default/containers/${containerName}`;
+  if (!storageIdPattern.test(storageId)) return false;
+  return mayOperate({ store, principal, scope, operations: ['blob.read'] });
 }
 
 export function validateBlobIndexerAccess(body, service, store) {
@@ -128,11 +115,11 @@ export function runBlobIndexer({ service, indexer, storageRouter, store }) {
   const containerName = source?.container?.name;
   const fail = message => result('transientFailure', started, 0, [{ errorMessage: message, statusCode: 403 }]);
   if (!source || !index || !accountName) return fail('The data source, target index, or storage account is unavailable.');
-  if (!canReadProjection(store, service, storageId, containerName)) {
-    return fail('The Search service identity lacks Storage Blob Data Reader access to the source container.');
-  }
   const network = storageNetworkError(store?.resources.get(lower(storageId)));
   if (network) return fail(network);
+  if (!canReadProjection(store, service, storageId, containerName)) {
+    return fail('The Search service identity lacks permission to read the source blobs.');
+  }
   let blobs;
   try { blobs = storageRouter?.searchBlobs({ accountName, resourceId: storageId, containerName }); }
   catch { return result('transientFailure', started, 0, [{ errorMessage: 'Blob projection exceeds the local indexer limit.', statusCode: 400 }]); }

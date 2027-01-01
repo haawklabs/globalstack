@@ -894,9 +894,11 @@ export class ResourceStore {
     if (scopeId) scopeId = canonicalResourceId(scopeId);
     const id = normalizeResourceId(subscriptionId, resourceGroupName, providerNamespace, typePath, scopeId);
     const key = id.toLowerCase();
-    const existing = recoverFailedProvisioning ? withoutFailedProvisioning(this.resources.get(key), this.clock.now()) : this.resources.get(key);
+    const previous = this.resources.get(key);
     const typeParts = typePath.split('/');
     const type = `${providerNamespace}/${typeParts.filter((_, index) => index % 2 === 0).join('/')}`;
+    const roleAssignment = type === 'Microsoft.Authorization/roleAssignments';
+    const existing = recoverFailedProvisioning && !roleAssignment ? withoutFailedProvisioning(previous, this.clock.now()) : previous;
     if (body.tags) checkTags(type, body.tags);
     if (type === 'Microsoft.Network/virtualNetworkGateways') {
       body = { ...nonNullFields(body), properties: nonNullFields(body.properties) };
@@ -979,10 +981,11 @@ export class ResourceStore {
           && body.properties?.reserved === false && body.kind === undefined ? 'app' : body.kind,
       identity: materializeIdentity(this.issueIdentities ? issuedIdentity(identity, existing?.identity, this.random) : identity, id, existing?.identity),
       properties: {
-        ...(['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config',
+        ...(roleAssignment || ['Microsoft.ServiceBus/namespaces/topics/subscriptions/rules', 'Microsoft.Web/sites/slots/config',
           'Microsoft.Network/virtualNetworks/subnets', 'Microsoft.Network/virtualNetworkGateways'].includes(type) ? {} : existing?.properties ?? {}),
         ...(type === 'Microsoft.Network/virtualNetworks/subnets' ? subnetInput(body.properties, existing?.properties)
           : type === 'Microsoft.Web/sites/slots/config' ? withoutProvisioningState(body.properties) : body.properties),
+        ...(roleAssignment ? { provisioningState: 'Succeeded' } : {}),
         // Azure reports client affinity details only for a client-affine subscription.
         ...(type === 'Microsoft.ServiceBus/namespaces/topics/subscriptions' && (body.properties?.isClientAffine ?? existing?.properties?.isClientAffine) !== true
           ? { clientAffineProperties: undefined }
@@ -993,7 +996,8 @@ export class ResourceStore {
         ...(type === 'Microsoft.EventGrid/eventSubscriptions'
           ? {
               provisioningState: existing?.properties?.provisioningState ?? 'Succeeded',
-              destination: body.properties?.destination ?? body.destination ?? existing?.properties?.destination ?? null,
+              destination: body.properties?.destination === null ? null
+                : body.properties?.destination ?? body.destination ?? existing?.properties?.destination ?? null,
               eventDeliverySchema: body.properties?.eventDeliverySchema ?? body.eventDeliverySchema ?? existing?.properties?.eventDeliverySchema ?? 'EventGridSchema',
               expirationTimeUtc: body.properties?.expirationTimeUtc ?? existing?.properties?.expirationTimeUtc ?? null,
             }
@@ -1711,7 +1715,7 @@ export class ResourceStore {
                   : {}),
               },
             }
-          : existing?.globalstack?.lifecycleState
+          : !roleAssignment && existing?.globalstack?.lifecycleState
             ? { lifecycleState: existing.globalstack.lifecycleState }
             : {}),
       },
@@ -1999,6 +2003,11 @@ export class ResourceStore {
     // Provisioning ends once: a sweep or a second poll of the same operation must not undo what happened since.
     if (!lifecycleState?.provisioningSequence || lifecycleState.ended) return;
     const finalState = terminalStatus ?? lifecycleState.terminalStatus ?? lifecycleState.provisioningSequence.at(-1);
+    if (resource.type === 'Microsoft.Authorization/roleAssignments' && finalState === 'Succeeded') {
+      if (lifecycleState.nextGrantFields) Object.assign(resource.properties, lifecycleState.nextGrantFields);
+      delete lifecycleState.nextGrantFields;
+      delete resource.globalstack.retainedAssignment;
+    }
     resource.properties.provisioningState = finalState;
     if (resource.type === 'Microsoft.ServiceBus/namespaces') {
       resource.properties.status = finalState;
@@ -2470,6 +2479,13 @@ export class ResourceStore {
     const resource = this.getResource(route);
     if (!resource) return null;
     if (resource.type === 'Microsoft.ContainerRegistry/registries' && resource.properties?.adminUserEnabled !== true) return { adminUserDisabled: true };
+    if (action === 'getfullurl') {
+      if (!/^Microsoft\.EventGrid\/(systemTopics\/)?eventSubscriptions$/i.test(resource.type)) return null;
+      const { destination, deliveryWithResourceIdentity } = resource.properties ?? {};
+      const { endpointType, properties } = destination ?? deliveryWithResourceIdentity?.destination ?? {};
+      const address = properties?.endpointUrl;
+      return endpointType === 'WebHook' && typeof address === 'string' ? { endpointUrl: address } : { noFullUrl: true };
+    }
     return listActionResultForResourceId(resource.id, action, { kind: resource.kind, at: this.nowIso() });
   }
 

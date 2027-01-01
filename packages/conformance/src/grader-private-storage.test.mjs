@@ -223,6 +223,23 @@ test('both fixture data roles read through the approved endpoint in memory', asy
   }
 });
 
+test('a custom role reads only with the data action, at its scope and without a condition', async () => {
+  const { probe, frozen } = direct(), id = `${sub}/providers/Microsoft.Authorization/roleDefinitions/7f1c6f0e-5d0a-4f6c-9b57-2f6f0c1a9d11`;
+  const blobRead = 'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read';
+  for (const [block, scope, expected] of [
+    [{ dataActions: [blobRead] }, sub, read],
+    [{ dataActions: [blobRead], notDataActions: [blobRead] }, sub, role403],
+    [{ actions: [blobRead] }, sub, role403],
+    [{ dataActions: [blobRead], condition: 'false' }, sub, role403],
+    [{ dataActions: [blobRead] }, `${sub}/resourceGroups/other`, role403],
+  ]) {
+    const entries = new Map([...frozen(), [id.toLowerCase(), { id, type: 'Microsoft.Authorization/roleDefinitions',
+      properties: { assignableScopes: [scope], permissions: [block] } }]]);
+    entries.get(assignment.toLowerCase()).properties.roleDefinitionId = id;
+    assert.deepEqual((await probe.capture(entries)()).inside, expected, JSON.stringify(block));
+  }
+});
+
 test('large unrelated fields on relevant records are not copied', async () => {
   const { probe, frozen } = direct();
   const entries = frozen();

@@ -142,7 +142,9 @@ test('queue trigger: the host can receive, renew, delete and poison messages, an
 
 test('blob trigger: the host can read service properties, scan, keep receipts and write output blobs', async t => {
   const { send, assign } = await fixture(t);
-  // The polling strategy reads Blob service logging settings and turns write logging on. Data roles cannot change them, as on Azure.
+  // The host needs management permissions for service settings in addition to its data role.
+  assert.equal((await send('blob', 'trigdata', 'GET', '/?restype=service&comp=properties')).status, 403);
+  await assign('trigdata', 'acdd72a7-3385-48ef-bd42-f606fba81ae7');
   const properties = await send('blob', 'trigdata', 'GET', '/?restype=service&comp=properties');
   assert.equal(properties.status, 200);
   assert.match(properties.body, /<Logging><Version>1\.0<\/Version><Read>false<\/Read><Write>false<\/Write>/);
