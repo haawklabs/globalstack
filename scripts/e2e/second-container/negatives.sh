@@ -1,18 +1,26 @@
 # Sourced by a client's negative checks, after isolation.sh. Needs $here, $run, $work and GSC_EMULATOR_IMAGE.
 
-# refused <what> <expected text> <command...>
+# The failure a command ended on: its last unindented line with the indented lines under it. Blank lines, Ansible's
+# recap and pip's notices are left out. Anything printed earlier, an ignored error for one, is not what ended the run.
+verdict() {
+  grep -Ev '^[[:space:]]*$|^PLAY RECAP |^[^[:space:]]+ +: ok=[0-9]+ |^\[notice\] ' |
+    awk '/^[^[:space:]]/ { block = "" } { block = block $0 "\n" } END { printf "%s", block }'
+}
+
+# refused <what> <expected text> <command...>: the command has to fail, and the expected text has to be in its verdict.
 refused() {
-  local what=$1 expected=$2 output; shift 2
+  local what=$1 expected=$2 output ended; shift 2
   if output=$("$@" 2>&1); then
     printf '%s\n' "$output" | tail -40
     echo "NOT REFUSED: $what" >&2; exit 1
   fi
-  if ! grep -qF -- "$expected" <<<"$output"; then
+  ended=$(verdict <<<"$output")
+  if ! grep -qF -- "$expected" <<<"$ended"; then
     printf '%s\n' "$output" | tail -40
     echo "REFUSED FOR ANOTHER REASON: $what" >&2; exit 1
   fi
   local line
-  line=$(grep -F -m1 -- "$expected" <<<"$output")
+  line=$(grep -F -m1 -- "$expected" <<<"$ended")
   # A long line is cut to start at the expected text, so the log always shows it.
   [[ ${line:0:300} == *"$expected"* ]] || line="...$expected${line#*"$expected"}"
   echo "refused as expected: $what: ${line:0:300}"
@@ -46,6 +54,7 @@ settle() {
     failed=1
   done
   echo "${#checks[@]} checks ran side by side."
+  [ "${#checks[@]}" -gt 0 ] || failed=1
   return "$failed"
 }
 
@@ -126,9 +135,9 @@ refuse_broken_isolation() {
   refused "pass-through hidden by the outbound policy" "probe proxy: FAILED: The proxy is in pass-through mode" loopback denied
   refused "a management request without the certificate" "probe https: FAILED: unable to verify the first certificate" \
     probe https --network "$run-open" -e HTTPS_PROXY=http://globalstack:4770 -e SSL_CERT_FILE=/dev/null
-  refused "a third container on the network" "Network $run-open must hold exactly $emulator $run-denied, found:" \
+  refused "a third container on the network" "Network $run-open must hold exactly $emulator $run-denied, found: $run-denied $run-pass $emulator" \
     require_members "$run-open" "$emulator" "$run-denied"
   docker network connect "$run-second" "$emulator"
-  refused "a second network attachment" "Container $emulator must be attached to $run-open only, found:" \
+  refused "a second network attachment" "Container $emulator must be attached to $run-open only, found: $run-open $run-second" \
     require_only_network "$emulator" "$run-open"
 }

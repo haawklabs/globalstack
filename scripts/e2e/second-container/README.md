@@ -103,10 +103,11 @@ no direct connection out, a strict proxy that refuses outside hosts, and an HTTP
 management request that succeeds with the emulator certificate.
 
 - `arm.py` holds what each lifecycle step must report and leave stored, checks it with its own
-  read of the management API, including the properties the client names, and fails a run whose resources did not go through every step.
+  read of the management API and activity log, including the properties the client names, and fails a run whose resources did not go through every step.
   A client sends `arm.py step <step> <resource ID> <api version> <properties>` its report as JSON, then ends
   with `arm.py complete <resource name>...`. The `ansible-*.yml` files do this for Ansible.
-- `negatives.sh` has `refused`, which requires a command to fail with a given message, and
+- `test_arm.py` gives the rules of `arm.py` and of `refused` wrong inputs, without containers.
+- `negatives.sh` has `refused`, which requires a command to end on a given message, and
   the broken isolation cases and failed provisioning. `together` and `settle` run checks side by side. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
 
 The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs the Ansible
