@@ -32,7 +32,8 @@ export const hostPolicyMessages = {
   WORKLOAD_HOST_INVALID: `Managed workloads require a local Linux Docker host with a verifiable input policy. Use the local Docker socket, unset DOCKER_HOST and DOCKER_CONTEXT and check GLOBALSTACK_WORKLOAD_GATEWAY. ${networkGuide}`,
   WORKLOAD_CGROUP_REQUIRED: `Platform callbacks require the dedicated globalstack cgroup. Create /sys/fs/cgroup/globalstack, install the workload input policy and start the command inside the group. ${networkGuide}`,
   WORKLOAD_CGROUP_UNREADABLE: `/proc/self/cgroup could not be read, so membership of the globalstack cgroup is unknown. Let this process read it; a sandbox or a restricted /proc can block it. ${networkGuide}`,
-  WORKLOAD_POLICY_UNREADABLE: `Managed bridge refused. The host policy could not be read. Check that nft is installed, that docs/security/workload-input.nft is loaded and that nft read access works (verify-sudo when delegated). ${networkGuide}`,
+  WORKLOAD_POLICY_MISSING: `Managed bridge refused. The host policy is not installed. Have the host administrator install docs/security/workload-input.nft. ${networkGuide}`,
+  WORKLOAD_POLICY_UNREADABLE: `Managed bridge refused. The host policy could not be read. Check that nft is installed and that nft read access works (verify-sudo when delegated). ${networkGuide}`,
   WORKLOAD_POLICY_MISMATCH: `Managed bridge refused. The active host policy differs from docs/security/workload-input.nft. Review and install the current policy. ${networkGuide}`,
 };
 
@@ -71,7 +72,11 @@ export async function checkBridgePolicy({ env = process.env, execute = run, plat
     result = mode === 'verify-sudo'
       ? await execute('/usr/bin/sudo', ['-n', '/usr/sbin/nft', ...args], options)
       : await execute('/usr/sbin/nft', args, options);
-  } catch (cause) { throw new HostPolicyError('WORKLOAD_POLICY_UNREADABLE', { cause }); }
+  } catch (cause) {
+    // Only nft's answer about this table shows that it is absent, not a missing program, socket or permission.
+    const absent = /^Error: No such file or directory.*\nlist table inet globalstack_workloads$/m.test(cause.stderr);
+    throw new HostPolicyError(absent ? 'WORKLOAD_POLICY_MISSING' : 'WORKLOAD_POLICY_UNREADABLE', { cause });
+  }
   try { verifyBridgeRules(result.stdout); }
   catch (cause) { throw new HostPolicyError('WORKLOAD_POLICY_MISMATCH', { cause }); }
 }

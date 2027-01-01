@@ -87,7 +87,8 @@ A refusal names one of these codes:
 
 - `WORKLOAD_CGROUP_REQUIRED`: the command does not run in the `globalstack` cgroup.
 - `WORKLOAD_CGROUP_UNREADABLE`: `/proc/self/cgroup` could not be read.
-- `WORKLOAD_POLICY_UNREADABLE`: reading the table failed. `nft` may be missing, the table not loaded or read access refused. An administrator can check with `sudo nft list table inet globalstack_workloads`.
+- `WORKLOAD_POLICY_MISSING`: the table is not loaded. Install `workload-input.nft` as above.
+- `WORKLOAD_POLICY_UNREADABLE`: reading the table failed. `nft` may be missing or read access refused. An administrator can check with `sudo nft list table inet globalstack_workloads`.
 - `WORKLOAD_POLICY_MISMATCH`: the table differs from `workload-input.nft`.
 - `WORKLOAD_HOST_INVALID`: the host is not a local Linux Docker host, or a Docker or gateway variable forbids the check.
 

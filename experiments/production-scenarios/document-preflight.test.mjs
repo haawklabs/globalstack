@@ -10,6 +10,7 @@ import { HostPolicyError } from '../../packages/azure-data-plane/src/bridge-poli
 import { assertWorkloadRunning, checkDocumentPrerequisites, documentMinFreeGiB, failureText } from './document-preflight.mjs';
 import { scenarioImages } from './regression/images.mjs';
 import { documentProfiles } from './regression/scenarios.mjs';
+import { brokerClientCompileArgs } from './service-bus-durable-native-backend.mjs';
 import { safeRunFailure } from './run-failure.mjs';
 
 const enabled = { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' };
@@ -197,21 +198,9 @@ test('the direct runner names the metadata and the key step', linux, async t => 
   }
 });
 
-test('the workflow takes only a missing table as proof for the second refusal', linux, async t => {
+test('the second negative run of the workflow requires the missing table', async () => {
   const workflow = await readFile(new URL('../../.github/workflows/scenario-regression.yml', import.meta.url), 'utf8');
-  const step = workflow.slice(workflow.indexOf('name: Require the gate to refuse'));
-  const proof = step.slice(step.indexOf('run: |') + 'run: |'.length, step.indexOf('sudo mkdir'));
-  const root = await mkdtemp(join(tmpdir(), 'gs-workflow-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  // Only the command of the host check answers; any other sudo command fails the step.
-  const run = (message, status = 1) => spawnSync('/bin/bash', ['-ec', `sudo() { [ "$*" = '-n /usr/sbin/nft -s list table inet globalstack_workloads' ] || exit 9; echo '${message}' >&2; return ${status}; }
-nft() { :; }
-${proof}`], { env: { PATH: process.env.PATH }, encoding: 'utf8' }).status;
-  assert.equal(run('Error: No such file or directory'), 0);
-  for (const refused of ['sudo: a password is required', 'Error: Operation not permitted', 'sudo: unable to execute /usr/sbin/nft: No such file or directory']) {
-    assert.notEqual(run(refused), 0, refused);
-  }
-  assert.notEqual(run('', 0), 0, 'the table exists');
+  assert.match(workflow, /refused WORKLOAD_POLICY_MISSING "\$RUNNER_TEMP\/refused-policy"/);
 });
 
 test('only a missing program asks for a JDK', async () => {
@@ -226,7 +215,7 @@ test('only a missing program asks for a JDK', async () => {
 
 test('the refusals that several causes share name none of them as the only one', () => {
   assert.match(failureText({ code: 'WORKLOAD_DOCKER_UNAVAILABLE' }), /command is installed.*daemon runs.*user can reach/);
-  assert.match(failureText({ code: 'WORKLOAD_POLICY_UNREADABLE' }), /nft is installed.*is loaded.*read access/);
+  assert.match(failureText({ code: 'WORKLOAD_POLICY_UNREADABLE' }), /nft is installed.*read access/);
 });
 
 test('free space just below the floor never reads as the floor', linux, async t => {
@@ -313,4 +302,14 @@ test('the durable queue needs JDK 17 or later from both java and javac', async (
     assert.equal(await check(program, { stdout: 'unexpected' }), 'DOCUMENT_JAVA_CHECK_FAILED');
   }
   assert.equal(await check('java', { stderr: 'Picked up JAVA_TOOL_OPTIONS: -Xmx1g\njava version "1.8.0_392"\n' }), 'DOCUMENT_JDK_TOO_OLD');
+});
+
+const javac = spawnSync('javac', ['-version']).status === 0;
+test('a newer javac still writes broker client classes for the oldest accepted java', { skip: !javac && 'needs javac' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gs-javac-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'Probe.java'), 'class Probe {}\n');
+  const result = spawnSync('javac', brokerClientCompileArgs(root, root, [join(root, 'Probe.java')]), { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal((await readFile(join(root, 'Probe.class'))).readUInt16BE(6), 61, 'class file version of Java 17');
 });

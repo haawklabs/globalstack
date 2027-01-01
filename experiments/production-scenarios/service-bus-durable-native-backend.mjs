@@ -11,6 +11,11 @@ import { createCorePeekLockClient } from './service-bus-core-lock-client.mjs';
 const exec = promisify(execFile);
 export const durableServiceBusImage = 'apache/artemis@sha256:69feac4bc8f736f2fefeb58312858f97cd8eb6b483aa69952529cb20b78da9d3';
 export const durableServiceBusMinFreeGiB = 41;
+// The broker's client libraries are compiled for this release.
+export const durableServiceBusJdk = 17;
+// A newer javac must still write classes that the oldest accepted java loads.
+export const brokerClientCompileArgs = (classpath, output, sources) =>
+  ['--release', String(durableServiceBusJdk), '-proc:none', '-cp', classpath, '-d', output, ...sources];
 
 // Operator-owned adaptation uses a persistent broker outside worker lifetimes.
 // Application settings keep the Azure hostname and managed-identity flow.
@@ -111,7 +116,7 @@ export async function createDurableNativeServiceBusBackend({ directory, namespac
     const library = resolve(clientDirectory, 'lib');
     const sources = ['TransactionalMove.java', 'PreservedAmqpEnvelope.java', 'PeekLockSession.java']
       .map(file => fileURLToPath(new URL(`./fixtures/service-bus-core/${file}`, import.meta.url)));
-    await exec('javac', ['-proc:none', '-cp', `${library}/*`, '-d', clientDirectory, ...sources], { timeout: 30000, maxBuffer: 65536 });
+    await exec('javac', brokerClientCompileArgs(`${library}/*`, clientDirectory, sources), { timeout: 30000, maxBuffer: 65536 });
     report.sourceFiles = await Promise.all(sources.map(async file => ({ file: file.split('/').at(-1), sha256: createHash('sha256').update(await readFile(file)).digest('hex') })));
     report.jars = await Promise.all((await readdir(library)).filter(file => file.endsWith('.jar')).sort().map(async file => ({ file, sha256: createHash('sha256').update(await readFile(resolve(library, file))).digest('hex') })));
     const client = queue => {

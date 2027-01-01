@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { checkBridgePolicy, HostPolicyError, hostPolicyMessages } from '../../packages/azure-data-plane/src/bridge-policy.mjs';
 import { containerAppFailures } from '../../packages/azure-data-plane/src/docker-container-app-provisioner.mjs';
 import { dockerWorkloadsDisabledMessage, dockerWorkloadsEnabled } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
-import { durableServiceBusImage, durableServiceBusMinFreeGiB } from './service-bus-durable-native-backend.mjs';
+import { durableServiceBusImage, durableServiceBusJdk, durableServiceBusMinFreeGiB } from './service-bus-durable-native-backend.mjs';
 
 const settingNeeds = {
   AUTHORIZATION_ISOLATION: ['LOCAL_DOCUMENT_CONCURRENCY'],
@@ -15,8 +15,6 @@ const settingNeeds = {
   TRACE: ['LOCAL_DOCUMENT_CAPTURE_LOGS'],
   RESTART_REPLAY: ['LOCAL_PUBLICATION_RECOVERY', 'LOCAL_DOCUMENT_CONCURRENCY'],
 };
-// The broker's client libraries are compiled for this release.
-const minimumJdk = 17;
 const localSubscription = '00000000-0000-0000-0000-000000000000';
 
 const prerequisiteMessages = {
@@ -28,8 +26,8 @@ const prerequisiteMessages = {
   DOCUMENT_LATENCY_FIXTURES_INVALID: 'The latency fixtures could not be read or did not verify. Restore fixtures/document-formats from the checkout.',
   DOCUMENT_DOCKER_WORKLOADS_DISABLED: dockerWorkloadsDisabledMessage('The document scenario'),
   WORKLOAD_DOCKER_UNAVAILABLE: 'Docker did not answer. Check that the docker command is installed, that the local daemon runs and that this user can reach it.',
-  DOCUMENT_JDK_REQUIRED: `The durable queue needs java and javac on PATH. Install JDK ${minimumJdk} or later.`,
-  DOCUMENT_JDK_TOO_OLD: `The durable queue needs JDK ${minimumJdk} or later. Put a newer java and javac on PATH.`,
+  DOCUMENT_JDK_REQUIRED: `The durable queue needs java and javac on PATH. Install JDK ${durableServiceBusJdk} or later.`,
+  DOCUMENT_JDK_TOO_OLD: `The durable queue needs JDK ${durableServiceBusJdk} or later. Put a newer java and javac on PATH.`,
   DOCUMENT_JAVA_CHECK_FAILED: 'java -version or javac -version did not succeed in time. Run both and fix what they report.',
   DOCUMENT_BROKER_IMAGE_REQUIRED: `The durable queue broker image is missing. Run: docker pull ${durableServiceBusImage}`,
   SCENARIO_DISK_SPACE: 'Not enough free disk for the scenario images and volumes. Free space, then run again.',
@@ -56,7 +54,7 @@ export function checkDocumentSettings(env) {
 function checkJdkVersion({ stdout = '', stderr = '' }) {
   const [, first, second] = /(?:version "|^javac )(\d+)(?:\.(\d+))?/m.exec(`${stdout}\n${stderr}`) ?? [];
   if (!first) throw refusal('DOCUMENT_JAVA_CHECK_FAILED');
-  if (Number(first === '1' ? second : first) < minimumJdk) throw refusal('DOCUMENT_JDK_TOO_OLD');
+  if (Number(first === '1' ? second : first) < durableServiceBusJdk) throw refusal('DOCUMENT_JDK_TOO_OLD');
 }
 
 export async function checkDocumentPrerequisites({ env = process.env, enter = () => {},

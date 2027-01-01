@@ -135,8 +135,17 @@ test('each host policy refusal has its own code and stops at its check', { skip:
   assert.deepEqual(await check({ env: { DOCKER_CONTEXT: 'remote' } }), ['WORKLOAD_HOST_INVALID', '']);
   assert.deepEqual(await check({ endpoint: 'tcp://example.invalid' }), ['WORKLOAD_HOST_INVALID', 'context info']);
   assert.deepEqual(await check({ daemon: 'another-host' }), ['WORKLOAD_HOST_INVALID', 'context info']);
-  assert.deepEqual(await check({ nft: new Error('No such file or directory') }), ['WORKLOAD_POLICY_UNREADABLE', all]);
-  assert.deepEqual(await check({ env: { GLOBALSTACK_WORKLOAD_GATEWAY: 'verify-sudo' }, nft: new Error('a password is required') }), ['WORKLOAD_POLICY_UNREADABLE', all]);
+  const failed = (stderr, code = 1) => Object.assign(new Error('Command failed'), { stderr, code });
+  const answer = 'Error: No such file or directory\nlist table inet globalstack_workloads\n                ^^^^^^^^^^^^^^^^^^^^^\n';
+  for (const env of [{}, { GLOBALSTACK_WORKLOAD_GATEWAY: 'verify-sudo' }]) {
+    assert.deepEqual(await check({ env, nft: failed(answer) }), ['WORKLOAD_POLICY_MISSING', all]);
+    for (const nft of [failed('', 'ENOENT'), failed('sudo: a password is required\n'), failed('sudo: /usr/sbin/nft: command not found\n'),
+      failed('sudo: unable to execute /usr/sbin/nft: No such file or directory\n'), failed('Error: Could not process rule: Operation not permitted\n'),
+      failed('Error: No such file or directory\n'), failed('netlink: Error: cache initialization failed: No such file or directory\n'),
+      Object.assign(failed(''), { killed: true, signal: 'SIGTERM' })]) {
+      assert.deepEqual(await check({ env, nft }), ['WORKLOAD_POLICY_UNREADABLE', all], nft.stderr);
+    }
+  }
   assert.deepEqual(await check(), ['WORKLOAD_POLICY_MISMATCH', all]);
   const [first, second] = ['      iifname "gsw-a-*" jump platform\n', '      iifname "gsw-s-*" jump backend\n'];
   assert.ok(rendered.includes(first + second));

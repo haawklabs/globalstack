@@ -73,7 +73,7 @@ const evidence = {
 };
 const queueTiming = [];
 let queueTimingOverflow = false;
-let environment, setupStage = 'native-initialization', recording = null, recordedData = null;
+let environment, setupStage, recording = null, recordedData = null;
 try {
   setupStage = 'preflight-settings';
   checkDocumentSettings(process.env);
