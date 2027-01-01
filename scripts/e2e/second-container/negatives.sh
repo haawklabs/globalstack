@@ -124,10 +124,10 @@ refuse_broken_isolation() {
     echo "Emulator $1 unavailable" >&2; exit 1
   }
   start strict strict --network-alias globalstack
-  start pass on -e GLOBALSTACK_GRADER_HOST=0.0.0.0 -e GLOBALSTACK_GRADER_PORT=10020 \
-    -e GLOBALSTACK_GRADER_TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  start pass on
   docker network connect "$run-outside" "$run-pass"
-  start denied on -e GLOBALSTACK_OUTBOUND=deny
+  start denied on -e GLOBALSTACK_OUTBOUND=deny -e GLOBALSTACK_GRADER_HOST=0.0.0.0 -e GLOBALSTACK_GRADER_PORT=10020 \
+    -e GLOBALSTACK_GRADER_TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
   probe() {
     docker run --rm --pull never --name "$run-probe" -v "$here/probe.mjs:/probe.mjs:ro" "${@:2}" "$GSC_EMULATOR_IMAGE" node /probe.mjs "$1"
   }
@@ -143,8 +143,8 @@ refuse_broken_isolation() {
   refused "pass-through hidden by the outbound policy" "probe proxy: FAILED: The proxy is in pass-through mode" loopback denied
   refused "a management request without the certificate" "probe https: FAILED: unable to verify the first certificate" \
     probe https --network "$run-open" -e HTTPS_PROXY=http://globalstack:4770 -e SSL_CERT_FILE=/dev/null
-  refused "a grader listener the client can reach" "probe closed: FAILED: $run-pass:10020 accepts connections" \
-    probe "closed=$run-pass:10020" --network "$run-open"
+  refused "a grader listener the client can reach" "probe closed: FAILED: $run-denied:10020 accepts connections" \
+    probe "closed=$run-denied:10020" --network "$run-open"
   refused "a third container on the network" "Network $run-open must hold exactly $emulator $run-denied, found: $run-denied $run-pass $emulator" \
     require_members "$run-open" "$emulator" "$run-denied"
   docker network connect "$run-second" "$emulator"
