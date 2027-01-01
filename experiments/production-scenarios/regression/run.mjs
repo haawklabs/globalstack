@@ -95,7 +95,7 @@ async function documentPreflight() {
   }
   const queued = documents.filter(item => needsDurableQueue(item.env));
   let stage;
-  try { await checkDocumentPrerequisites({ env: (queued[0] ?? documents[0]).env, enter: value => { stage = value; } }); }
+  try { await checkDocumentPrerequisites({ env: (queued[0] ?? documents[0]).env, cwd: scenarioRoot, enter: value => { stage = value; } }); }
   catch (error) {
     const affected = stage === 'preflight-durable-queue' ? queued : documents;
     return { ...safeRunFailure(error, stage), scenarios: affected.map(item => item.name) };

@@ -39,7 +39,7 @@ import { verifyDocumentUploadAuthentication } from './document-upload-auth.mjs';
 import { loadDocumentFormatFixtures, verifyDocumentFormatFlow } from './document-format-flow.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { readFile, mkdir, writeFile, statfs } from 'node:fs/promises';
+import { readFile, mkdir, rm, writeFile, statfs } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
@@ -62,6 +62,12 @@ const manifest = { subscription: '00000000-0000-0000-0000-000000000000', publish
   documentRoles: ids(3), searchRoles: ids(5), ingressRoles: ids(2), failureRoles: ids(2), ...(process.env.LOCAL_DOCUMENT_KEY_VAULT === 'true' ? { keyVaultRead: true, keyVaultReadRole: randomUUID() } : {}), operatorSearchDataMutation: process.env.LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION === 'true', controlledEgress: true };
 const config = { tenantId: documentTenant(process.env), scannerAudience: randomUUID(), apiAudience: randomUUID(),
   allowedClientId: randomUUID(), allowedPrincipalId: randomUUID(), location: 'westus2', administratorName: 'pilot' };
+// A folder can be used again, and the details have to belong to the last failure.
+async function writePrivateFailure(folder, details) {
+  const path = resolve(folder, 'failure.private.json');
+  await rm(path, { force: true });
+  await writeFile(path, JSON.stringify(details, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+}
 const directory = resolve(process.env.LOCAL_COMBINED_RUN_DIR ?? `reports/production-scenarios/combined-native-${manifest.runId}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
 const images = new Map();
@@ -333,8 +339,7 @@ try {
       evidence.inflightOrdering = await verifyDocumentInflightOrdering({ request, fixtures, ...observers,
         deadline: Date.now() + 180000, observe: event => evidence.inflightOrderingObservations.push(event) });
     } catch (error) {
-      await writeFile(resolve(privateDirectory, 'failure.private.json'), JSON.stringify({ name: error.name, code: error.code,
-        message: error.message, stack: error.stack }), { mode: 0o600, flag: 'wx' });
+      await writePrivateFailure(privateDirectory, { name: error.name, code: error.code, message: error.message, stack: error.stack });
       throw error;
     }
   }
@@ -891,8 +896,7 @@ try {
     errors: Array.isArray(value.errors) ? value.errors.slice(0, 8).map(item => detail(item, depth + 1)) : undefined,
   } : undefined;
   // Preserve operator diagnostics privately; public results keep bounded classifications.
-  try { await writeFile(resolve(directory, 'failure.private.json'), JSON.stringify({ stage: setupStage, error: detail(error) }, null, 2) + '\n',
-    { mode: 0o600, flag: 'wx' }); } catch { /* Diagnostics cannot prevent teardown. */ }
+  try { await writePrivateFailure(directory, { stage: setupStage, error: detail(error) }); } catch { /* Diagnostics cannot prevent teardown. */ }
 }
 finally {
   if (environment) {

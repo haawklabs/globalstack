@@ -64,18 +64,20 @@ function checkJdkVersion(command, { stdout = '', stderr = '' }) {
   if (Number(first === '1' ? second : first) < durableServiceBusJdk) throw refusal('DOCUMENT_JDK_TOO_OLD');
 }
 
-export async function checkDocumentPrerequisites({ env = process.env, enter = () => {},
+// `cwd` is the folder in which the scenario will run, because PATH can hold relative entries.
+export async function checkDocumentPrerequisites({ env = process.env, cwd, enter = () => {},
   checkBridge = checkBridgePolicy, execute = promisify(execFile) } = {}) {
+  const run = (command, args, options) => execute(command, args, { cwd, ...options });
   enter('preflight-host-policy');
   if (!dockerWorkloadsEnabled(env)) throw refusal('DOCUMENT_DOCKER_WORKLOADS_DISABLED');
-  try { await checkBridge({ env, platform: true }); }
+  try { await checkBridge({ env, platform: true, execute: run }); }
   catch (error) { throw error instanceof HostPolicyError ? error : refusal('WORKLOAD_DOCKER_UNAVAILABLE', error); }
   if (!needsDurableQueue(env)) return;
   enter('preflight-durable-queue');
   for (const [command, args, code] of [['java', ['-version'], 'DOCUMENT_JDK_REQUIRED'], ['javac', ['-version'], 'DOCUMENT_JDK_REQUIRED'],
     ['docker', ['image', 'inspect', durableServiceBusImage, '--format', '{{.Id}}'], 'DOCUMENT_BROKER_IMAGE_REQUIRED']]) {
     let output;
-    try { output = await execute(command, args, { env: withoutJavaOptions(env), timeout: 15000, maxBuffer: 16384 }); }
+    try { output = await run(command, args, { env: withoutJavaOptions(env), timeout: 15000, maxBuffer: 16384 }); }
     catch (error) {
       // Any other failure does not show that the program or the image is absent.
       if (command === 'docker') throw refusal(/no such image/i.test(error.stderr) ? code : 'WORKLOAD_DOCKER_UNAVAILABLE', error);

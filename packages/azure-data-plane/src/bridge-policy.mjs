@@ -66,12 +66,14 @@ export async function checkBridgePolicy({ env = process.env, execute = run, plat
   if (endpoint.stdout.trim() !== 'unix:///var/run/docker.sock' || daemon.stdout.trim() !== hostname()) {
     throw new HostPolicyError('WORKLOAD_HOST_INVALID');
   }
+  // The answer is read below, so it has to be in English.
+  const english = { ...options, env: { ...process.env, LC_ALL: 'C' } };
   const args = ['-s', 'list', 'table', 'inet', 'globalstack_workloads'];
   let result;
   try {
     result = mode === 'verify-sudo'
-      ? await execute('/usr/bin/sudo', ['-n', '/usr/sbin/nft', ...args], options)
-      : await execute('/usr/sbin/nft', args, options);
+      ? await execute('/usr/bin/sudo', ['-n', '/usr/sbin/nft', ...args], english)
+      : await execute('/usr/sbin/nft', args, english);
   } catch (cause) {
     // nft has two wordings. Only its answer about this table shows that it is absent, not a missing program, socket or permission.
     const absent = /^Error: (?:Could not process rule: )?No such file or directory.*\nlist table inet globalstack_workloads$/m.test(cause.stderr);

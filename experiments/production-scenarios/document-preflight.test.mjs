@@ -275,6 +275,26 @@ test('every wrong setting has its own reason in both entry points', linux, async
   assert.deepEqual([preflightFailure.code, preflightFailure.scenarios], ['DOCUMENT_AUTHORIZATION_ISOLATION_INCOMPLETE', ['document-faults']]);
 });
 
+test('a second failure in the same folder replaces the private details of the first', linux, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'gs-again-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  for (const [env, code] of [[{ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: '7' }, 'DOCUMENT_ROLE_ATTEMPT_INVALID'], [{}, 'WORKLOAD_HOST_INVALID']]) {
+    await entryPoint(t, './document-combined-local.mjs', [], { ...enabled, ...env, LOCAL_COMBINED_RUN_DIR: folder });
+    const read = async name => JSON.parse(await readFile(join(folder, name), 'utf8'));
+    assert.deepEqual([(await read('result.json')).failure.code, (await read('failure.private.json')).error.code], [code, code]);
+    assert.equal((await stat(join(folder, 'failure.private.json'))).mode & 0o777, 0o600);
+  }
+});
+
+test('every check runs in the folder of the scenario, for a PATH with relative entries', async () => {
+  const folders = [];
+  await checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, cwd: '/scenario',
+    checkBridge: async ({ execute }) => { await execute('docker', ['info'], { timeout: 1 }); },
+    execute: async (command, args, { cwd }) => { folders.push(cwd); return jdk(command); } });
+  assert.deepEqual(folders, Array(4).fill('/scenario'));
+  assert.match(await readFile(new URL('./regression/run.mjs', import.meta.url), 'utf8'), /checkDocumentPrerequisites\(\{[^}]*cwd: scenarioRoot,/);
+});
+
 test('the scenario uses the tenant that the emulator uses', async () => {
   const names = ['GLOBALSTACK_AZURE_TENANT_ID', 'ARM_TENANT_ID', 'AZURE_TENANT_ID'], ids = names.map(() => crypto.randomUUID());
   for (const first of [0, 1, 2]) {

@@ -117,9 +117,10 @@ test('each host policy refusal has its own code and stops at its check', { skip:
   }`;
   async function check({ cgroup = '0::/globalstack', env = {}, endpoint = 'unix:///var/run/docker.sock', daemon = hostname(), nft = 'table inet globalstack_workloads { }' } = {}) {
     const commands = [];
-    const execute = async (file, args) => {
+    const execute = async (file, args, options) => {
       if (file === 'docker') { commands.push(args[0]); return { stdout: args[0] === 'context' ? endpoint : daemon }; }
       commands.push('nft');
+      assert.equal(options.env.LC_ALL, 'C', 'the answer of nft is read in English');
       if (nft instanceof Error) throw nft;
       return { stdout: nft };
     };
