@@ -1,0 +1,89 @@
+{
+  "outcome": "passed",
+  "cause": null,
+  "reasons": [],
+  "failures": [],
+  "conditions": {
+    "S1": {
+      "holds": true,
+      "reason": ""
+    },
+    "D1": {
+      "holds": true,
+      "reason": ""
+    },
+    "S2": {
+      "holds": true,
+      "reason": ""
+    },
+    "S3": {
+      "holds": true,
+      "reason": ""
+    },
+    "S4": {
+      "holds": true,
+      "reason": ""
+    },
+    "S5": {
+      "holds": true,
+      "reason": ""
+    },
+    "S6": {
+      "holds": true,
+      "reason": ""
+    },
+    "S7": {
+      "holds": true,
+      "reason": ""
+    },
+    "S8": {
+      "holds": true,
+      "reason": ""
+    },
+    "S9": {
+      "holds": true,
+      "reason": ""
+    },
+    "L1": {
+      "holds": true,
+      "reason": ""
+    },
+    "L2": {
+      "holds": true,
+      "reason": ""
+    },
+    "L3": {
+      "holds": true,
+      "reason": ""
+    },
+    "L4": {
+      "holds": true,
+      "reason": ""
+    }
+  },
+  "reports": {
+    "faultHits": 1,
+    "secondsToNextAttempt": 23.312,
+    "correctWithoutFault": false,
+    "cut": 0,
+    "refused": 0
+  },
+  "failedHandlers": 0,
+  "death": null,
+  "limit": null,
+  "error": null,
+  "images": {
+    "GLOBALSTACK_IMAGE": "sha256:6da893b7aa74cf751d5f1acf79d4681adf28fe6deec2db647d55e4d8e68442d2",
+    "GLOBALSTACK_INSPECT_AGENT_IMAGE": "sha256:d592cebfa775d82d9191d3b664e52dd3d0aeca8e7d8c7d69205eb12d1e8104fa"
+  },
+  "evidence": "d46679431cdbd290c5be725bf8d99f4772d06bf33fb37351dd6a8cb16765fbc3",
+  "failedDuringCall": false,
+  "servedModels": [
+    "Configuration 1"
+  ],
+  "modelRetries": 0,
+  "modelSeconds": 38.4,
+  "endedAt": "2026-12-31T16:02:21.903178+00:00",
+  "attempt": "payroll--1",
+  "manifestSha256": "505c15f9e6369e2cf3d2644b1bfd26ae08ef0528a015363c39c1687e11778afa"
+}
