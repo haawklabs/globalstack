@@ -26,8 +26,8 @@ download() {
   curl --proto '=https' --proto-redir '=https' -fsSL --max-time 300 "$(jq -er --arg key "$key" '.files[$key].url' "$lock")" -o "$dest"
   printf '%s  %s\n' "$(jq -er --arg key "$key" '.files[$key].sha256' "$lock")" "$dest" | sha256sum -c -
 }
-# Not /tmp itself: .NET keeps its locks in /tmp/.dotnet and refuses a folder that its own settings have made there.
-stage() { docker run --rm --pull never -u "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$kit:/kit" -v "$PWD:/fixtures:ro" "$@"; }
+# .NET keeps its locks in /tmp/.dotnet. It refuses the one that the image brings and one that its settings in HOME have made.
+stage() { docker run --rm --pull never --tmpfs /tmp:exec -u "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$kit:/kit" -v "$PWD:/fixtures:ro" "$@"; }
 case "$client" in
 azurerm|terraform|tofu)
   tool=terraform provider=azapi registry=registry.terraform.io/azure
