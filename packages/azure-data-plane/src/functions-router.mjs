@@ -3,20 +3,13 @@ import { createServer } from 'node:http';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { nativeWorkerBindings, forwardNativeFunction, readNativeHostKeys, deliverNativeEventGrid } from './native-functions-worker.mjs';
-import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
-import { keyHash } from '../../core/src/local-keys.mjs';
+import { checkJsonShape, readRequestBody, refuseComplexJson } from '../../core/src/json-limits.mjs';
+import { isSecret, keyHash, secretMatcher } from '../../core/src/local-keys.mjs';
 
 const workerOptions = 'Set siteConfig.linuxFxVersion to DOCKER|<image> and start GlobalStack with GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1, or bind a Functions host you run with GLOBALSTACK_FUNCTIONS_WORKERS_FILE.';
 
-async function readRawBody(req) {
-  const chunks = [];
-  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  return Buffer.concat(chunks);
-}
-
 async function readBody(req) {
-  const raw = await readRawBody(req);
-  const text = raw.toString('utf8');
+  const text = (await readRequestBody(req)).toString('utf8');
   if (!text) return null;
   checkJsonShape(text);
   try {
@@ -523,20 +516,21 @@ export class FunctionsRouter {
 
   isAuthorizedKey(app, candidate, functionName = null) {
     if (!candidate) return false;
-    if (candidate === hostKey(app.appName, 'master') || candidate === hostKey(app.appName, 'function-default')) {
+    const matches = secretMatcher(candidate);
+    if (matches(hostKey(app.appName, 'master')) || matches(hostKey(app.appName, 'function-default'))) {
       return true;
     }
     if (functionName) {
       const fn = app.functionsByName.get(String(functionName).toLowerCase());
-      if (fn?.key === candidate) return true;
+      if (matches(fn?.key)) return true;
     }
-    return [...app.functions.values()].some(item => item.key === candidate);
+    return [...app.functions.values()].some(item => matches(item.key));
   }
 
   isAuthorizedPublishingCredentials(app, req) {
     const credentials = basicAuthCredentials(req);
     if (!credentials) return false;
-    return credentials.username === publishingUsername(app.appName) && credentials.password === publishingPassword(app.appName);
+    return credentials.username === publishingUsername(app.appName) && isSecret(credentials.password, publishingPassword(app.appName));
   }
 
   durableExecutionPlan(app, input = null) {
@@ -1304,8 +1298,9 @@ export class FunctionsRouter {
           return res.end();
         }
         if (method === 'POST' && url.pathname === '/api/zipdeploy') {
-          const payload = await readRawBody(req);
-          if (payload.length === 0) {
+          let size = 0;
+          for await (const chunk of req) size += chunk.length;
+          if (size === 0) {
             return sendError(res, 400, 'InvalidZipDeployment', 'A zip deployment request must include a non-empty payload.');
           }
           return sendError(res, 501, 'GlobalStackZipDeployNotImplemented',
@@ -1411,7 +1406,7 @@ export class FunctionsRouter {
       if (!fn.methods.includes(method)) {
         return sendError(res, 405, 'MethodNotAllowed', `HTTP method ${method} is not allowed for function '${fn.functionName}'.`);
       }
-      if (fn.authLevel !== 'anonymous' && requestKey(req, url) !== fn.key) {
+      if (fn.authLevel !== 'anonymous' && !isSecret(requestKey(req, url), fn.key)) {
         return sendError(res, 401, 'Unauthorized', 'The function key is missing or invalid.');
       }
 

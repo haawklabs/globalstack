@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import {
   constants,
   createHash,
@@ -17,7 +18,7 @@ import { promisify } from 'node:util';
 import { keyVaultTokenAuthorizer } from './key-vault-token-auth.mjs';
 import { certificateRoute } from './vault-certificates.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
-import { JsonShapeError, checkJsonShape, parseBoundedJson, refuseComplexJson } from '../../core/src/json-limits.mjs';
+import { JsonShapeError, checkJsonShape, parseBoundedJson, readRequestBody, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 const generateRsaKeyPair = promisify(generateKeyPair);
 // The RSA key sizes Azure Key Vault offers.
@@ -26,8 +27,7 @@ const rsaKeySizes = [2048, 3072, 4096];
 export const maxSnapshotPairs = 1000;
 
 async function readBody(req) {
-  let text = '';
-  for await (const chunk of req) text += chunk;
+  const text = (await readRequestBody(req)).toString('utf8');
   if (!text) return null;
   checkJsonShape(text);
   try {
@@ -129,7 +129,7 @@ function requireApiVersion(url) {
 function requireAuth(req, vault = null) {
   const auth = String(req.headers.authorization ?? '');
   const token = auth.match(/^Bearer[ \t]+(\S+)$/i)?.[1];
-  if (token !== localIdentity.accessToken && token !== 'globalstack-local-token') {
+  if (!isSecret(token, localIdentity.accessToken) && token !== 'globalstack-local-token') {
     return {
       status: 401,
       code: 'Unauthorized',

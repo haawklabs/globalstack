@@ -129,4 +129,8 @@ test('the AKS proxy answers 502 for a head it cannot relay, and finishes when th
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual(failures, []);
   assert.deepEqual(finished, ['odd', 'late', 'whole', 'trailer', 'cut', 'reset']);
+  const long = await fetch(`http://127.0.0.1:${port}/api/v1/pods`, { method: 'POST', headers: { 'x-host': 'whole' }, body: Buffer.alloc(8 * 1024 ** 2 + 1) });
+  assert.equal(long.status, 413);
+  const entry = { adminToken: 'admin' }, role = authorization => manager.authRole(entry, { authorization });
+  assert.deepEqual(['Bearer admin', 'Bearer user', 'Bearer undefined', undefined].map(role), ['admin', null, null, null]);
 });

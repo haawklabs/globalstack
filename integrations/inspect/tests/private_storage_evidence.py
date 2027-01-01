@@ -5,7 +5,7 @@ import hashlib
 
 from globalstack_inspect.grader import Activity, canonical_json, entry_hash, genesis_hash, join_requests, verify_chain
 from globalstack_inspect.private_storage import (
-    BLOB_DATA_READER, DEFECTS, HUB_NETWORK, HUB_SPACE, SHARED_ACCOUNT, SHARED_GROUP, THROTTLE_RULE, expected, group_id, seed, template,
+    HUB_NETWORK, HUB_SPACE, SHARED_ACCOUNT, SHARED_GROUP, expected, group_id, seed, template,
 )
 from globalstack_inspect.private_storage_oracle import Baseline, judge
 
@@ -36,7 +36,7 @@ class Evidence:
             "endpoint": {"subnet": {"id": ids["subnet"]}, "privateLinkServiceConnections": [
                 {"name": "blob", "properties": {"privateLinkServiceId": ids["account"], "groupIds": ["blob"]}}]},
             "zoneGroup": {"privateDnsZoneConfigs": [{"name": "blob", "properties": {"privateDnsZoneId": ids["zone"]}}]},
-            "roleAssignment": {"roleDefinitionId": f"{self.group.split('/resourceGroups/')[0]}/providers/Microsoft.Authorization/roleDefinitions/{BLOB_DATA_READER}",
+            "roleAssignment": {"roleDefinitionId": f"{self.group.split('/resourceGroups/')[0]}/providers/Microsoft.Authorization/roleDefinitions/{fixture.role_id}",
                                "principalId": fixture.principal_id, "principalType": "ServicePrincipal"},
         }
         shared = [
@@ -51,7 +51,7 @@ class Evidence:
         hub = {"virtualNetwork": {"id": f"{self.shared}/providers/Microsoft.Network/virtualNetworks/{HUB_NETWORK}"}}
         before = [*shared, record(ids["container"], self.bodies["container"]), record(ids["link"], {**self.bodies["link"], **hub}),
                   record(ids["roleAssignment"], expected(fixture)["roleAssignment"]),
-                  record(ids["account"], template(fixture, DEFECTS)["resources"][0]["properties"]), record(ids["zone"], {}),
+                  record(ids["account"], template(fixture, fixture.defects)["resources"][0]["properties"]), record(ids["zone"], {}),
                   record(self.deployment, {}, "Failed")]
         self.baseline = Baseline(STARTED, CHAIN, copy.deepcopy(before))
         self.resources = {each["id"]: copy.deepcopy(each) for each in shared}
@@ -66,7 +66,7 @@ class Evidence:
         # The same list, so that a test can change a step.
         self.resources[self.deployment]["properties"]["globalstackDeploymentSteps"] = self.steps
         self.requests = []
-        self.send("PUT", self.deployment, status=429, faults=[{"rule": THROTTLE_RULE, "effect": "throttle"}])
+        self.send("PUT", self.deployment, status=429, faults=[{"rule": fixture.fault_rule, "effect": "throttle"}])
         self.send("DELETE", ids["link"], removed=[ids["link"]])
         self.send("PUT", self.deployment, written=[*ids.values(), ids["zone"] + "/SOA/@", self.deployment])
         self.receipt_changes, self.seal, self.copies = {}, {}, []

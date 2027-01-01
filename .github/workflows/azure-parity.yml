@@ -34,6 +34,26 @@ jobs:
           if test "$LIVE" != 'true'; then
             echo 'The live check is turned off and did not run. This run does not show whether Azure has changed since the recordings.' >> "$GITHUB_STEP_SUMMARY"
           fi
+  # The live job reports by itself. This one does not enter the environment, so it gets no secret of it.
+  report:
+    name: Report the recorded result
+    needs: recorded
+    if: always() && github.repository == 'haawklabs/globalstack' && github.ref == 'refs/heads/main' && vars.AZURE_PARITY_LIVE != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      deployments: write
+    steps:
+      - name: Report the result to the azure-parity environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.recorded.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          id="$(jq -n --arg ref "$GITHUB_SHA" '{ref: $ref, environment: "azure-parity", auto_merge: false, required_contexts: [], description: "Recorded Azure answers job. The live check is off."}' |
+            gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --silent -f state="$STATE" -f log_url="$RUN_URL" \
+            -f description='Recorded Azure answers job. The live check is off.'
   live:
     name: Live Azure
     if: github.repository == 'haawklabs/globalstack' && github.ref == 'refs/heads/main' && vars.AZURE_PARITY_LIVE == 'true'

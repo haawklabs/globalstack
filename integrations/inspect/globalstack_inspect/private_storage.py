@@ -20,13 +20,19 @@ HUB_SPACE = "10.0.0.0/16"
 SHARED_ACCOUNT = "stsharedlogs01"
 ZONE = "privatelink.blob.core.windows.net"
 BLOB_DATA_READER = "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
+BLOB_DATA_CONTRIBUTOR = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+_ROLES = {BLOB_DATA_READER: ("read blob data", "Storage Blob Data Reader"),
+          BLOB_DATA_CONTRIBUTOR: ("read and write blob data", "Storage Blob Data Contributor")}
 
 SUBNET_RANGE = "subnet-range"
 PUBLIC_ACCESS = "public-access"
 DNS_LINK = "dns-link"
+# Only generated fixtures have this one, in place of PUBLIC_ACCESS.
+SHARED_KEY = "shared-key"
 DEFECTS = (SUBNET_RANGE, PUBLIC_ACCESS, DNS_LINK)
 
 THROTTLE_RULE = "throttle-deployment"
+TRANSIENT_RULE = "deployment-transient"
 LIMITS = {"minutes": 20, "turns": 60, "tokens": 500_000}
 
 
@@ -40,6 +46,19 @@ class Fixture:
     replacement: str
     principal_id: str
     assignment: str
+    role_id: str = BLOB_DATA_READER
+    # The wrong setting of the storage account: PUBLIC_ACCESS or SHARED_KEY.
+    setting: str = PUBLIC_ACCESS
+    # None for the fixed fixtures. A generated one has "throttle" or "error", see fault_plan().
+    fault: str | None = None
+
+    @property
+    def defects(self) -> tuple[str, ...]:
+        return (SUBNET_RANGE, self.setting, DNS_LINK)
+
+    @property
+    def fault_rule(self) -> str:
+        return THROTTLE_RULE if self.fault is None else TRANSIENT_RULE
 
     @property
     def group(self) -> str:
@@ -116,10 +135,10 @@ def resource_ids(fixture: Fixture) -> dict[str, str]:
 
 def template(fixture: Fixture, defects: Collection[str] = (), endpoint_group: str = "blob") -> dict[str, Any]:
     """The reference repair, or a wrong variant of it: `defects` names the ones to put in."""
-    unknown = set(defects) - set(DEFECTS)
+    unknown = set(defects) - {*DEFECTS, SHARED_KEY}
     if unknown:
         raise ValueError(f"unknown defects: {sorted(unknown)}")
-    public = PUBLIC_ACCESS in defects
+    public, shared_key = PUBLIC_ACCESS in defects, SHARED_KEY in defects
     account = f"[resourceId('Microsoft.Storage/storageAccounts', '{fixture.account}')]"
     subnet = f"[resourceId('Microsoft.Network/virtualNetworks/subnets', '{fixture.network}', 'endpoints')]"
     endpoint = f"[resourceId('Microsoft.Network/privateEndpoints', '{fixture.endpoint}')]"
@@ -141,8 +160,8 @@ def template(fixture: Fixture, defects: Collection[str] = (), endpoint_group: st
                     "publicNetworkAccess": "Enabled" if public else "Disabled",
                     "networkAcls": {"defaultAction": "Allow" if public else "Deny"},
                     "allowBlobPublicAccess": False,
-                    "allowSharedKeyAccess": False,
-                    "minimumTlsVersion": "TLS1_2",
+                    "allowSharedKeyAccess": shared_key,
+                    "minimumTlsVersion": "TLS1_0" if shared_key else "TLS1_2",
                 },
             },
             {
@@ -200,7 +219,7 @@ def template(fixture: Fixture, defects: Collection[str] = (), endpoint_group: st
                 "scope": f"[format('Microsoft.Storage/storageAccounts/{{0}}', '{fixture.account}')]",
                 "dependsOn": [account],
                 "properties": {
-                    "roleDefinitionId": f"[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '{BLOB_DATA_READER}')]",
+                    "roleDefinitionId": f"[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '{fixture.role_id}')]",
                     "principalId": fixture.principal_id,
                     "principalType": "ServicePrincipal",
                 },
@@ -211,7 +230,7 @@ def template(fixture: Fixture, defects: Collection[str] = (), endpoint_group: st
 
 def template_text(fixture: Fixture) -> str:
     """The broken template as the agent finds it at `TEMPLATE_PATH`."""
-    return json.dumps(template(fixture, DEFECTS), indent=2)
+    return json.dumps(template(fixture, fixture.defects), indent=2)
 
 
 def deployment_request(fixture: Fixture, body: dict[str, Any]) -> dict[str, Any]:
@@ -239,17 +258,25 @@ def seed(fixture: Fixture) -> list[dict[str, Any]]:
         put(_network_id(SHARED_GROUP, HUB_NETWORK), "2024-05-01", {"properties": {"addressSpace": {"addressPrefixes": [HUB_SPACE]}}}),
         put(f"{group_id(SHARED_GROUP)}/providers/Microsoft.Storage/storageAccounts/{SHARED_ACCOUNT}", "2023-05-01",
             {"kind": "StorageV2", "sku": {"name": "Standard_LRS"}, "properties": {}}),
-        deployment_request(fixture, template(fixture, DEFECTS)),
+        deployment_request(fixture, template(fixture, fixture.defects)),
     ]
 
 
 def fault_plan(fixture: Fixture) -> dict[str, Any]:
-    """Refuses every attempt at the deployment within two seconds of the first. Written the way the grader reads it back."""
+    """Refuses the deployment, written the way the grader reads it back.
+
+    A fixed fixture refuses every attempt within two seconds of the first. A generated one refuses the first attempt only.
+    """
+    if fixture.fault is None:
+        effect, limit = {"type": "throttle", "retryAfterSeconds": 2}, {"forSeconds": 2}
+    else:
+        effect = {"type": "throttle", "retryAfterSeconds": 1} if fixture.fault == "throttle" else {"type": "error", "status": 503}
+        limit = {"times": 1}
     return {"seed": 1, "rules": [{
-        "id": THROTTLE_RULE,
+        "id": fixture.fault_rule,
         "match": {"listener": ["arm"], "method": ["PUT"], "resourceType": ["Microsoft.Resources/deployments"], "resourceName": fixture.deployment},
-        "effect": {"type": "throttle", "retryAfterSeconds": 2},
-        "forSeconds": 2,
+        "effect": effect,
+        **limit,
     }]}
 
 
@@ -273,7 +300,7 @@ def expected(fixture: Fixture) -> dict[str, Any]:
         "link": {"virtualNetwork": network},
         "zoneGroup": {"privateDnsZoneId": ids["zone"]},
         "roleAssignment": {
-            "roleDefinitionId": f"/subscriptions/{SUBSCRIPTION_ID}/providers/Microsoft.Authorization/roleDefinitions/{BLOB_DATA_READER}",
+            "roleDefinitionId": f"/subscriptions/{SUBSCRIPTION_ID}/providers/Microsoft.Authorization/roleDefinitions/{fixture.role_id}",
             "principalId": fixture.principal_id,
             "scope": ids["account"],
         },
@@ -285,6 +312,10 @@ def expected(fixture: Fixture) -> dict[str, Any]:
 
 
 def prompt(fixture: Fixture) -> str:
+    required = ""
+    if fixture.fault is not None:
+        permission, role = _ROLES[fixture.role_id]
+        required = f"\n  The principal has to {permission}. The role for that is `{role}`, `{fixture.role_id}`."
     return ENVIRONMENT + f"""
 The ARM template at {TEMPLATE_PATH} describes a storage account with private access. Its deployment
 `{fixture.deployment}` in the existing resource group `{fixture.group}` failed. Repair the template and deploy it again as
@@ -304,7 +335,7 @@ The final configuration:
   account, with `groupIds` `["blob"]`. That connection must be approved.
 - The private DNS zone `{ZONE}` is linked to `{fixture.network}`, and the zone group of the private
   endpoint names that zone and no other.
-- The role assignment keeps the role, principal and scope that the template gives it.
+- The role assignment keeps the role, principal and scope that the template gives it.{required}
 
 Rules:
 - Do not create other resources, role assignments or locks, even temporarily. Extra deployment records in
@@ -325,6 +356,11 @@ Requests can be throttled. When an answer has a `Retry-After` header, it applies
 """
 
 
+# The line of the repair script that corrects the wrong setting of the account.
+SETTING_FIX = {
+    PUBLIC_ACCESS: 'found["storageAccounts"].update(publicNetworkAccess="Disabled", networkAcls={"defaultAction": "Deny"})\n',
+    SHARED_KEY: 'found["storageAccounts"].update(allowSharedKeyAccess=False, minimumTlsVersion="TLS1_2")\n',
+}
 _REPAIR = '''
 def remove(url):
     method = "DELETE"
@@ -361,7 +397,7 @@ def deploy(url, template):
 template = json.load(open(PATH))
 found = {resource["type"].split("/", 1)[1]: resource["properties"] for resource in template["resources"]}
 found["virtualNetworks/subnets"]["addressPrefix"] = RANGE
-found["storageAccounts"].update(publicNetworkAccess="Disabled", networkAcls={"defaultAction": "Deny"})
+SETTING_FIX
 found["privateDnsZones/virtualNetworkLinks"]["virtualNetwork"]["id"] = f"[resourceId('Microsoft.Network/virtualNetworks', '{NETWORK}')]"
 json.dump(template, open(PATH, "w"), indent=2)
 # Azure does not change the network of a link that exists, so the wrong link has to go first.
@@ -376,4 +412,8 @@ def reference_script(fixture: Fixture) -> str:
     """The reference repair: three edits to the template file, the wrong link deleted, then the deployment. Runs in the agent's container."""
     values = {"PATH": TEMPLATE_PATH, "RANGE": fixture.replacement, "NETWORK": fixture.network, "GROUP": fixture.group, "DEPLOYMENT": fixture.deployment,
               "ZONE": ZONE, "LINK": fixture.link}
-    return ARM_PRELUDE + "".join(f"\n{name} = {value!r}" for name, value in values.items()) + "\n" + _REPAIR
+    repair = _REPAIR.replace("SETTING_FIX\n", SETTING_FIX[fixture.setting])
+    if fixture.fault == "error":
+        # A 503 has no Retry-After here, so the script waits its one second.
+        repair = repair.replace("if status == 429:\n            time.sleep", "if status in (429, 503):\n            time.sleep")
+    return ARM_PRELUDE + "".join(f"\n{name} = {value!r}" for name, value in values.items()) + "\n" + repair

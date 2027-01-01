@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { customRoleAtScope } from './builtin-role-definitions.mjs';
 import { normalizeProviderRoute, parseProviderRoute, segments, settledPath, startsExtension } from './server-support.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
@@ -174,7 +175,7 @@ export function createArmAuthorizer({ store, trusts = [], localToken, publicToke
   const verify = trusts.length ? createWorkloadClaimsVerifier({ trusts, audienceCase: false, audiences: ['https://management.azure.com', 'https://management.azure.com/', 'https://management.core.windows.net', 'https://management.core.windows.net/'] }) : null;
   async function caller(req) {
     const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
-    if (token && (token === localToken || token === publicToken)) return { principal: 'globalstack-local-administrator', owner: true };
+    if (isSecret(token, localToken) || isSecret(token, publicToken)) return { principal: 'globalstack-local-administrator', owner: true };
     const claims = verify ? await verify({ authorization: `Bearer ${token ?? ''}`, subscription: subscriptionId() }) : null;
     // A signed token of the administrator's own application, from a sign-in that did not get the local token.
     if (claims && administrator && claims.principal === lower(administrator.objectId) && lower(claims.client) === lower(administrator.clientId) && !claims.signedInUser) {

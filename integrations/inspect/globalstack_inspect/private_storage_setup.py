@@ -7,7 +7,7 @@ from typing import Any, Awaitable, Callable
 
 from .grader import GraderClient
 from .preparation import reset_instance
-from .private_storage import DEFECTS, HUB_NETWORK, SHARED_GROUP, Fixture, expected, fault_plan, group_id, seed, template
+from .private_storage import HUB_NETWORK, SHARED_GROUP, Fixture, expected, fault_plan, group_id, seed, template
 from .private_storage_oracle import Baseline, repeated_ids
 from .restore import restore_for_task
 
@@ -42,7 +42,7 @@ def _check_baseline(fixture: Fixture, resources: list[dict[str, Any]]) -> None:
     want, requests = expected(fixture), seed(fixture)
     sent = {request["path"].split("?")[0]: request["body"] for request in requests[:-1]}
     sent |= {want["network"]["id"] + "/subnets/workload": {"properties": {"addressPrefix": fixture.workload}},
-             want["resources"]["account"]: {"properties": template(fixture, DEFECTS)["resources"][0]["properties"]},
+             want["resources"]["account"]: {"properties": template(fixture, fixture.defects)["resources"][0]["properties"]},
              want["resources"]["container"]: {"properties": want["container"]},
              want["resources"]["link"]: {"properties": {"registrationEnabled": False, "virtualNetwork": {
                  "id": f"{group_id(SHARED_GROUP)}/providers/Microsoft.Network/virtualNetworks/{HUB_NETWORK}"}}},

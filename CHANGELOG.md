@@ -19,6 +19,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - A template, a Bicep module with `scope: subscription()` or a direct request can assign a role at the subscription. With role checks, the deployer needs the right to assign roles at the subscription, and to deploy where each nested deployment goes. See [Role assignments at the subscription](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#role-assignments-at-the-subscription).
 - `globalstack mcp` gives a coding agent tools for a local emulator over the Model Context Protocol: deploy and check templates, read resources, calls and changes, explain errors, and use snapshots. It reaches only this machine, and `--read-only` leaves out the tools that change something. See [Tools for a coding agent](https://github.com/haawklabs/globalstack/blob/main/docs/mcp.md).
 - CI runs playbooks with `azure.azcollection` 4.3.0 against GlobalStack for resource groups, storage accounts, Key Vault vaults and virtual networks, including deletes that a management lock refuses. See [Ansible](https://github.com/haawklabs/globalstack/blob/main/docs/iac/ansible.md).
+- A seed gives one of 64 repair problems of the private storage task, with another network, wrong storage setting, blob role and transient failure, and CI checks that the grader accepts the repair of each and refuses a shortcut and a wrong role. See [Generated repair problems](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/inspect.md#generated-repair-problems).
 
 ### Changed
 
@@ -29,6 +30,14 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - In a `languageVersion` 2.0 template a nested deployment sees only its own parameters and variables, and `"scope": "outer"` is refused, as on Azure.
 - A deployment with `templateLink` or `parametersLink`, at the top or nested, is refused with `501` in place of using default values. `reference()` in the `condition` or name of a template resource, in a copy count or in `resourceGroup` is refused with a message that says so.
 - A resource that GlobalStack cannot write at the scope of a subscription, such as a budget, is refused with `501` in validation and deployment before anything is written. The deployment failed half way with "Resource group 'null' could not be found".
+
+### Security
+
+- Another site cannot show the portal in a frame, and the portal page runs only its own script.
+- The key of the local certificate loses the read permission of other users each time it is loaded or written, not only when its file is new. HTTPS does not start with a key that other users can read and whose permission cannot be changed.
+- The administrator's token, client secrets, and the keys, passwords and signatures of services are compared in constant time, as the grader token was.
+- Every data service limits the size of a request body. Event Grid, App Configuration, Event Hubs, Digital Twins, Key Vault, AI Search, Functions, Front Door, AKS, queues and tables kept a body of any size in memory. They now answer 413 above 8 MiB, Functions with a worker above 12 MiB as before, AI Search above 64 MiB, Front Door above 256 MiB, tables above 4 MiB and queues above 512 KiB.
+- A log or Cosmos DB query nested too deeply, and a log query with an invalid date, get a clear error. Arithmetic with a missing value gives no value in a log query.
 
 ### Fixed
 

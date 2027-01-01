@@ -240,14 +240,21 @@ test('the workflow keeps its safety settings', async () => {
   assert.deepEqual(triggers.match(/^ {2}[a-z_]+:/gm), ['  schedule:', '  workflow_dispatch:']);
   assert.doesNotMatch(workflow, /pull_request|workflow_run|issue_comment|\bpush\b/);
   assert.match(workflow, /^permissions: \{\}$/m);
-  const [recorded, live] = workflow.slice(workflow.indexOf('\n  recorded:')).split('\n  live:\n');
-  for (const job of [recorded, live]) assert.match(job, /if: github\.repository == 'haawklabs\/globalstack' && github\.ref == 'refs\/heads\/main'/);
+  const [recorded, report, live] = workflow.slice(workflow.indexOf('\n  recorded:')).split(/\n {2}(?:report|live):\n/);
+  for (const job of [recorded, report, live]) assert.match(job, /if: .*github\.repository == 'haawklabs\/globalstack' && github\.ref == 'refs\/heads\/main'/);
   assert.match(live, /if: .* && vars\.AZURE_PARITY_LIVE == 'true'\n/);
   assert.match(recorded, /LIVE: \$\{\{ vars\.AZURE_PARITY_LIVE == 'true' \}\}/);
   assert.match(live, /environment: azure-parity/);
   assert.match(live, /id-token: write/);
   assert.doesNotMatch(live, /npm (install|ci)/);
-  assert.doesNotMatch(recorded, /id-token|environment:|secrets\.|azure\/login|continue-on-error/);
+  for (const job of [recorded, report]) assert.doesNotMatch(job, /id-token|^ {4}environment:|secrets\.|azure\/login|continue-on-error/m);
+  assert.doesNotMatch(recorded, /deployments/);
+  assert.match(report, /\n {4}needs: recorded\n {4}if: always\(\) && .* && vars\.AZURE_PARITY_LIVE != 'true'\n/);
+  assert.match(report, /permissions:\n {6}deployments: write\n {4}steps:/);
+  assert.match(report, /STATE: \$\{\{ needs\.recorded\.result == 'success' && 'success' \|\| 'failure' \}\}/);
+  assert.match(report, /environment: "azure-parity"/);
+  assert.match(report, /-f state="\$STATE"/);
+  assert.match(report, /The live check is off/);
   assert.doesNotMatch(workflow, /client-secret|creds:|AZURE_CREDENTIALS|cancel-in-progress: true/);
   for (const use of workflow.match(/uses: \S+/g)) assert.match(use, /^uses: (actions\/(checkout|setup-node|upload-artifact)|azure\/login)@[0-9a-f]{40}$/);
   for (const block of workflow.split(/\n {6}- /).filter(step => /\n {8}run:/.test(step))) {

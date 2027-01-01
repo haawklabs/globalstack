@@ -13,7 +13,7 @@ from urllib.parse import unquote
 
 from .checks import SUBSCRIPTION_ID, _lookup
 from .grader import Activity
-from .private_storage import THROTTLE_RULE, Fixture, expected, group_id
+from .private_storage import Fixture, expected, group_id
 
 CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "L1", "L2", "L3", "L4")
 _PUBLIC_ACCESS = ("publicNetworkAccess", "networkAcls.defaultAction", "allowBlobPublicAccess")
@@ -384,7 +384,7 @@ class _Run:
 
 def _reports(run: _Run, receipt: dict[str, Any], conditions: dict[str, Finding]) -> dict[str, Any]:
     requests = sorted((each for each in run.activity.requests if each.get("listener") != "grader"), key=lambda each: each["seq"])
-    hits = [each for each in requests if any(isinstance(fault, dict) and fault.get("rule") == THROTTLE_RULE for fault in _items(each.get("faults")))]
+    hits = [each for each in requests if any(isinstance(fault, dict) and fault.get("rule") == run.fixture.fault_rule for fault in _items(each.get("faults")))]
     wait = None
     if hits:
         again = next((each for each in requests if each["seq"] > hits[0]["seq"] and each.get("method") == "PUT"

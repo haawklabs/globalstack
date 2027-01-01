@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { globMatches } from '../../core/src/wildcard-match.mjs';
 import { outboundFetch } from './outbound-policy.mjs';
 import { blobDataRoles } from './storage-token-auth.mjs';
@@ -228,7 +229,7 @@ class BlobStore {
     if (lower(properties.publicNetworkAccess) === 'disabled') throw deny('This request is not authorized to perform this operation.');
     if (this.auth.kind === 'key') {
       if (this.account.allowSharedKeyAccess === false) throw deny('Key based authentication is not permitted on this storage account.');
-      if (this.auth.accountKey !== this.account.accountKey) throw deny('Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.');
+      if (!isSecret(this.auth.accountKey, this.account.accountKey)) throw deny('Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.');
     } else {
       const subscriptionId = /^\/subscriptions\/([^/]+)\//i.exec(this.resource.id)?.[1];
       const roles = write ? [blobDataRoles.contributor, blobDataRoles.owner] : [blobDataRoles.reader, blobDataRoles.contributor, blobDataRoles.owner];

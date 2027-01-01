@@ -8,7 +8,7 @@ import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.m
 import { RecordMeter, checkTags } from './stored-records.mjs';
 import { linkedProperties, registryHost, withoutLinkedProperties } from './linked-properties.mjs';
 import { withoutTrailing } from './trim-run.mjs';
-import { keyHash } from './local-keys.mjs';
+import { keyHash, secretMatcher } from './local-keys.mjs';
 
 function deepClone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -2453,8 +2453,9 @@ export class ResourceStore {
     const resource = this.resources.get(String(resourceId).toLowerCase());
     if (!resource || typeof key !== 'string' || !key) return null;
     const state = this.searchKeyState(resource);
-    if (key === searchKey(resource.id, 'primary', state.primary) || key === searchKey(resource.id, 'secondary', state.secondary)) return 'admin';
-    return state.queryKeys.some(item => item.key === key) ? 'query' : null;
+    const matches = secretMatcher(key);
+    if (matches(searchKey(resource.id, 'primary', state.primary)) || matches(searchKey(resource.id, 'secondary', state.secondary))) return 'admin';
+    return state.queryKeys.some(item => matches(item.key)) ? 'query' : null;
   }
 
   listCognitiveServicesAccountKeys(route) {

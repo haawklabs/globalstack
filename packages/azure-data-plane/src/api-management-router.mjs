@@ -1,3 +1,4 @@
+import { secretMatcher } from '../../core/src/local-keys.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { createHostAllowlist, createOriginAllowlist, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
@@ -293,8 +294,9 @@ export class ApiManagementRouter {
     const names = api.properties.subscriptionKeyParameterNames;
     const key = req.headers[names.header.toLowerCase()] ?? url.searchParams.get(names.query);
     const apiId = api.apiId.toLowerCase();
+    const matches = secretMatcher(key);
     const subscription = key ? [...(service.subscriptions?.values() ?? [])].find(item => item.state === 'active'
-      && (item.primaryKey === key || item.secondaryKey === key)
+      && (matches(item.primaryKey) || matches(item.secondaryKey))
       && (item.scope.kind === 'all' || item.scope.kind === 'api' && item.scope.id === apiId
         || item.scope.kind === 'product' && Boolean(service.productApis?.get(item.scope.id)?.has(apiId)))) : undefined;
     // searchParams.delete re-serializes the whole query even when nothing matches; set-query-parameter needs it raw.
