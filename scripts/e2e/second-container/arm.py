@@ -234,7 +234,7 @@ def proven(file, *names):
             window.append((entry['method'], url.path.rstrip('/').lower(), answers.get(entry['seq'], {})))
             continue
         step, resource = marked['step'], marked['of']
-        label = resource.rsplit('/', 1)[1]
+        label = resource.rsplit('/', 1)[-1]  # A purge is marked with a bare name.
         if step in STEPS and marked['mark'] == 'begin' and (why := unproven(step, resource, window)):
             sys.exit(f'arm: {label}: the {step} step: {why}')
         if step in STEPS and marked['mark'] == 'end':

@@ -149,6 +149,8 @@ def recorded(client, **changes):
             entries[-1]['path'] = path
         entries.append({'seq': seq + 1, 'phase': 'completion', 'arrival': seq, 'status': status, 'written': list(written)})
 
+    for edge in ('begin', 'end'):  # The test's cleanup, marked with a bare name.
+        request('GET', f'/_globalstack/health?mark={edge}&step=purge&of=gs-vault', 200)
     for step in arm.STEPS:
         for one in client.get(step, []):
             request(*one)
@@ -207,8 +209,8 @@ class Proof(unittest.TestCase):
     def test_completion(self):
         self.refuses('absent did not complete the lifecycle, steps done: none', recorded(CLIENT), 'g', 'absent')
         half = recorded(CLIENT)
-        half['entries'] = half['entries'][:6]  # The read, the marks and the script's request of the first step.
-        self.refuses('steps done: none', {**half, 'count': 6})
+        half['entries'] = half['entries'][:10]  # The read, the marks and the script's request of the first step.
+        self.refuses('steps done: none', {**half, 'count': 10})
         with self.assertRaisesRegex(SystemExit, 'no resources were named'):
             arm.proven('unused')
 
