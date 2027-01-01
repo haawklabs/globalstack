@@ -33,7 +33,7 @@ What this run adds no evidence for:
 - **Skill or independent trials.** The samples repeat variants of one task with one agent, so a perfect result says little about general ability.
 - **The draft acceptance rule** of the report is for five samples on each fixture, so it calls this run of six inconclusive. No run of the controls is published with it.
 - **That the run happened as recorded.** The verifier shows that the files are the ones we published and that the grader gives their verdicts. The verifier checks that the evidence timestamps fit the attempt interval. We made the record ourselves and nothing in it is signed.
-- **Reachability and Azure.** Private network access is not tested, and no repair of this run ran on Azure.
+- **Reachability and Azure.** This run used the first version of the [contract](inspect.md#the-private-storage-task), which has no condition A1, so whether the blob can be read was not tested, and no repair of this run ran on Azure.
 - **Exact repetition.** Without the names and the agent's source nobody can repeat the inference.
 
 ## The runs of 27 December at `9710dafc`
@@ -71,7 +71,7 @@ No agent ran on the second machine. It had the same commit and container images,
 
 - **Skill.** All 48 samples sent their changes in the same order. Nothing here shows that the task can tell agents of different ability apart.
 - **48 independent trials.** The samples are repetitions of variants of one task, with one agent. We give no confidence interval.
-- **Reachability.** Whether the storage account can be reached over the private endpoint is not tested or scored.
+- **Reachability.** In these runs whether the storage account could be reached over the private endpoint was not tested or scored. They used the first version of the [contract](inspect.md#the-private-storage-task), which has no condition A1.
 - **An agent's repair on Azure.** Only the reference repair ran there.
 - **The agent on another machine.** Both runs were on the same one.
 

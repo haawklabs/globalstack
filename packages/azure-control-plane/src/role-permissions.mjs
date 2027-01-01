@@ -56,7 +56,7 @@ export function evaluateDelegationCondition(condition, request, definite = false
 export const guid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : undefined;
 
 /** The GUID in a role definition ID. Built-in roles are independent of the subscription in the ID. */
-export const roleGuid = id => typeof id === 'string' ? guid(/\/roleDefinitions\/([^/]+)$/i.exec(id)?.[1]) : undefined;
+export const roleGuid = id => typeof id === 'string' ? guid(/\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(id)?.[1]) : undefined;
 
 /** The permission blocks of a role assigned at a scope. A custom role has them only inside its assignable scopes. */
 export function rolePermissions(store, roleDefinitionId, scope) {

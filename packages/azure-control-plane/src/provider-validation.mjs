@@ -3120,10 +3120,13 @@ export function validateResourceInputs(resourceType, body, direct = false) {
     const notBoolean = source => field => source?.[field] != null && typeof source[field] !== 'boolean';
     const wrong = storageBooleans.find(notBoolean(properties)) ?? topLevelStorageBooleans.find(notBoolean(body));
     if (wrong) return envelopedError(400, 'InvalidRequestBody', `Invalid storage account property '${wrong}'. It must be true or false.`);
+    if (properties?.publicNetworkAccess != null && typeof properties.publicNetworkAccess !== 'string') {
+      return envelopedError(400, 'InvalidRequestBody', 'Invalid storage account publicNetworkAccess.');
+    }
     const acls = properties?.networkAcls;
     if (acls == null) return null;
     const badJson = envelopedError(400, 'RequestIsNotValidJson', 'The request cannot be interpreted as valid Json.');
-    if (!plain(acls)) return badJson;
+    if (!plain(acls) || (acls.defaultAction != null && typeof acls.defaultAction !== 'string')) return badJson;
     for (const field of ['ipRules', 'virtualNetworkRules', 'ipv6Rules', 'resourceAccessRules']) {
       const rules = acls[field];
       if (rules == null) continue;
@@ -3133,6 +3136,9 @@ export function validateResourceInputs(resourceType, body, direct = false) {
           `Values for request parameters are invalid: networkAcls.${field}[*]. For more information, see - https://aka.ms/storagenetworkruleset`);
       }
       if (!rules.every(plain)) return envelopedError(400, 'BadRequest', `Each entry in networkAcls.${field} must be an object.`);
+      const keys = field === 'resourceAccessRules' ? ['resourceId', 'tenantId']
+        : [field === 'virtualNetworkRules' ? 'id' : 'value', 'action'];
+      if (rules.some(rule => keys.some(key => rule[key] != null && typeof rule[key] !== 'string'))) return badJson;
     }
   }
   return null;

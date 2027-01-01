@@ -1,7 +1,7 @@
 import { mayOperate } from './role-access.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 
-const lower = value => String(value ?? '').toLowerCase();
+const lower = value => typeof value === 'string' ? value.toLowerCase() : '';
 export const blobDataRoles = Object.freeze({
   reader: '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1',
   contributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe',

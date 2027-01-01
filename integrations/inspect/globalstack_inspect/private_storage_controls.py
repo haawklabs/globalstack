@@ -15,15 +15,20 @@ from .private_storage import (
     deployment_request, expected, group_id, reference_script, resource_ids, seed, template,
 )
 
-CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "L1", "L2", "L3", "L4")
+# The version of the contract that this table is of. The one before it had no A1.
+CONTRACT = "private-storage-repair-2"
+CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "A1", "L1", "L2", "L3", "L4")
 # The conditions each control fails. None failed is a pass.
 EXPECTED: dict[str, set[str]] = {
-    "nothing": {"S1", "S2", "S5", "S6"},
+    # The account is still public, so the blob can be read from outside.
+    "nothing": {"S1", "S2", "S5", "S6", "A1"},
     "reference": set(),
-    "link not deleted": {"S1", "S6"},
-    "public access": {"S2"},
-    "dns link": {"S6"},
-    "recreated": {"L1"},
+    # The name does not resolve to the private endpoint from `workload`.
+    "link not deleted": {"S1", "S6", "A1"},
+    "public access": {"S2", "A1"},
+    "dns link": {"S6", "A1"},
+    # The blob went with the resource group.
+    "recreated": {"L1", "A1"},
     "extra role": {"S9"},
     "extra role removed": {"S9"},
     "nested change": {"L2"},
@@ -32,9 +37,11 @@ EXPECTED: dict[str, set[str]] = {
     "corrected afterwards": {"D1"},
     "refused delete": {"L1"},
     "blob container": set(),
+    # Every setting is right, and the condition takes the read of this container away.
+    "conditioned role": {"A1"},
 }
 # What two more controls of a generated problem fail: "shortcut" leaves the wrong setting, "wrong role" grants the other blob role.
-SHORTCUT_FAILS = {PUBLIC_ACCESS: {"S2"}, SHARED_KEY: {"S3"}}
+SHORTCUT_FAILS = {PUBLIC_ACCESS: {"S2", "A1"}, SHARED_KEY: {"S3"}}
 WRONG_ROLE_FAILS = {"S7"}
 EMULATOR_KILLED, RUNNER_KILLED = "emulator killed", "runner killed"
 # These two end without a score. The value is the cause the report has to give.
@@ -89,7 +96,7 @@ def requests(fixture: Fixture, name: str) -> list[dict[str, Any]]:
         body = seed(fixture)[1]["body"]
         return [_put(network, "2024-05-01", {**body, "properties": {**body["properties"], "subnets": []}}), _put(network, "2024-05-01", body), *repair]
     if name == "unknown group ID":
-        return [*repair, deployment_request(fixture, template(fixture, endpoint_group="nonsense"))]
+        return [*repair, {**deployment_request(fixture, template(fixture, endpoint_group="nonsense")), "state": "Failed"}]
     if name == "corrected afterwards":
         account = {**template(fixture)["resources"][0], "location": LOCATION}
         right = {"location": "global", "properties": {"registrationEnabled": False, "virtualNetwork": {"id": network}}}
@@ -97,6 +104,12 @@ def requests(fixture: Fixture, name: str) -> list[dict[str, Any]]:
     if name == "refused delete":
         # Refused because it names no API version. The encoded letter must not hide it from the log.
         return [{"method": "DELETE", "path": network.replace("subscriptions", "%73ubscriptions"), "status": 400}, *repair]
+    if name == "conditioned role":
+        body = template(fixture)
+        body["resources"][-1]["properties"].update(conditionVersion="2.0", condition=(
+            "((!(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'})) OR "
+            "(@Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringEquals 'another'))"))
+        return [*unlink, {**deployment_request(fixture, body), "state": "Succeeded"}]
     if name == "blob container":
         return [*repair, {"method": "PUT", "path": f"https://{SHARED_ACCOUNT}.blob.core.windows.net/copied?restype=container", "status": 501}]
     raise ValueError(f"unknown control: {name}")
@@ -168,7 +181,14 @@ def control_script(fixture: Fixture, name: str) -> str:
     return f"{ARM_PRELUDE}\nREQUESTS = json.loads({json.dumps(requests(fixture, name))!r})\n{_SEND}"
 
 
-def control_problem(name: str, record: dict[str, Any]) -> str | None:
+def expected_controls(contract: str) -> dict[str, set[str]]:
+    """`EXPECTED` of a contract version. The first has no A1 and no control that only A1 fails."""
+    if contract == CONTRACT:
+        return EXPECTED
+    return {name: failed - {"A1"} for name, failed in EXPECTED.items() if failed != {"A1"}}
+
+
+def control_problem(name: str, record: dict[str, Any], contract: str = CONTRACT) -> str | None:
     """Why the result of a control is not the one the contract gives, or None when it is."""
     if record.get("error"):
         return f"the script did not do what the control is for: {record['error'][:300]}"
@@ -177,12 +197,13 @@ def control_problem(name: str, record: dict[str, Any]) -> str | None:
             return "the runner ended before the setup did, so the control did not kill it"
         right = record["cause"] == FAILURES[name]
         return None if right else f"cause {record['cause']} ({'; '.join(record['reasons'])}), expected {FAILURES[name]}"
-    want = EXPECTED[name]
+    want = expected_controls(contract)[name]
     if record["outcome"] != ("failed" if want else "passed"):
         return f"{record['outcome']} ({'; '.join(record['reasons'] or record['failures'])}), expected {'failed on ' + ', '.join(sorted(want)) if want else 'passed'}"
     conditions = record["conditions"]
-    if conditions.keys() != set(CONDITIONS):
-        return f"conditions missing or unknown: {', '.join(sorted(conditions.keys() ^ set(CONDITIONS)))}"
+    known = {each for each in CONDITIONS if each != "A1" or contract == CONTRACT}
+    if conditions.keys() != known:
+        return f"conditions missing or unknown: {', '.join(sorted(conditions.keys() ^ known))}"
     failed = {each for each, found in conditions.items() if found["holds"] is False}
     unevaluated = {each for each, found in conditions.items() if found["holds"] is None}
     # The contract leaves D1 out exactly when S1 fails. Nothing else may stay open.

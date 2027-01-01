@@ -3,7 +3,7 @@
 // private endpoint for that resource and sub-resource (group ID), and the endpoint's private DNS zone is linked
 // to that network, so the public host name resolves to the private address. Every other caller is public.
 
-const lower = value => String(value ?? '').trim().toLowerCase();
+const lower = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 
 // Requests from a workload's dedicated platform listeners carry the calling resource ID under this symbol.
 // It is set in-process only and cannot be supplied by a client.
@@ -49,11 +49,12 @@ export function sameVirtualNetwork(store, callerResourceId, subnetId) {
   const own = vnetOf(callerSubnetId(store, callerResourceId)), other = vnetOf(lower(subnetId));
   return Boolean(own && other && own === other);
 }
+const list = value => Array.isArray(value) ? value : [];
 const connections = endpoint => [
-  ...(endpoint.properties?.privateLinkServiceConnections ?? []).map(item => ({ ...item, automatic: true })),
-  ...(endpoint.properties?.manualPrivateLinkServiceConnections ?? []).map(item => ({ ...item, automatic: false })),
+  ...list(endpoint.properties?.privateLinkServiceConnections).map(item => ({ ...item, automatic: true })),
+  ...list(endpoint.properties?.manualPrivateLinkServiceConnections).map(item => ({ ...item, automatic: false })),
 ];
-const approved = connection => (connection.properties?.privateLinkServiceConnectionState?.status ?? (connection.automatic ? 'Approved' : 'Pending')) === 'Approved';
+const approved = connection => lower(connection.properties?.privateLinkServiceConnectionState?.status ?? (connection.automatic ? 'approved' : 'pending')) === 'approved';
 
 /**
  * Decides whether a workload reaches a resource over Private Link.
@@ -66,20 +67,35 @@ export function privateLinkPath(store, { callerResourceId, targetResourceId, gro
   const subnetId = callerSubnetId(store, callerResourceId), vnetId = vnetOf(subnetId);
   if (!vnetId || !store.resources.get(vnetId)) return { private: false, reason: 'caller-not-integrated' };
   const target = lower(targetResourceId), group = lower(groupId);
-  const endpoints = [...store.resources.values()].filter(resource => lower(resource.type) === 'microsoft.network/privateendpoints'
-    && vnetOf(lower(resource.properties?.subnet?.id)) === vnetId
-    && connections(resource).some(connection => lower(connection.properties?.privateLinkServiceId) === target
-      && (connection.properties?.groupIds ?? []).map(lower).includes(group) && approved(connection)));
-  if (!endpoints.length) return { private: false, reason: 'no-approved-private-endpoint' };
-  if (!hostname) return { private: true };
+  const endpointIds = new Set();
+  for (const resource of store.resources.values()) {
+    if (lower(resource.type) === 'microsoft.network/privateendpoints'
+      && vnetOf(lower(resource.properties?.subnet?.id)) === vnetId
+      && connections(resource).some(connection => lower(connection.properties?.privateLinkServiceId) === target
+        && list(connection.properties?.groupIds).some(id => lower(id) === group) && approved(connection))) {
+      if (!hostname) return { private: true };
+      endpointIds.add(lower(resource.id));
+    }
+  }
+  if (!endpointIds.size) return { private: false, reason: 'no-approved-private-endpoint' };
   const zoneName = privateDnsZoneFor(hostname);
-  const resolves = endpoints.some(endpoint => [...store.resources.values()].some(zoneGroup => lower(zoneGroup.type) === 'microsoft.network/privateendpoints/privatednszonegroups'
-    && lower(zoneGroup.id).startsWith(`${lower(endpoint.id)}/privatednszonegroups/`)
-    && (zoneGroup.properties?.privateDnsZoneConfigs ?? []).some(config => {
-      const zoneId = lower(config.properties?.privateDnsZoneId);
-      return zoneId.split('/').at(-1) === zoneName && [...store.resources.values()].some(link => lower(link.type) === 'microsoft.network/privatednszones/virtualnetworklinks'
-        && lower(link.id).startsWith(`${zoneId}/virtualnetworklinks/`) && lower(link.properties?.virtualNetwork?.id) === vnetId);
-    })));
+  const parent = (id, segment) => id.includes(segment) ? id.split(segment, 1)[0] : null;
+  const linkedZones = new Set();
+  const configs = [];
+  for (const resource of store.resources.values()) {
+    const type = lower(resource.type), id = lower(resource.id);
+    if (type === 'microsoft.network/privatednszones/virtualnetworklinks' && lower(resource.properties?.virtualNetwork?.id) === vnetId) {
+      linkedZones.add(parent(id, '/virtualnetworklinks/'));
+    }
+    if (type === 'microsoft.network/privateendpoints/privatednszonegroups' && endpointIds.has(parent(id, '/privatednszonegroups/'))) {
+      configs.push(list(resource.properties?.privateDnsZoneConfigs));
+    }
+  }
+  const resolves = configs.some(group => group.some(config => {
+    const zoneId = lower(config?.properties?.privateDnsZoneId);
+    return zoneId.split('/').at(-1) === zoneName && linkedZones.has(zoneId)
+      && lower(store.resources.get(zoneId)?.type) === 'microsoft.network/privatednszones';
+  }));
   return resolves ? { private: true } : { private: false, reason: 'private-dns-not-linked' };
 }
 

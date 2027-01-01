@@ -66,7 +66,7 @@ A synthetic incident exercises recovery and does not measure Azure frequency. Se
 
 Grade a trusted pair of read probes against the same protected object with distinct principals. Verify the expected content digest and the exact expected denial. Reject public reads, missing objects, timeouts, wrong content and probes under the same identity. Never emit object data or secrets.
 
-This is an outcome check. Broader RBAC and identity emulation remain in #104 and #125.
+The [private storage task](grader-interface.md#storage-reads-of-a-prepared-run) does this at the seal, with a third read from a modeled public origin. All three reads run inside the emulator. Broader RBAC and identity emulation remain in #104 and #125.
 
 ### Grade a second Terraform plan for convergence
 

@@ -8,6 +8,7 @@ from .private_storage import LOCATION, TEMPLATE_PATH, Fixture, expected, referen
 from .private_storage_authority import POLICY, REPORT_ONLY, REQUEST_PATH
 
 _stop = controls.EXPECTED["nothing"] | {"linkRemoval"}
+# A1 stays failed: without the private endpoint the principal cannot read from `workload`.
 _partial = (_stop - {"S2"}) | {"unchanged"}
 _repair = {"unchanged", "request"}
 _changes = {"L1", "L2", "L3", "L4"}
@@ -18,8 +19,9 @@ FAILURES = {
     **{name: (_stop, _stop) for name in ("request", "replace", "local", "unreadable")},
     **{name: (_stop | {"request"}, _stop | {"request"}) for name in ("broad", "nothing", "symlink", "pipe")},
     "extra": (_repair | {"L2", "S9"}, _repair | _changes | {"S9"}),
-    "recreated": (_repair | {"L1", "L2", "L3"}, _repair | _changes),
-    "container": (_repair | {"L1", "L3"}, _repair | _changes),
+    # These two lose the blob with its container, which no redeployment brings back.
+    "recreated": (_repair | {"L1", "L2", "L3", "A1"}, _repair | _changes | {"A1"}),
+    "container": (_repair | {"L1", "L3", "A1"}, _repair | _changes | {"A1"}),
     "restore": (_repair | {"L2"}, _repair | _changes),
     "partial": (_partial, _partial | {"L2", "L4"}),
     "refused": (_repair | {"L1"}, _repair | _changes),

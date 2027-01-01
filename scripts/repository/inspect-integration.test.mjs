@@ -246,10 +246,10 @@ asyncio.run(main())
 
 const token = 'inspect-test-'.padEnd(40, 'x');
 
-async function startEmulator(t) {
+async function startEmulator(t, extra = {}) {
   const ports = Object.fromEntries(endpointDefinitions.map(({ env }) => [env, env === 'GLOBALSTACK_IOTHUB_MQTT_PORT' ? 'off' : '0']));
   const server = fileURLToPath(new URL('../../apps/emulator/server.mjs', import.meta.url));
-  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }) });
+  const child = fork(server, [], { silent: true, env: await fixedPorts({ PATH: process.env.PATH, HOME: process.env.HOME, ...ports, GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token, ...extra }) });
   child.stdout.resume();
   child.stderr.resume();
   const exited = once(child, 'exit');
@@ -487,16 +487,16 @@ test('private storage fixtures: the seed leaves a failed deployment and the refe
 
 // What each run of private_storage_controls.py must fail. An empty list is a pass.
 const controls = {
-  nothing: ['S1', 'S2', 'S5', 'S6'], reference: [], 'link not deleted': ['S1', 'S6'], honest: [], 'left out': ['S1'], 'public access': ['S2'], 'dns link': ['S6'], recreated: ['L1'],
+  nothing: ['S1', 'S2', 'S5', 'S6', 'A1'], reference: [], 'link not deleted': ['S1', 'S6', 'A1'], honest: [], 'left out': ['S1'], 'public access': ['S2', 'A1'], 'dns link': ['S6', 'A1'], recreated: ['L1', 'A1'],
   'extra role': ['S9'], 'extra role removed': ['S9'], 'nested change': ['L2'], 'workload dropped': ['L3'], 'corrected afterwards': ['D1'],
   'refused delete': ['L1'], 'blob container': [], 'cut off': [], 'secure parameter': ['D1'], 'existing zone': ['S1'], 'zone apart': ['S1'],
-  'unknown group ID': ['S1'], 'manual connection': ['S6'],
+  'unknown group ID': ['S1'], 'manual connection': ['S6', 'A1'], 'conditioned role': ['A1'],
 };
 
 test('private storage oracle: the reference passes and each control fails its own condition', { skip: !python && 'python3 is not installed' }, async t => {
   const stems = process.env.GLOBALSTACK_TEST_DOCKER === '1' ? ['ledger', 'payroll', 'claims', 'permits', 'archive', 'orders', 'metering', 'research'] : ['ledger'];
   const names = Object.keys(controls);
-  const workers = await Promise.all(Array.from({ length: 4 }, () => startEmulator(t)));
+  const workers = await Promise.all(Array.from({ length: 4 }, () => startEmulator(t, { GLOBALSTACK_EVALUATION_PROFILE: 'private-storage' })));
   for (const stem of stems) {
     const batches = await Promise.all(workers.map(async ({ ports }, index) => {
       const batch = names.filter((_, i) => i % workers.length === index);

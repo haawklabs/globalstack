@@ -349,7 +349,10 @@ function validateSharedKey(req, url, account, bodyLength = 0, preferredScheme = 
   return { ok: true };
 }
 
-function blobKey(containerName, blobName) {
+const networkForbidden = { status: 403, code: 'AuthorizationFailure', message: 'This request is not authorized to perform this operation.' };
+const storageSetting = value => typeof value === 'string' ? value.toLowerCase() : '';
+
+export function blobKey(containerName, blobName) {
   return `${lower(containerName)}\0${blobName}`;
 }
 
@@ -399,6 +402,8 @@ function tableFailure(req, res) {
   { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
 }
 
+export class InvalidStoredNetworkRules extends Error {}
+
 export class StorageDataPlaneRouter {
   constructor({ store, tokenTrusts = [], observeQueueTiming, endpointSuffix = storageEndpointSuffix() ?? loopbackStorageSuffix } = {}) {
     this.endpointSuffix = endpointSuffix;
@@ -416,25 +421,27 @@ export class StorageDataPlaneRouter {
   }
 
   // An account with public network access disabled serves only callers that reach this service over Private Link.
-  networkDenied(req, accountName, service) {
+  networkRefusal(req, accountName, service) {
     const name = String(accountName).toLowerCase();
     const resource = [...(this.store?.resources.values() ?? [])].find(item => String(item.type).toLowerCase() === 'microsoft.storage/storageaccounts'
       && String(item.name).toLowerCase() === name);
-    if (!resource) return false;
+    if (!resource) return null;
     const properties = resource.properties ?? {}, caller = networkOriginOf(req);
-    const disabled = String(properties.publicNetworkAccess ?? '').toLowerCase() === 'disabled';
-    const firewalled = String(properties.networkAcls?.defaultAction ?? '').toLowerCase() === 'deny';
-    if (!disabled && !firewalled) return false;
+    const disabled = storageSetting(properties.publicNetworkAccess) === 'disabled';
+    const firewalled = storageSetting(properties.networkAcls?.defaultAction) === 'deny';
+    if (!disabled && !firewalled) return null;
     if (privateLinkPath(this.store, { callerResourceId: caller, targetResourceId: resource.id, groupId: service,
-      hostname: `${name}.${service}.core.windows.net` }).private) return false;
-    if (disabled) return true;
+      hostname: `${name}.${service}.core.windows.net` }).private) return null;
+    if (disabled) return networkForbidden;
     // A closed firewall still admits subnets listed as virtual network rules (service endpoints) and public clients
     // whose source address matches an IP rule.
-    const rules = properties.networkAcls ?? {}, allows = rule => String(rule.action ?? 'Allow').toLowerCase() === 'allow';
+    const rules = properties.networkAcls ?? {}, allows = rule => storageSetting(rule?.action ?? 'Allow') === 'allow';
     const subnet = callerSubnetId(this.store, caller);
-    if (subnet) return !(rules.virtualNetworkRules ?? []).some(rule => allows(rule) && String(rule.id ?? '').toLowerCase() === subnet);
+    const list = (subnet ? rules.virtualNetworkRules : rules.ipRules) ?? [];
+    if (!Array.isArray(list)) throw new InvalidStoredNetworkRules('The stored storage firewall rules must be arrays.');
+    if (subnet) return list.some(rule => allows(rule) && storageSetting(rule?.id) === subnet) ? null : networkForbidden;
     const source = String(req.socket?.remoteAddress ?? '').replace(/^::ffff:/, '');
-    return !(rules.ipRules ?? []).some(rule => allows(rule) && ipv4InRange(source, String(rule.value ?? '')));
+    return list.some(rule => allows(rule) && typeof rule?.value === 'string' && ipv4InRange(source, rule.value)) ? null : networkForbidden;
   }
 
   recordQueueTiming(operation, accountName, queueName, message, observedAt, visibilitySeconds) {
@@ -552,6 +559,14 @@ export class StorageDataPlaneRouter {
       etag: `"0x${randomUUID().replaceAll('-', '')}"`, lastModified: nowUtc() });
     this.onBlobEvent?.({ account, blob, api: 'PutBlob', requestId: randomUUID() });
     return blob;
+  }
+
+  createSetupBlob({ accountName, containerName, blobName, body }) {
+    const account = this.account(accountName);
+    const key = blobKey(containerName, blobName);
+    if (!account?.containers.has(lower(containerName)) || account.blobs.has(key)) return null;
+    return publishBlob(account, key, { blobName, containerName, metadata: {}, contentType: 'text/plain', body: Buffer.from(body),
+      etag: `"0x${randomUUID().replaceAll('-', '')}"`, lastModified: nowUtc() });
   }
 
   // In-process blob access for platform services such as Data Factory. The
@@ -689,7 +704,8 @@ export class StorageDataPlaneRouter {
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
-      if (this.networkDenied(req, accountName, 'blob')) return sendXmlError(res, 403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.', requestId);
+      const refusal = this.networkRefusal(req, accountName, 'blob');
+      if (refusal) return sendXmlError(res, refusal.status, refusal.code, refusal.message, requestId);
 
       let decoded;
       try { decoded = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
@@ -1011,7 +1027,8 @@ export class StorageDataPlaneRouter {
       if (!accountName) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', requestId);
       const account = this.account(accountName);
       if (!account) return sendXmlError(res, 404, 'ResourceNotFound', `The storage account '${accountName}' was not found.`, requestId);
-      if (this.networkDenied(req, accountName, 'queue')) return sendXmlError(res, 403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.', requestId);
+      const refusal = this.networkRefusal(req, accountName, 'queue');
+      if (refusal) return sendXmlError(res, refusal.status, refusal.code, refusal.message, requestId);
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return sendXmlError(res, 403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.', requestId);
       const auth = /^Bearer /i.test(req.headers.authorization ?? '')
         ? await this.authorizeToken({ req, url, account, service: 'queue' })
@@ -1163,7 +1180,8 @@ export class StorageDataPlaneRouter {
       const failure = (status, code, message) => acl ? sendXmlError(res, status, code, message, requestId)
         : sendTableError(res, status, { 'odata.error': { code,
         message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }, common);
-      if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
+      const refusal = this.networkRefusal(req, accountName, 'table');
+      if (refusal) return failure(refusal.status, refusal.code, refusal.message);
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return failure(403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.');
       if (tableRequest.invalid) return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.');
       let auth;

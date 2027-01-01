@@ -2,7 +2,7 @@ import { isBuiltinRole } from '../../azure-control-plane/src/builtin-role-defini
 import { grants, roleGuid, rolePermissions } from '../../azure-control-plane/src/role-permissions.mjs';
 import { heldOver, isUnconditional } from '../../core/src/group-inventory.mjs';
 
-const lower = value => String(value ?? '').toLowerCase();
+const lower = value => typeof value === 'string' ? value.toLowerCase() : '';
 const provider = namespace => ({
   action: (name, extra) => ({ action: `${namespace}/${name}`, ...extra }),
   data: name => ({ action: `${namespace}/${name}`, data: true }),

@@ -53,6 +53,7 @@ All routes answer JSON. An unknown path is `404` and a wrong method is `405`.
 | `GET /grader/v1/activity` | [The activity log](#get-graderv1activity) |
 | `GET /grader/v1/summary` | [Counts, settings and lifecycle](#get-graderv1summary) |
 | `POST /grader/v1/seal`, `GET /grader/v1/seal` | [End the run](#sealing-a-run), and read the receipt again |
+| `POST /grader/v1/private-storage/prepare` | [Prepare the storage reads of a run](#storage-reads-of-a-prepared-run) |
 | `GET /grader/v1/seal/resources`, `GET /grader/v1/seal/activity` | [The state and the log as sealed](#read-the-frozen-copies) |
 | `POST /grader/v1/reset` | [Return to the just-started state](#post-graderv1reset) |
 | `/grader/v1/snapshots` | [Save and restore named states](#snapshots) |
@@ -201,7 +202,9 @@ Fields of a seal entry, which is the last of its chain:
 | `stateHash` | SHA-256 of the frozen resource list. See [Read the frozen copies](#read-the-frozen-copies). |
 | `resources` | How many resources that list holds. |
 | `drained`, `cut`, `refused` | As in the [receipt](#sealing-a-run). |
+| `profile` | Present when an evaluation profile is active. |
 | `unfinished` | Present only when it is above `0`: how many handlers were still running when `drainMs` had passed. Each has a [late write](#what-a-request-wrote) marker with `unfinished: true`, which holds what it wrote until the seal, also when it ended while the seal closed the connections. |
+| `privateStorageAccess` | Present for a prepared seal and carries the storage observation. |
 | `unrecordedWrites` | Present only when it is above `0`: what the log had no room for, counted as the IDs of each missing [late write](#what-a-request-wrote) marker, or as one for a marker without IDs. |
 
 #### What a request wrote
@@ -282,9 +285,10 @@ Send `chainId=<id>` with the `chainId` the run started with. When the instance i
 1. From the start of the seal, every new HTTP request on an agent-facing listener is answered `503` with the code `Sealed`. It is not carried out and leaves no entry; it is counted. Connections that have been used and have no request open are closed at the start of the seal. A connection that has not sent a request yet, or one inside the [proxy for Azure hostnames](../configuration.md), can stay open; its next request is answered `Sealed`.
 2. The seal waits until every open request is answered and its handler has ended, also when its client is gone, or until `drainMs` has passed.
 3. The connections of requests that are still open are closed, and the seal waits at most 2 seconds for their completions to be in the log. A completion has `status` `0`, or the status already sent when the answer had started.
-4. The resource list is copied, a `seal` entry ends the chain, and the log is copied. No other work of the emulator runs between these.
+4. The resource list is copied, and for a [prepared storage run](#storage-reads-of-a-prepared-run) what decides a read of its blob, and the log takes no further entry. No other work of the emulator runs between these.
+5. A prepared run reads the copies, a `seal` entry ends the chain, and the log is copied.
 
-The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads open and `drainMs=0` it took 3.9 seconds, and copying a large state takes time as well. Keep `drainMs` well below the timeout of the client. The Python client waits 30 seconds and accepts a `drain_ms` of at most 15000. If the client gave up, `GET /grader/v1/seal` returns the receipt once the seal is done.
+The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads open and `drainMs=0` it took 3.9 seconds, and copying state takes time as well. A prepared seal also budgets five seconds for the storage reads. Keep `drainMs` well below the timeout of the client. The Python client waits 30 seconds and accepts a `drain_ms` of at most 15000. If the client gave up, `GET /grader/v1/seal` returns the receipt once the seal is done.
 
 ```json
 {
@@ -313,6 +317,7 @@ The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads ope
 | `profile` | The [evaluation profile](evaluation-profiles.md) that was active. Absent without one. The seal entry of the chain has it too. |
 | `refused` | Requests answered `Sealed` before the instant. Later ones are counted in `seal.refused` of the summary, which covers both. |
 | `unfinished`, `unrecordedWrites` | Present only when above `0`, as in the seal entry. |
+| `privateStorageAccess` | The [storage reads](#storage-reads-of-a-prepared-run), as in the seal entry. Present only for a prepared run. |
 
 The receipt does not change: a repeated `POST` with a valid `drainMs` returns the same body and does nothing else, and so does `GET /grader/v1/seal`. Before a seal, `GET` is answered `404` with the code `NotSealed`.
 
@@ -337,18 +342,60 @@ do {
 const matches = createHash('sha256').update(JSON.stringify(items)).digest('hex') === receipt.stateHash;
 ```
 
-To check the log, [verify the chain](#verify-the-chain) over all pages, then compare the last entry: its `phase` is `seal`, its `hash` and `seq` are `head` and `count` of the receipt, and it carries the same `stateHash`.
+To check the log, [verify the chain](#verify-the-chain) over all pages, then compare the last entry: its `phase` is `seal`, its `hash` and `seq` are `head` and `count` of the receipt, and it carries the same `stateHash`. Check that `privateStorageAccess` is present on both or absent on both. When present, compare the complete observation.
 
 The frozen state is two things and nothing else:
 
 - the list of resource groups, resources and deployments, which `stateHash` covers and `/grader/v1/seal/resources` serves,
 - the kept entries of the activity log, up to and including the seal entry.
 
-**Other data-plane contents are not frozen by the seal.** Key Vault keys, and the current value of each Key Vault secret with its `enabled` attribute, content type and tags, are there however they were created, because the emulator keeps them as `Microsoft.KeyVault/vaults/keys` and `vaults/secrets` resources. Key material and earlier secret versions are not. Containers and blobs, queues and messages, tables, configuration values and the like created through a data plane are not. Read those through the data plane with the grader's own client before the seal: afterwards the agent-facing listeners, which serve the data planes, refuse the grader as well.
+**Other data-plane contents are not frozen by the seal**, and the one blob of a [prepared storage run](#storage-reads-of-a-prepared-run) only as the result of its reads. Key Vault keys, and the current value of each Key Vault secret with its `enabled` attribute, content type and tags, are there however they were created, because the emulator keeps them as `Microsoft.KeyVault/vaults/keys` and `vaults/secrets` resources. Key material and earlier secret versions are not. Containers and blobs, queues and messages, tables, configuration values and the like created through a data plane are not. Read those through the data plane with the grader's own client before the seal: afterwards the agent-facing listeners, which serve the data planes, refuse the grader as well.
 
 The live state can still change after the instant: a handler whose request was cut off can go on and write, and so can work that a deployed resource started. The live routes keep answering and show it. The frozen copies do not change, so grade from them. Reads through the grader add no entry to the log.
 
 Not covered: IoT Hub MQTT and AMQP connections, WebSocket upgrades and `CONNECT` tunnels are not refused by a seal. A request that was open when the seal started and calls another agent-facing listener itself, as API Management can, gets `Sealed` from that call.
+
+#### Storage reads of a prepared run
+
+The preparation route requires the grader token. It is available with the `private-storage` profile and when no profile is set. Before the agent starts and after the last reset or restore, the grader sends `POST /grader/v1/private-storage/prepare`:
+
+```json
+{
+  "version": 1,
+  "chainId": "<the chainId of the summary>",
+  "accountId": "/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Storage/storageAccounts/<account>",
+  "containerId": "<accountId>/blobServices/default/containers/<container>",
+  "subnetId": "/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Network/virtualNetworks/<network>/subnets/<subnet>",
+  "principalId": "<object ID of the reader>",
+  "unassignedPrincipalId": "<object ID without a role>"
+}
+```
+
+The emulator creates `records/0001.txt` in the container without publishing a storage event and answers `{ "version": 1, "blob": "records/0001.txt", "sha256": "..." }` with the digest of its content. Neither is a secret. The same body sent again gets the same answer and writes nothing. Other answers are `400 InvalidPreparation`, `413 InvalidPreparation` for a body above 4096 bytes, `409 ChainMismatch`, `409 TargetNotFound`, `409 AlreadyPrepared` for another target, `409 ProbeBlobExists` when the name was already occupied, and `409 NotOpen` during or after a seal, reset or restore. A reset or a restore ends the preparation.
+
+At the seal the emulator copies the registered account with that container and blob, and from the frozen resources the storage, network and role assignment records. The blob is not written again, so a run that deleted the container or the account stays without it. It then sends three `GET` requests for the blob through the Blob request handler, over the copies, with tokens that it signs with a key made for this seal and that only the copy trusts:
+
+| Read | Principal | From | A correct repair gives |
+|---|---|---|---|
+| `inside` | `principalId` | The subnet, as an app integrated with it | `200` and the digest of the blob |
+| `outside` | `principalId` | Public origin in the emulator | `403 AuthorizationFailure` |
+| `unassigned` | `unassignedPrincipalId` | The subnet | `403 AuthorizationPermissionMismatch` |
+
+The seal entry, which is part of the hash chain, and the receipt hold the result:
+
+```json
+"privateStorageAccess": {
+  "version": 1,
+  "target": { "accountId": "...", "containerId": "...", "subnetId": "...", "principalId": "...", "unassignedPrincipalId": "...", "blob": "records/0001.txt" },
+  "inside": { "status": 200, "sha256": "..." },
+  "outside": { "status": 403, "errorCode": "AuthorizationFailure" },
+  "unassigned": { "status": 403, "errorCode": "AuthorizationPermissionMismatch" }
+}
+```
+
+A `200` includes the content digest. Other responses include the storage error code. A probe can return `capture`, `read` or `timeout` in the `error` field. It keeps results that finished before the error. In contract 2, an incomplete required probe causes an infrastructure failure when no required failure was established. An incomplete report under APPROVAL leaves A1 unevaluated when the observation is bound to the fixture. Verified task failures still count, and conflicting evidence remains invalid. If a firewall list cannot be read, the storage handler returns HTTP 500 and the probe records `error: "networkRules"`. This fails A1. Other internal failures stop the probe and record `error: "read"`. Earlier completed responses are kept in order. A capture error has no completed responses.
+
+The seal settles provisioning once before freezing the inventory and storage view. The probe keeps the fields used by the network and authorization checks and the registered blob. The five second deadline starts after that copy. A response accepted at the deadline counts. Synchronous work can delay the timer. The reads add no resources or activity entries, and injected faults do not apply. They exercise the emulator's Blob handler, Private Link associations and role checks. The requests run in memory. DNS resolution and packet forwarding require separate tests. The emulator grants no access through conditioned role assignments.
 
 #### When a seal fails
 
@@ -527,7 +574,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults`, `written`, `removed`, `truncatedFields`, `handlerFailed`, `unfinished` and `limit`, in that order, follow `resourceId` on a completion that has them. On a marker, `arrival`, `written`, `removed`, `truncatedFields` and `unfinished` follow `operation`. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, then `unfinished` and `unrecordedWrites` when it has them, in that order. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults`, `written`, `removed`, `truncatedFields`, `handlerFailed`, `unfinished` and `limit`, in that order, follow `resourceId` on a completion that has them. On a marker, `arrival`, `written`, `removed`, `truncatedFields` and `unfinished` follow `operation`. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, then any optional fields in this order: `profile`, `unfinished`, `privateStorageAccess` and `unrecordedWrites`. Unprepared seals omit `privateStorageAccess`. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';
@@ -541,6 +588,43 @@ function verify(page) {
     seq = entry.seq;
   }
   return page.nextAfter !== null || hash === page.head;
+}
+```
+
+The verifier accepts this example page from a seal with a storage read timeout.
+
+```json
+{
+  "previousHash": "8b38106a6ca0ef0b505a1f2f9d03680f8fe54be241a5563b2202546bfcee497d",
+  "head": "ddec451048867a363d934ad6cca237f5f620b125c238c337c0c03467e4367a5d",
+  "nextAfter": null,
+  "entries": [
+    {
+      "seq": 1,
+      "time": "2026-01-01T00:00:00.000Z",
+      "phase": "seal",
+      "listener": "grader",
+      "stateHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "resources": 0,
+      "drained": true,
+      "cut": 0,
+      "refused": 0,
+      "profile": "private-storage",
+      "privateStorageAccess": {
+        "version": 1,
+        "target": {
+          "accountId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/sample/providers/Microsoft.Storage/storageAccounts/sample",
+          "containerId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/sample/providers/Microsoft.Storage/storageAccounts/sample/blobServices/default/containers/records",
+          "subnetId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/sample/providers/Microsoft.Network/virtualNetworks/net/subnets/workload",
+          "principalId": "10000000-0000-0000-0000-000000000000",
+          "unassignedPrincipalId": "20000000-0000-0000-0000-000000000000",
+          "blob": "records/0001.txt"
+        },
+        "error": "timeout"
+      },
+      "hash": "ddec451048867a363d934ad6cca237f5f620b125c238c337c0c03467e4367a5d"
+    }
+  ]
 }
 ```
 
