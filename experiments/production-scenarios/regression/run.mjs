@@ -49,7 +49,11 @@ const requestedFreeGiB = numberArg('min-free-gib', 40, value => value >= 0, 'a n
 const documents = selected.filter(item => item.images === 'document')
   .map(item => ({ name: item.name, env: { ...process.env, ...item.env(''), GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' } }));
 // Matches the floors of the native worker and the queue broker; the host must never drop below it.
-const minFreeGiB = Math.max(40, ...documents.map(item => documentMinFreeGiB(item.env)), requestedFreeGiB);
+const scenarioFloorGiB = scenario => {
+  const document = documents.find(item => item.name === scenario.name);
+  return document ? documentMinFreeGiB(document.env) : 40;
+};
+const minFreeGiB = Math.max(40, requestedFreeGiB, ...selected.map(scenarioFloorGiB));
 
 // The scenarios run their Functions and Container Apps workloads as local containers.
 function dockerPreflight() {
@@ -162,8 +166,9 @@ async function main() {
   try {
     for (const scenario of selected) {
       const free = await freeGiB(outRoot);
-      if (free < minFreeGiB) {
-        console.log(`\nStopping before ${scenario.name}: ${shownGiB(free)} GiB free, below the ${minFreeGiB} GiB floor.`);
+      const floor = Math.max(scenarioFloorGiB(scenario), requestedFreeGiB);
+      if (free < floor) {
+        console.log(`\nStopping before ${scenario.name}: ${shownGiB(free)} GiB free, below the ${floor} GiB floor.`);
         failed = true;
         break;
       }

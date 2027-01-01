@@ -76,8 +76,8 @@ Requirements:
 - The support scenario requires the SQL Server container image. Only after accepting its
   licence terms, set `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y` in the runner environment.
   The gate checks acceptance before starting a selection that includes support.
-- Keep at least 40 GiB free after building images and before each scenario, and 41 GiB when
-  `document-core` or `document-faults` is chosen.
+- Keep at least 40 GiB free before each scenario, and 41 GiB before `document-core`,
+  `document-faults` and the image builds of a selection that has either.
 - Application dependencies, installed once:
 
   ```sh
@@ -134,7 +134,7 @@ broker=$(node --input-type=module -e "import { durableServiceBusImage } from './
 docker pull "$broker"
 ```
 
-The gate needs 40 GiB of free disk, and 41 GiB when `core` or `faults` is chosen. It checks Docker,
+The gate needs 40 GiB of free disk, and 41 GiB for `core` and `faults`. It checks Docker,
 the host, Java, the broker image and the disk before it starts a scenario. When one is not ready it writes the reason and a code under `preflightFailure`
 in `regression-report.json` and exits with an error. A later failure names its stage and, where
 known, a code. Raw errors stay in `runner.log` and `failure.private.json` in the output directory.

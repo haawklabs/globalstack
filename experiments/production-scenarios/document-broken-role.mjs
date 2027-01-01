@@ -4,6 +4,11 @@ import { createHash } from 'node:crypto';
 const contributor = '8ebe5a00-799e-43f5-93ac-243d3dce84a7';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
+export function roleAttemptOptions(env) {
+  const attempt = env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT;
+  return attempt === undefined ? {} : { requiredAttemptIndex: Number(attempt) };
+}
+
 // Assignment state does not prove effective authorization. The fault requires
 // an actual worker SDK403 and recovery of that same unpublished document.
 export async function verifyDocumentBrokenRole({ expected, assignmentRequest, readAssignmentInventory,

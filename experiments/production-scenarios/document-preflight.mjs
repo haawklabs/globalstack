@@ -50,9 +50,10 @@ export function checkDocumentSettings(env) {
   if ((env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? localSubscription) !== localSubscription) throw refusal('DOCUMENT_SUBSCRIPTION_INVALID');
 }
 
-// java writes `version "21.0.1"` to stderr, javac writes `javac 21.0.1`; releases before 9 are "1.x".
-function checkJdkVersion({ stdout = '', stderr = '' }) {
-  const [, first, second] = /(?:version "|^javac )(\d+)(?:\.(\d+))?/m.exec(`${stdout}\n${stderr}`) ?? [];
+// Only a program's own version line counts: Java echoes option variables before it. Releases before 9 are "1.x".
+const versionLines = { java: /^(?:openjdk|java) version "(\d+)(?:\.(\d+))?/m, javac: /^javac (\d+)(?:\.(\d+))?/m };
+function checkJdkVersion(command, { stdout = '', stderr = '' }) {
+  const [, first, second] = versionLines[command].exec(`${stdout}\n${stderr}`) ?? [];
   if (!first) throw refusal('DOCUMENT_JAVA_CHECK_FAILED');
   if (Number(first === '1' ? second : first) < durableServiceBusJdk) throw refusal('DOCUMENT_JDK_TOO_OLD');
 }
@@ -74,7 +75,7 @@ export async function checkDocumentPrerequisites({ env = process.env, enter = ()
       if (command === 'docker') throw refusal(/no such image/i.test(error.stderr) ? code : 'WORKLOAD_DOCKER_UNAVAILABLE', error);
       throw refusal(error.code === 'ENOENT' ? code : 'DOCUMENT_JAVA_CHECK_FAILED', error);
     }
-    if (command !== 'docker') checkJdkVersion(output);
+    if (command !== 'docker') checkJdkVersion(command, output);
   }
 }
 

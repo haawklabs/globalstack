@@ -313,3 +313,31 @@ test('a newer javac still writes broker client classes for the oldest accepted j
   assert.equal(result.status, 0, result.stderr);
   assert.equal((await readFile(join(root, 'Probe.class'))).readUInt16BE(6), 61, 'class file version of Java 17');
 });
+
+test('an option text that Java echoes is not read as its version', async () => {
+  const picked = option => `Picked up JAVA_TOOL_OPTIONS: -Dlabel='${option}'\n`;
+  const check = async (version, option) => checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, checkBridge: async () => {},
+    execute: async command => { const output = jdk(command, version);
+      return command === 'java' ? { stderr: picked(option) + output.stderr } : { ...output, stderr: picked(option) }; } }).then(() => null, error => error.code);
+  assert.equal(await check('21.0.2', 'version "11"'), null);
+  assert.equal(await check('21.0.2', 'javac 11'), null);
+  assert.equal(await check('11.0.2', 'version "21"'), 'DOCUMENT_JDK_TOO_OLD');
+});
+
+test('each scenario needs only its own disk floor, and a requested floor still wins', linux, async t => {
+  // 45 GiB up to the first scenario, then 40.5 GiB. Scenario processes are replaced by empty ones.
+  const preload = `${preparedHost.replace('fs.statfs = async () => ({ bsize: 1, bavail: 2 ** 50 });',
+    'let calls = 0;\nfs.statfs = async () => ({ bsize: 1, bavail: (++calls <= 3 ? 45 : 40.5) * 2 ** 30 });')
+    .replace('execFile[promisify.custom] = async (file, args) => (', `execFile[promisify.custom] = async (file, args) => file === 'java' ? { stderr: 'openjdk version "21"' } : file === 'javac' ? { stdout: 'javac 21' } : (`)}
+const spawn = child.spawn;
+child.spawn = () => spawn(process.execPath, ['-e', ''], { stdio: ['ignore', 'pipe', 'pipe'] });
+syncBuiltinESMExports();
+`;
+  const gate = args => entryPoint(t, './regression/run.mjs', ['--only=document-core,financial', '--out=ROOT/out', ...args],
+    { GLOBALSTACK_WORKLOAD_GATEWAY: 'verify' }, { preload });
+  const run = await gate([]);
+  const report = await run.json('out/regression-report.json');
+  assert.deepEqual(Object.keys(report.scenarios), ['document-core', 'financial'], run.result.stdout + run.result.stderr);
+  const requested = await gate(['--min-free-gib=41']);
+  assert.match(requested.result.stdout, /Stopping before financial: 40\.5 GiB free, below the 41 GiB floor/);
+});
