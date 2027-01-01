@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from pathlib import Path
 from urllib.error import HTTPError
 
 # What each lifecycle step must report as changed, and what must be stored afterwards. Every client's lifecycle follows this table.
@@ -18,7 +19,7 @@ STEPS = {
     'delete': (True, 'gone'),
     'list': (False, 'gone'),
 }
-RECORD = os.path.join(tempfile.gettempdir(), 'lifecycle.json')
+RECORD = Path(tempfile.gettempdir(), 'lifecycle.json')
 
 
 def call(method, url, expect=(200,), body=None):
@@ -60,14 +61,6 @@ def purge(location, name):
     call('GET', f'{deleted}?api-version=2023-07-01', (404,))
 
 
-def records():
-    try:
-        with open(RECORD) as file:
-            return json.load(file)
-    except FileNotFoundError:
-        return {}
-
-
 def settled(url):
     """The stored resource, once no operation on it is still running."""
     for _ in range(60):
@@ -82,7 +75,7 @@ def step(name, resource, version):
     """Checks one step: the client's report, as JSON on stdin, and the complete stored resource."""
     changed, after = STEPS[name]
     label = resource.rsplit('/', 1)[1]
-    record = records()
+    record = json.loads(RECORD.read_text()) if RECORD.exists() else {}
     entry = record.setdefault(label, {'done': [], 'stored': None})
     if entry['done'] != list(STEPS)[:list(STEPS).index(name)]:
         sys.exit(f'arm: {label}: the {name} step came after: {", ".join(entry["done"]) or "nothing"}')
@@ -105,13 +98,12 @@ def step(name, resource, version):
             sys.exit(f'arm: {label}: after the {name} step {"; ".join(differs)[:600]}')
     entry['done'].append(name)
     entry['stored'] = stored
-    with open(RECORD, 'w') as file:
-        json.dump(record, file)
+    RECORD.write_text(json.dumps(record))
 
 
 def complete(*names):
     """Fails unless every named resource went through every step."""
-    record = records()
+    record = json.loads(RECORD.read_text()) if RECORD.exists() else {}
     for name in names:
         done = record.get(name, {}).get('done', [])
         if done != list(STEPS):
