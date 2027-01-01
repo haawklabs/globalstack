@@ -331,7 +331,7 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
           serviceBus: buses.map(item => item.setting.replace(/__fullyQualifiedNamespace$/i, '')) },
         mounts: [`${certificate}:/globalstack-platform-ca.pem:ro`], dispose };
     } catch (error) {
-      try { await dispose(); } catch { throw Object.assign(new Error('Native platform cleanup failed'), { cleanup: dispose }); }
+      try { await dispose(); } catch { throw Object.assign(new Error('Native platform cleanup failed', { cause: error }), { cleanup: dispose }); }
       // The cause message is operator diagnostics only (no tokens or secrets are part of it).
       throw new Error(`Native platform preparation failed: ${String(error?.message ?? error).slice(0, 300)}`, { cause: error });
     }

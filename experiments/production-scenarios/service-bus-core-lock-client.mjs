@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { isIP } from 'node:net';
 
+// All that java gets of the environment. A version manager may choose another java by variables that are left out.
+export const clientEnvironment = env => ({ PATH: env.PATH, LANG: 'C.UTF-8' });
+
 // Live handles are bounded process/session references. The broker owns every
 // durable message and transaction, including recovery after process loss.
 export function createCorePeekLockClient({ classpath, host, queue, credentials, lockMs = 60000,
@@ -18,7 +21,7 @@ export function createCorePeekLockClient({ classpath, host, queue, credentials, 
     assert.ok(!disposed && active.size < maxLocks, 'Core receive admission exhausted');
     const child = spawn('java', ['-Xms16m', '-Xmx128m', '-XX:MaxDirectMemorySize=64m', '-XX:ActiveProcessorCount=1',
       '-cp', classpath, 'PeekLockSession', host, queue, `${queue}-dlq`, String(lockMs), '--await-receive'], {
-      env: { PATH: process.env.PATH, LANG: 'C.UTF-8', ARTEMIS_USER: credentials.ARTEMIS_USER,
+      env: { ...clientEnvironment(process.env), ARTEMIS_USER: credentials.ARTEMIS_USER,
         ARTEMIS_PASSWORD: credentials.ARTEMIS_PASSWORD }, stdio: ['pipe', 'pipe', 'pipe'] });
     const handle = { child, state: 'receiving', records: [], waiters: new Set(), bytes: 0, buffer: '', stderr: '',
       exit: undefined, transportError: undefined };

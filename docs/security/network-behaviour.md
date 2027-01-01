@@ -71,6 +71,27 @@ When upgrading from 0.1.7, stop managed workloads and remove the old table befor
 Recreate old workload networks before relying on the prefix match. Reserve the prefixes across reboots and load the policy before workloads restart. If the policy cannot be loaded, keep Docker workloads disabled on hosts that depend on this protection. To remove the policy after stopping workloads, run `sudo nft delete table inet globalstack_workloads`, then remove the empty group with `sudo rmdir /sys/fs/cgroup/globalstack`. Other Docker networks, including compute VMs and container groups, are outside this policy. Use the separate training sandbox for untrusted submissions.
 
 
+### Run the document scenario
+
+With the policy installed as above, run this from the repository root. It uses the delegated read command. The [scenario guide](../../experiments/production-scenarios/README.md#host-prerequisites-for-document-processing) lists the other prerequisites.
+
+```bash
+(
+  pid=$BASHPID
+  sudo tee /sys/fs/cgroup/globalstack/cgroup.procs <<<"$pid" >/dev/null || exit 1
+  GLOBALSTACK_WORKLOAD_GATEWAY=verify-sudo exec npm run e2e:scenarios -- --only=document-faults
+)
+```
+
+A refusal names one of these codes:
+
+- `WORKLOAD_CGROUP_REQUIRED`: the command does not run in the `globalstack` cgroup.
+- `WORKLOAD_CGROUP_UNREADABLE`: `/proc/self/cgroup` could not be read.
+- `WORKLOAD_POLICY_MISSING`: the table is not loaded. Install `workload-input.nft` as above.
+- `WORKLOAD_POLICY_UNREADABLE`: reading the table failed. `nft` may be missing or read access refused. An administrator can check with `sudo nft list table inet globalstack_workloads`.
+- `WORKLOAD_POLICY_MISMATCH`: the table differs from `workload-input.nft`.
+- `WORKLOAD_HOST_INVALID`: the host is not a local Linux Docker host, or a Docker or gateway variable forbids the check.
+
 ### Verify the workload input policy
 
 On Linux with Python 3, util-linux, iproute2 and nftables, review the test and run `sudo python3 -I scripts/evaluation/workload-input.py` from a trusted checkout. The test creates disconnected network namespaces and loads the policy only inside the temporary host namespace. It checks that a wildcard listener accepts traffic before the policy loads and rejects it on both managed interface classes afterwards. It also checks an explicitly bound listener outside the callback group, a callback inside it and replies to host connections. Run the test outside the reserved group. It creates and removes that group if absent.

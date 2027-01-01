@@ -1,3 +1,8 @@
+// Deployment stage names are camelCase; run stages are not.
+export function documentRunStage(phase, stage) {
+  return `${phase}-${stage.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()}`;
+}
+
 // Exception messages and subprocess fields can contain credentials or arguments.
 // Retain only bounded classifications that locate the failing runner stage.
 export function safeRunFailure(error, stage) {
