@@ -15,6 +15,8 @@ const settingNeeds = {
   TRACE: ['LOCAL_DOCUMENT_CAPTURE_LOGS'],
   RESTART_REPLAY: ['LOCAL_PUBLICATION_RECOVERY', 'LOCAL_DOCUMENT_CONCURRENCY'],
 };
+// The broker's client libraries are compiled for this release.
+const minimumJdk = 17;
 const localSubscription = '00000000-0000-0000-0000-000000000000';
 
 const prerequisiteMessages = {
@@ -26,7 +28,8 @@ const prerequisiteMessages = {
   DOCUMENT_LATENCY_FIXTURES_INVALID: 'The latency fixtures could not be read or did not verify. Restore fixtures/document-formats from the checkout.',
   DOCUMENT_DOCKER_WORKLOADS_DISABLED: dockerWorkloadsDisabledMessage('The document scenario'),
   WORKLOAD_DOCKER_UNAVAILABLE: 'Docker did not answer. Check that the docker command is installed, that the local daemon runs and that this user can reach it.',
-  DOCUMENT_JDK_REQUIRED: 'The durable queue needs java and javac on PATH. Install a JDK.',
+  DOCUMENT_JDK_REQUIRED: `The durable queue needs java and javac on PATH. Install JDK ${minimumJdk} or later.`,
+  DOCUMENT_JDK_TOO_OLD: `The durable queue needs JDK ${minimumJdk} or later. Put a newer java and javac on PATH.`,
   DOCUMENT_JAVA_CHECK_FAILED: 'java -version or javac -version did not succeed in time. Run both and fix what they report.',
   DOCUMENT_BROKER_IMAGE_REQUIRED: `The durable queue broker image is missing. Run: docker pull ${durableServiceBusImage}`,
   SCENARIO_DISK_SPACE: 'Not enough free disk for the scenario images and volumes. Free space, then run again.',
@@ -49,10 +52,15 @@ export function checkDocumentSettings(env) {
   if ((env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? localSubscription) !== localSubscription) throw refusal('DOCUMENT_SUBSCRIPTION_INVALID');
 }
 
+// java writes `version "21.0.1"` to stderr, javac writes `javac 21.0.1`; releases before 9 are "1.x".
+function checkJdkVersion({ stdout = '', stderr = '' }) {
+  const [, first, second] = /(?:version "|^javac )(\d+)(?:\.(\d+))?/m.exec(`${stdout}\n${stderr}`) ?? [];
+  if (!first) throw refusal('DOCUMENT_JAVA_CHECK_FAILED');
+  if (Number(first === '1' ? second : first) < minimumJdk) throw refusal('DOCUMENT_JDK_TOO_OLD');
+}
+
 export async function checkDocumentPrerequisites({ env = process.env, enter = () => {},
   checkBridge = checkBridgePolicy, execute = promisify(execFile) } = {}) {
-  enter('preflight-settings');
-  checkDocumentSettings(env);
   enter('preflight-host-policy');
   if (!dockerWorkloadsEnabled(env)) throw refusal('DOCUMENT_DOCKER_WORKLOADS_DISABLED');
   try { await checkBridge({ env, platform: true }); }
@@ -61,12 +69,14 @@ export async function checkDocumentPrerequisites({ env = process.env, enter = ()
   enter('preflight-durable-queue');
   for (const [command, args, code] of [['java', ['-version'], 'DOCUMENT_JDK_REQUIRED'], ['javac', ['-version'], 'DOCUMENT_JDK_REQUIRED'],
     ['docker', ['image', 'inspect', durableServiceBusImage, '--format', '{{.Id}}'], 'DOCUMENT_BROKER_IMAGE_REQUIRED']]) {
-    try { await execute(command, args, { env, timeout: 15000, maxBuffer: 16384 }); }
+    let output;
+    try { output = await execute(command, args, { env, timeout: 15000, maxBuffer: 16384 }); }
     catch (error) {
       // Any other failure does not show that the program or the image is absent.
       if (command === 'docker') throw refusal(/no such image/i.test(error.stderr) ? code : 'WORKLOAD_DOCKER_UNAVAILABLE', error);
       throw refusal(error.code === 'ENOENT' ? code : 'DOCUMENT_JAVA_CHECK_FAILED', error);
     }
+    if (command !== 'docker') checkJdkVersion(output);
   }
 }
 

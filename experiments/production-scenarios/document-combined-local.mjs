@@ -32,7 +32,7 @@ import { verifyDocumentAtomicity } from './document-atomicity-probe.mjs';
 import { documentIdentity } from './document-app/repository.mjs';
 import { loadDocumentFailureFixtures, verifyDocumentFailureInputs } from './document-failure-inputs.mjs';
 import { documentRunStage, safeRunFailure } from './run-failure.mjs';
-import { checkDocumentPrerequisites, describeDocumentFailure, documentMinFreeGiB, refusal } from './document-preflight.mjs';
+import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, refusal } from './document-preflight.mjs';
 import { verifyDocumentRawSearch } from './document-raw-search.mjs';
 import { verifyDocumentUploadLimits } from './document-upload-limits.mjs';
 import { verifyDocumentUploadAuthentication } from './document-upload-auth.mjs';
@@ -57,6 +57,7 @@ import { verifyDocumentFilterDenial } from './document-filter-denial.mjs';
 import { startPortalRecording } from './portal-recording.mjs';
 
 const ids = count => Array.from({ length: count }, randomUUID);
+const roleRequiredAttempt = process.env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT;
 const manifest = { subscription: '00000000-0000-0000-0000-000000000000', publisher: randomUUID(),
   group: 'gs-conformance-pilot', runId: randomBytes(6).toString('hex'), roles: ids(7),
   documentRoles: ids(3), searchRoles: ids(5), ingressRoles: ids(2), failureRoles: ids(2), ...(process.env.LOCAL_DOCUMENT_KEY_VAULT === 'true' ? { keyVaultRead: true, keyVaultReadRole: randomUUID() } : {}), operatorSearchDataMutation: process.env.LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION === 'true', controlledEgress: true };
@@ -74,6 +75,8 @@ const queueTiming = [];
 let queueTimingOverflow = false;
 let environment, setupStage = 'native-initialization', recording = null, recordedData = null;
 try {
+  setupStage = 'preflight-settings';
+  checkDocumentSettings(process.env);
   await checkDocumentPrerequisites({ enter: stage => { setupStage = stage; } });
   setupStage = 'preflight-disk';
   const disk = await statfs(directory);

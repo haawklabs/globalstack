@@ -13,6 +13,7 @@ import { documentProfiles } from './regression/scenarios.mjs';
 import { safeRunFailure } from './run-failure.mjs';
 
 const enabled = { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' };
+const jdk = (command, version = '21.0.2') => command === 'java' ? { stderr: `openjdk version "${version}" 2024-01-16\n` } : { stdout: `javac ${version}\n` };
 
 async function check(env, { fail, bridge } = {}) {
   const commands = [], stages = [], bridges = [];
@@ -23,7 +24,7 @@ async function check(env, { fail, bridge } = {}) {
       execute: async (command, args) => {
         commands.push(command);
         if (command === fail) throw Object.assign(new Error('private-output'), { code: command === 'docker' ? 1 : 'ENOENT', stderr: 'Error response from daemon: No such image: x' });
-        return { stdout: args.join(' ') };
+        return jdk(command);
       } });
   } catch (error) { code = error.code; }
   return { code, commands, stages, bridges };
@@ -48,10 +49,10 @@ test('each missing prerequisite has its own code and stops the later checks', as
   }
   for (const [bridge, code] of [[new HostPolicyError('WORKLOAD_POLICY_UNREADABLE'), 'WORKLOAD_POLICY_UNREADABLE'],
     [new Error('private-output'), 'WORKLOAD_DOCKER_UNAVAILABLE']]) {
-    assert.deepEqual(await check(env, { bridge }), { code, commands: [], stages: ['preflight-settings', 'preflight-host-policy'], bridges: [true] });
+    assert.deepEqual(await check(env, { bridge }), { code, commands: [], stages: ['preflight-host-policy'], bridges: [true] });
   }
   assert.deepEqual(await check(documentProfiles.faults), { code: 'DOCUMENT_DOCKER_WORKLOADS_DISABLED', commands: [],
-    stages: ['preflight-settings', 'preflight-host-policy'], bridges: [] });
+    stages: ['preflight-host-policy'], bridges: [] });
 });
 
 test('failure texts are fixed and an unknown code adds nothing', () => {
@@ -131,7 +132,7 @@ test('the direct runner records a refused host before any Docker or image work',
 
 test('only an answer that the broker image is absent asks for a pull', async () => {
   const inspect = async stderr => checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, checkBridge: async () => {},
-    execute: async command => { if (command === 'docker') throw Object.assign(new Error('failed'), { stderr }); } }).then(() => null, error => error.code);
+    execute: async command => { if (command === 'docker') throw Object.assign(new Error('failed'), { stderr }); return jdk(command); } }).then(() => null, error => error.code);
   assert.equal(await inspect('Error: No such image: apache/artemis'), 'DOCUMENT_BROKER_IMAGE_REQUIRED');
   assert.equal(await inspect('Cannot connect to the Docker daemon. Is it running?'), 'WORKLOAD_DOCKER_UNAVAILABLE');
   assert.equal(await inspect(''), 'WORKLOAD_DOCKER_UNAVAILABLE', 'a timeout has no answer');
@@ -196,22 +197,27 @@ test('the direct runner names the metadata and the key step', linux, async t => 
   }
 });
 
-test('the workflow takes the policy as absent only from a successful table listing', linux, async t => {
+test('the workflow takes only a missing table as proof for the second refusal', linux, async t => {
   const workflow = await readFile(new URL('../../.github/workflows/scenario-regression.yml', import.meta.url), 'utf8');
   const step = workflow.slice(workflow.indexOf('name: Require the gate to refuse'));
   const proof = step.slice(step.indexOf('run: |') + 'run: |'.length, step.indexOf('sudo mkdir'));
   const root = await mkdtemp(join(tmpdir(), 'gs-workflow-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const run = sudo => spawnSync('/bin/bash', ['-ec', `sudo() { ${sudo}; }\nnft() { :; }\n${proof}`], { encoding: 'utf8' }).status;
-  assert.equal(run('echo "table ip filter"'), 0);
-  assert.notEqual(run('return 1'), 0, 'a failed listing is not absence');
-  assert.notEqual(run('echo "table inet globalstack_workloads"'), 0);
+  // Only the command of the host check answers; any other sudo command fails the step.
+  const run = (message, status = 1) => spawnSync('/bin/bash', ['-ec', `sudo() { [ "$*" = '-n /usr/sbin/nft -s list table inet globalstack_workloads' ] || exit 9; echo '${message}' >&2; return ${status}; }
+nft() { :; }
+${proof}`], { env: { PATH: process.env.PATH }, encoding: 'utf8' }).status;
+  assert.equal(run('Error: No such file or directory'), 0);
+  for (const refused of ['sudo: a password is required', 'Error: Operation not permitted', 'sudo: unable to execute /usr/sbin/nft: No such file or directory']) {
+    assert.notEqual(run(refused), 0, refused);
+  }
+  assert.notEqual(run('', 0), 0, 'the table exists');
 });
 
 test('only a missing program asks for a JDK', async () => {
   for (const program of ['java', 'javac']) {
     const probe = async failure => checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, checkBridge: async () => {},
-      execute: async command => { if (command === program) throw Object.assign(new Error('failed'), failure); } }).then(() => null, error => error.code);
+      execute: async command => { if (command === program) throw Object.assign(new Error('failed'), failure); return jdk(command); } }).then(() => null, error => error.code);
     assert.equal(await probe({ code: 'ENOENT' }), 'DOCUMENT_JDK_REQUIRED');
     assert.equal(await probe({ killed: true, signal: 'SIGTERM' }), 'DOCUMENT_JAVA_CHECK_FAILED', 'a timeout');
     assert.equal(await probe({ code: 1 }), 'DOCUMENT_JAVA_CHECK_FAILED');
@@ -296,4 +302,15 @@ test('the workflow notices any document image that a refused run built', linux, 
   const run = image => spawnSync('/bin/bash', ['-ec', `docker() { if [ "$1" = images ]; then ref=\${!#}; ref=\${ref#reference=}; [[ '${image}' != $ref && '${image.split(':')[0]}' != $ref ]] || echo id; fi; }\n${check}`], { encoding: 'utf8' }).status;
   assert.equal(run('postgres:16-alpine'), 0);
   for (const { tag } of scenarioImages.document) assert.notEqual(run(tag), 0, tag);
+});
+
+test('the durable queue needs JDK 17 or later from both java and javac', async () => {
+  const check = async (program, output) => checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, checkBridge: async () => {},
+    execute: async command => command === program ? output : jdk(command) }).then(() => null, error => error.code);
+  for (const program of ['java', 'javac']) {
+    for (const version of ['17', '17.0.10', '21-ea', '25.0.1']) assert.equal(await check(program, jdk(program, version)), null, version);
+    for (const version of ['1.8.0_392', '11.0.2', '16']) assert.equal(await check(program, jdk(program, version)), 'DOCUMENT_JDK_TOO_OLD', version);
+    assert.equal(await check(program, { stdout: 'unexpected' }), 'DOCUMENT_JAVA_CHECK_FAILED');
+  }
+  assert.equal(await check('java', { stderr: 'Picked up JAVA_TOOL_OPTIONS: -Xmx1g\njava version "1.8.0_392"\n' }), 'DOCUMENT_JDK_TOO_OLD');
 });

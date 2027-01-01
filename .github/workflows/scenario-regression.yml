@@ -89,9 +89,10 @@ jobs:
           GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
         run: |
           if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
-          # A failed listing proves nothing about the table, so list all of them first.
-          tables=$(sudo nft list tables)
-          if grep -qx 'table inet globalstack_workloads' <<<"$tables"; then exit 1; fi
+          # The second refusal must come from the missing table, not from refused
+          # access, so run the command of the check and require exactly that error.
+          if error=$(sudo -n /usr/sbin/nft -s list table inet globalstack_workloads 2>&1 >/dev/null); then exit 1; fi
+          grep -q '^Error: No such file or directory' <<<"$error"
           sudo mkdir /sys/fs/cgroup/globalstack
           refused() {
             if npm run e2e:scenarios -- --only=document-faults "--out=$2"; then exit 1; fi

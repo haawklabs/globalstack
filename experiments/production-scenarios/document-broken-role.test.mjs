@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
@@ -143,4 +144,24 @@ test('transport failures alone exhaust the bound without proving authorization d
   assert.equal(f.uploads.length, 1);
   assert.equal(f.observed.filter(event => event.phase === 'source-publication-recovered').length, 1);
   assert.ok(f.calls.some(call => call.method === 'PUT'));
+});
+
+// The combined runner cannot be run without Docker, so this runs its role-probe block with stand-ins.
+test('the combined runner passes the required attempt to the role probe', async () => {
+  const source = await readFile(new URL('./document-combined-local.mjs', import.meta.url), 'utf8');
+  const declaration = /^const roleRequiredAttempt = .*$/m.exec(source)?.[0] ?? '';
+  const block = source.slice(source.indexOf("  if (process.env.LOCAL_DOCUMENT_BROKEN_ROLE === 'true') {"),
+    source.indexOf("  if (process.env.LOCAL_DOCUMENT_BROKEN_DATABASE"));
+  const AsyncFunction = (async () => {}).constructor;
+  const probe = new AsyncFunction('process', 'combinedDocumentScope', 'manifest', 'environment', 'assert', 'evidence',
+    'verifyDocumentBrokenRole', `let setupStage;\n${declaration}\n${block}`);
+  const options = async attempt => {
+    let passed;
+    await probe({ env: { LOCAL_DOCUMENT_BROKEN_ROLE: 'true', ...(attempt === undefined ? {} : { LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: attempt }) } },
+      () => ({ w: { identity: '/identity' }, s: { search: '/search' } }), { searchRoles: ['a', 'b'] },
+      { request: async () => ({ status: 200, body: { properties: {} } }) }, assert, {}, async value => { passed = value; });
+    return passed;
+  };
+  assert.ok(!('requiredAttemptIndex' in await options()));
+  for (const attempt of [0, 1, 2]) assert.equal((await options(String(attempt))).requiredAttemptIndex, attempt);
 });
