@@ -17,7 +17,7 @@ import { createModelStub } from './model-stub.mjs';
 import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { scenarios } from './scenarios.mjs';
 import { buildScenarioImages } from './images.mjs';
-import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, needsDurableQueue } from '../document-preflight.mjs';
+import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, needsDurableQueue, scenarioMinFreeGiB } from '../document-preflight.mjs';
 import { safeRunFailure } from '../run-failure.mjs';
 import { requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
@@ -51,7 +51,7 @@ const documents = selected.filter(item => item.images === 'document')
 // Matches the floors of the native worker and the queue broker; the host must never drop below it.
 const scenarioFloorGiB = scenario => {
   const document = documents.find(item => item.name === scenario.name);
-  return documentMinFreeGiB(document?.env ?? process.env);
+  return document ? documentMinFreeGiB(document.env) : scenarioMinFreeGiB(process.env);
 };
 const minFreeGiB = Math.max(40, requestedFreeGiB, ...selected.map(scenarioFloorGiB));
 

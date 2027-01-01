@@ -149,5 +149,5 @@ test('transport failures alone exhaust the bound without proving authorization d
 test('the combined runner passes the required attempt to the role probe', async () => {
   assert.deepEqual(roleAttemptOptions({}), {});
   for (const attempt of [0, 1, 2]) assert.deepEqual(roleAttemptOptions({ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: String(attempt) }), { requiredAttemptIndex: attempt });
-  assert.match(await readFile(new URL('./document-combined-local.mjs', import.meta.url), 'utf8'), /\.\.\.roleAttemptOptions\(process\.env\),/);
+  assert.match(await readFile(new URL('./document-combined-local.mjs', import.meta.url), 'utf8'), /verifyDocumentBrokenRole\(\{(?:(?!\}\);)[^])*\.\.\.roleAttemptOptions\(process\.env\),/);
 });

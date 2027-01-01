@@ -40,7 +40,8 @@ export const refusal = (code, cause) => Object.assign(new Error(failureMessages[
 export const needsDurableQueue = env => env.LOCAL_DOCUMENT_FAILURE_QUEUE === 'true' || env.LOCAL_DOCUMENT_DLQ_REPLAY === 'true';
 
 // A higher limit of the user also applies when the emulator starts a container.
-export const documentMinFreeGiB = env => Math.max(needsDurableQueue(env) ? durableServiceBusMinFreeGiB : 40, minimumFreeDiskBytes(env) / 1024 ** 3);
+export const scenarioMinFreeGiB = env => Math.max(40, minimumFreeDiskBytes(env) / 1024 ** 3);
+export const documentMinFreeGiB = env => Math.max(scenarioMinFreeGiB(env), needsDurableQueue(env) ? durableServiceBusMinFreeGiB : 0);
 
 // The same order as in the emulator.
 export const documentTenant = env => env.GLOBALSTACK_AZURE_TENANT_ID ?? env.ARM_TENANT_ID ?? env.AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';

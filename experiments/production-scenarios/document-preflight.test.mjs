@@ -228,6 +228,15 @@ test('free space just below the floor never reads as the floor', linux, async t 
   assert.match(stopped.result.stdout, /40\.9 GiB free, below the 41 GiB floor/);
 });
 
+test('settings of the document queue leave the floor of other scenarios alone, the limit of the user does not', linux, async t => {
+  const preload = diskPreload(2).replace('2 ** 50', '40.5 * 2 ** 30');
+  const run = env => entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out'], env, { preload });
+  assert.match((await run({ LOCAL_DOCUMENT_FAILURE_QUEUE: 'true' })).result.stdout, /Stopping before financial: 0 GiB free, below the 40 GiB floor/);
+  const limited = await run({ GLOBALSTACK_MIN_FREE_DISK_GIB: '60' });
+  assert.equal((await limited.json('out/regression-report.json')).preflightFailure.code, 'SCENARIO_DISK_SPACE');
+  assert.match(limited.result.stderr, /60 GiB needed/);
+});
+
 test('a stopped run says at the top of its summary which scenarios did not run', linux, async t => {
   const run = await entryPoint(t, './regression/run.mjs', ['--only=financial,insights', '--out=ROOT/out'], {}, { preload: diskPreload(2) });
   assert.deepEqual((await run.json('out/regression-report.json')).notRun, ['financial', 'insights']);

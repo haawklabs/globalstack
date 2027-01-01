@@ -16,7 +16,7 @@ const resource = { id: '/subscriptions/s/resourceGroups/rg/providers/Microsoft.A
   template: { scale: { minReplicas: 1, maxReplicas: 1 }, containers: [{ image: 'app:1', resources: { cpu: 0.5, memory: '1Gi' },
     probes: [{ type: 'Readiness', httpGet: { path: '/health', port: 8080 } }] }] } } };
 
-async function provision(t, { failing, bridge, cleanupFails = false, stderr = '' }) {
+async function provision(t, { failing, exited = false, bridge, cleanupFails = false, stderr = '' }) {
   const directory = await mkdtemp(join(tmpdir(), 'gs-provision-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const calls = [];
@@ -26,7 +26,8 @@ async function provision(t, { failing, bridge, cleanupFails = false, stderr = ''
     if (name === failing || (cleanupFails && name === 'network rm')) throw Object.assign(new Error('private-output'), { stderr });
     if (name === 'inspect') {
       const network = args.at(-1) + '-network';
-      return { stdout: JSON.stringify([{ NetworkSettings: { Networks: { [network]: { IPAddress: '127.0.0.1' } } } }]) };
+      return { stdout: JSON.stringify([{ State: { Running: !exited, ExitCode: exited ? 1 : 0 },
+        NetworkSettings: { Networks: { [network]: { IPAddress: exited ? '' : '127.0.0.1' } } } }]) };
     }
     return { stdout: image };
   };
@@ -51,6 +52,12 @@ test('a failed Container App keeps a code for its step, a private cause and its 
     assert.ok(error.cause instanceof Error);
     assert.deepEqual(calls.filter(name => name === 'rm' || name === 'network rm'), cleanup, String(failing));
   }
+});
+
+test('an app that stops right after its start is not reported as an inspection or readiness failure', async t => {
+  const { error, calls } = await provision(t, { exited: true });
+  assert.equal(error.code, 'CONTAINER_APP_EXITED');
+  assert.deepEqual(calls.slice(-2), ['rm', 'network rm']);
 });
 
 test('a host refusal keeps its code and fixed text, also when cleanup fails', async t => {
