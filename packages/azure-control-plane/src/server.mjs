@@ -25,8 +25,8 @@ import { keyVaultEndpointSuffixFor } from '../../core/src/key-vault-endpoints.mj
 import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpointSuffix, storageEndpointSuffixFor } from '../../core/src/storage-endpoints.mjs';
 import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
-import { acceptsApiVersion, azureResourceType, validateAgainstProviderMetadata } from './provider-metadata.mjs';
-import { createArmResponseReplacer, readableCertificates, resourceResponse, withoutClusterCredentials, withoutGatewaySecrets, withoutStoredSecrets } from './arm-response.mjs';
+import { acceptsApiVersion, azureResourceType, unsupportedResourceTypeVersion, validateAgainstProviderMetadata } from './provider-metadata.mjs';
+import { createArmResponseReplacer, readableCertificates, resourceResponse, withStoredWriteOnly, writeOnlyProperties, readableResource, withoutClusterCredentials, withoutGatewaySecrets, withoutStorageAndClusterSecrets } from './arm-response.mjs';
 import { deploymentParameterValues, recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, recoversVault, nothingToRecover, softDeleteVault, collectVaultChild, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
@@ -473,17 +473,19 @@ export function createArmRequestHandler({
     return zones ? { ...write, body: { ...write.body, zones } } : write;
   }
   // Policy evaluation of a write: append and modify change the body, deny rejects it with 403 RequestDisallowedByPolicy.
-  function policyGate({ id, type, name, body, kept, apiVersion = null, dryRun = false }) {
-    if (body && type === 'Microsoft.App/managedEnvironments/storages') body = withoutStoredSecrets(body, type);
+  function policyGate({ id, type, name, body, kept, unknownMountKeys, apiVersion = null, dryRun = false }) {
+    if (body && type === 'Microsoft.App/managedEnvironments/storages') body = withoutStorageAndClusterSecrets(body, type);
     if (type === 'Microsoft.App/containerApps' && (body?.properties?.environmentId || body?.properties?.managedEnvironmentId)) {
       const { environmentId, managedEnvironmentId } = body.properties;
       body = { ...body, properties: { ...body.properties, environmentId: environmentId || managedEnvironmentId, managedEnvironmentId: managedEnvironmentId || environmentId } };
     }
     try {
-      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun,
+      const outcome = policy.evaluateWrite(policy.viewForWrite({ id, type, name, body }), { apiVersion, dryRun, unknownMountKeys,
         hide: kept && (view => ({ ...view, properties: withoutKeptSecrets(view.properties, kept) })) });
-      // The evaluated values of a webhook can hold its private callback address and headers, or a copy that a policy made.
-      if (type === webhookType) for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
+      // A policy can copy private values into other fields before a deny.
+      if (type === webhookType || type === 'Microsoft.Web/sites/config' && /\/config\/web$/i.test(id) && body?.properties?.azureStorageAccounts != null) {
+        for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
+      }
       if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } }, view: outcome.view };
       if (type === 'Microsoft.App/containerApps' && outcome.changed
         && ['managedEnvironmentId', 'environmentId'].some(name => outcome.view.properties?.[name] !== body?.properties?.[name])) {
@@ -740,9 +742,9 @@ export function createArmRequestHandler({
 
   function invalidHiddenValues(resourceType, properties) {
     const config = resourceType === 'Microsoft.Cache/redis' ? properties?.redisConfiguration : null;
-    if (config != null && (!plain(config) || Object.entries(config).some(([key, value]) => /storage-connection-string/i.test(key) && value !== null && typeof value !== 'string'))) {
-      return envelopedError(400, 'InvalidRequestBody', 'Invalid redisConfiguration or storage connection string.');
-    }
+    if (config != null && !plain(config)) return envelopedError(400, 'InvalidRequestBody', 'Invalid redisConfiguration.');
+    const connection = Object.entries(config ?? {}).find(([key, value]) => /storage-connection-string/i.test(key) && value != null && typeof value !== 'string');
+    if (connection) return envelopedError(400, 'InvalidRequestBody', `The value of properties.redisConfiguration.${connection[0]} must be a string.`);
     const field = resourceType === 'Microsoft.ApiManagement/service' && ['certificates', 'hostnameConfigurations'].find(name => properties?.[name] != null
       && !(Array.isArray(properties[name]) && properties[name].every(item => plain(item)
         && ['certificatePassword', 'encodedCertificate'].every(key => item[key] == null || typeof item[key] === 'string'))));
@@ -881,8 +883,10 @@ export function createArmRequestHandler({
     const state = existing.properties.provisioningState;
     if (state === 'Failed') return envelopedError(409, 'Conflict', `Cannot PATCH the ${label} because provisioning failed.`);
     if (state !== 'Succeeded') return gap(`PATCH of a ${label} that is still provisioning is not implemented.`);
+    // Secrets are not merged in, so that the write below sees which ones the PATCH gave.
+    const base = writeOnlyProperties.has(resourceType.toLowerCase()) ? readableResource(existing).properties : existing.properties;
     const properties = resourceType === webhookType ? { ...existing.properties, ...store.registryWebhooks.get(existing.id.toLowerCase()), ...body.properties }
-      : fields ? mergePatch(existing.properties, body.properties) : body.properties;
+      : fields ? mergePatch(base, body.properties) : body.properties;
     if (storage && properties.networkAcls) {
       properties.networkAcls = mergePatch(existing.properties.networkAcls, properties.networkAcls);
     }
@@ -950,6 +954,9 @@ export function createArmRequestHandler({
     }
     return { status: 200, body: { id, name, type: resourceType, properties } };
   }
+
+  const maskRefused = property => envelopedError(400, 'InvalidRequestContent',
+    `The value of ${property} cannot be kept for this write. Send the secret again.`);
 
   function putProviderResource(request) {
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
@@ -1149,17 +1156,27 @@ export function createArmRequestHandler({
     const hidden = policyBase ? null : invalidHiddenValues(resourceType, body?.properties);
     if (hidden) return hidden;
     const keepStored = (properties, key, value) => { if (value === undefined) delete properties[key]; else properties[key] = structuredClone(value); };
-    if (resourceType === 'Microsoft.Cache/redis' && body.properties) {
-      const config = body.properties.redisConfiguration;
-      const stored = store.resources.get(resourceId.toLowerCase())?.properties.redisConfiguration;
-      const resent = policyBase && isDeepStrictEqual(config, stored);
+    const redis = resourceType === 'Microsoft.Cache/redis';
+    const redisInput = redis && body.properties?.redisConfiguration;
+    const redisStored = redis && store.resources.get(resourceId.toLowerCase());
+    if (redis && body.properties) {
+      const stored = redisStored?.properties.redisConfiguration;
       // Null keeps what is stored, as if it was left out.
-      if (config === null) delete body.properties.redisConfiguration;
-      if (config && stored && !resent) {
-        for (const [key, value] of Object.entries(stored)) {
-          if (/storage-connection-string/i.test(key) && config[key] == null) config[key] = value;
+      if (redisInput === null) delete body.properties.redisConfiguration;
+      const binding = 'storage-subscription-id';
+      if (redisInput && stored) {
+        const config = { ...redisInput };
+        if (!Object.hasOwn(config, binding) && Object.hasOwn(stored, binding)) config[binding] = stored[binding];
+        if (config[binding] === stored[binding]) {
+          for (const [key, value] of Object.entries(stored)) {
+            if (/storage-connection-string/i.test(key) && value === '' && config[key] == null) config[key] = '';
+          }
         }
+        body = { ...body, properties: { ...body.properties, redisConfiguration: config } };
       }
+      const prepared = withStoredWriteOnly(resourceType, body, redisStored);
+      if (prepared.refused) return maskRefused(prepared.refused);
+      body = prepared.body;
     }
     if (resourceType === 'Microsoft.ApiManagement/service') {
       const stored = store.resources.get(resourceId.toLowerCase())?.properties;
@@ -1235,7 +1252,7 @@ export function createArmRequestHandler({
     let write = { id: resourceId, type: resourceType, name: providerRoute.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'),
       body: policyBase ? { ...policyBase, ...body, properties: { ...policyBase.properties, ...body.properties } } : body };
     // These writes ask policy themselves, once, with what they store.
-    const siteSettings = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/config\/(web|appsettings|connectionstrings)$|\/sites\/[^/]+\/config\/slotconfignames$/i.test(resourceId);
+    const siteSettings = /^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType) && /\/config\/(web|appsettings|connectionstrings|azurestorageaccounts)$|\/sites\/[^/]+\/config\/slotconfignames$/i.test(resourceId);
     if (!siteSettings) write = withKeptZones(withKeptSettings(store, providerRoute, write));
     if (resourceType === 'Microsoft.ContainerRegistry/registries') {
       // Computed on read, like the login server.
@@ -1356,6 +1373,29 @@ export function createArmRequestHandler({
       });
       body = { ...body, properties: { ...body.properties, sslCertificates } };
     }
+    const existingSecrets = writeOnlyProperties.has(resourceType.toLowerCase()) ? store.resources.get(resourceId.toLowerCase()) : undefined;
+    if (resourceType === 'Microsoft.EventGrid/eventSubscriptions' && plain(body)) {
+      const invalid = capturedProviderValidation({ method: 'PUT', resourceType, body, providerRoute });
+      if (invalid) return invalid;
+      const { destination, ...fields } = body;
+      const properties = { ...body.properties };
+      if (destination != null && properties.destination == null) properties.destination = destination;
+      if (properties.deliveryWithResourceIdentity?.destination && !properties.destination && existingSecrets?.properties.destination) properties.destination = null;
+      else if (properties.destination && !Object.hasOwn(properties, 'deliveryWithResourceIdentity') && existingSecrets?.properties.deliveryWithResourceIdentity) properties.deliveryWithResourceIdentity = null;
+      body = { ...fields, properties };
+    }
+    if (!redis || gate.changed) {
+      const config = redis && body.properties?.redisConfiguration;
+      if (plain(config)) {
+        // An unchanged inherited credential still belongs to its original destination after policy runs.
+        body.properties.redisConfiguration = Object.fromEntries(Object.entries(config).filter(([key, value]) =>
+          !(/storage-connection-string/i.test(key) && redisInput?.[key] == null && value != null && value !== ''
+            && isDeepStrictEqual(value, redisStored?.properties.redisConfiguration?.[key]))));
+      }
+      const secrets = withStoredWriteOnly(resourceType, body, existingSecrets);
+      if (secrets.refused) return maskRefused(secrets.refused);
+      body = secrets.body;
+    }
     const isSite = resourceType === 'Microsoft.Web/sites';
     const site = isSite && store.resources.get(resourceId.toLowerCase());
     const kind = body?.kind ?? site?.kind;
@@ -1457,7 +1497,7 @@ export function createArmRequestHandler({
     if (/^Microsoft\.Web\/sites(\/slots)?\/config$/.test(resourceType)) {
       const applied = applyWebAppConfigWrite({ store, providerRoute, method: 'PUT', body, apiVersion, onResourcePut,
         evaluate: write => policyGate({ ...write, apiVersion }) });
-      if (applied) return applied;
+      if (applied) return applied.refused ? maskRefused(applied.refused) : applied;
     }
     if (resourceType === 'Microsoft.Web/sites/slots') {
       const prepared = prepareSlotPut(store, providerRoute, body);
@@ -1677,7 +1717,7 @@ export function createArmRequestHandler({
         || ![file.accountName, file.accountKey, file.shareName].every(value => typeof value === 'string' && value.trim())) {
         return envelopedError(400, 'ValidationError', 'Specify accountName, accountKey, shareName and a ReadOnly or ReadWrite accessMode.');
       }
-      body = withoutStoredSecrets(body, resourceType);
+      body = withoutStorageAndClusterSecrets(body, resourceType);
     }
     if (resourceType === 'Microsoft.App/managedEnvironments/daprComponents') {
       if (!hasText('componentType') || !hasText('version')) {
@@ -2634,8 +2674,7 @@ export function createArmRequestHandler({
       start.refusals ??= subscriptionRoleRefusals(deployed, untouchedBefore);
       const refused = operations.find(operation => start.refusals.has(operation));
       if (refused) return start.refusals.get(refused);
-      // Policy preflight: a deny fails the whole deployment before any resource is written. Bodies that need
-      // reference() to resources the deployment creates are evaluated when they are written instead.
+      // Preflight stops on conclusive denials. Unresolved references and omitted mount keys are checked at the write.
       for (const operation of policy.hasAssignments() ? operations : []) {
         let target;
         if (operation.kind === 'resourceGroup') {
@@ -2652,10 +2691,8 @@ export function createArmRequestHandler({
           if (type.toLowerCase() === 'microsoft.keyvault/vaults' && recoversVault(evaluated)) continue;
           const setting = databaseSetting(route);
           if (setting) evaluated.properties = normalizedSettingProperties(setting, evaluated.properties);
-          target = { id: `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`,
-            type, name: route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/'), body: evaluated };
-          target.body = withKeptShareProtocol(type, target.id, evaluated);
-          target = withKeptZones(withKeptSettings(store, route, target));
+          const id = operationId(operation), name = route.typePath.split('/').filter((_, index) => index % 2 === 1).join('/');
+          target = withKeptZones(withKeptSettings(store, route, { id, type, name, body: withKeptShareProtocol(type, id, evaluated) }));
           // Policies see the defaults, as they do on a direct write.
           const checked = isRegistryChild(type) && validateRegistryChild(type, target.id, evaluated);
           if (checked && !checked.status) target.body = checked;
@@ -2742,7 +2779,7 @@ export function createArmRequestHandler({
       const setting = databaseSetting(operation.providerRoute);
       if (setting) evaluatedBody.properties = normalizedSettingProperties(setting, evaluatedBody.properties);
       evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
-        ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, withoutStoredSecrets(evaluatedBody, operationType)));
+        ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, withoutStorageAndClusterSecrets(evaluatedBody, operationType)));
       if (isPolicyResourceType(operationType)) {
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -3590,7 +3627,60 @@ export function createArmRequestHandler({
         }
       }
 
-      const providerRoute = normalizeProviderRoute(parseProviderRoute(pathname));
+      const groupProvider = normalizeProviderRoute(parseProviderRoute(pathname));
+      const subscriptionEvent = lowered[0] === 'subscriptions' && lowered.slice(2, 5).join('/') === 'providers/microsoft.eventgrid/eventsubscriptions'
+        && rawSegments[5] && (rawSegments.length === 6 || rawSegments.length === 7 && lowered[6] === 'getfullurl')
+        ? { subscriptionId: rawSegments[1], resourceGroupName: null, providerNamespace: 'Microsoft.EventGrid',
+          scopeId: `/subscriptions/${rawSegments[1]}`, typePath: rawSegments.slice(4).join('/') } : null;
+      const scopedEvent = groupProvider && scopedEventGridEventSubscriptionRoute(groupProvider);
+      const eventRoute = subscriptionEvent ?? scopedEvent?.subscriptionRoute ??
+        (groupProvider?.providerNamespace === 'Microsoft.EventGrid' && /^(?:systemTopics\/[^/]+\/)?eventSubscriptions\/[^/]+(?:\/getFullUrl)?$/i.test(groupProvider.typePath) ? groupProvider : null);
+      if (eventRoute) {
+        if (unregistered.has('microsoft.eventgrid')) return sendError(res, 409, 'MissingSubscriptionRegistration', 'The subscription is not registered for Event Grid.');
+        const action = /\/getFullUrl$/i.test(eventRoute.typePath) && eventRoute.typePath.split('/').length % 2 === 1;
+        if (action && method !== 'POST') return sendError(res, 405, 'MethodNotAllowed', 'Use POST to request the full address.');
+        const typePath = action ? eventRoute.typePath.slice(0, -'/getFullUrl'.length) : eventRoute.typePath;
+        const typeName = typePath.split('/').filter((_, index) => index % 2 === 0).join('/');
+        const apiVersion = url.searchParams.get('api-version');
+        if (!apiVersion) return missingApiVersion(res);
+        const metadata = azureResourceType('Microsoft.EventGrid', typeName);
+        const overlay = providerCatalog?.[`microsoft.eventgrid/${typeName.toLowerCase()}`];
+        const type = overlay ? { ...metadata, ...overlay, historical: true } : metadata;
+        if (!acceptsApiVersion(type, apiVersion)) {
+          if (method === 'PUT' && !action && typeName.toLowerCase() === 'eventsubscriptions'
+              && !subscriptionEvent && !scopedEvent) {
+            const error = unsupportedResourceTypeVersion(type, apiVersion);
+            return sendJson(res, error.status, error.body);
+          }
+          return sendError(res, 400, 'NoRegisteredProviderFound', 'The Event Grid API version is unsupported.');
+        }
+        if (eventRoute.resourceGroupName && !store.getResourceGroup(eventRoute.subscriptionId, eventRoute.resourceGroupName)) {
+          return sendError(res, 404, 'ResourceGroupNotFound', 'The resource group was not found.');
+        }
+        const parent = scopedEvent && store.getResource(scopedEvent.scopeRoute);
+        if (scopedEvent && !parent) return sendError(res, 404, 'ResourceNotFound', 'The event subscription scope was not found.');
+        const route = { ...eventRoute, typePath, ...(parent && { scopeId: parent.id }) };
+        if (action) {
+          const result = store.listResourceAction(route, 'getfullurl');
+          if (!result) return sendError(res, 404, 'ResourceNotFound', 'The event subscription was not found.');
+          if (Object.hasOwn(result, 'noFullUrl')) return sendError(res, 400, 'InvalidRequest', 'Only a webhook destination has a full address.');
+          return sendJson(res, 200, result, { 'cache-control': 'no-store' });
+        }
+        if (subscriptionEvent || scopedEvent) {
+          const resource = store.getResource(route);
+          if (method === 'GET') return resource ? sendJson(res, 200, resource) : sendError(res, 404, 'ResourceNotFound', 'The event subscription was not found.');
+          if (method === 'PUT') {
+            const outcome = putProviderResource({ providerRoute: route, apiVersion, body: await readBody(req), caller: req.armCaller });
+            return sendJson(res, outcome.status, outcome.body);
+          }
+          if (method === 'DELETE') {
+            if (!store.deleteResource(route)) return sendError(res, 404, 'ResourceNotFound', 'The event subscription was not found.');
+            onResourceDelete?.({ store, providerRoute: route, resourceType: resource.type, resource });
+            return sendJson(res, 200);
+          }
+        }
+      }
+      const providerRoute = groupProvider;
       if (providerRoute && providerRoute.typePath) {
         const apiVersion = url.searchParams.get('api-version');
         const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -3746,9 +3836,10 @@ export function createArmRequestHandler({
         const publishProfile = sitePublishProfile({ store, providerRoute, method });
         if (publishProfile?.xml) { res.writeHead(200, { 'content-type': 'application/xml' }); return res.end(publishProfile.xml); }
         if (publishProfile) return sendJson(res, publishProfile.status, publishProfile.body);
-        const webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
+        let webAppResult = await handleWebAppArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion,
           onResourcePut, onResourceDelete, appServiceRouter, evaluate: write => policyGate({ ...write, apiVersion }) })
           ?? await handleSiteSettingsArm({ store, providerRoute, method, readBody: () => readBody(req), apiVersion });
+        if (webAppResult?.refused) webAppResult = maskRefused(webAppResult.refused);
         if (webAppResult) {
           if (webAppResult.body === undefined) { res.writeHead(webAppResult.status, { 'content-length': 0 }); return res.end(); }
           return sendJson(res, webAppResult.status, webAppResult.body);
@@ -3920,7 +4011,7 @@ export function createArmRequestHandler({
         }
         const listAction = resourceListActionRoute(providerRoute);
         if (listAction && (method === 'POST' || (method === 'GET' && listAction.action === 'readonlykeys'))) {
-          if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
+          if (providerRoute.resourceGroupName && !store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
             return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
           }
           const result = store.listResourceAction(listAction.route, listAction.action);
@@ -4102,79 +4193,6 @@ export function createArmRequestHandler({
           const parent = store.getResource(scopedAssignment.scopeRoute) ?? searchRouter?.resolveIndexScope(scopedAssignment.scopeRoute);
           if (!parent) return sendError(res, 404, 'ResourceNotFound', 'The role assignment scope does not exist.');
           return await handleScopedRoleAssignment(req, res, method, { ...scopedAssignment.assignmentRoute, scopeId: parent.id }, apiVersion);
-        }
-
-        const scopedEventSubscriptionRoute = scopedEventGridEventSubscriptionRoute(providerRoute);
-        if (scopedEventSubscriptionRoute) {
-          if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
-            return sendError(res, 404, 'ResourceGroupNotFound', `Resource group '${providerRoute.resourceGroupName}' could not be found.`);
-          }
-          const scopeResource = store.getResource(scopedEventSubscriptionRoute.scopeRoute);
-          if (!scopeResource) {
-            return sendError(res, 404, 'ResourceNotFound', `The Resource '${scopedEventSubscriptionRoute.scopeRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
-          }
-          const scopedSubscriptionIdentity = {
-            ...scopedEventSubscriptionRoute.subscriptionRoute,
-            scopeId: scopeResource.id,
-          };
-          const capability = exactCapabilityForResourceType('Microsoft.EventGrid/eventSubscriptions');
-          if (method === 'PUT') {
-            const body = await readBody(req);
-            if (!plain(body)) return sendError(res, 400, 'InvalidRequestContent', 'The request body must be an object.');
-            const validation = capturedProviderValidation({
-              method,
-              resourceType: 'Microsoft.EventGrid/eventSubscriptions',
-              body,
-              providerRoute: scopedSubscriptionIdentity,
-            });
-            if (validation) return sendJson(res, validation.status, validation.body);
-            const { resource, created } = store.putResource({
-              ...scopedSubscriptionIdentity,
-              body: {
-                ...body,
-                properties: {
-                  ...(body.properties ?? {}),
-                  scope: scopeResource.id,
-                },
-              },
-              apiVersion,
-              capability,
-            });
-            if (typeof onResourcePut === 'function') {
-              onResourcePut({
-                store,
-                providerRoute: scopedSubscriptionIdentity,
-                resourceType: 'Microsoft.EventGrid/eventSubscriptions',
-                body,
-                apiVersion,
-                capability,
-                resource,
-              });
-            }
-            return sendJson(res, created ? 201 : 200, resource);
-          }
-          if (method === 'GET') {
-            const resource = store.getResource(scopedSubscriptionIdentity);
-            if (!resource) {
-              return sendError(res, 404, 'ResourceNotFound', `The Resource '${scopedEventSubscriptionRoute.subscriptionRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
-            }
-            return sendJson(res, 200, resource);
-          }
-          if (method === 'DELETE') {
-            const resource = store.getResource(scopedSubscriptionIdentity);
-            const existed = store.deleteResource(scopedSubscriptionIdentity);
-            if (!existed) {
-              return sendError(res, 404, 'ResourceNotFound', `The Resource '${scopedEventSubscriptionRoute.subscriptionRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
-            }
-            if (typeof onResourceDelete === 'function') {
-              onResourceDelete({
-                providerRoute: scopedSubscriptionIdentity,
-                resourceType: 'Microsoft.EventGrid/eventSubscriptions',
-                resource,
-              });
-            }
-            return sendJson(res, 200);
-          }
         }
 
         const webHostKeysRoute = webHostListKeysRoute(providerRoute);

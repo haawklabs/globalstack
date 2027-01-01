@@ -312,7 +312,25 @@ export function policyResourceView(resource) {
   return { ...resource, name: fullName.split('/').at(-1), fullName, tags: resource.tags ?? undefined };
 }
 
-function resolvePath(path, context) {
+export const unknownPolicyValue = Symbol();
+
+function readsUnknownMountKey({ resource, unknownMountKeys, presenceOnly }, segments) {
+  const [root, collection, mount, key] = segments.map(part => lower(part.key));
+  if (root !== 'properties' || collection !== 'azurestorageaccounts' || key && key !== 'accesskey') return false;
+  const mounts = propertyOf(resource.properties, collection);
+  const inherited = unknownMountKeys === 'inherited';
+  if (mounts == null) return inherited;
+  const omitted = value => plain(value) && propertyOf(value, 'accessKey') === undefined;
+  if (!mount) return presenceOnly !== 'exists' && (inherited || !presenceOnly && Object.values(mounts).some(omitted));
+  const item = propertyOf(mounts, mount);
+  return item === undefined ? inherited : (presenceOnly !== 'exists' || Boolean(key)) && omitted(item);
+}
+
+export function resolvePolicyPath(path, context) {
+  const segments = pathSegments(path);
+  if (context.unknownMountKeys && (readsUnknownMountKey(context, segments) || context.deferredField?.(path))) {
+    throw unknownPolicyValue;
+  }
   const lowered = lower(path);
   for (let i = context.counts.length - 1; i >= 0; i -= 1) {
     const frame = context.counts[i];
@@ -322,7 +340,7 @@ function resolvePath(path, context) {
       return readPath(frame.element, pathSegments(path.slice(frame.prefix.length)));
     }
   }
-  return readPath(context.resource, pathSegments(path));
+  return readPath(context.resource, segments);
 }
 
 function fieldPath(name, resource) {
@@ -339,8 +357,7 @@ const fieldsOfType = byText(type => byText(name => {
 
 /** Whether the name of a property, or its path, says that it holds a secret. */
 export function sensitiveField(path, type) {
-  const field = writeOnlyProperties.get(lower(type));
-  if (field && lower(path) === 'properties.' + lower(field)) return true;
+  if (writeOnlyProperties.get(lower(type))?.some(field => !field.show && lower(path) === 'properties.' + lower(field.path))) return true;
   if (/^tags\b/i.test(path) || /name$/i.test(path)) return false;
   return /password|secret|key(s|data|value|material|bytes)?\d*(?:[.\[]|$)|connectionstring|sasur[li]|token|certificate|pfxblob|appsettings|https?proxy$/i.test(path.replace(/[-_ ]/g, ''));
 }
@@ -368,9 +385,12 @@ const readsSecret = (reads, seen) => reads.some(({ path, type, values }) => !/^t
 export function resolveField(name, context, resource = context.resource) {
   step(1 + name.length / 32);
   const { tag, path } = fieldsOfType(String(resource.type ?? ''))(name);
-  if (tag !== null) return { values: [propertyOf(resource.tags, tag)], fanned: false, missing: false, path };
+  if (tag !== null) {
+    if (context.deferredField?.(`tags.${tag}`)) throw unknownPolicyValue;
+    return { values: [propertyOf(resource.tags, tag)], fanned: false, missing: false, path };
+  }
   if (path === null) return { values: [undefined], fanned: false, missing: false, path: name };
-  const resolved = resolvePath(path, resource === context.resource ? context : { ...context, resource });
+  const resolved = resolvePolicyPath(path, resource === context.resource ? context : { ...context, resource });
   step(resolved.values.length);
   context.reads?.push({ path, type: resource.type, values: resolved.values });
   return { ...resolved, path };
@@ -517,7 +537,7 @@ function countOf(spec, context) {
     const name = String(policyValue(field, context));
     const path = fieldPath(name, context.resource);
     if (path === null) return 0;
-    const result = resolvePath(path, context);
+    const result = resolvePolicyPath(path, context);
     elements = result.values;
     frame = element => ({ prefix: lower(path), element });
   } else {
@@ -530,7 +550,11 @@ function countOf(spec, context) {
   }
   if (where === undefined) return elements.length;
   step(4 * elements.length);
-  return elements.filter(element => evaluateCondition(where, { ...context, trace: null, counts: [...context.counts, frame(element)] })).length;
+  return elements.filter(element => {
+    const matches = evaluateCondition(where, { ...context, trace: null, counts: [...context.counts, frame(element)] });
+    if (matches === undefined) throw unknownPolicyValue;
+    return matches;
+  }).length;
 }
 
 // The members of a condition by what they are. A stored rule is replaced and never changed.
@@ -554,7 +578,8 @@ function evaluateLeaf(condition, context) {
   let result, kind, expression, expressionValue, path;
   if (lower(subject) === 'field') {
     const name = String(policyValue(condition[subject], context));
-    const resolved = resolveField(name, watched);
+    const presenceOnly = operator === 'exists' || operator === 'containsKey' || operator === 'notContainsKey';
+    const resolved = resolveField(name, presenceOnly && context.unknownMountKeys ? { ...watched, presenceOnly: operator } : watched);
     kind = 'Field'; expression = name; path = resolved.path;
     if (resolved.fanned) {
       expressionValue = resolved.values;
@@ -592,10 +617,24 @@ export function evaluateCondition(condition, context) {
   step();
   const ctx = context.counts ? context : { counts: [], ...context };
   const { logicalKey: key, logical } = shapeOf(condition);
-  if (logical === 'allof') return condition[key].every(item => evaluateCondition(item, ctx));
-  if (logical === 'anyof') return condition[key].some(item => evaluateCondition(item, ctx));
-  if (key) return !evaluateCondition(condition[key], ctx);
-  return ctx.decided ? explainLeaf(condition, ctx) : evaluateLeaf(condition, ctx);
+  if (key) return logicalResult(logical, condition[key], item => evaluateCondition(item, ctx));
+  try { return ctx.decided ? explainLeaf(condition, ctx) : evaluateLeaf(condition, ctx); }
+  catch (error) { if (error !== unknownPolicyValue) throw error; return undefined; }
+}
+
+function logicalResult(logical, children, evaluate) {
+  if (logical === 'not') {
+    const result = evaluate(children);
+    return result === undefined ? undefined : !result;
+  }
+  const decisive = logical === 'anyof';
+  let unknown = false;
+  for (const child of children) {
+    const result = evaluate(child);
+    if (result === decisive) return decisive;
+    unknown ||= result === undefined;
+  }
+  return unknown ? undefined : !decisive;
 }
 
 // Follows the results of an earlier evaluation. A value that would not give the same result here is left out.
@@ -658,9 +697,9 @@ function hasApplicabilityField(condition) {
 export function isApplicable(condition, context) {
   step();
   const { logicalKey: key, logical } = shapeOf(condition);
-  if (logical === 'allof') return condition[key].every(item => isApplicable(item, context));
-  if (logical === 'anyof') return condition[key].some(item => isApplicable(item, context));
-  if (key) return hasApplicabilityField(condition[key]) ? !evaluateCondition(condition[key], { ...context, trace: null }) : true;
+  if (logical && logical !== 'not') return logicalResult(logical, condition[key], item => isApplicable(item, context));
+  if (key) return hasApplicabilityField(condition[key])
+    ? logicalResult(logical, condition[key], item => evaluateCondition(item, { ...context, trace: null })) : true;
   return hasApplicabilityField(condition) ? evaluateCondition(condition, { ...context, trace: null }) : true;
 }
 

@@ -993,7 +993,8 @@ export class ResourceStore {
         ...(type === 'Microsoft.EventGrid/eventSubscriptions'
           ? {
               provisioningState: existing?.properties?.provisioningState ?? 'Succeeded',
-              destination: body.properties?.destination ?? body.destination ?? existing?.properties?.destination ?? null,
+              destination: body.properties?.destination === null ? null
+                : body.properties?.destination ?? body.destination ?? existing?.properties?.destination ?? null,
               eventDeliverySchema: body.properties?.eventDeliverySchema ?? body.eventDeliverySchema ?? existing?.properties?.eventDeliverySchema ?? 'EventGridSchema',
               expirationTimeUtc: body.properties?.expirationTimeUtc ?? existing?.properties?.expirationTimeUtc ?? null,
             }
@@ -2470,6 +2471,13 @@ export class ResourceStore {
     const resource = this.getResource(route);
     if (!resource) return null;
     if (resource.type === 'Microsoft.ContainerRegistry/registries' && resource.properties?.adminUserEnabled !== true) return { adminUserDisabled: true };
+    if (action === 'getfullurl') {
+      if (!/^Microsoft\.EventGrid\/(systemTopics\/)?eventSubscriptions$/i.test(resource.type)) return null;
+      const { destination, deliveryWithResourceIdentity } = resource.properties ?? {};
+      const { endpointType, properties } = destination ?? deliveryWithResourceIdentity?.destination ?? {};
+      const address = properties?.endpointUrl;
+      return endpointType === 'WebHook' && typeof address === 'string' ? { endpointUrl: address } : { noFullUrl: true };
+    }
     return listActionResultForResourceId(resource.id, action, { kind: resource.kind, at: this.nowIso() });
   }
 

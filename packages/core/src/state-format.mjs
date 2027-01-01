@@ -10,6 +10,8 @@ export const stateFormatVersion = 1;
 const sections = ['resourceGroups', 'appSecrets', 'serviceKeys', 'resources', 'deployments', 'deploymentOperations', 'searchKeys', 'daprSecrets', 'registryWebhooks', 'registryWebhookEvents', 'deletedVaults', 'deletedServices', 'resourceTimes', 'storageDeletions', 'pendingTableCors', 'managementLocks'];
 // Sections whose values are records the store and the runtime read fields from.
 const recordSections = new Set(['resourceGroups', 'resources', 'deployments', 'registryWebhooks']);
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const withoutNullEntries = value => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null));
 
 /** Error raised for a state document this version cannot load. `code` says why. */
 export class StateFormatError extends Error {
@@ -117,6 +119,17 @@ function withListedType(record) {
 // Earlier versions stored a written config/appsettings or config/web of a Function App here, where the app and the reads did not use it.
 const unusedSiteSettings = resource => /^Microsoft\.Web\/sites\/config$/i.test(resource.type) && /\/config\/(appsettings|web)$/i.test(resource.id);
 
+function moveWebhookAddress(resource) {
+  if (!/^Microsoft\.EventGrid\/(systemTopics\/)?eventSubscriptions$/i.test(resource.type)) return;
+  for (const destination of [resource.properties?.destination, resource.properties?.deliveryWithResourceIdentity?.destination]) {
+    if (destination?.endpointType !== 'WebHook') continue;
+    const { endpointBaseUrl, endpointUrl, ...properties } = destination.properties ?? {};
+    const address = destination.endpointUrl ?? endpointUrl ?? endpointBaseUrl;
+    delete destination.endpointUrl;
+    if (address != null) destination.properties = { ...properties, endpointUrl: address };
+  }
+}
+
 /** Replaces the contents of a resource store with a parsed state document. Records are not validated again. */
 export function restoreState(store, input) {
   const document = parseState(input);
@@ -128,6 +141,7 @@ export function restoreState(store, input) {
         if (section === 'resources') {
           const resource = withoutLinkedProperties(withListedType(copy));
           if (unusedSiteSettings(resource)) continue;
+          moveWebhookAddress(resource);
           if (resource.type === 'Microsoft.App/containerApps') {
             const environmentId = resource.properties?.managedEnvironmentId ?? resource.properties?.environmentId;
             if (environmentId) Object.assign(resource.properties, { environmentId, managedEnvironmentId: environmentId });
@@ -147,6 +161,26 @@ export function restoreState(store, input) {
           storeOwnedResource(store.resources, key, store.appSecrets.has(key)
             ? resource : appSecretMetadata(resource.type, resource, store.appSecrets, key));
         } else store[section].set(key, copy);
+      }
+    }
+    for (const type of ['Microsoft.Web/sites/config', 'Microsoft.Web/sites/slots/config']) {
+      for (const child of store.resources.ofType(type)) {
+        const id = child.id.toLowerCase();
+        if (!id.endsWith('/config/azurestorageaccounts')) continue;
+        const parent = store.resources.get(id.slice(0, -'/config/azurestorageaccounts'.length));
+        if (!parent) continue;
+        const siteConfig = parent.properties.siteConfig ?? {};
+        const mounts = withoutNullEntries(child.properties ?? {});
+        if (!object(mounts.provisioningState)) delete mounts.provisioningState;
+        if (!Object.values(mounts).every(object)) continue;
+        const document = object(mounts.document) ? withoutNullEntries(mounts.document) : mounts.document;
+        const siblings = Object.keys(mounts).length > 1;
+        const wrapped = object(document) && Object.values(document).every(object);
+        // A nested dictionary alongside other mounts has no unambiguous wrapper shape.
+        if (wrapped && siblings && Object.keys(document).length) continue;
+        const effective = wrapped && !siblings ? document : mounts;
+        store.change(parent, { properties: { ...parent.properties, siteConfig: { ...siteConfig, azureStorageAccounts: effective } } });
+        store.resources.delete(id);
       }
     }
     for (const sub of store.resources.ofType('Microsoft.ServiceBus/namespaces/topics/subscriptions')) {

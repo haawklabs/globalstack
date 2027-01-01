@@ -1,3 +1,4 @@
+import { connectionStringFields } from '../../core/src/connection-string-fields.mjs';
 import { createHash } from 'node:crypto';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
@@ -252,10 +253,7 @@ export function routeContext(message, twin, hubName) {
 
 export function parseConnectionString(text) {
   const fields = {};
-  for (const part of String(text ?? '').split(';')) {
-    const index = part.indexOf('=');
-    if (index > 0) fields[part.slice(0, index).trim().toLowerCase()] = part.slice(index + 1).trim();
-  }
+  for (const { name, value } of connectionStringFields(text)) fields[name] = value;
   return fields;
 }
 

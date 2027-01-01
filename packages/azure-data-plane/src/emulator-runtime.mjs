@@ -1022,7 +1022,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       eventGridRouter.registerSubscription({
         topicName: resourceNameFromId(resource.properties?.scope),
         subscriptionName: resource.name,
-        destination: resource.properties?.destination ?? {},
+        destination: resource.properties?.destination ?? resource.properties?.deliveryWithResourceIdentity?.destination ?? {},
       });
       return;
     }

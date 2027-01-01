@@ -40,6 +40,12 @@ export function acceptsApiVersion(type, apiVersion) {
 
 const error = (status, code, message) => ({ status, body: { error: { code, message } } });
 
+export function unsupportedResourceTypeVersion(type, apiVersion) {
+  const listed = diagnosticType(type, true);
+  return error(404, 'InvalidResourceType', `The resource type '${listed.resourceType}' could not be found in the namespace '${listed.namespace}' for api version '${apiVersion}'. `
+    + `The supported api-versions are '${listed.apiVersions.join(',')}'.`);
+}
+
 function noRegisteredProvider(input, location, apiVersion) {
   const type = diagnosticType(input);
   return error(400, 'NoRegisteredProviderFound', `No registered resource provider found for location '${location}' and API version '${apiVersion}' for type '${type.resourceType}'. `
@@ -91,9 +97,7 @@ export function validateAgainstProviderMetadata({ method, providerRoute, apiVers
     'microsoft.authorization/roledefinitions', 'microsoft.authorization/roleassignments']
     .includes(`${type.namespace}/${type.resourceType}`.toLowerCase());
   if (topLevel && (!instance || extensionPut)) {
-    const listedType = diagnosticType(type, true);
-    return error(404, 'InvalidResourceType', `The resource type '${listedType.resourceType}' could not be found in the namespace '${listedType.namespace}' for api version '${apiVersion}'. `
-      + `The supported api-versions are '${listedType.apiVersions.join(',')}'.`);
+    return unsupportedResourceTypeVersion(type, apiVersion);
   }
   const parent = findResource({ ...providerRoute, typePath: segments.slice(0, 2).join('/') });
   if (instance && topLevel) {

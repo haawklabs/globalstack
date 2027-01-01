@@ -2065,6 +2065,11 @@ test('policy sees the credentials that a null field and an omitted Redis configu
       operations: [{ operation: 'addOrReplace', field: `${type}/.sku`, value: body.properties.sku }, { operation: 'addOrReplace', field: `${type}/redisConfiguration.maxmemory-policy`, value: 'noeviction' }] } });
     assert.equal((await call('PUT', path, { location, properties: null })).status, 400);
     assert.deepEqual(current(), changed);
+    await define({ field: 'type', equals: type }, { effect: 'append', details: [
+      { field: `${type}/redisConfiguration.storage-subscription-id`, value: 'other' },
+    ] });
+    assert.equal((await write(undefined)).status, 400);
+    assert.deepEqual(current(), changed);
     // One that an earlier version stored that way stays.
     const cache = store.resources.get(id.toLowerCase()), older = { ...changed, 'aof-storage-connection-string-0': { old: 1 } };
     store.change(cache, { properties: { ...cache.properties, [field]: older } });
