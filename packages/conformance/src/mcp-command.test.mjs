@@ -831,7 +831,7 @@ test('generated keys are masked by their form, and names and IDs are not', () =>
 
 test('a resource ID cannot lead to another path', () => {
   const site = `${subscription}/resourceGroups/shop/providers/Microsoft.Web/sites/web 1/config/web`;
-  assert.deepEqual(resourcePath(site, subscriptionId), { path: site.replace(' ', '%20'), type: 'Microsoft.Web/sites/config' });
+  assert.deepEqual(resourcePath(site, subscriptionId), { path: site.replaceAll(' ', '%20'), type: 'Microsoft.Web/sites/config' });
   assert.equal(resourcePath(`${site}/providers/Microsoft.Authorization/locks/keep`, subscriptionId).type, 'Microsoft.Authorization/locks');
   assert.equal(resourcePath(`${subscription}/resourceGroups/shop`, subscriptionId).type, 'Microsoft.Resources/resourceGroups');
   for (const id of ['', '/', '/_globalstack/state', '//_globalstack/state', `${subscription}/../../_globalstack/state`, `${subscription}/resourceGroups/..%2f..%2f_globalstack`, `${subscription}/resourceGroups/a/./b`, `${site}?x=1`, `${site}#x`,

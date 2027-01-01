@@ -117,7 +117,7 @@ test('a credential in a text that looks like a reference is found wherever it st
   for (const form of forms) {
     for (const before of ['', ...' ;,?&(=:/|\'"[{<>!#%+*@$~^)]}', 'a ', 'Server=b;', '@Microsoft.KeyVault(']) {
       for (const name of ['Password', 'pwd', 'AccountKey', 'SharedAccessKey', 'sig']) {
-        const text = form.replace('*', () => `${before}${name}=sample`);
+        const text = form.replaceAll('*', () => `${before}${name}=sample`);
         assert.equal(looksSecret('NOTE', text), true, text);
       }
     }

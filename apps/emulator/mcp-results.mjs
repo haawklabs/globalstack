@@ -104,7 +104,7 @@ function masked(value, field, secret) {
 
 /** The path of a recorded call without its query and without keys. The recorder cuts a path at 200 characters, perhaps within a key. */
 export function callPath(path) {
-  const whole = path.split('?')[0], kept = path.length < 200 ? whole : whole.replace(/[^/]*$/, '...');
+  const whole = path.split('?')[0], kept = path.length < 200 ? whole : `${whole.slice(0, whole.lastIndexOf('/') + 1)}...`;
   return kept.replace(/[^/:.]+/g, part => {
     let text = part;
     try { text = decodeURIComponent(part); } catch { /* judged as it is */ }
