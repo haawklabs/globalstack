@@ -25,7 +25,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - A key vault that is created with API version `2026-02-01` or later and without `enableRbacAuthorization` uses Azure roles, as on Azure. Existing vaults keep their permission model.
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`, unless other users can write to the home directory.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.
-- AKS clusters talk to the Docker socket through a small client of our own in place of `dockerode`, so no installed package has an install script or native code. A `DOCKER_HOST` that names a remote Docker (`tcp`, `ssh`, `http` or `https`) is now refused for AKS clusters unless `GLOBALSTACK_DOCKER_SOCKET` is set. A failed image pull now reports Docker's reason.
+- AKS clusters talk to the Docker socket through a small client of our own in place of `dockerode`, so no installed package has an install script or native code. A `DOCKER_HOST` that names a remote Docker (`tcp`, `ssh`, `http` or `https`) is now refused for AKS clusters unless `GLOBALSTACK_DOCKER_SOCKET` is set, and a socket set there wins over it. A failed image pull now reports Docker's reason.
 - A nested deployment goes to the target it names. One for another subscription, a management group or the tenant is refused with `501` before anything is written; it was written into the current subscription and reported as `Succeeded`. With only the ID of the own subscription it deploys to the subscription and no longer to the resource group. See [Nested deployments](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#nested-deployments).
 - In a `languageVersion` 2.0 template a nested deployment sees only its own parameters and variables, and `"scope": "outer"` is refused, as on Azure.
 - A deployment with `templateLink` or `parametersLink`, at the top or nested, is refused with `501` in place of using default values. `reference()` in the `condition` or name of a template resource, in a copy count or in `resourceGroup` is refused with a message that says so.
@@ -41,7 +41,8 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Fixed
 
-- Deleting an AKS cluster, or a first provisioning that failed, left the anonymous volumes of its containers in Docker. They are now removed.
+- Deleting an AKS cluster, or a provisioning that failed, left the anonymous volumes of its containers in Docker. They are now removed.
+- A provisioning that failed or was overtaken by a delete, an import or an update could remove or block the containers or the network of a newer one of the same cluster. It now removes only what it created.
 - An AKS agent node that failed to start could remove a container of the same name that it had not created.
 - An AKS agent node whose creation answer was lost stayed in Docker and blocked the next scale up. It is now removed.
 - `globalstack check` reports a secret that stands inside an invalid `@Microsoft.KeyVault(...)` or `@Microsoft.AppConfiguration(...)` text. It took every such text for a reference.

@@ -539,12 +539,12 @@ export class AksClusterManager {
 
   // A name can belong to a container that is not this cluster's, so a removal by name says which cluster owns it.
   // volumes removes the anonymous volumes of the image too, only for what nobody can want back.
-  async removeContainer(reference, { owner, volumes = false } = {}) {
+  async removeContainer(reference, { owner, volumes = false, abandoned } = {}) {
     let id = reference;
     try {
       if (owner !== undefined) {
         const found = await this.docker.getContainer(reference).inspect();
-        if (found?.Config?.Labels?.['io.globalstack.resource-id'] !== owner) return;
+        if (found?.Config?.Labels?.['io.globalstack.resource-id'] !== owner || abandoned?.()) return;
         id = found.Id;
       }
       const container = this.docker.getContainer(id);
@@ -576,9 +576,12 @@ export class AksClusterManager {
     return containers.filter(container => container.Labels?.[label] === value);
   }
 
-  async removeContainersForResource(resourceId, { volumes = false } = {}) {
-    if (!resourceId) return;
-    const containers = await this.listContainersLabelled('io.globalstack.resource-id', resourceId);
+  // value is the resource ID of a cluster, or the attempt that created the containers when label says so.
+  // A caller that was abandoned removes nothing: the list can hold what a newer attempt made.
+  async removeContainersForResource(value, { volumes = false, label = 'io.globalstack.resource-id', abandoned } = {}) {
+    if (!value) return;
+    const containers = await this.listContainersLabelled(label, value);
+    if (abandoned?.()) return;
     containers.sort((left, right) => {
       const leftRole = left.Labels?.['io.globalstack.aks.role'] === 'server' ? 1 : 0;
       const rightRole = right.Labels?.['io.globalstack.aks.role'] === 'server' ? 1 : 0;
@@ -633,7 +636,7 @@ export class AksClusterManager {
     }
   }
 
-  async cleanupEntry(entry) {
+  async cleanupEntry(entry, { attempt, abandoned } = {}) {
     if (!entry) return;
     for (const hostName of entry.serviceExposureHosts ?? []) {
       this.edgeRouter?.unregisterEndpoint(hostName);
@@ -643,12 +646,20 @@ export class AksClusterManager {
     }
     this.stopAutoscaler(entry);
     if (!this.dockerWorkloads) return;
-    if (entry.disposed !== true) {
+    if (!attempt && entry.disposed !== true) {
       await Promise.resolve(entry.readyPromise).catch(() => {});
     }
     try { this.getDockerClient(); } catch { return; }
-    await this.removeContainersForResource(entry.id, { volumes: entry.removeVolumes === true }).catch(() => {});
-    await this.removeNetwork(entry.networkName, { owned: entry.ownedNetwork }).catch(() => {});
+    // An attempt that failed or was overtaken holds nothing to keep: only what it created goes, with its volumes.
+    await (attempt
+      ? this.removeContainersForResource(attempt, { label: 'io.globalstack.aks.attempt', volumes: true })
+      : this.removeContainersForResource(entry.id, { volumes: entry.removeVolumes === true, abandoned })
+    ).catch(() => {});
+    // A newer entry of this cluster uses the network of the same name.
+    const current = this.clustersById.get(String(entry.id ?? '').toLowerCase());
+    if (current === undefined || current === entry) {
+      await this.removeNetwork(entry.networkName, { owned: entry.ownedNetwork }).catch(() => {});
+    }
   }
 
   async inspectHostEndpoint(containerName) {
@@ -910,6 +921,8 @@ export class AksClusterManager {
   }
 
   async removeAgentNode(entry, assignment) {
+    // The nodes of a replaced or deleted cluster go with it. Their names are now free for a new one.
+    if (entry.disposed) return;
     const container = this.docker.getContainer(entry.serverContainerName);
     // Drain is best effort. Docker transport errors still propagate.
     await this.execCommand(container, [
@@ -921,7 +934,7 @@ export class AksClusterManager {
       '--ignore-not-found=true',
     ]);
     if (deletion.exitCode !== 0) throw new Error(`AKS node deletion failed: exit ${deletion.exitCode}`);
-    await this.removeContainer(assignment.containerName, { owner: entry.id });
+    await this.removeContainer(assignment.containerName, { owner: entry.id, abandoned: () => entry.disposed });
     await this.waitForNodeAbsent(entry, assignment.nodeName);
     entry.agentContainerNames = entry.agentContainerNames.filter(name => name !== assignment.containerName);
     delete entry.nodeAssignments[assignment.nodeName];
@@ -1890,16 +1903,15 @@ export class AksClusterManager {
     await applyObjects(snapshot.ingresses ?? [], object => `/apis/networking.k8s.io/v1/namespaces/${object.metadata?.namespace ?? 'default'}/ingresses`);
   }
 
-  async createBackend(resource, progress = {}) {
+  async createBackend(resource, { attempt = randomUUID(), abandoned = () => false } = {}) {
     await this.initialize();
     const image = clusterImageFor(resource);
     const serverContainerName = clusterContainerName(resource);
     const joinToken = clusterJoinToken(resource);
     const { networkName, owned: ownedNetwork } = await this.ensureNetwork(resource);
-    await this.removeContainersForResource(resource.id);
-    // A container of this cluster that exists from here on was made by this attempt.
-    progress.cleared = true;
+    await this.removeContainersForResource(resource.id, { abandoned });
     await this.ensureImage(image);
+    if (abandoned()) return null;
     const agentPools = Array.isArray(resource.properties?.agentPoolProfiles) ? resource.properties.agentPoolProfiles : [];
     const systemPool = agentPools[0] ?? {
       name: 'systempool',
@@ -1971,6 +1983,7 @@ export class AksClusterManager {
       Labels: {
         ...commonLabels,
         'io.globalstack.aks.role': 'server',
+        'io.globalstack.aks.attempt': attempt,
       },
       ExposedPorts: {
         '6443/tcp': {},
@@ -2056,6 +2069,7 @@ export class AksClusterManager {
           Labels: {
             ...commonLabels,
             'io.globalstack.aks.role': 'agent',
+            'io.globalstack.aks.attempt': attempt,
           },
           HostConfig: {
             Privileged: true,
@@ -2202,7 +2216,7 @@ export class AksClusterManager {
       : Promise.resolve(null);
     const existingCleanup = existing
       ? existingSnapshot.then(async (snapshot) => {
-          await this.cleanupEntry({ ...existing, disposed: true, removeVolumes: false });
+          await this.cleanupEntry({ ...existing, disposed: true, removeVolumes: false }, { abandoned: () => entry.disposed });
           return snapshot;
         })
       : Promise.resolve(null);
@@ -2237,7 +2251,7 @@ export class AksClusterManager {
       disposed: false,
       commandResults: new Map(),
     };
-    const progress = {};
+    const attempt = randomUUID();
     const deferBackend = entry.aadProfile?.managed === true && entry.disableLocalAccounts === true;
     entry.deferredBackend = deferBackend;
     if (!this.dockerWorkloads) {
@@ -2247,13 +2261,8 @@ export class AksClusterManager {
       entry.readyPromise = deferBackend
         ? existingCleanup.then(() => {})
         : existingCleanup
-          .then(snapshot => this.createBackend(resource, progress).then(async (backend) => {
-            if (entry.disposed) {
-              return this.cleanupEntry({
-                ...entry,
-                ...backend,
-              });
-            }
+          .then(snapshot => this.createBackend(resource, { attempt, abandoned: () => entry.disposed }).then(async (backend) => {
+            if (entry.disposed) return this.cleanupEntry(entry, { attempt });
             Object.assign(entry, backend, { ready: false });
             if (snapshot) {
               await this.restoreWorkloadState(entry, snapshot);
@@ -2266,15 +2275,13 @@ export class AksClusterManager {
           .catch((error) => {
             entry.error = error;
             entry.disposed = true;
-            // A failed first provisioning holds nothing to keep. A failed replacement keeps the volumes.
-            entry.removeVolumes ||= !existing && progress.cleared === true;
             console.error('[globalstack:aks-runtime] backend initialization failed', {
               cluster: entry.name,
               resourceId: entry.id,
               message: error instanceof Error ? error.message : String(error),
               stack: error instanceof Error ? error.stack : undefined,
             });
-            void this.cleanupEntry(entry);
+            void this.cleanupEntry(entry, { attempt });
           });
     }
 
