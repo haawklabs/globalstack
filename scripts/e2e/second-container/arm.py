@@ -254,8 +254,10 @@ def requests(log):
             refuse(f'has a cut, failed or unfinished request at entry {entry["seq"]}')
         if entry['phase'] == 'arrival':
             arrivals[entry['seq']] = entry
-        elif (entry['phase'] == 'completion' and entry['status'] and entry['arrival'] in arrivals
-              and entry['arrival'] not in answers):
+        elif (entry['phase'] == 'completion' and entry['status'] and entry['arrival'] not in answers
+              and arrivals.get(entry['arrival'], {}).get('listener') == entry['listener']
+              # The management API always says what a request wrote and removed, if only nothing.
+              and (entry['listener'] != 'arm' or all(isinstance(entry.get(kind), list) for kind in ('written', 'removed')))):
             answers[entry['arrival']] = dict(entry)
         elif entry.get('operation') == 'GlobalStack/grader/lateWrite' and entry.get('arrival') in answers:
             answer = answers[entry['arrival']]  # A late write belongs to its request.
@@ -278,18 +280,31 @@ def proven(file, *names):
     server recorded them. The file holds the sealed activity log of the grader interface and the receipt of the seal."""
     if not names:
         sys.exit('arm: no resources were named')
-    done, window = {}, []
+    done, window, marked = {}, [], None  # marked: what arm.py is doing, between its two marks.
     for method, path, query, answer in list(requests(json.loads(Path(file).read_text()))):
         if path != '/_globalstack/health' or 'mark' not in query:
-            window.append((method, path, set(query), answer))
+            if not marked:
+                window.append((method, path, set(query), answer))
             continue
         step, resource = query['step'], query['of']
         label = resource.rsplit('/', 1)[-1]  # A purge is marked with a bare name.
-        if step in STEPS and query['mark'] == 'begin' and (why := unproven(step, resource, window)):
-            sys.exit(f'arm: {label}: the {step} step: {why}')
-        if step in STEPS and query['mark'] == 'end':
-            done.setdefault(label, []).append(step)
-        window = []
+        if query['mark'] == 'begin' and not marked:
+            marked = step, resource
+            # Only a step is judged. What came before a lock, an unlock or a purge stays for the next step.
+            if step in STEPS:
+                if why := unproven(step, resource, window):
+                    sys.exit(f'arm: {label}: the {step} step: {why}')
+                window = []
+        elif query['mark'] == 'end' and marked == (step, resource):
+            marked = None
+            if step in STEPS:
+                done.setdefault(label, []).append(step)
+        else:
+            sys.exit(f'arm: {label}: the marks of the {step} step do not pair')
+    if marked:
+        sys.exit(f'arm: the record ends inside the {marked[0]} step')
+    if any(answer.get('written') or answer.get('removed') for _, _, _, answer in window):
+        sys.exit('arm: the record shows a change after the last step')
     for name in names:
         if done.get(name) != list(STEPS):
             sys.exit(f'arm: {name} did not complete the lifecycle, steps done: {", ".join(done.get(name, [])) or "none"}')

@@ -114,7 +114,7 @@ management request that succeeds with the emulator certificate.
 What each claim rests on. The record is the activity log of the [grader interface](../../../docs/evaluation/grader-interface.md),
 which listens only inside the emulator's container. `arm.py` marks in it where its own requests begin and end. The runner
 seals the run before it reads the log. `arm.py` refuses the whole log when it does not match the seal receipt, when a
-request is unanswered, failed, unfinished, refused or cut, or when a write belongs to no request.
+request is unanswered, failed, unfinished, refused or cut, or when a write belongs to no request. The marks have to pair, and nothing may change after the last step.
 
 | Claim | From the server | From the client only |
 |---|---|---|

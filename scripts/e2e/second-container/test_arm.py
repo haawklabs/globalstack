@@ -307,6 +307,12 @@ class Proof(unittest.TestCase):
                 entries = recorded(CLIENT)
                 entries[1][field] = True
                 self.refuses('cut, failed or unfinished', sealed(entries))
+        for name, change in (('another listener', {'listener': 'blob'}), ('no written list', {'written': None}),
+                             ('no removed list', {'removed': None})):
+            with self.subTest(name):
+                entries = recorded(CLIENT)
+                entries[1].update(change)
+                self.refuses('not an answered request', sealed(entries))
         marker = {'phase': 'marker', 'operation': 'GlobalStack/grader/handlerFailed', 'arrival': 1}
         self.refuses('not an answered request', sealed(recorded(CLIENT) + [marker]))
 
@@ -323,9 +329,35 @@ class Proof(unittest.TestCase):
             with self.subTest(name):
                 self.refuses('record of requests', {**whole, **change})
 
+    def test_marks_pair_and_nothing_changes_unjudged(self):
+        entries = recorded(CLIENT)
+        marks = [i for i, entry in enumerate(entries) if 'mark=' in entry.get('path', '')]
+
+        def without(*at):
+            kept = [dict(entry) for i, entry in enumerate(entries) if not any(i in (one, one + 1) for one in at)]
+            for i, entry in enumerate(kept):
+                if entry['phase'] == 'completion':
+                    entry['arrival'] = i  # The sequence number of the entry before it.
+            return sealed(kept)
+
+        for name, at in (('a begin', marks[2]), ('an end', marks[3]), ('the last end', marks[-1])):
+            with self.subTest(name):
+                self.refuses('arm:', without(at))
+        # Before the purge of the test's cleanup, which is not judged, and after the last step.
+        change = [
+            {'phase': 'arrival', 'listener': 'arm', 'method': 'PUT', 'path': OWN},
+            {'phase': 'completion', 'arrival': None, 'listener': 'arm', 'status': 200, 'written': [GROUP], 'removed': []}]
+        before = [dict(entry) for entry in change + entries]
+        after = [dict(entry) for entry in entries + change]
+        for i, entry in enumerate(before + after):
+            if entry['phase'] == 'completion':
+                entry['arrival'] = (i if i < len(before) else i - len(before))
+        self.refuses('change something', sealed(before))
+        self.refuses('a change after the last step', sealed(after))
+
     def test_completion(self):
         self.refuses('absent did not complete the lifecycle, steps done: none', self.run_with(), 'g', 'absent')
-        self.refuses('steps done: none', sealed(recorded(CLIENT)[:10]))
+        self.refuses('steps done: none', sealed(recorded(CLIENT)[:4]))
         with self.assertRaisesRegex(SystemExit, 'no resources were named'):
             arm.proven('unused')
 
