@@ -3,11 +3,11 @@
 # Share only the emulator's network namespace. Neither container has egress.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-image=${GS_POWERSHELL_IMAGE:-mcr.microsoft.com/azure-powershell@sha256:47f0592fc50d74552c8ca01d38c55f5aadd8b59ae023aeae876472ea58de18f2}
+image=${GS_POWERSHELL_IMAGE:-$(jq -er .images.ps scripts/e2e/second-container/clients.lock.json)}
 work=$(mktemp -d)
 name=gsc-pwsh-$$
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$name-client" "$name" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -29,6 +29,6 @@ docker exec "$name" node --input-type=module -e "
   process.exitCode = await main(['env', '--tool', 'pwsh', '--endpoint', 'http://127.0.0.1:4770']);
 " >"$work/setup.ps1"
 docker cp "$name:/tmp/tls/globalstack-local.crt" "$work/ca.crt"
-timeout 300 docker run --pull never --rm --network container:"$name" -e SSL_CERT_FILE=/work/ca.crt \
+timeout 300 docker run --pull never --rm --name "$name-client" --memory 2g --cpus 2 --pids-limit 512 --network container:"$name" -e SSL_CERT_FILE=/work/ca.crt \
   -v "$work:/work:ro" -v "$PWD/scripts/e2e/azure-powershell-smoke.ps1:/smoke.ps1:ro" \
   "$image" pwsh -NoLogo -NoProfile -File /smoke.ps1 -Setup /work/setup.ps1

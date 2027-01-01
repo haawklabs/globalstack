@@ -1,6 +1,7 @@
 # Runs ordinary Azure PowerShell cmdlets against GlobalStack. The caller dot-sources the output of "globalstack env --tool pwsh" first.
 param([Parameter(Mandatory)][string]$Setup)
 $ErrorActionPreference = 'Stop'
+'rehearsal: started'
 . $Setup
 
 function Expect($wanted, $name, [scriptblock]$block) {
@@ -36,4 +37,6 @@ Remove-AzKeyVault -VaultName ps-smoke-kv01 -ResourceGroupName $rg -Force
 Expect 'pssmoke01' 'Get-AzResource after Remove-AzKeyVault' { (Get-AzResource -ResourceGroupName $rg).Name }
 Expect 'True' 'Remove-AzResourceGroup' { Remove-AzResourceGroup -Name $rg -Force }
 Expect '0' 'Get-AzResourceGroup' { @(Get-AzResourceGroup | Where-Object ResourceGroupName -eq $rg).Count }
+Get-Module Az.Accounts, Az.Resources, Az.Storage, Az.KeyVault | ForEach-Object { "version: $($_.Name) $($_.Version)" }
+'rehearsal: completed'
 'Azure PowerShell smoke passed.'

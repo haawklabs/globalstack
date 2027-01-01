@@ -1,6 +1,14 @@
 {
   "images": {
-    "ansible": "python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7"
+    "ansible": "python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7",
+    "az": "mcr.microsoft.com/azure-cli:2.92.0@sha256:a4e2660b4099b76f02001a9316a0eb0dc56e330b5f7d1d1312c932200645bf26",
+    "python": "python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3",
+    "bicep": "debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c",
+    "net": "mcr.microsoft.com/dotnet/sdk:8.0@sha256:1b955f179b02df4f0eb5fadedaa898cbe44d620a64aab52eec72c8e91d1355b5",
+    "java": "maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320",
+    "go": "golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52",
+    "azd": "mcr.microsoft.com/azure-dev-cli-apps@sha256:8371cc00ddefe7ea5e36dd0a7b1fcc128bdfc302a5435e6cd7daf3e3f6d0bb35",
+    "ps": "mcr.microsoft.com/azure-powershell@sha256:47f0592fc50d74552c8ca01d38c55f5aadd8b59ae023aeae876472ea58de18f2"
   },
   "proven": {
     "ansible": "rg-gs-ansible gsansstore01 gs-ans-vault01 gs-ans-vnet01"
@@ -10,5 +18,212 @@
     "version": "4.3.0",
     "url": "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/azure-azcollection-4.3.0.tar.gz",
     "sha256": "36c71b3400fe2de8403e95e39faa48e093876b6a8b1aba66c4a062c387ec2c29"
+  },
+  "files": {
+    "terraform": {
+      "url": "https://releases.hashicorp.com/terraform/1.17.1/terraform_1.17.1_linux_amd64.zip",
+      "sha256": "4638628058e71a55212b1c563712eac03b902128f40740f3dc8174df12135061"
+    },
+    "azurerm": {
+      "url": "https://releases.hashicorp.com/terraform-provider-azurerm/5.16.0/terraform-provider-azurerm_5.16.0_linux_amd64.zip",
+      "sha256": "2229ff9b141d69500bae5a90c04ba16b3a6571601c27656916f0b0781db28e2a"
+    },
+    "tofu": {
+      "url": "https://github.com/opentofu/opentofu/releases/download/v1.11.5/tofu_1.11.5_linux_amd64.zip",
+      "sha256": "901121681e751574d739de5208cad059eddf9bd739b575745cf9e3c961b28a13"
+    },
+    "azapi": {
+      "url": "https://github.com/Azure/terraform-provider-azapi/releases/download/v2.14.0/terraform-provider-azapi_2.14.0_linux_amd64.zip",
+      "sha256": "5b29d4767193fd159f537aa210d4d0440eea5b56509ea419ae23d2016e45529d"
+    },
+    "azd-bicep": {
+      "url": "https://github.com/Azure/bicep/releases/download/v0.29.47/bicep-linux-x64",
+      "sha256": "960d636cd99ca58724565f3141bb1e0983b58b6baa4a1018b07caf06448ab3c3"
+    },
+    "pulumi": {
+      "url": "https://get.pulumi.com/releases/sdk/pulumi-v3.281.0-linux-x64.tar.gz",
+      "sha256": "8518ab4ea43bc32825b4c618d80657e201258e16c32f98b745b51cf8ef28a8da"
+    },
+    "azure-native": {
+      "url": "https://get.pulumi.com/releases/plugins/pulumi-resource-azure-native-v3.18.0-linux-amd64.tar.gz",
+      "sha256": "eb9d4922af2224a63cbca10cd5c56950250671339c11373f7641d78f6173b8c3"
+    },
+    "yaml": {
+      "url": "https://github.com/pulumi/pulumi-yaml/releases/download/v1.39.2/pulumi-language-yaml-v1.39.2-linux-amd64.tar.gz",
+      "sha256": "ae51089797c17290120bc31727e2ff4095532cbe60e1e1806318791791b52630"
+    },
+    "bicep": {
+      "url": "https://github.com/Azure/bicep/releases/download/v0.48.1/bicep-linux-x64",
+      "sha256": "b09ec25a9d376c1f8e33ede6ed22b587f915ad68488d5db77a6f9541748c7f6e"
+    }
+  },
+  "clients": {
+    "arm": {
+      "name": "ARM templates",
+      "what": "Deploy a storage account, reject a bad parameter, redeploy with an updated tag and delete the group",
+      "versions": [
+        "azure-cli 2.92.0"
+      ],
+      "images": ["az"],
+      "files": []
+    },
+    "bicep": {
+      "name": "Bicep",
+      "what": "Compile Bicep, deploy it, reject an invalid name, update a tag and delete the group",
+      "versions": [
+        "bicep 0.48.1",
+        "azure-cli 2.92.0"
+      ],
+      "images": ["az", "bicep"],
+      "files": ["bicep"]
+    },
+    "azurerm": {
+      "name": "Terraform AzureRM",
+      "what": "Apply storage and a Service Bus rule, check a clean plan, repair drift, refuse locked destroy, then destroy",
+      "versions": [
+        "Terraform v1.17.1",
+        "registry.terraform.io/hashicorp/azurerm v5.16.0"
+      ],
+      "images": ["python"],
+      "files": ["terraform", "azurerm"]
+    },
+    "terraform": {
+      "name": "Terraform AzAPI",
+      "what": "Apply storage, reject an unsupported API version, repair tag drift, check a clean plan and destroy",
+      "versions": [
+        "terraform 1.17.1",
+        "azapi 2.14.0"
+      ],
+      "images": ["python"],
+      "files": ["terraform", "azapi"]
+    },
+    "tofu": {
+      "name": "OpenTofu",
+      "what": "Apply storage with AzAPI, reject an unsupported API version, repair tag drift, check a clean plan and destroy",
+      "versions": [
+        "tofu 1.11.5",
+        "azapi 2.14.0"
+      ],
+      "images": ["python"],
+      "files": ["tofu", "azapi"]
+    },
+    "pulumi": {
+      "name": "Pulumi",
+      "what": "Apply a YAML stack, check its output, refresh and repair drift, check a clean preview and destroy",
+      "versions": [
+        "pulumi v3.281.0",
+        "azure-native 3.18.0",
+        "yaml 1.39.2"
+      ],
+      "images": ["python"],
+      "files": ["pulumi", "azure-native", "yaml"]
+    },
+    "ans": {
+      "name": "Ansible",
+      "what": "Check repeat, update, read, locked delete and removal for a group, storage, vault and virtual network",
+      "versions": [
+        "ansible-core 2.21.6",
+        "azure.azcollection 4.3.0"
+      ],
+      "images": ["ansible"],
+      "files": []
+    },
+    "ps": {
+      "name": "Azure PowerShell",
+      "what": "Update group tags, use storage blob, queue and table cmdlets, and create and remove a vault and group",
+      "versions": [
+        "Az.Accounts 5.5.5",
+        "Az.Resources 10.2.3",
+        "Az.Storage 9.8.0",
+        "Az.KeyVault 6.6.2"
+      ],
+      "images": ["ps"],
+      "files": []
+    },
+    "az": {
+      "name": "Azure CLI",
+      "what": "Sign in, update group tags, round-trip a blob, set and read a vault secret, and delete the group",
+      "versions": [
+        "azure-cli 2.92.0"
+      ],
+      "images": ["az"],
+      "files": []
+    },
+    "azd": {
+      "name": "azd",
+      "what": "Provision a Bicep project, check outputs, reject a broken template, update a parameter and tear down",
+      "versions": [
+        "azd 1.11.0",
+        "bicep 0.29.47"
+      ],
+      "images": ["azd"],
+      "files": ["azd-bicep"]
+    },
+    "python": {
+      "name": "Azure SDK for Python",
+      "what": "Create storage, read and overwrite a blob, verify its absence and recovery, and delete the group",
+      "versions": [
+        "azure-identity 1.27.1",
+        "azure-mgmt-resource 26.0.0",
+        "azure-storage-blob 12.31.1",
+        "azure-core 1.41.0"
+      ],
+      "images": ["python"],
+      "files": [],
+      "lock": "python/requirements.txt"
+    },
+    "js": {
+      "name": "Azure SDK for JavaScript",
+      "what": "Create storage, read and overwrite a blob, verify its absence and recovery, and delete the group",
+      "versions": [
+        "@azure/arm-resources 8.0.0",
+        "@azure/arm-storage 21.0.0",
+        "@azure/identity 4.14.1",
+        "@azure/storage-blob 12.34.0"
+      ],
+      "images": [],
+      "files": [],
+      "lock": "javascript/package-lock.json"
+    },
+    "net": {
+      "name": "Azure SDK for .NET",
+      "what": "Create storage, read and overwrite a blob, verify its absence and recovery, and delete the group",
+      "versions": [
+        "Azure.Core 1.65.1",
+        "Azure.Identity 1.21.0",
+        "Azure.ResourceManager.Storage 1.9.0",
+        "Azure.Storage.Blobs 12.30.2"
+      ],
+      "images": ["net"],
+      "files": [],
+      "lock": "dotnet/packages.lock.json"
+    },
+    "java": {
+      "name": "Azure SDK for Java",
+      "what": "Create storage, read and overwrite a blob, verify its absence and recovery, and delete the group",
+      "versions": [
+        "azure-resourcemanager-resources-2.56.2.jar",
+        "azure-resourcemanager-storage-2.55.0.jar",
+        "azure-identity-1.19.1.jar",
+        "azure-storage-blob-12.37.3.jar"
+      ],
+      "images": ["java"],
+      "files": [],
+      "lock": "java/dependencies.txt"
+    },
+    "go": {
+      "name": "Azure SDK for Go",
+      "what": "Create storage, read and overwrite a blob, verify its absence and recovery, and delete the group",
+      "versions": [
+        "azcore v1.24.1",
+        "azidentity v1.15.0",
+        "armresources v1.2.0",
+        "armstorage v1.8.1",
+        "azblob v1.8.4"
+      ],
+      "images": ["python", "go"],
+      "files": [],
+      "lock": "go/go.sum"
+    }
   }
 }

@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { ClientSecretCredential } from '@azure/identity';
 import { ResourceManagementClient } from '@azure/arm-resources';
 import { StorageManagementClient } from '@azure/arm-storage';
 import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob';
 
+for (const name of ['@azure/arm-resources', '@azure/arm-storage', '@azure/identity', '@azure/storage-blob']) {
+  const { version } = JSON.parse(readFileSync(new URL(`./node_modules/${name}/package.json`, import.meta.url)));
+  console.log(`version: ${name} ${version}`);
+}
 const env = process.env;
 const subscription = env.AZURE_SUBSCRIPTION_ID;
 assert.equal(env.HTTPS_PROXY, 'http://globalstack:4770');
@@ -40,3 +45,4 @@ try {
 }
 await assert.rejects(arm.resourceGroups.get(group), { statusCode: 404 });
 console.log('Storage lifecycle and resource group cleanup passed.');
+console.log("rehearsal: completed");

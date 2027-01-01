@@ -1,5 +1,5 @@
 // dependency-review-action v5 matches license exclusions by package name alone.
-// Each exception here belongs to a test client that is not distributed, and covers one version, license and manifest.
+// Each exception here belongs to a test client that is not distributed, and covers one version and license in the named manifests.
 const clients = 'scripts/e2e/second-container/';
 const goGrant = 'BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang';
 const reviewed = [
@@ -12,7 +12,7 @@ const reviewed = [
   // all 526 Java source headers identify MIT. Recheck before any version change.
   ['com.azure.resourcemanager/azure-resourcemanager-resources', 'maven', '2.56.2', 'java/pom.xml', 'LicenseRef-bad-non-standard', 'MIT'],
   ['ansible-core', 'pypi', '2.21.6', 'ansible-requirements.txt', 'GPL-3.0-or-later'],
-  ['certifi', 'pypi', '2026.11.20', 'ansible-requirements.txt', 'MPL-2.0'],
+  ['certifi', 'pypi', '2026.11.20', ['ansible-requirements.txt', 'python/requirements.txt'], 'MPL-2.0'],
   ['tqdm', 'pypi', '4.70.2', 'ansible-requirements.txt', 'MPL-2.0 AND MIT'],
   // These two declare PSF-2.0 and MIT. GitHub reports every license that its scanner found in the files.
   ['aiohappyeyeballs', 'pypi', '2.7.1', 'ansible-requirements.txt', '0BSD AND BSD-3-Clause AND GPL-1.0-or-later AND PSF-2.0 AND Python-2.0'],
@@ -32,7 +32,7 @@ for (const change of changes) {
     const word = plain(type === 'golang' ? name : name.split('/').at(-1));
     if (!new RegExp(`(?<![a-z0-9-])${word}(?![a-z0-9-])`).test(named)) continue;
     if (change.package_url !== `pkg:${type}/${name}@${version}` || change.version !== version ||
-        change.manifest !== clients + manifest || !licenses.includes(change.license)) {
+        ![manifest].flat().some(file => change.manifest === clients + file) || !licenses.includes(change.license)) {
       throw new Error(`The license exception requires review for ${name}`);
     }
   }

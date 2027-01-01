@@ -8,6 +8,12 @@ mkdir /tmp/project
 cd /tmp/project
 cp /fixtures/azapi/main.tf .
 "$tool" init -no-color -input=false
+"$tool" version -json >versions.json
+python -c 'import json, sys
+v = json.load(open("versions.json"))
+print("version:", sys.argv[1], v.get("tofu_version") or v["terraform_version"])
+for name, version in v["provider_selections"].items():
+    print("version:", name.rsplit("/", 1)[-1], version)' "$tool"
 "$tool" apply -auto-approve -no-color
 "$tool" plan -no-color -detailed-exitcode
 read_tag() {
@@ -47,3 +53,4 @@ test "$(read_tag)" = managed
 "$tool" destroy -no-color -auto-approve
 test "$(curl -sS -o /dev/null -w '%{http_code}' -H "$auth" "$group?api-version=2022-09-01")" = 404
 echo "ok: $tool repaired tag drift and removed the group"
+echo "rehearsal: completed"

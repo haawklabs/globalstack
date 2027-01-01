@@ -20,7 +20,7 @@ trap cleanup EXIT
 
 # rehearsal <name>: the unbroken run, which has to pass.
 rehearsal() {
-  bash "$e2e/client-rehearsal.sh" ans
+  bash "$e2e/client-rehearsal.sh" ans | tee "${GSC_CLIENT_LOG:-/dev/null}"
   echo "passed: $1"
 }
 together rehearsal "the unbroken rehearsal"

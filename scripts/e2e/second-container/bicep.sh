@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the Azure CLI container: deploys the template that the standalone Bicep CLI compiled from main.bicep.
 set -eu
-echo "version: $GSC_BICEP_VERSION"
+printf 'version: bicep %s\n' "${GSC_BICEP_VERSION:?Missing Bicep version}"
 
 expect() {
   wanted="$1"; shift
@@ -33,3 +33,4 @@ expect Succeeded az deployment group create -g "$rg" -n bicep --template-file /c
 expect updated az storage account show -n gscbicep01 -g "$rg" --query tags.stage
 az group delete -n "$rg" --yes --only-show-errors
 expect false az group exists -n "$rg"
+echo "rehearsal: completed"
