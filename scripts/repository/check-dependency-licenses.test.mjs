@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { dependencyLicenseFailures, completeLicenseMetadata } from './check-dependency-licenses.mjs';
 const component = expression => ({ purl: 'pkg:npm/fixture@1.0.0', licenses: [{ expression }] });
@@ -39,4 +40,11 @@ test('legacy metadata is retained only when the installed package identity match
   await assert.rejects(completeLicenseMetadata(original, async () => ({ name: 'other', version: '1.0.0', license: 'MIT' })));
   const denied = await completeLicenseMetadata(original, async () => ({ name: 'fixture', version: '1.0.0', licenses: [{ type: 'GPL-3.0-only' }] }));
   assert.equal(dependencyLicenseFailures(denied).length, 1);
+});
+
+test('no production dependency has an install script', () => {
+  const { packages } = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8'));
+  const production = Object.entries(packages).filter(([path, entry]) => path.startsWith('node_modules/') && !entry.dev);
+  assert.ok(production.length > 0);
+  assert.deepEqual(production.filter(([, entry]) => entry.hasInstallScript).map(([path]) => path), []);
 });

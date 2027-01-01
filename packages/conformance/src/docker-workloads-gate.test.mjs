@@ -10,6 +10,7 @@ import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runti
 import { createKubernetesRouterServer } from '../../azure-data-plane/src/kubernetes-router.mjs';
 import { clusterImageFor, createAksClusterManager } from '../../azure-data-plane/src/aks-cluster-manager.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from '../../azure-data-plane/src/docker-workloads.mjs';
+import { DockerClient } from '../../azure-data-plane/src/docker-socket.mjs';
 import { createDockerFunctionsProvisioner } from '../../azure-data-plane/src/docker-functions-provisioner.mjs';
 import { createDockerContainerAppProvisioner } from '../../azure-data-plane/src/docker-container-app-provisioner.mjs';
 import { createIsolatedServiceBusBackend } from './support/isolated-service-bus-backend.mjs';
@@ -197,9 +198,8 @@ test('deleting an unused deferred AKS cluster cleans up previous Docker resource
 });
 
 test('concurrent first AKS commands start in submission order', async t => {
-  const { default: Docker } = await import('dockerode');
-  t.mock.method(Docker.prototype, 'ping', () => assert.fail('runCommand must not ping Docker'));
-  t.mock.method(Docker.prototype, 'getContainer', () => ({ inspect: async () => ({}) }));
+  t.mock.method(DockerClient.prototype, 'ping', () => assert.fail('runCommand must not ping Docker'));
+  t.mock.method(DockerClient.prototype, 'getContainer', () => ({ inspect: async () => ({}) }));
   const manager = createAksClusterManager({ dockerWorkloads: true });
   const commands = ['first', 'second'];
   const entry = { commandResults: new Map(commands.map(id => [id, { properties: {} }])) };
