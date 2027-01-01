@@ -1,7 +1,7 @@
 import { isFunctionAppKind } from './provider-validation.mjs';
 import { databaseSetting } from './sql-database-settings.mjs';
 import { azureErrorText } from './arm-error-text.mjs';
-import { armResponseReplacer, hiddenResponse, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
+import { armResponseReplacer, hiddenResponse, readablePreviewResource, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
 import { within } from './management-locks.mjs';
 import { forwardedProtocol } from '../../core/src/host-allowlist.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
@@ -17,7 +17,7 @@ import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { isSecret, keyHash } from '../../core/src/local-keys.mjs';
 import { assembling, checkTemplateCounts, checkValue, cloned, copied, examined, exceed, expandedPart, expressionLimit, hasTemplateMeter, kept, keysOf, makingText, nesting, produced, producingItems,
-  step, templateLimits, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
+  deploymentDepthLimitError, resourceCountLimitError, step, templateLimits, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
 import { textIndexOf, textReplace, textSplit } from './arm-text-search.mjs';
 import { checkJsonShape, JsonShapeError, parseBoundedJson } from '../../core/src/json-limits.mjs';
 import { storageLimitCode } from '../../core/src/stored-records.mjs';
@@ -97,6 +97,10 @@ export function sendJson(res, status, body, headers = {}) {
     return sendJson(res, answer.status, answer.body, headers);
   }
   const payload = body === undefined ? '' : JSON.stringify(hiddenResponse(resourceResponse(body), res.req?.method === 'GET'), responseReplacers.get(res) ?? armResponseReplacer, 2);
+  return sendJsonPayload(res, status, payload, headers);
+}
+
+export function sendJsonPayload(res, status, payload, headers = {}) {
   res.writeHead(status, {
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(payload),
@@ -1738,10 +1742,11 @@ function generated({ [defaultKey]: place }, call, make) {
 }
 // So does the check of what the template reads: (resource ID, action) => throws when the caller may not.
 export const guardKey = Symbol('guard');
+export const previewTemplateKey = Symbol('previewTemplate');
 
 /** What an inner template or a template function sees of its surroundings: the deployment, not its parameters and variables. */
 function scopeOf(context) {
-  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey], [generatedKey]: context[generatedKey], [defaultKey]: context[defaultKey] };
+  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey], [previewTemplateKey]: context[previewTemplateKey], [generatedKey]: context[generatedKey], [defaultKey]: context[defaultKey] };
 }
 
 /** A field that Azure needs before a deployment starts, so before a resource can be read. */
@@ -1789,6 +1794,7 @@ export function nestedScope(resource, context) {
 }
 
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
+  inherited[previewTemplateKey]?.(template);
   const made = inherited[generatedKey] && mapIn(inherited[generatedKey], `deployment ${JSON.stringify([inherited.__targetGroupName, inherited.__deployment?.name]).toLowerCase()}`);
   const parameters = { ...inherited, [generatedKey]: made };
   const declarations = Object.entries(template?.parameters ?? {}).map(([name, own]) => [name, parameterDeclaration(template, own) ?? own]);
@@ -2515,13 +2521,23 @@ function evaluateArmExpressionText(expression, parameters) {
     }
     if (mode !== undefined && String(mode).toLowerCase() !== 'full') throw new Error('Unsupported ARM reference mode.');
     let value = mode === undefined ? resource.properties : withoutBillingFeatures(resource);
+    const preview = parameters[previewTemplateKey];
+    let readable;
+    if (preview) {
+      const { globalstack, templateJson, ...visible } = readablePreviewResource(withoutBillingFeatures(resource));
+      readable = mode === undefined ? visible.properties : visible;
+    }
     for (const key of referenceMatch[2]?.split('.') ?? []) {
       const found = propertyKey(value, key);
       if (found === undefined) {
         const error = new Error(`The referenced resource has no property '${key}'.`);
         error.code = 'InvalidTemplate'; error.status = 400; throw error;
       }
+      if (preview) readable = readable?.[found];
       value = value[found];
+    }
+    if (preview && !isDeepStrictEqual(value, readable)) {
+      throw Object.assign(new Error('Use only readable configuration fields in resource references for what-if.'), { code: 'GlobalStackWhatIfNotImplemented' });
     }
     return value;
   }
@@ -3188,7 +3204,7 @@ function expandMeteredTemplate({
   secretReference = null,
   depth = 0,
 }) {
-  if (depth > templateLimits.deploymentDepth) throw templateError(`The nested deployment depth limit exceeded. Limit: '${templateLimits.deploymentDepth}'.`);
+  if (depth > templateLimits.deploymentDepth) throw deploymentDepthLimitError();
   const groupLocations = { ...resourceGroupLocations };
   // The group that template functions name. It is not the target in a nested template with the outer scope.
   const { __resourceGroupName: functionGroupName } = { __resourceGroupName: resourceGroupName, ...inheritedParameters };
@@ -3344,7 +3360,7 @@ function expandMeteredTemplate({
       }
       rawResource = unconditional;
     }
-    if (rawResource.existing !== true && ++resourceCount > templateLimits.resources) throw templateError(`The number of template resources limit exceeded. Limit: '${templateLimits.resources}'.`);
+    if (rawResource.existing !== true && ++resourceCount > templateLimits.resources) throw resourceCountLimitError();
     stringField(rawResource.type, 'type', rawResource);
     if (rawResource.type.toLowerCase() === 'microsoft.resources/resourcegroups') {
       startValue(evaluateArmValue(rawResource.name, context), 'name');
