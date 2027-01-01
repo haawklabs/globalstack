@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { createHash } from 'node:crypto';
 import { loadPostgres } from './postgres-client.mjs';
 import { applyExtensionAllowlist } from './postgres-extension-allowlist.mjs';
@@ -217,7 +218,7 @@ export class RelationalBackendManager {
         code: 'InvalidConnectionInfo',
       });
     }
-    if (expectedPassword && actualPassword && actualPassword !== expectedPassword) {
+    if (expectedPassword && actualPassword && !isSecret(actualPassword, expectedPassword)) {
       throw Object.assign(new Error(`Authentication failed for ${engine} server '${server.name}'.`), {
         status: 400,
         code: 'InvalidConnectionInfo',

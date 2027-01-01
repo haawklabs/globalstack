@@ -15,7 +15,7 @@ import { canonicalProviderRoute, canonicalResourceId, canonicalResourceType } fr
 import { listActionResultForResourceId, listKeysResultForResourceId, zonalNetworkTypes } from '../../core/src/resource-store.mjs';
 import { summarizeCapability } from '../../core/src/hybrid-coverage.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
-import { keyHash } from '../../core/src/local-keys.mjs';
+import { isSecret, keyHash } from '../../core/src/local-keys.mjs';
 import { assembling, checkTemplateCounts, checkValue, cloned, copied, examined, exceed, expandedPart, expressionLimit, hasTemplateMeter, kept, keysOf, makingText, nesting, produced, producingItems,
   step, templateLimits, withTemplateMeter, writingTemplate, writtenResource } from './arm-expression-meter.mjs';
 import { textIndexOf, textReplace, textSplit } from './arm-text-search.mjs';
@@ -273,7 +273,7 @@ export function authorizeRequest(req, method, pathname) {
   const match = auth.match(/^Bearer[ \t]+(\S+)$/i);
   if (!match) return invalidTokenResponse();
   const presentedToken = match[1];
-  if (presentedToken !== localIdentity.accessToken && presentedToken !== 'globalstack-local-token') {
+  if (!isSecret(presentedToken, localIdentity.accessToken) && presentedToken !== 'globalstack-local-token') {
     return invalidTokenResponse('The access token is not valid for the GlobalStack Azure local identity.');
   }
   const subscriptionId = requestSubscriptionId(pathname);
@@ -520,7 +520,7 @@ export function validateTokenRequest(pathname, body) {
       },
     };
   }
-  if (clientId !== localIdentity.clientId || clientSecret !== localIdentity.clientSecret) {
+  if (clientId !== localIdentity.clientId || !isSecret(clientSecret, localIdentity.clientSecret)) {
     return {
       status: 401,
       body: {

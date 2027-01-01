@@ -3,11 +3,10 @@ import { createServer } from 'node:http';
 import { forwardedHost, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
 import { invalidRequest } from './service-errors.mjs';
-import { checkJsonShape } from '../../core/src/json-limits.mjs';
+import { checkJsonShape, readRequestBody } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
-  let text = '';
-  for await (const chunk of req) text += chunk;
+  const text = (await readRequestBody(req)).toString('utf8');
   if (!text) return null;
   checkJsonShape(text);
   try {

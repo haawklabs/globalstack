@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -315,7 +316,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, access = 'pu
       credentials = isAdmin ? { user: engine.user, password: engine.password } : engines.entraCredentials(engine, principal.objectId);
     } else {
       const adminLogin = state.server.properties?.administratorLogin;
-      credentials = adminLogin && login.userName === adminLogin && login.password === state.server.properties?.administratorLoginPassword
+      credentials = adminLogin && login.userName === adminLogin && isSecret(login.password, state.server.properties?.administratorLoginPassword)
         ? { user: engine.user, password: engine.password } : { user: login.userName, password: login.password };
     }
     const session = await openEngineSession({ host: engine.host, port: engine.port,

@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -170,15 +171,11 @@ function sendTableError(res, status, body, headers = { 'content-type': 'applicat
   send(res, status, JSON.stringify(body), headers);
 }
 
-async function readBody(req) {
-  const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
-  return Buffer.concat(chunks);
-}
-
 // Emulator limits, not Azure limits: block blob contents live in process memory.
 export const storageLimits = {
   servicePropertiesBytes: 64 * 1024,
+  messageBodyBytes: 512 * 1024,
+  entityBodyBytes: 4 * 1024 ** 2,
   blockListBytes: 8 * 1024 ** 2,
   blockListEntries: 50000,
   blockBytes: 32 * 1024 ** 2,
@@ -188,6 +185,7 @@ export const storageLimits = {
   uncommittedBytesPerAccount: 256 * 1024 ** 2,
   uncommittedBlockAgeMs: 7 * 24 * 60 * 60 * 1000,
 };
+const bodyTooLarge = 'The request body is too large and exceeds the maximum permissible limit.';
 // Each uncommitted block counts as at least this much, so tiny blocks cannot grow the block index without bound.
 const minimumBlockCharge = 1024;
 
@@ -336,7 +334,7 @@ function validateSharedKey(req, url, account, bodyLength = 0, preferredScheme = 
   const expected = auth.scheme === 'SharedKeyLite'
     ? signSharedKeyLite({ url, headers: req.headers, accountKey: account.accountKey, accountName: account.accountName })
     : signSharedKey({ method: req.method, url, headers: req.headers, bodyLength, accountKey: account.accountKey, accountName: account.accountName });
-  if (auth.signature !== expected.signature || !acceptedSchemes.includes(auth.scheme)) {
+  if (!isSecret(auth.signature, expected.signature) || !acceptedSchemes.includes(auth.scheme)) {
     if (process.env.DEBUG) {
       console.error('[globalstack-storage-auth]', JSON.stringify({
         ok: false,
@@ -1051,7 +1049,9 @@ export class StorageDataPlaneRouter {
         return Number.isSafeInteger(value) && value >= min && value <= max ? value : NaN;
       };
       if (req.method === 'POST' && segments.length === 2 && segments[1] === 'messages') {
-        const body = await readBody(req), text = parseQueueMessageXml(body.toString('utf8'));
+        const body = await readLimitedBody(req, storageLimits.messageBodyBytes);
+        if (!body) return fail(413, 'RequestBodyTooLarge', bodyTooLarge);
+        const text = parseQueueMessageXml(body.toString('utf8'));
         if (text === null) return fail(400, 'InvalidXmlDocument', 'XML specified is not syntactically valid.');
         if (Buffer.byteLength(text) > 65536) return fail(400, 'MessageTooLarge', 'The message exceeds the maximum allowed size.');
         const ttl = integer('messagettl', 604800, -1, 2147483647), visibility = integer('visibilitytimeout', 0, 0, 604800);
@@ -1084,7 +1084,8 @@ export class StorageDataPlaneRouter {
         }
         const visibility = integer('visibilitytimeout', NaN, 0, 604800);
         if (!Number.isFinite(visibility) || Date.now() + visibility * 1000 > Date.parse(message.expirationTime)) return fail(400, 'OutOfRangeQueryParameterValue', 'One of the query parameters specified in the request URI is outside the permissible range.');
-        const body = await readBody(req);
+        const body = await readLimitedBody(req, storageLimits.messageBodyBytes);
+        if (!body) return fail(413, 'RequestBodyTooLarge', bodyTooLarge);
         const text = body.length ? parseQueueMessageXml(body.toString('utf8')) : message.text;
         if (text === null) return fail(400, 'InvalidXmlDocument', 'XML specified is not syntactically valid.');
         if (Buffer.byteLength(text) > 65536) return fail(400, 'MessageTooLarge', 'The message exceeds the maximum allowed size.');
@@ -1194,8 +1195,10 @@ export class StorageDataPlaneRouter {
         { ...common, 'content-type': 'application/xml;charset=utf-8' });
 
       if (req.method === 'POST' && path === 'Tables') {
+        const sent = await readLimitedBody(req, storageLimits.entityBodyBytes);
+        if (!sent) return failure(413, 'RequestBodyTooLarge', bodyTooLarge);
         let body;
-        try { body = parseBoundedJson((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
+        try { body = parseBoundedJson(sent.toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
         if (!body || typeof body.TableName !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]{2,62}$/.test(body.TableName)) return failure(400, 'InvalidResourceName', 'The specified resource name contains invalid characters.');
         const name = lower(body.TableName);
         if (account.tables.has(name)) return failure(409, 'TableAlreadyExists', 'The table specified already exists.');
@@ -1260,9 +1263,11 @@ export class StorageDataPlaneRouter {
       if (req.method === 'POST' && path && path !== 'Tables') {
         const table = account.tables.get(lower(decodeURIComponent(path)));
         if (!table) return sendTableError(res, 404, { error: { code: 'TableNotFound', message: 'The specified table does not exist.' } });
+        const sent = await readLimitedBody(req, storageLimits.entityBodyBytes);
+        if (!sent) return sendTableError(res, 413, { error: { code: 'RequestBodyTooLarge', message: bodyTooLarge } });
         let body;
         try {
-          body = parseBoundedJson((await readBody(req)).toString('utf8') || '{}');
+          body = parseBoundedJson(sent.toString('utf8') || '{}');
         } catch {
           return sendTableError(res, 400, { error: { code: 'BadRequest', message: 'Entity body must be valid JSON.' } });
         }
@@ -1299,7 +1304,9 @@ export class StorageDataPlaneRouter {
         if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
         let body = {};
         if (req.method !== 'DELETE') {
-          try { body = parseBoundedJson((await readBody(req)).toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
+          const sent = await readLimitedBody(req, storageLimits.entityBodyBytes);
+          if (!sent) return failure(413, 'RequestBodyTooLarge', bodyTooLarge);
+          try { body = parseBoundedJson(sent.toString('utf8')); } catch { return failure(400, 'InvalidInput', 'The request body is invalid.'); }
           if (!body || typeof body !== 'object' || Array.isArray(body)
             || body.PartitionKey !== undefined && body.PartitionKey !== partitionKey
             || body.RowKey !== undefined && body.RowKey !== rowKey) return failure(400, 'InvalidInput', 'The entity keys do not match the request URI.');

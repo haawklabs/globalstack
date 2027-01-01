@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import test from 'node:test';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -188,4 +189,26 @@ test('a workload call has no duplicate client hop, while repeated client calls r
     await response.text();
   }
   assert.deepEqual(flow.list().map(hop => hop.from), ['worker', 'client', 'client']);
+});
+
+test('another site cannot frame the portal, and only its own script runs', async t => {
+  const portal = createPortalServer({ store: new ResourceStore(), explained: true }).listen(0, '127.0.0.1');
+  await new Promise(done => portal.once('listening', done));
+  t.after(() => { portal.closeAllConnections(); portal.close(); });
+  for (const path of ['/', '/explain', '/explain?code=none', '/api/state', '/api/check', '/api/stream', '/api/resource?id=none', '/none']) {
+    const abort = new AbortController();
+    const answer = await fetch(`http://127.0.0.1:${portal.address().port}${path}`, { signal: abort.signal });
+    const policy = answer.headers.get('content-security-policy') ?? '';
+    assert.equal(answer.headers.get('x-frame-options'), 'DENY', path);
+    assert.equal(answer.headers.get('x-content-type-options'), 'nosniff', path);
+    assert.equal(answer.headers.get('cross-origin-resource-policy'), 'same-origin', path);
+    assert.match(policy, /frame-ancestors 'none'/, path);
+    if (path === '/') {
+      const parts = (await answer.text()).split(/<script/i);
+      assert.equal(parts.length, 2);
+      const script = parts[1].slice(1, parts[1].indexOf('</script>'));
+      assert.ok(policy.includes(`script-src 'sha256-${createHash('sha256').update(script).digest('base64')}';`), policy);
+    }
+    abort.abort();
+  }
 });

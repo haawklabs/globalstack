@@ -7,11 +7,11 @@ import { evaluateSearch } from './search-query.mjs';
 import { semanticSearch } from './search-semantic.mjs';
 import { searchTokenAuthorizer } from './search-token-auth.mjs';
 import { runBlobIndexer, validateBlobDataSource, validateBlobIndexer, validateBlobIndexerAccess } from './search-blob-indexer.mjs';
-import { checkJsonShape, maxVectorScalars, refuseComplexJson } from '../../core/src/json-limits.mjs';
+import { checkJsonShape, maxVectorScalars, readRequestBody, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
-  let text = '';
-  for await (const chunk of req) text += chunk;
+  // An upload of vectors is far longer as text than in memory.
+  const text = (await readRequestBody(req, 64 * 1024 * 1024)).toString('utf8');
   if (!text) return null;
   checkJsonShape(text, { maxScalars: maxVectorScalars });
   try {

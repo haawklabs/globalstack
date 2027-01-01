@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { parseState, restoreState, serializeState, StateFormatError } from '../../core/src/state-format.mjs';
 import { parseProviderRoute } from './server-support.mjs';
@@ -44,7 +45,7 @@ export async function replaceState({ store, document, onResourcePut, onResourceD
 /** True when a request carries the token of the local administrator. */
 export function presentsLocalToken(req, accessToken, publicToken = 'globalstack-local-token') {
   const presented = String(req.headers.authorization ?? '').match(/^Bearer[ \t]+(\S+)$/i)?.[1];
-  return Boolean(presented) && [accessToken, publicToken].includes(presented);
+  return isSecret(presented, accessToken) || isSecret(presented, publicToken);
 }
 
 /**

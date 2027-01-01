@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { hostnameFromHeader, isLoopbackName, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -252,13 +253,13 @@ export class CognitiveServicesRouter {
     if (this.store.resources.get(lower(account.resourceId))?.properties?.disableLocalAuth !== true) return false;
     if (req.headers['api-key'] !== undefined || req.headers['ocp-apim-subscription-key'] !== undefined) return true;
     const bearer = /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1];
-    return ['key1', 'key2'].some(slot => bearer === cognitiveServicesAccountKey(account.resourceId, slot));
+    return ['key1', 'key2'].some(slot => isSecret(bearer, cognitiveServicesAccountKey(account.resourceId, slot)));
   }
 
   async authorize(req, account, roles, { bearerKey = false } = {}) {
     // Azure OpenAI reads api-key and Content Safety reads Ocp-Apim-Subscription-Key (captured 2026-11-18).
     const key = req.headers[account.kind === 'openai' ? 'api-key' : 'ocp-apim-subscription-key'];
-    const isKey = value => ['key1', 'key2'].some(slot => value === cognitiveServicesAccountKey(account.resourceId, slot));
+    const isKey = value => ['key1', 'key2'].some(slot => isSecret(value, cognitiveServicesAccountKey(account.resourceId, slot)));
     if (key !== undefined) return isKey(key);
     // The v1 surface also takes the key as a bearer token, which is what the stock OpenAI client sends.
     if (bearerKey && isKey(/^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1])) return true;

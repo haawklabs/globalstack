@@ -1,6 +1,8 @@
 // Small KQL subset over in-memory rows: `Table | where | project | extend | take/limit | top | summarize | order/sort by | count`.
 // Unsupported syntax fails with a KQL-shaped error instead of being approximated.
 
+import { isStackOverflow } from '../../core/src/json-limits.mjs';
+
 export class KqlError extends Error {
   constructor(message, code = 'SyntaxError') { super(message); this.code = code; }
 }
@@ -164,9 +166,10 @@ function evaluate(node, row, now) {
       return row[node.name];
     }
     case 'member': { const target = asDynamic(evaluate(node.target, row, now)); return target && typeof target === 'object' ? target[node.key] ?? null : null; }
-    case 'negate': return -evaluate(node.value, row, now);
+    case 'negate': { const value = evaluate(node.value, row, now); return value === null || value === undefined ? null : -value; }
     case 'arith': {
       const left = evaluate(node.left, row, now), right = evaluate(node.right, row, now);
+      if ([left, right].some(value => value === null || value === undefined)) return null;
       if (left instanceof Date || right instanceof Date) return new Date((left instanceof Date ? left.getTime() : left) + (node.op === '+' ? 1 : -1) * (right instanceof Date ? right.getTime() : right));
       return node.op === '+' ? left + right : left - right;
     }
@@ -227,7 +230,12 @@ function call(node, row, now) {
     case 'isnotnull': return !(args[0] === null || args[0] === undefined);
     case 'now': return new Date(now + (args[0] ?? 0));
     case 'ago': return new Date(now - args[0]);
-    case 'datetime': return new Date(String(args[0]));
+    case 'datetime': {
+      if (args[0] === null || args[0] === undefined) return null;
+      const date = new Date(String(args[0]));
+      if (Number.isNaN(date.getTime())) throw new KqlError('The argument of datetime() is not a valid date.');
+      return date;
+    }
     default: throw new KqlError(`The function '${node.name}' is not supported by the local query engine.`, 'SemanticError');
   }
 }
@@ -268,7 +276,14 @@ function columnType(value) {
  * Executes a query against `tables` (Map or object of table name to rows; lookup is case sensitive like KQL).
  * Returns the Log Analytics / Application Insights query API body.
  */
-export function runKql(query, tables, { now = Date.now(), schemas = {} } = {}) {
+export function runKql(...given) {
+  try { return run(...given); } catch (error) {
+    if (isStackOverflow(error)) throw new KqlError('The query is nested too deeply.');
+    throw error;
+  }
+}
+
+function run(query, tables, { now = Date.now(), schemas = {} } = {}) {
   if (typeof query !== 'string' || !query.trim()) throw new KqlError('Query text is required.');
   const { sources, stages } = parsePipeline(query.trim());
   const lookup = tables instanceof Map ? tables : new Map(Object.entries(tables));

@@ -3,6 +3,8 @@
 // scalar functions, VectorDistance, the full-text functions and RRF. Anything else is reported as unsupported
 // rather than approximated.
 
+import { isStackOverflow } from '../../core/src/json-limits.mjs';
+
 export class CosmosQueryError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -190,12 +192,15 @@ function validate(ast) {
   }
 }
 
+function shallow(work) {
+  try { return work(); } catch (error) { throw isStackOverflow(error) ? new CosmosQueryError(400, 'The query is nested too deeply.') : error; }
+}
+
 /** Parses a Cosmos SQL query spec ({ query, parameters }) into an executable form. */
 export function compileQuery({ query, parameters = [] } = {}) {
   if (typeof query !== 'string' || query.length > 262144) throw new CosmosQueryError(400, 'A query string is required.');
   const values = new Map((Array.isArray(parameters) ? parameters : []).map(item => [item?.name, item?.value]));
-  const ast = parse(query.trim(), values);
-  validate(ast);
+  const ast = shallow(() => { const parsed = parse(query.trim(), values); validate(parsed); return parsed; });
   const count = ast.select.kind === 'value' && ast.select.expr.kind === 'call' && ast.select.expr.name === 'COUNT';
   return { ...ast, count };
 }
@@ -394,7 +399,9 @@ function project(ast, row, context) {
  * Runs a compiled query over one partition's items. `container` is the container resource
  * (vectorEmbeddingPolicy, fullTextPolicy) used for vector defaults and policy checks.
  */
-export function runQuery(compiled, items, container = {}) {
+export const runQuery = (...given) => shallow(() => run(...given));
+
+function run(compiled, items, container = {}) {
   const context = createContext(items, container);
   let rows = compiled.where ? items.filter(item => evaluate(compiled.where, item, context) === true) : [...items];
   if (compiled.count) return [rows.length];

@@ -29,6 +29,14 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - A deployment with `templateLink` or `parametersLink`, at the top or nested, is refused with `501` in place of using default values. `reference()` in the `condition` or name of a template resource, in a copy count or in `resourceGroup` is refused with a message that says so.
 - A resource that GlobalStack cannot write at the scope of a subscription, such as a budget, is refused with `501` in validation and deployment before anything is written. The deployment failed half way with "Resource group 'null' could not be found".
 
+### Security
+
+- Another site cannot show the portal in a frame, and the portal page runs only its own script.
+- The key of the local certificate loses the read permission of other users each time it is loaded or written, not only when its file is new. HTTPS does not start with a key that other users can read and whose permission cannot be changed.
+- The administrator's token, client secrets, and the keys, passwords and signatures of services are compared in constant time, as the grader token was.
+- Every data service limits the size of a request body. Event Grid, App Configuration, Event Hubs, Digital Twins, Key Vault, AI Search, Functions, Front Door, AKS, queues and tables kept a body of any size in memory. They now answer 413 above 8 MiB, Functions with a worker above 12 MiB as before, AI Search above 64 MiB, Front Door above 256 MiB, tables above 4 MiB and queues above 512 KiB.
+- A log or Cosmos DB query nested too deeply, and a log query with an invalid date, get a clear error. Arithmetic with a missing value gives no value in a log query.
+
 ### Fixed
 
 - `globalstack check` reports a secret that stands inside an invalid `@Microsoft.KeyVault(...)` or `@Microsoft.AppConfiguration(...)` text. It took every such text for a reference.

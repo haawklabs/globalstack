@@ -62,7 +62,7 @@ test('README examples match the release, engine requirements and default listene
     `release ${version}`,
     `Node.js ${engines.node.slice(2)}`,
     `npm ${engines.npm.slice(2)}`,
-    `npm install --global ${name}@${version}`,
+    `npm install --global --ignore-scripts ${name}@${version}`,
     `git clone --branch v${version}`,
     `127.0.0.1:${port}:${port} ghcr.io/haawklabs/globalstack:${version}`,
     `http://127.0.0.1:${endpointDefinition('portal').port}`,

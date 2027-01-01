@@ -2,6 +2,7 @@ import { plainHost, recordOnFinish, startHop } from './flow-recorder.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { forwardedHost, forwardedProtocol, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
+import { readRequestBody, refuseComplexJson } from '../../core/src/json-limits.mjs';
 import { URL } from 'node:url';
 import { request as httpsRequest } from 'node:https';
 import { outboundRequest } from './outbound-policy.mjs';
@@ -24,14 +25,6 @@ function sendError(res, status, code, message) {
       message,
     },
   });
-}
-
-async function readRequestBody(req) {
-  const chunks = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-  }
-  return Buffer.concat(chunks);
 }
 
 function stripHopByHopHeaders(headers = {}) {
@@ -218,7 +211,7 @@ export class EdgeRouter {
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       const hostName = requestHostName(req.headers);
       if (this.endpointsByHost.has(plainHost(hostName))) recordOnFinish(this.flow, res, { from: 'client', to: hostName, kind: 'client-edge', method: req.method, path: req.url });
       const url = new URL(req.url, 'http://localhost');
@@ -250,7 +243,7 @@ export class EdgeRouter {
         return sendError(res, 404, 'RouteNotFound', `No Front Door/CDN route matched '${url.pathname}' for endpoint '${endpoint.endpointName}'.`);
       }
 
-      const body = await readRequestBody(req);
+      const body = await readRequestBody(req, 256 * 1024 * 1024);
 
       if ((endpoint.wafPolicyId || endpoint.wafPolicyName) && this.wafEvaluator) {
         await this.wafEvaluator.turn?.();
@@ -333,7 +326,7 @@ export class EdgeRouter {
         ...(endpoint.wafPolicyName ? { 'x-globalstack-waf-policy': endpoint.wafPolicyName } : {}),
         ...(origin?.hostName ? { 'x-globalstack-origin-host': origin.hostName } : {}),
       });
-    };
+    }, sendError);
   }
 }
 
