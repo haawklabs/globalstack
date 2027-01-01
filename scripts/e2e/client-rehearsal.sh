@@ -28,8 +28,16 @@ go)
   run \
     -v "$t/go/storage-check:/client:ro" python:3.12-bookworm /client ;;
 ans)
+  if ! resources=$(jq -ers '
+    select(length == 1) | .[0].proven.ansible | strings
+    | select((gsub("\t"; " ") | split(" ") | map(select(length > 0)) | sort)
+             == (["rg-gs-ansible", "gsansstore01", "gs-ans-vault01", "gs-ans-vnet01"] | sort))
+  ' "$f/clients.lock.json"); then
+    echo 'The Ansible resource list must contain each expected name exactly once.' >&2
+    exit 1
+  fi
   python_image=$(jq -er .images.ansible "$f/clients.lock.json")
-  GSC_PROVE=$(jq -er .proven.ansible "$f/clients.lock.json") run \
+  GSC_PROVE="$resources" run \
     -v "$t/ans:/setup:ro" \
     -v "$f:/fixtures:ro" "$python_image" bash /fixtures/ansible.sh ;;
 pulumi)

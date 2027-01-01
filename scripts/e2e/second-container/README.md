@@ -77,7 +77,12 @@ Galaxy API lists them) in `clients.lock.json`, and the `ansible-core` line in
 with another Python version, and run the preparation in an empty kit:
 
 ```bash
-bash "$f/prepare-ansible.sh" "$(mktemp -d)" --pins >/tmp/pins && cp /tmp/pins "$f/ansible-requirements.txt"
+(
+  kit=$(mktemp -d "$f/.pins.XXXXXXXX") || exit
+  trap 'rm -rf -- "$kit"' EXIT
+  bash "$f/prepare-ansible.sh" "$kit" --pins >"$kit/pins" &&
+    mv -T -- "$kit/pins" "$f/ansible-requirements.txt"
+)
 ```
 
 ## Run
@@ -113,8 +118,10 @@ management request that succeeds with the emulator certificate.
 
 What each claim rests on. The record is the activity log of the [grader interface](../../../docs/evaluation/grader-interface.md),
 which listens only inside the emulator's container. `arm.py` marks in it where its own requests begin and end. The runner
-seals the run before it reads the log. `arm.py` refuses the whole log when it does not match the seal receipt, when a
-request is unanswered, failed, unfinished, refused or cut, or when a write belongs to no request. The marks have to pair, and nothing may change after the last step.
+seals the run before it reads the log. `arm.py` rejects a log that does not match the seal receipt. It also rejects
+recorder refusals, handler failures, unanswered or unfinished requests, cut entries and writes that belong to no
+request. A completed HTTP error can be followed by a retry. Each step still needs qualifying activity.
+The marks must pair. The grader rejects writes and removals attributed to client requests made after the last step. Late writes count against the request that caused them, even when recorded after the final mark.
 
 | Claim | From the server | From the client only |
 |---|---|---|

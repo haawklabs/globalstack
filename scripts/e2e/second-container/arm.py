@@ -34,7 +34,7 @@ STEPS = {
 
 
 def fetch(url, method='GET', body=None):
-    """The status, the parsed body and the headers of one request."""
+    """The status, raw body and headers of one request."""
     if url.startswith('/'):
         url = os.environ['GLOBALSTACK_ENDPOINT'] + url
     # Servers answer with addresses of their own, for a next page or an operation. Only these two are followed.
@@ -50,15 +50,14 @@ def fetch(url, method='GET', body=None):
     with response:
         if 300 <= response.status < 400:
             sys.exit(f'arm: {method} {url} was redirected, which is not followed')
-        text = response.read()
-        return response.status, json.loads(text) if text else None, response.headers
+        return response.status, response.read(), response.headers
 
 
 def call(method, url, expect=(200,), body=None):
-    status, parsed, headers = fetch(url, method, body)
+    status, raw, headers = fetch(url, method, body)
     if status not in expect:
-        sys.exit(f'arm: {method} {url} answered {status}, expected {" or ".join(map(str, expect))}')
-    return parsed, headers
+        sys.exit(f'arm: {method} {url} answered {status}, expected {" or ".join(map(str, expect))}\n{raw.decode(errors="replace")}')
+    return json.loads(raw) if raw else None, headers
 
 
 def mark(edge, step, resource):
@@ -106,16 +105,17 @@ def missing(expected, found, path=''):
 def stored_as(url, what):
     """The stored resource, once it is provisioned. Anything but a provisioningState of Succeeded at the end fails."""
     for _ in range(60):
-        status, body, _ = fetch(url)
+        status, raw, _ = fetch(url)
         if status != 200:
-            sys.exit(f'arm: {what} the resource answered {status}, not 200')
+            sys.exit(f'arm: {what} the resource answered {status}, not 200\n{raw.decode(errors="replace")}')
+        body = json.loads(raw) if raw else None
         if str(body.get('id')).lower() != url.split('?')[0].lower():
             sys.exit(f'arm: {what} the answer is about {body.get("id")}')
         state = (body.get('properties') or {}).get('provisioningState')
         if state == 'Succeeded':
             return body
         if not isinstance(state, str) or state in ('', 'Failed', 'Canceled'):
-            sys.exit(f'arm: {what} {url} ended provisioning as {state}')
+            sys.exit(f'arm: {what} {url} ended provisioning as {state}. Response: {json.dumps(body)}')
         time.sleep(1)
     sys.exit(f'arm: {what} {url} is still being provisioned')
 
@@ -163,14 +163,16 @@ def step(name, resource, version, properties, refusal=''):
     skipped, failed, message = bool(report.get('skipped')), bool(report.get('failed')), str(report.get('msg', ''))
     refused = name == 'refused'
     if report.get('unreachable') or (skipped, failed) != (False, refused) or report.get('changed') is not changed:
-        sys.exit(f'arm: {label}: the {name} step reported skipped={skipped}, changed={report.get("changed")}, failed={failed} {message[:300]}')
+        sys.exit(f'arm: {label}: the {name} step reported skipped={skipped}, changed={report.get("changed")}, failed={failed} {message}')
     if refused and (why := not_refused(resource, message, refusal)):
-        sys.exit(f'arm: {label}: the {name} step: {why}. It reported: {message[:300]}')
+        sys.exit(f'arm: {label}: the {name} step: {why}. It reported: {message}')
     url, stored, what = f'{resource}?api-version={version}', None, f'{label}: after the {name} step'
     if after == 'gone':
-        status = fetch(url)[0]
+        status, raw, _ = fetch(url)
         if status != 404:
-            sys.exit(f'arm: {what} the resource answered {status}, not 404')
+            sys.exit(f'arm: {what} the resource answered {status}, not 404\n{raw.decode(errors="replace")}')
+        if raw:
+            json.loads(raw)
     else:
         stored = stored_as(url, what)
         expected = entry['stored'] if after != 'initial' else {**stored, 'tags': {'stage': 'initial'}}
@@ -185,7 +187,7 @@ def step(name, resource, version, properties, refusal=''):
         differs += [f'{key} is {json.dumps(stored.get(key))}, expected {json.dumps(expected.get(key))}'
                     for key in sorted({*stored, *expected}) if stored.get(key, ...) != expected.get(key, ...)]
         if differs:
-            sys.exit(f'arm: {what} {"; ".join(differs)[:600]}')
+            sys.exit(f'arm: {what} {"; ".join(differs)}')
     entry['done'].append(name)
     entry['stored'] = stored
     record(label).write_text(json.dumps(entry))

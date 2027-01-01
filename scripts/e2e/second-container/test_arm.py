@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,11 +11,13 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from unittest import mock
 
 import arm
 
 GROUP = '/subscriptions/s/resourceGroups/g'
+ANSIBLE_RESOURCES = ['rg-gs-ansible', 'gsansstore01', 'gs-ans-vault01', 'gs-ans-vnet01']
 LOCKED = (f"The scope '{GROUP}' cannot perform delete operation because following scope(s) are locked: '{GROUP}'. "
           'Please remove the lock and try again.')
 LEAD = 'Error delete resource group g - '
@@ -48,10 +51,10 @@ class Rules(unittest.TestCase):
     def step(self, name, report, resource, log=None, properties='{"location": "eastus"}', lead=LEAD, status=None):
         def fetch(url, method='GET', body=None):
             if url.startswith('/_globalstack/'):
-                return 200, {}, {}
+                return 200, b'{}', {}
             if 'eventtypes' in url:
-                return 200, log or answered(), {}
-            return (status or 404, {}, {}) if resource is None else (status or 200, resource, {})
+                return 200, json.dumps(log or answered()).encode(), {}
+            return (status or 404, b'{}', {}) if resource is None else (status or 200, json.dumps(resource).encode(), {})
 
         with mock.patch.object(arm, 'fetch', fetch), mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(report))):
             arm.step(name, GROUP, 'v', properties, lead)
@@ -63,7 +66,7 @@ class Rules(unittest.TestCase):
                 with self.assertRaises(SystemExit) as failure:
                     self.step(name, good_report if report is None else report, good_resource if resource is ... else resource, **other)
                 self.assertIn(expected, str(failure.exception))
-                return
+                return str(failure.exception)
             self.step(name, good_report, good_resource)
 
     def test_the_good_lifecycle_passes(self):
@@ -77,6 +80,32 @@ class Rules(unittest.TestCase):
                 self.setUp()
                 self.refuses('repeat', 'the repeat step reported', report)
 
+    def test_full_module_failure(self):
+        message = 'x' * 400 + 'final module detail'
+        for name, report in (('repeat', {**SAME, 'failed': True}), ('refused', REFUSED)):
+            with self.subTest(name=name):
+                self.setUp()
+                self.refuses(name, message, {**report, 'msg': message})
+
+    def test_all_stored_differences(self):
+        payload = 'x' * 650 + 'end of first mismatch'
+        self.refuses('create', f'first is "{payload}", expected "short"; second is 1, expected 2',
+                     resource={**stored('initial'), 'first': payload, 'second': 1},
+                     properties='{"first": "short", "second": 2}')
+
+    def test_a_missing_resource_response_still_has_to_be_valid(self):
+        mark = (200, b'{}', {})
+        with mock.patch.object(arm, 'fetch', side_effect=[mark, (404, b'invalid JSON', {}), mark]), \
+                mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(SAME))):
+            with self.assertRaises(json.JSONDecodeError):
+                arm.step('start', GROUP, 'v', '{}')
+
+    def test_information_reports_must_not_claim_change(self):
+        for name in ('read', 'listed', 'list'):
+            with self.subTest(name=name):
+                self.setUp()
+                self.refuses(name, f'the {name} step reported skipped=False, changed=True', CHANGED)
+
     def test_provisioning(self):
         for state in (None, '', 'Failed', 'Canceled'):
             with self.subTest(state=state):
@@ -86,6 +115,15 @@ class Rules(unittest.TestCase):
             with self.subTest(properties=properties):
                 self.setUp()
                 self.refuses('create', 'ended provisioning as None', resource={**stored('initial'), 'properties': None, **properties})
+
+        for code, message in (('QuotaExceeded', 'Account quota reached'), ('SkuUnavailable', 'The requested SKU is unavailable')):
+            with self.subTest(code=code):
+                self.setUp()
+                error = {'code': code, 'message': message}
+                diagnostic = self.refuses('create', 'ended provisioning as Failed',
+                                          resource=stored('initial', provisioningState='Failed', error=error))
+                self.assertIn(code, diagnostic)
+                self.assertIn(message, diagnostic)
 
         self.setUp()
         with mock.patch('time.sleep'):
@@ -134,11 +172,11 @@ class Rules(unittest.TestCase):
 
             def fetch(url, method='GET', body=None):
                 if method == 'POST':
-                    return accepted, None, {'location': 'https://management.azure.com/operation'}
+                    return accepted, b'', {'location': 'https://management.azure.com/operation'}
                 if url.endswith('/operation'):
-                    return 200, {'status': operation}, {}
+                    return 200, json.dumps({'status': operation}).encode(), {}
                 seen.append(url)
-                return (before if len(seen) == 1 else after), None, {}
+                return (before if len(seen) == 1 else after), b'', {}
 
             with mock.patch.object(arm, 'fetch', fetch), mock.patch('time.sleep'), \
                     mock.patch.dict(os.environ, {'AZURE_SUBSCRIPTION_ID': 's'}):
@@ -241,6 +279,9 @@ class Proof(unittest.TestCase):
     def test_the_clients_own_requests_prove_the_lifecycle(self):
         self.prove(self.run_with())
         self.prove(self.run_with(start=[('GET', GROUPS, 200, [])], list=[('GET', OWN, 404, [])]))
+
+    def test_a_completed_http_error_can_be_retried(self):
+        self.prove(self.run_with(repeat=[('GET', OWN, 500, []), *READ]))
 
     def test_a_late_write_belongs_to_its_delete(self):
         entries = recorded({**CLIENT, 'delete': [('DELETE', OWN, 202, []), ('late',)]})
@@ -356,10 +397,42 @@ class Proof(unittest.TestCase):
         self.refuses('a change after the last step', sealed(after))
 
     def test_completion(self):
-        self.refuses('absent did not complete the lifecycle, steps done: none', self.run_with(), 'g', 'absent')
+        for name in ANSIBLE_RESOURCES:
+            with self.subTest(name=name):
+                self.refuses(f'{name} did not complete the lifecycle, steps done: none', self.run_with(), 'g', name)
         self.refuses('steps done: none', sealed(recorded(CLIENT)[:4]))
         with self.assertRaisesRegex(SystemExit, 'no resources were named'):
             arm.proven('unused')
+
+
+class Launcher(unittest.TestCase):
+    def test_ansible_expected_resources(self):
+        source = Path(__file__).resolve().parent
+        config = json.loads((source / 'clients.lock.json').read_text())
+        valid = ' '.join(ANSIBLE_RESOURCES)
+        omissions = [' '.join(name for name in ANSIBLE_RESOURCES if name != missing) for missing in ANSIBLE_RESOURCES]
+        invalid = [*omissions, f'{valid} {ANSIBLE_RESOURCES[0]}', '', None, ANSIBLE_RESOURCES,
+                   f'{valid}\nextra', f'{valid}\x00', valid.replace(ANSIBLE_RESOURCES[0], 'other')]
+        with tempfile.TemporaryDirectory() as directory:
+            launcher = Path(directory, 'scripts/e2e/client-rehearsal.sh')
+            lock = launcher.with_name('second-container') / 'clients.lock.json'
+            lock.parent.mkdir(parents=True)
+            launcher.write_bytes((source.parent / launcher.name).read_bytes())
+            launcher.with_name('second-container-clients.sh').write_text('printf "%s\\n" "$GSC_PROVE"\n')
+            env = {**os.environ, 'GSC_CLIENT_KIT': directory, 'GSC_EMULATOR_IMAGE': 'test'}
+            for value, expected in [(config['proven']['ansible'], True), ('\t'.join(reversed(ANSIBLE_RESOURCES)), True),
+                                    *((value, False) for value in invalid)]:
+                with self.subTest(value=value):
+                    config['proven'] = {} if value is None else {'ansible': value}
+                    lock.write_text(json.dumps(config))
+                    result = subprocess.run(['bash', launcher, 'ans'], env=env, capture_output=True, text=True)
+                    if expected:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout.split(), value.split())
+                        self.assertCountEqual(result.stdout.split(), ANSIBLE_RESOURCES)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, '')
 
 
 class Addresses(unittest.TestCase):
@@ -371,6 +444,17 @@ class Addresses(unittest.TestCase):
                 with self.subTest(url=url), self.assertRaisesRegex(SystemExit, 'refusing to send'):
                     arm.fetch(url)
             opened.assert_not_called()
+
+    def test_unexpected_status_includes_the_response(self):
+        endpoint = 'http://globalstack:4770'
+        with mock.patch.dict(os.environ, {'GLOBALSTACK_ENDPOINT': endpoint}):
+            for body in (b'{"error": "first ARM detail"}', b'{"error": "second ARM detail"}', b'plain ARM detail'):
+                error = HTTPError(f'{endpoint}/failed', 409, 'Conflict', {}, io.BytesIO(body))
+                with self.subTest(body=body), mock.patch.object(arm.opener, 'open', side_effect=error):
+                    with self.assertRaises(SystemExit) as failure:
+                        arm.call('DELETE', '/failed')
+                    self.assertIn('answered 409, expected 200', str(failure.exception))
+                    self.assertIn(body.decode(), str(failure.exception))
 
     def test_a_redirect_is_not_followed(self):
         asked = []
@@ -396,6 +480,32 @@ class Addresses(unittest.TestCase):
                 with self.subTest(status=status), self.assertRaisesRegex(SystemExit, 'redirected'):
                     arm.fetch(f'/{status}')
         self.assertEqual({port for port, _ in asked}, {server.server_port})
+
+
+class PinRefresh(unittest.TestCase):
+    def test_lock_is_replaced_only_on_success(self):
+        readme = Path(__file__).with_name('README.md').read_text()
+        example, = re.findall(r'```bash\n([^`]*--pins[^`]*)```', readme)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            scratch = folder / 'scratch'
+            scratch.mkdir()
+            sentinel = scratch / 'pins'
+            sentinel.write_text('unrelated data')
+            lock = folder / 'ansible-requirements.txt'
+            lock.write_text('old pins')
+            generator = folder / 'prepare-ansible.sh'
+            generator.write_text('[[ -d "$1" && "$2" == --pins ]] || exit 2\nprintf "new pins"\nexit "$GENERATOR_STATUS"\n')
+            for status, expected in ((1, 'old pins'), (0, 'new pins')):
+                with self.subTest(status=status):
+                    result = subprocess.run(['bash', '-c', example.replace('/tmp/pins', '"$TMPDIR/pins"')],
+                                            env={**os.environ, 'f': directory, 'TMPDIR': str(scratch),
+                                                 'GENERATOR_STATUS': str(status)}, capture_output=True)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(sentinel.read_text(), 'unrelated data')
+                    self.assertEqual(lock.read_text(), expected)
+                    self.assertEqual(list(scratch.iterdir()), [sentinel])
+                    self.assertEqual(set(folder.iterdir()), {scratch, lock, generator})
 
 
 class Verdict(unittest.TestCase):

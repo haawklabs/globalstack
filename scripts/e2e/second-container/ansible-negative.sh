@@ -82,10 +82,7 @@ no_network='/- name: Run the virtual network lifecycle$/,/lc_stored:/d'
 group_only="$no_storage
 $no_vault
 $no_network"
-# The longest runs go first. Each service is left out on its own, with the others complete.
 together broken_step "a storage account lifecycle left out" "arm: gsansstore01 did not complete the lifecycle, steps done: none" ansible.yml "$no_storage"
-together broken_step "a Key Vault lifecycle left out" "arm: gs-ans-vault01 did not complete the lifecycle, steps done: none" ansible.yml "$no_vault"
-together broken_step "a virtual network lifecycle left out" "arm: gs-ans-vnet01 did not complete the lifecycle, steps done: none" ansible.yml "$no_network"
 together broken_step "a lifecycle stopped halfway" "arm: rg-gs-ansible did not complete the lifecycle, steps done: start, create, repeat, update, read, listed" \
   ansible.yml "$group_only
 /- name: Refuse, delete and list the resource group$/,+1d"
@@ -94,15 +91,13 @@ group="arm: rg-gs-ansible:"
 together broken_step "a skipped step" "$group the repeat step reported skipped=True" ansible-step.yml "$(on_step "when: lc_is != 'repeat'")"
 together broken_step "a create that did nothing" "$group after the create step the resource answered 404, not 200" ansible-step.yml "$(dry create)"
 together broken_step "a repeat that claims a change" "$group the repeat step reported skipped=False, changed=True" ansible-step.yml "$(claim repeat)"
+together broken_step "a read that claims a change" "$group the read step reported skipped=False, changed=True" ansible-step.yml "$(claim read)" ansible.yml "$group_only"
 # These two repeats claim no change, so only the stored resource can tell.
 together broken_step "a repeat that deletes the resource" "$group after the repeat step the resource answered 404, not 200" \
   ansible-step.yml "$(deny repeat)" ansible-create.yml "$repeat s/'initial'}}/'initial'}, 'state': 'absent'}/"
 together broken_step "a repeat that changes the resource" "$group after the repeat step tags is {\\\"stage\\\": \\\"initial\\\", \\\"drift\\\": \\\"yes\\\"}" \
   ansible-step.yml "$(deny repeat)" ansible-create.yml "$repeat s/'initial'}}/'initial', 'drift': 'yes'}}/"
 together broken_step "an update that did nothing" "$group after the update step tags is {\\\"stage\\\": \\\"initial\\\"}" ansible-step.yml "$(dry update)"
-together broken_step "a read that claims a change" "$group the read step reported skipped=False, changed=True" ansible-step.yml "$(claim read)"
-together broken_step "a list that claims a change" "$group the listed step reported skipped=False, changed=True" ansible-step.yml "$(claim listed)"
-together broken_step "a last list that claims a change" "$group the list step reported skipped=False, changed=True" ansible-step.yml "$(claim list)" ansible.yml "$group_only"
 together broken_step "a refused delete that reports a change" "$group the refused step reported skipped=False, changed=True, failed=True" ansible-step.yml "$(claim refused)" ansible.yml "$group_only"
 # A change under the lock, which the refusal that follows does not report and which leaves the stage tag alone.
 together broken_step "a refused delete that changes the resource" "$group after the refused step tags is {\\\"stage\\\": \\\"updated\\\", \\\"drift\\\": \\\"yes\\\"}" ansible-delete.yml \

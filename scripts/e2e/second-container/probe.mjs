@@ -1,11 +1,25 @@
 // Runs in a container next to the emulator, with the client's environment and certificate. Arguments name the probes; none runs all.
 // `direct=host` and `proxy=host` aim those two at another outside host than the default. `closed=host:port` runs only when named.
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { connect as secureConnect } from 'node:tls';
 
 const require = (condition, message) => { if (!condition) throw Error(message); };
+
+async function deadline(phase, run) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(Error(`Timed out during ${phase}`)), 10_000);
+  try {
+    return await run(controller.signal);
+  } catch (error) {
+    controller.signal.throwIfAborted();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function tunnel(host) {
   const proxy = new URL(process.env.HTTPS_PROXY);
@@ -51,21 +65,26 @@ const probes = {
     socket.destroy();
     require(status === 403, `CONNECT to an outside host answered ${status}, not 403`);
     // The outbound policy refuses the same way, so the mode is read too. From loopback, only strict mode refuses by itself.
-    const health = await (await fetch(new URL('/_globalstack/health', process.env.HTTPS_PROXY))).json();
+    const health = await deadline('proxy health retrieval', async signal =>
+      (await fetch(new URL('/_globalstack/health', process.env.HTTPS_PROXY), { signal })).json());
     require(health.tls?.proxy?.passThrough === false, 'The proxy is in pass-through mode');
   },
 
   async https() {
     const { status, socket } = await tunnel('management.azure.com');
-    require(status === 200, `CONNECT to the management host answered ${status}`);
-    const secure = secureConnect({ socket, servername: 'management.azure.com', ca: readFileSync(process.env.SSL_CERT_FILE) });
-    await new Promise((resolve, reject) => { secure.once('secureConnect', resolve); secure.once('error', reject); });
-    const answer = await new Promise((resolve, reject) => {
-      request({ createConnection: () => secure, path: '/subscriptions?api-version=2022-12-01',
-        headers: { host: 'management.azure.com', authorization: 'Bearer globalstack-local-token' } }, resolve).on('error', reject).end();
-    });
-    secure.destroy();
-    require(answer.statusCode === 200, `The management request answered ${answer.statusCode}`);
+    let secure;
+    try {
+      require(status === 200, `CONNECT to the management host answered ${status}`);
+      secure = secureConnect({ socket, servername: 'management.azure.com', ca: readFileSync(process.env.SSL_CERT_FILE) });
+      await deadline('TLS negotiation', signal => once(secure, 'secureConnect', { signal }));
+      const answer = await deadline('management response', signal => new Promise((resolve, reject) => {
+        request({ signal, createConnection: () => secure, path: '/subscriptions?api-version=2022-12-01',
+          headers: { host: 'management.azure.com', authorization: 'Bearer globalstack-local-token' } }, resolve).on('error', reject).end();
+      }));
+      require(answer.statusCode === 200, `The management request answered ${answer.statusCode}`);
+    } finally {
+      (secure ?? socket).destroy();
+    }
   },
 };
 
