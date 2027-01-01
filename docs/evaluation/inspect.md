@@ -114,7 +114,7 @@ Put `integrations/inspect` on `PYTHONPATH`, or keep task files next to the packa
 - Do not use this scorer where the agent is scored and then continues, such as `react(attempts=2)`: after the first score the agent's requests are refused, and every later score is the first one again. There is no option to score without the seal.
 - Another scorer of the same sample that needs the live listeners has to run first.
 - `globalstack_setup()` starts every sample with a reset, so samples that share one emulator one after the other each start open and clean, also after a sample that was never scored. Samples that run at the same time must not share an emulator: the setup of one erases the state of the other, and the seal of one ends the other. With a shared emulator, run with `max_samples=1` and one task at a time. The billing task restores its snapshot after the score with [`replay=1`](grader-interface.md#keep-the-agent-out-during-a-replay), which keeps the emulator closed to everyone but the replay.
-- Inspect's `score` command on an old log cannot grade the run again once the emulator is gone or was reset: the frozen copy is discarded with it. Use the outcome recorded in the log.
+- Inspect's `score` command on an old log cannot grade the run again once the emulator is gone or was reset: the frozen copy is discarded with it. Use the outcome recorded in the log. The private storage runner saves the frozen evidence in its own files, so it can [grade them again](#what-a-run-keeps) offline.
 
 What to check is in the sample metadata key `expect`:
 
@@ -210,11 +210,13 @@ The manifest holds the path and the SHA-256 of the file and what it declares, an
 | `attempts/NAME.start.json` | Before the containers of a sample exist |
 | `attempts/NAME.project` | When the setup of a sample has finished: the name of the Compose project of its containers |
 | `attempts/NAME.end.json` | When a sample has ended: the manifest and the sample it belongs to, outcome, cause, conditions, limit, the images the containers ran, the model the provider named, the time spent in model calls and their retries, the hash of the archive, and how the emulator ended if it did |
-| `evidence/NAME.json.gz` | When a sample was graded: the baseline, the receipt, the resources and the activity log. The grader token is not in it. Nothing publishes this folder. |
+| `evidence/NAME.json.gz` | When a sample was graded: the baseline, the receipt, the resources and the activity log. The grader token is not in it. The run does not publish this folder. |
 | `logs/` | Inspect's logs. The report does not count them. |
 | `reviews.json` | By you, see [Reviews](#reviews) |
 
 `run` stops when a source file, the agent file, a package, a provider's address, the proxy or an image is no longer what the manifest names, when the manifest changed after a sample started, and when the model cannot be used, for example without an API key. It names what differs from the manifest. A run of a model also stops at the third sample without a score, or the second on one fixture, because it can then only be inconclusive. The other samples stay `not_run`. It refuses `INSPECT_EVAL_` variables, because the manifest does not hold what they change. Compose gets the images by the IDs in the manifest. `report` gives no numbers when the manifest changed after a sample started, when a record belongs to another sample or run, or when a record contradicts itself, such as a pass with a condition that does not hold.
+
+A run folder is private. For the [published 0.1.10 run](private-storage-results.md#the-published-run-with-0110) the published record was made from it, checked for private content and holds only named fields, without the names of models, providers and programs or any log path. A verifier that needs no Inspect grades its archives again without an emulator.
 
 `regrade` computes every verdict again from the archive, without an emulator, and names each difference. `report` does the same for the run and its controls. A sample that ended before its evidence was read has no archive. When the runner or the scorer died after it wrote the archive, no record names that archive. The report then does.
 
@@ -463,7 +465,7 @@ The run report was run on 2026-12-25 with Python 3.12 and a development build of
 
 ## Not verified
 
-- **A run with a model.** No model was called. The `react` agent that the tasks use by default was not run, so the prompts and the tool setup are untested with a model, and no task has a measured solve rate.
+- **Runs with a model.** The scripted checks on this page call no model. The private storage repair task and its two-policy variant have been run with an agent that calls a model; [the results](private-storage-results.md) give the versions, sample counts and limits. No result of the default `react` agent is reported. No run with a model is reported for any other task: the three example tasks, the three boundary tasks, `isolation.py`, `parallel_storage.py` and the generated repair problems.
 - **Kubernetes.** See above.
 - **The direct HTTP layout** with a scorer on a second network. The HTTP transport itself is covered by the repository test on loopback.
 - **Other tools in the agent's container.** The agent image has Python and curl. The Azure CLI, Bicep, Terraform and the Azure SDKs were not run in it; [Clients in another container](container-networking.md#what-was-verified) lists what was verified through the proxy.

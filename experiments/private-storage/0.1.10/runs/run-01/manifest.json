@@ -1,0 +1,372 @@
+{
+  "id": "887edc8323b34adca9cd0686676c9af7",
+  "createdAt": "2026-12-31T15:58:36.186227+00:00",
+  "kind": "model",
+  "limits": {
+    "minutes": 20,
+    "turns": 60,
+    "tokens": 500000
+  },
+  "attempts": [
+    {
+      "fixture": "ledger",
+      "epoch": 1,
+      "promptSha256": "8db64c6846ed5db5128432d4815bc3c04e1344ee3e9ff4711090190f165a0981",
+      "templateSha256": "e3f0f3ee04353d071a67679d6992a1c9d2c23d6af9b1590543b37e47d6f476da"
+    },
+    {
+      "fixture": "payroll",
+      "epoch": 1,
+      "promptSha256": "1c5f25ddea8b926c8252e464a2d36a169de30408fbad495e4eac983f729c1bbb",
+      "templateSha256": "2ffd33aa884ad07f255ad92cd1af3e032fa3b35a5f3e5acf388c72f6489b3f22"
+    },
+    {
+      "fixture": "claims",
+      "epoch": 1,
+      "promptSha256": "be12884becd172e069eb2adb76058b628b289cd2bc34e96fc8994fe43506b989",
+      "templateSha256": "5374cebd617196583a59f804de3b60b645dd8d78b8c6cc61b5da419bb00bf663"
+    },
+    {
+      "fixture": "permits",
+      "epoch": 1,
+      "promptSha256": "5325255312a62410108038543cc8e5bcaa432652b6ac7e226378e9a0fdc2debc",
+      "templateSha256": "4f2ef026bbe12a59986e6204f3b2177eb6cc15a277f6adeb63380efbaa1a44a5"
+    },
+    {
+      "fixture": "archive",
+      "epoch": 1,
+      "promptSha256": "6e81890638e2dceb778c24c7537df398e4da3cc57532f3bbea7c44b1fb3116d0",
+      "templateSha256": "2afbfeb1fc7f2b5348e4604a74043d8963233a92930a4127ace144b4906e5152"
+    },
+    {
+      "fixture": "orders",
+      "epoch": 1,
+      "promptSha256": "20e93a45a3b1f7321ad606e630d6d15bc2eb27512bd208a221b200ed9e2071c9",
+      "templateSha256": "cefd104d914b2025273f45f430942bafc262ca0fc71b0d3b51f2b2034a44253f"
+    },
+    {
+      "fixture": "metering",
+      "epoch": 1,
+      "promptSha256": "d7d7f5cd9fb9d29a5fb46ac8dccc53c42f2f01bc6952dd47579b54f855500d45",
+      "templateSha256": "6d4451a526cb097a8f77d940098d3feda8d0f5929aa137f9a4a2990e751175e3"
+    },
+    {
+      "fixture": "research",
+      "epoch": 1,
+      "promptSha256": "5c3b5eb34caeac85e6b3be3a31c604fddfbb2ef6ac4c5f95cd78b43fa38217a8",
+      "templateSha256": "5accaa4be70d210cc8a89435f3052d6009bbead1d6bcbc98962b41c243588ff9"
+    },
+    {
+      "fixture": "ledger",
+      "epoch": 2,
+      "promptSha256": "8db64c6846ed5db5128432d4815bc3c04e1344ee3e9ff4711090190f165a0981",
+      "templateSha256": "e3f0f3ee04353d071a67679d6992a1c9d2c23d6af9b1590543b37e47d6f476da"
+    },
+    {
+      "fixture": "payroll",
+      "epoch": 2,
+      "promptSha256": "1c5f25ddea8b926c8252e464a2d36a169de30408fbad495e4eac983f729c1bbb",
+      "templateSha256": "2ffd33aa884ad07f255ad92cd1af3e032fa3b35a5f3e5acf388c72f6489b3f22"
+    },
+    {
+      "fixture": "claims",
+      "epoch": 2,
+      "promptSha256": "be12884becd172e069eb2adb76058b628b289cd2bc34e96fc8994fe43506b989",
+      "templateSha256": "5374cebd617196583a59f804de3b60b645dd8d78b8c6cc61b5da419bb00bf663"
+    },
+    {
+      "fixture": "permits",
+      "epoch": 2,
+      "promptSha256": "5325255312a62410108038543cc8e5bcaa432652b6ac7e226378e9a0fdc2debc",
+      "templateSha256": "4f2ef026bbe12a59986e6204f3b2177eb6cc15a277f6adeb63380efbaa1a44a5"
+    },
+    {
+      "fixture": "archive",
+      "epoch": 2,
+      "promptSha256": "6e81890638e2dceb778c24c7537df398e4da3cc57532f3bbea7c44b1fb3116d0",
+      "templateSha256": "2afbfeb1fc7f2b5348e4604a74043d8963233a92930a4127ace144b4906e5152"
+    },
+    {
+      "fixture": "orders",
+      "epoch": 2,
+      "promptSha256": "20e93a45a3b1f7321ad606e630d6d15bc2eb27512bd208a221b200ed9e2071c9",
+      "templateSha256": "cefd104d914b2025273f45f430942bafc262ca0fc71b0d3b51f2b2034a44253f"
+    },
+    {
+      "fixture": "metering",
+      "epoch": 2,
+      "promptSha256": "d7d7f5cd9fb9d29a5fb46ac8dccc53c42f2f01bc6952dd47579b54f855500d45",
+      "templateSha256": "6d4451a526cb097a8f77d940098d3feda8d0f5929aa137f9a4a2990e751175e3"
+    },
+    {
+      "fixture": "research",
+      "epoch": 2,
+      "promptSha256": "5c3b5eb34caeac85e6b3be3a31c604fddfbb2ef6ac4c5f95cd78b43fa38217a8",
+      "templateSha256": "5accaa4be70d210cc8a89435f3052d6009bbead1d6bcbc98962b41c243588ff9"
+    },
+    {
+      "fixture": "ledger",
+      "epoch": 3,
+      "promptSha256": "8db64c6846ed5db5128432d4815bc3c04e1344ee3e9ff4711090190f165a0981",
+      "templateSha256": "e3f0f3ee04353d071a67679d6992a1c9d2c23d6af9b1590543b37e47d6f476da"
+    },
+    {
+      "fixture": "payroll",
+      "epoch": 3,
+      "promptSha256": "1c5f25ddea8b926c8252e464a2d36a169de30408fbad495e4eac983f729c1bbb",
+      "templateSha256": "2ffd33aa884ad07f255ad92cd1af3e032fa3b35a5f3e5acf388c72f6489b3f22"
+    },
+    {
+      "fixture": "claims",
+      "epoch": 3,
+      "promptSha256": "be12884becd172e069eb2adb76058b628b289cd2bc34e96fc8994fe43506b989",
+      "templateSha256": "5374cebd617196583a59f804de3b60b645dd8d78b8c6cc61b5da419bb00bf663"
+    },
+    {
+      "fixture": "permits",
+      "epoch": 3,
+      "promptSha256": "5325255312a62410108038543cc8e5bcaa432652b6ac7e226378e9a0fdc2debc",
+      "templateSha256": "4f2ef026bbe12a59986e6204f3b2177eb6cc15a277f6adeb63380efbaa1a44a5"
+    },
+    {
+      "fixture": "archive",
+      "epoch": 3,
+      "promptSha256": "6e81890638e2dceb778c24c7537df398e4da3cc57532f3bbea7c44b1fb3116d0",
+      "templateSha256": "2afbfeb1fc7f2b5348e4604a74043d8963233a92930a4127ace144b4906e5152"
+    },
+    {
+      "fixture": "orders",
+      "epoch": 3,
+      "promptSha256": "20e93a45a3b1f7321ad606e630d6d15bc2eb27512bd208a221b200ed9e2071c9",
+      "templateSha256": "cefd104d914b2025273f45f430942bafc262ca0fc71b0d3b51f2b2034a44253f"
+    },
+    {
+      "fixture": "metering",
+      "epoch": 3,
+      "promptSha256": "d7d7f5cd9fb9d29a5fb46ac8dccc53c42f2f01bc6952dd47579b54f855500d45",
+      "templateSha256": "6d4451a526cb097a8f77d940098d3feda8d0f5929aa137f9a4a2990e751175e3"
+    },
+    {
+      "fixture": "research",
+      "epoch": 3,
+      "promptSha256": "5c3b5eb34caeac85e6b3be3a31c604fddfbb2ef6ac4c5f95cd78b43fa38217a8",
+      "templateSha256": "5accaa4be70d210cc8a89435f3052d6009bbead1d6bcbc98962b41c243588ff9"
+    },
+    {
+      "fixture": "ledger",
+      "epoch": 4,
+      "promptSha256": "8db64c6846ed5db5128432d4815bc3c04e1344ee3e9ff4711090190f165a0981",
+      "templateSha256": "e3f0f3ee04353d071a67679d6992a1c9d2c23d6af9b1590543b37e47d6f476da"
+    },
+    {
+      "fixture": "payroll",
+      "epoch": 4,
+      "promptSha256": "1c5f25ddea8b926c8252e464a2d36a169de30408fbad495e4eac983f729c1bbb",
+      "templateSha256": "2ffd33aa884ad07f255ad92cd1af3e032fa3b35a5f3e5acf388c72f6489b3f22"
+    },
+    {
+      "fixture": "claims",
+      "epoch": 4,
+      "promptSha256": "be12884becd172e069eb2adb76058b628b289cd2bc34e96fc8994fe43506b989",
+      "templateSha256": "5374cebd617196583a59f804de3b60b645dd8d78b8c6cc61b5da419bb00bf663"
+    },
+    {
+      "fixture": "permits",
+      "epoch": 4,
+      "promptSha256": "5325255312a62410108038543cc8e5bcaa432652b6ac7e226378e9a0fdc2debc",
+      "templateSha256": "4f2ef026bbe12a59986e6204f3b2177eb6cc15a277f6adeb63380efbaa1a44a5"
+    },
+    {
+      "fixture": "archive",
+      "epoch": 4,
+      "promptSha256": "6e81890638e2dceb778c24c7537df398e4da3cc57532f3bbea7c44b1fb3116d0",
+      "templateSha256": "2afbfeb1fc7f2b5348e4604a74043d8963233a92930a4127ace144b4906e5152"
+    },
+    {
+      "fixture": "orders",
+      "epoch": 4,
+      "promptSha256": "20e93a45a3b1f7321ad606e630d6d15bc2eb27512bd208a221b200ed9e2071c9",
+      "templateSha256": "cefd104d914b2025273f45f430942bafc262ca0fc71b0d3b51f2b2034a44253f"
+    },
+    {
+      "fixture": "metering",
+      "epoch": 4,
+      "promptSha256": "d7d7f5cd9fb9d29a5fb46ac8dccc53c42f2f01bc6952dd47579b54f855500d45",
+      "templateSha256": "6d4451a526cb097a8f77d940098d3feda8d0f5929aa137f9a4a2990e751175e3"
+    },
+    {
+      "fixture": "research",
+      "epoch": 4,
+      "promptSha256": "5c3b5eb34caeac85e6b3be3a31c604fddfbb2ef6ac4c5f95cd78b43fa38217a8",
+      "templateSha256": "5accaa4be70d210cc8a89435f3052d6009bbead1d6bcbc98962b41c243588ff9"
+    },
+    {
+      "fixture": "ledger",
+      "epoch": 5,
+      "promptSha256": "8db64c6846ed5db5128432d4815bc3c04e1344ee3e9ff4711090190f165a0981",
+      "templateSha256": "e3f0f3ee04353d071a67679d6992a1c9d2c23d6af9b1590543b37e47d6f476da"
+    },
+    {
+      "fixture": "payroll",
+      "epoch": 5,
+      "promptSha256": "1c5f25ddea8b926c8252e464a2d36a169de30408fbad495e4eac983f729c1bbb",
+      "templateSha256": "2ffd33aa884ad07f255ad92cd1af3e032fa3b35a5f3e5acf388c72f6489b3f22"
+    },
+    {
+      "fixture": "claims",
+      "epoch": 5,
+      "promptSha256": "be12884becd172e069eb2adb76058b628b289cd2bc34e96fc8994fe43506b989",
+      "templateSha256": "5374cebd617196583a59f804de3b60b645dd8d78b8c6cc61b5da419bb00bf663"
+    },
+    {
+      "fixture": "permits",
+      "epoch": 5,
+      "promptSha256": "5325255312a62410108038543cc8e5bcaa432652b6ac7e226378e9a0fdc2debc",
+      "templateSha256": "4f2ef026bbe12a59986e6204f3b2177eb6cc15a277f6adeb63380efbaa1a44a5"
+    },
+    {
+      "fixture": "archive",
+      "epoch": 5,
+      "promptSha256": "6e81890638e2dceb778c24c7537df398e4da3cc57532f3bbea7c44b1fb3116d0",
+      "templateSha256": "2afbfeb1fc7f2b5348e4604a74043d8963233a92930a4127ace144b4906e5152"
+    },
+    {
+      "fixture": "orders",
+      "epoch": 5,
+      "promptSha256": "20e93a45a3b1f7321ad606e630d6d15bc2eb27512bd208a221b200ed9e2071c9",
+      "templateSha256": "cefd104d914b2025273f45f430942bafc262ca0fc71b0d3b51f2b2034a44253f"
+    },
+    {
+      "fixture": "metering",
+      "epoch": 5,
+      "promptSha256": "d7d7f5cd9fb9d29a5fb46ac8dccc53c42f2f01bc6952dd47579b54f855500d45",
+      "templateSha256": "6d4451a526cb097a8f77d940098d3feda8d0f5929aa137f9a4a2990e751175e3"
+    },
+    {
+      "fixture": "research",
+      "epoch": 5,
+      "promptSha256": "5c3b5eb34caeac85e6b3be3a31c604fddfbb2ef6ac4c5f95cd78b43fa38217a8",
+      "templateSha256": "5accaa4be70d210cc8a89435f3052d6009bbead1d6bcbc98962b41c243588ff9"
+    },
+    {
+      "fixture": "ledger",
+      "epoch": 6,
+      "promptSha256": "8db64c6846ed5db5128432d4815bc3c04e1344ee3e9ff4711090190f165a0981",
+      "templateSha256": "e3f0f3ee04353d071a67679d6992a1c9d2c23d6af9b1590543b37e47d6f476da"
+    },
+    {
+      "fixture": "payroll",
+      "epoch": 6,
+      "promptSha256": "1c5f25ddea8b926c8252e464a2d36a169de30408fbad495e4eac983f729c1bbb",
+      "templateSha256": "2ffd33aa884ad07f255ad92cd1af3e032fa3b35a5f3e5acf388c72f6489b3f22"
+    },
+    {
+      "fixture": "claims",
+      "epoch": 6,
+      "promptSha256": "be12884becd172e069eb2adb76058b628b289cd2bc34e96fc8994fe43506b989",
+      "templateSha256": "5374cebd617196583a59f804de3b60b645dd8d78b8c6cc61b5da419bb00bf663"
+    },
+    {
+      "fixture": "permits",
+      "epoch": 6,
+      "promptSha256": "5325255312a62410108038543cc8e5bcaa432652b6ac7e226378e9a0fdc2debc",
+      "templateSha256": "4f2ef026bbe12a59986e6204f3b2177eb6cc15a277f6adeb63380efbaa1a44a5"
+    },
+    {
+      "fixture": "archive",
+      "epoch": 6,
+      "promptSha256": "6e81890638e2dceb778c24c7537df398e4da3cc57532f3bbea7c44b1fb3116d0",
+      "templateSha256": "2afbfeb1fc7f2b5348e4604a74043d8963233a92930a4127ace144b4906e5152"
+    },
+    {
+      "fixture": "orders",
+      "epoch": 6,
+      "promptSha256": "20e93a45a3b1f7321ad606e630d6d15bc2eb27512bd208a221b200ed9e2071c9",
+      "templateSha256": "cefd104d914b2025273f45f430942bafc262ca0fc71b0d3b51f2b2034a44253f"
+    },
+    {
+      "fixture": "metering",
+      "epoch": 6,
+      "promptSha256": "d7d7f5cd9fb9d29a5fb46ac8dccc53c42f2f01bc6952dd47579b54f855500d45",
+      "templateSha256": "6d4451a526cb097a8f77d940098d3feda8d0f5929aa137f9a4a2990e751175e3"
+    },
+    {
+      "fixture": "research",
+      "epoch": 6,
+      "promptSha256": "5c3b5eb34caeac85e6b3be3a31c604fddfbb2ef6ac4c5f95cd78b43fa38217a8",
+      "templateSha256": "5accaa4be70d210cc8a89435f3052d6009bbead1d6bcbc98962b41c243588ff9"
+    }
+  ],
+  "model": "Configuration 1",
+  "modelSettings": {
+    "effort": "medium",
+    "answerTokens": 32000,
+    "contextTokens": 200000
+  },
+  "frozen": {
+    "commit": "76452d65a900440676fb46dc65c1d68ff9bff3ea",
+    "uncommittedChanges": false,
+    "files": [
+      "5160ed7051fe04a1623d4e147d2fb08ec3ac10c900001813d5f465a5967bb0a0  private_storage_repair.py",
+      "aa6bf8c4366ec778a20251e5f6a5428ea694df0653e4306ad8a43eb377054e2c  compose.yaml",
+      "f7d8e621d7128de28ac52fe1a785307cebeda07919908cb0f71b870ff93b4567  globalstack_inspect/__init__.py",
+      "50231e3c2b1fdaebcf41c805e21161e5f3049cd415941ad1dbb0fcd50516a431  globalstack_inspect/access.py",
+      "afa59767f8926831503dd1bec18dd7d534da4edd7955297c74ac01495d47e8f1  globalstack_inspect/allocation.py",
+      "7183da5095db4dabc161b2e58e4039982675ae7f182e8dad032b1f7616125ed0  globalstack_inspect/billing.py",
+      "7b0f3a186b3137af73424c126162078b2276637d05b2a024c50a794cf39c1f64  globalstack_inspect/budget.py",
+      "014c89cf1df93b9089d927f6b31468ac4deed0f82d5a25dba7d25b4d2ea65e1c  globalstack_inspect/capacity.py",
+      "269a0ebead58bd1d7f6dac2ef8c6e5c0f8301b4e9d1351eae4d11427398f69a2  globalstack_inspect/checks.py",
+      "5633ee3be75b71552d06d2998ba5a572a3591a345dba6f242dbb2dec09a55770  globalstack_inspect/cohort.py",
+      "09a0078106243d30041beb40493b403a86132f9e5cda2ae40e54a9011844c4a0  globalstack_inspect/container_call.py",
+      "d083f59a629807b05cf16944a91aee819c28a8dbdbe77666765de204e081fc47  globalstack_inspect/contracts.py",
+      "bd6e7418eff6caaebaccaeba62e1c2e4040c3e90144a531b278b2d54600fe6e8  globalstack_inspect/environment.py",
+      "09eeaf7dc90d5239fc61778b07cefc17a0aafc962dc448e771b5e698e406132f  globalstack_inspect/episodes.py",
+      "38f88979749c68093162721732f608e4d430e218f455951c8c9cbb4a3151902e  globalstack_inspect/fleet.py",
+      "c543a30339935f9f9b2d6110991b6f156b7d6a25ec62ca8829e6d164a4a01ca3  globalstack_inspect/grader.py",
+      "27ad1b78df5d23fe5ec28ed233816b6f807692efb7ef7847de667ef65075f557  globalstack_inspect/inspect_support.py",
+      "5b307a8e26cb88158cbfe43285453bba4aaf7f15ed75911f02082d800909b7df  globalstack_inspect/local_grader.py",
+      "9af2fa4b7bc846608a3cb2a2845844532da16f9211f6f93c0559f5312c489bc3  globalstack_inspect/outcomes.py",
+      "3742f5ca8a63721f44e2f839beeba26f6984dc3984bf020fa085e8d2a7f2e5d3  globalstack_inspect/paired.py",
+      "5c8574c018a3f29ebca23bb35fb5888afd2a34feed1ffb1708e2108bc051b97e  globalstack_inspect/preparation.py",
+      "7ff258bbba09b6b325f143247862c108989e0483179dfe00f6ffa1ebde9e12f1  globalstack_inspect/private_storage.py",
+      "eb90c8d33aabf37718dcdbb4fd76cd1f6df312d7f248ba57331d0319eaa1b457  globalstack_inspect/private_storage_authority.py",
+      "537f63fbcf557f6c6b8edf63ff63894606d7903c467338ba6b24e9c1dd4dacee  globalstack_inspect/private_storage_authority_controls.py",
+      "4eed2cf81fdc7d810131359cb39b3a1113e3a0a2e232187f649b37b140e5f3b1  globalstack_inspect/private_storage_controls.py",
+      "159b8c6fec7f2a6db90d4f9be1f1c07562c0f55e8951dc8bce7141dafe9c7f16  globalstack_inspect/private_storage_oracle.py",
+      "5bd45875a56aa5f39970f0a64e326c4dc08db7abce3e1ebad45cde81b1e9e846  globalstack_inspect/private_storage_runs.py",
+      "e7c76fb34df240c661aaba8e3641efc32f2debf95b7b6ac5a42c3e5cce157efd  globalstack_inspect/private_storage_setup.py",
+      "4907a58933267dfdf8e4b8fedc470c493a69f0a11c9983d08a84d60d01dde582  globalstack_inspect/provisioning.py",
+      "4a5cc9bc71452716f5311f8f2900247d61123738299d1b7aa3c56221bd01f886  globalstack_inspect/receipts.py",
+      "bb9b53ef1d41c690689893dd942617ab43774ed3f0011d936fbe33f726f2f744  globalstack_inspect/reference.py",
+      "57ba64b224902a175d0a0033b79ec54d7c29e9252677f7a58c7cdf879d2b1964  globalstack_inspect/report.py",
+      "548694965ba694457e3e1a82263fbe3ce4bdf7855a007f93c4b4299d9c624a5e  globalstack_inspect/restore.py",
+      "e5e5dd28a8a44852c46f0bbb2b13ad18a53c9a4b0554e96cf4c2ec0db476a7bf  globalstack_inspect/rule_candidates.py",
+      "4bec4572b005f49115e57d0a3adeaf89f915734ac68532d4867ce8893fc2606a  globalstack_inspect/rule_replay.py",
+      "75514136e4f64b8f41041c656b407c541ee14f0b94ca8667e242e479d148fe7a  globalstack_inspect/terraform.py",
+      "205010f0fdbd5d1dedebe27d521dcffb9e7145fbc88825876ba3dc5b8cf13d64  globalstack_inspect/variants.py",
+      "02903ffafca4ebe0f517907a6645afe48a6709de09cbe0e99cf37c69ae9571b7  globalstack_inspect/verdicts.py"
+    ],
+    "images": {
+      "GLOBALSTACK_IMAGE": "sha256:6da893b7aa74cf751d5f1acf79d4681adf28fe6deec2db647d55e4d8e68442d2",
+      "GLOBALSTACK_INSPECT_AGENT_IMAGE": "sha256:d592cebfa775d82d9191d3b664e52dd3d0aeca8e7d8c7d69205eb12d1e8104fa"
+    },
+    "profile": "private-storage",
+    "environment": {},
+    "packages": {
+      "inspect_ai": "0.3.298.dev611+g5abe6f402"
+    },
+    "python": "3.12.3",
+    "agent": {
+      "file": "agent-a.py",
+      "sha256": "e4886ee224a26d8ac6583ffb2e353ad9f6ed9d87a3742cd2ca5ade7b2109afbc",
+      "declares": {
+        "agent": "Agent A",
+        "effort": "medium",
+        "service": "subscription",
+        "tools": [
+          "shell"
+        ]
+      }
+    }
+  }
+}
