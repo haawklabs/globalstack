@@ -4,8 +4,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d)"
-arm_port="${GS_SMOKE_ARM_PORT:-47710}"
-tls_port="${GS_SMOKE_TLS_PORT:-47711}"
+# Below 32768, where Linux starts to hand out ports for outgoing connections.
+arm_port="${GS_SMOKE_ARM_PORT:-27710}"
+tls_port="${GS_SMOKE_TLS_PORT:-27711}"
 image="${GS_POWERSHELL_IMAGE:-mcr.microsoft.com/azure-powershell@sha256:47f0592fc50d74552c8ca01d38c55f5aadd8b59ae023aeae876472ea58de18f2}"
 mkdir -p "$work/tls"
 
