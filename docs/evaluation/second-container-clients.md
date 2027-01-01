@@ -30,7 +30,7 @@ How each result is checked: every Azure CLI command is compared with an expected
 
 ### Clients run from a prepared kit
 
-`scripts/e2e/client-rehearsal.sh` runs ten more client workflows, one at a time, each against a new emulator. The client files are staged beforehand as described in [the kit's README](../../scripts/e2e/second-container/README.md). All ten passed on 2026-12-24 ([#597](https://github.com/haawklabs/globalstack/pull/597)). The versions are those of the recorded run, not always those pinned now.
+Ten additional client workflows ran through `scripts/e2e/client-rehearsal.sh`, each against a new emulator. The client files are staged beforehand as described in [the kit's README](../../scripts/e2e/second-container/README.md). All ten passed on 2026-12-24 ([#597](https://github.com/haawklabs/globalstack/pull/597)). The versions are those of the recorded run, not always those pinned now.
 
 | Client | Version in the run | What it did |
 |---|---|---|
@@ -77,7 +77,7 @@ The script builds the emulator image, creates an internal network, starts the em
 | `GSC_PYTHON_IMAGE` | `python:3.12-bookworm` | Image for the Python client and for the container that holds Terraform. |
 | `GSC_BICEP_IMAGE` | `ghcr.io/haawklabs/globalstack/bicep:0.48.1` | Image with the Bicep CLI as entry point, built from `experiments/production-scenarios/tools/bicep`. |
 
-The script is not part of CI yet, because the hosted runners would have to download Terraform, the provider and the wheels on every run.
+Before each release, Client checks runs 15 pinned client rehearsals in containers without egress and requires every row to pass. The workflow puts the table in the job summary and uploads JSON and Markdown. A published release includes the table in its notes and both files as assets.
 
 ## Found and fixed
 

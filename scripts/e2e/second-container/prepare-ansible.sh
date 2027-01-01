@@ -12,12 +12,15 @@ mkdir "$kit" "$kit/dist"
 lock() { jq -er "$1" "$here/clients.lock.json"; }
 image=$(lock .images.ansible)
 archive="azure-azcollection-$(lock .collection.version).tar.gz"
-curl -fsSL -o "$kit/dist/$archive" "$(lock .collection.url)"
-echo "$(lock .collection.sha256)  $kit/dist/$archive" | sha256sum -c - >&2
+[[ $image =~ @sha256:[0-9a-f]{64}$ ]]
+hash=$(lock .collection.sha256)
+[[ $hash =~ ^[0-9a-f]{64}$ ]]
+curl --proto '=https' --proto-redir '=https' -fsSL --max-time 300 -o "$kit/dist/$archive" "$(lock .collection.url)"
+echo "$hash  $kit/dist/$archive" | sha256sum -c - >&2
 
 docker pull --quiet "$image" >&2
 stage() {
-  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$kit:/setup" -v "$here/ansible-requirements.txt:/requirements.txt:ro" "$@"
+  docker run --rm --pull never -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$kit:/setup" -v "$here/ansible-requirements.txt:/requirements.txt:ro" "$@"
 }
 tar -xzf "$kit/dist/$archive" -C "$kit/dist" requirements.txt
 if [ "${2:-}" = --pins ]; then

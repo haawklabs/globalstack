@@ -171,7 +171,7 @@ jobs:
           create-storage-record: false
   release:
     name: GitHub Release
-    needs: [verify, package, image]
+    needs: [verify, clients, package, image]
     if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.dry_run == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -181,6 +181,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/globalstack-release
+          pattern: "{release-*,client-results}"
           merge-multiple: true
       - name: Create the release with notes from the changelog
         env:
@@ -190,8 +191,12 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
         working-directory: ${{ runner.temp }}/globalstack-release
         run: |
+          test -s client-results.json
+          test -s client-results.md
+          printf '\n## Client checks\n\n' >>release-notes.md
+          cat client-results.md >>release-notes.md
           gh release create "$TAG" --verify-tag --title "GlobalStack $VERSION" --notes-file release-notes.md --generate-notes \
-            "globalstack-azure-$VERSION.tgz" "globalstack-azure-$VERSION.cdx.json" SHA256SUMS
+            "globalstack-azure-$VERSION.tgz" "globalstack-azure-$VERSION.cdx.json" SHA256SUMS client-results.json client-results.md
   npm:
     name: npm registry
     needs: [verify, package, image, release]

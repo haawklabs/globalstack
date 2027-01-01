@@ -6,27 +6,49 @@ cd "$(dirname "$0")/../.."
 t=$(realpath "${GSC_CLIENT_KIT:?Set the prepared client directory}")
 f=$PWD/scripts/e2e/second-container
 run(){ bash scripts/e2e/second-container-clients.sh --client "$@"; }
+image() { jq -er --arg key "$1" '.images[$key] | select(test("@sha256:[0-9a-f]{64}$"))' "$f/clients.lock.json"; }
 case "${1:-}" in
+az|arm)
+  runtime=$(image az)
+  run -v "$f:/fixtures:ro" "$runtime" sh /fixtures/azure-cli.sh "$1" ;;
+bicep)
+  GSC_AZ_IMAGE=$(image az)
+  GSC_BICEP_IMAGE=$(image bicep)
+  export GSC_AZ_IMAGE GSC_BICEP_IMAGE
+  bash scripts/e2e/second-container-clients.sh --bicep "$t/bin/bicep" ;;
+azurerm)
+  runtime=$(image python)
+  run -v "$f:/fixtures:ro" -v "$t/providers:/opt/terraform/providers:ro" \
+    -v "$t/bin/terraform:/usr/local/bin/terraform:ro" -e TF_CLI_CONFIG_FILE=/fixtures/terraform/terraform.rc \
+    -e CHECKPOINT_DISABLE=1 -e TF_IN_AUTOMATION=1 "$runtime" sh /fixtures/terraform.sh ;;
+python)
+  runtime=$(image python)
+  run -v "$f:/fixtures:ro" -v "$t/wheels:/wheels:ro" "$runtime" sh -ec '
+    pip install --quiet --disable-pip-version-check --root-user-action=ignore --no-index --find-links /wheels \
+      --require-hashes --only-binary=:all: -r /fixtures/python/requirements.txt
+    python /fixtures/python-sdk.py' ;;
 js)
   run -u 0 \
     -v "$t/node_modules:/sample/node_modules:ro" \
     -v "$f/javascript-sdk.mjs:/sample/run.mjs:ro" "$GSC_EMULATOR_IMAGE" node /sample/run.mjs ;;
 net)
+  runtime=$(image net)
   run \
     -v "$t/net/out:/client:ro" \
-    -e DOTNET_CLI_TELEMETRY_OPTOUT=1 mcr.microsoft.com/dotnet/sdk:8.0 dotnet /client/Client.dll ;;
+    -e DOTNET_CLI_TELEMETRY_OPTOUT=1 "$runtime" dotnet /client/Client.dll ;;
 terraform|tofu)
+  runtime=$(image python)
   run \
     -v "$f:/fixtures:ro" \
     -v "$t/providers:/opt/terraform/providers:ro" \
-    -v "$t/bin/tofu:/usr/local/bin/tofu:ro" \
-    -v "$t/bin/terraform:/usr/local/bin/terraform:ro" \
+    -v "$t/bin/$1:/usr/local/bin/$1:ro" \
     -e TF_CLI_CONFIG_FILE=/fixtures/terraform/terraform.rc \
     -e CHECKPOINT_DISABLE=1 \
-    -e TF_IN_AUTOMATION=1 python:3.12-bookworm sh /fixtures/azapi/check.sh "$1" ;;
+    -e TF_IN_AUTOMATION=1 "$runtime" sh /fixtures/azapi/check.sh "$1" ;;
 go)
+  runtime=$(image python)
   run \
-    -v "$t/go/storage-check:/client:ro" python:3.12-bookworm /client ;;
+    -v "$t/go/storage-check:/client:ro" "$runtime" /client ;;
 ans)
   if ! resources=$(jq -ers '
     select(length == 1) | .[0].proven.ansible | strings
@@ -41,22 +63,25 @@ ans)
     -v "$t/ans:/setup:ro" \
     -v "$f:/fixtures:ro" "$python_image" bash /fixtures/ansible.sh ;;
 pulumi)
+  runtime=$(image python)
   run \
     -v "$t/pulumi/cli:/cli:ro" \
     -v "$t/pulumi/plugins:/tmp/home/plugins:ro" \
     -v "$f:/fixtures:ro" \
     -e PULUMI_HOME=/tmp/home \
     -e PULUMI_CONFIG_PASSPHRASE='' \
-    -e PULUMI_SKIP_UPDATE_CHECK=true python:3.12-bookworm sh /fixtures/pulumi/check.sh ;;
+    -e PULUMI_SKIP_UPDATE_CHECK=true "$runtime" sh /fixtures/pulumi/check.sh ;;
 java)
+  runtime=$(image java)
   run \
     -v "$t/java/lib:/work/lib:ro" \
-    -v "$f:/fixtures:ro" maven:3.9-eclipse-temurin-21 sh /fixtures/java/check.sh ;;
+    -v "$f:/fixtures:ro" "$runtime" sh /fixtures/java/check.sh ;;
 azd)
+  runtime=$(image azd)
   run \
     -v "$t/bin/bicep:/tools/bicep:ro" \
     -v "$f/../azd-sample:/sample:ro" \
-    -v "$f:/fixtures:ro" mcr.microsoft.com/azure-dev-cli-apps@sha256:8371cc00ddefe7ea5e36dd0a7b1fcc128bdfc302a5435e6cd7daf3e3f6d0bb35 bash /fixtures/azd.sh ;;
-ps) bash "$f/powershell.sh" ;;
-*) echo 'Choose js, net, go, java, ans, pulumi, terraform, tofu, azd or ps' >&2; exit 2 ;;
+    -v "$f:/fixtures:ro" "$runtime" bash /fixtures/azd.sh ;;
+ps) GS_POWERSHELL_IMAGE=$(image ps) bash "$f/powershell.sh" ;;
+*) echo 'Choose arm, az, bicep, azurerm, python, js, net, go, java, ans, pulumi, terraform, tofu, azd or ps' >&2; exit 2 ;;
 esac

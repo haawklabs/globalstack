@@ -9,7 +9,7 @@
 # names, such a run also has to prove their lifecycles from the emulator's record of requests, which the client cannot reach.
 # The harness supplies a private network, synthetic credentials and the public CA.
 set -uo pipefail
-if [ "$#" -gt 0 ] && { [ "$1" != --client ] || [ "$#" -lt 2 ]; }; then
+if [ "${1:-}" != --bicep ] && [ "$#" -gt 0 ] && { [ "$1" != --client ] || [ "$#" -lt 2 ]; }; then
   echo 'Usage: second-container-clients.sh [--client <docker run arguments>]' >&2
   exit 2
 fi
@@ -107,9 +107,28 @@ probe "$network" "$emulator_image" node /probe.mjs || exit 1
 # A remote caller is refused in every proxy mode; only a loopback caller shows that the mode is strict.
 probe "container:$emulator" -e HTTPS_PROXY=http://127.0.0.1:4770 "$emulator_image" node /probe.mjs proxy || exit 1
 
+compile_bicep() {
+  mkdir -p "$work/compiled" || return
+  local version
+  local compiler=("$bicep_image")
+  if [ "$#" -eq 1 ]; then
+    [ -x "$1" ] || return 1
+    compiler=(--user 65534:65534 -v "$1:/compiler:ro" -e HOME=/tmp -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+      -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bicep "$bicep_image" /compiler)
+  fi
+  timeout 60 docker run --rm --pull never --name "$run-bicep-build" --network none \
+    -v "$fixtures:/w:ro" "${compiler[@]}" build /w/main.bicep --stdout >"$work/compiled/main.json" || return
+  version=$(timeout 60 docker run --rm --pull never --name "$run-bicep-version" --network none "${compiler[@]}" --version) || return
+  bicep_args=(-e "GSC_BICEP_VERSION=$version" -v "$fixtures:/fixtures:ro" -v "$work/compiled:/compiled:ro" "$az_image")
+}
+if [ "${1:-}" = --bicep ]; then
+  compile_bicep "${2:?Missing prepared Bicep binary}" || exit 1
+  set -- --client "${bicep_args[@]}" sh /fixtures/bicep.sh
+fi
+
 if [ "${1:-}" = --client ]; then
   shift
-  docker create --rm --pull never --name "$run-client" --network "$network" \
+  docker create --rm --pull never --memory 2g --cpus 2 --pids-limit 512 --name "$run-client" --network "$network" \
     --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@" >/dev/null || exit 1
   require_only_network "$run-client" "$network" && require_members "$network" "$emulator" "$run-client" || exit 1
   grader_record() { docker exec -i "$emulator" node --input-type=module - "$1" <"$fixtures/record.mjs"; }
@@ -136,16 +155,10 @@ if ! have_image "$az_image"; then
 elif ! have_image "$bicep_image"; then
   record "Bicep CLI" SKIP 0 "image $bicep_image is not local"
 else
-  mkdir -p "$work/compiled"
-  if docker run --rm --pull never --name "$run-bicep-build" --network none -v "$fixtures:/w:ro" "$bicep_image" build /w/main.bicep --stdout >"$work/compiled/main.json" 2>"$work/bicep-build.log"; then
-    chmod -R a+rX "$work/compiled"
-    if ! bicep_version="$(timeout 60 docker run --rm --pull never --name "$run-bicep-version" --network none "$bicep_image" --version)" || [ -z "$bicep_version" ]; then
-      record "Bicep CLI" FAIL 0 "no Bicep version"
-    else
-      client "Bicep CLI" bicep --env "GSC_BICEP_VERSION=$bicep_version" -v "$fixtures:/fixtures:ro" -v "$work/compiled:/compiled:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/bicep.sh"
-    fi
+  if compile_bicep; then
+    client "Bicep CLI" bicep "${bicep_args[@]}" sh -c "$fetch_certificate && sh /fixtures/bicep.sh"
   else
-    cat "$work/bicep-build.log"; record "Bicep CLI" FAIL 0 "bicep build failed"
+    record "Bicep CLI" FAIL 0 "Bicep compilation or version check failed"
   fi
 fi
 

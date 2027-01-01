@@ -11,6 +11,11 @@ import com.azure.storage.common.StorageSharedKeyCredential;
 
 class StorageCheck {
     public static void main(String[] args) {
+        for (Class<?> type : new Class<?>[]{ResourceManager.class, StorageManager.class,
+                ClientSecretCredentialBuilder.class, BlobServiceClientBuilder.class}) {
+            var path = type.getProtectionDomain().getCodeSource().getLocation().getPath();
+            System.out.println("version: " + path.substring(path.lastIndexOf('/') + 1));
+        }
         String subscription = System.getenv("AZURE_SUBSCRIPTION_ID");
         if (!"00000000-0000-0000-0000-000000000000".equals(subscription)
                 || !"http://globalstack:4770".equals(System.getenv("HTTPS_PROXY"))) {
@@ -47,5 +52,6 @@ class StorageCheck {
             groups.deleteByName(group);
         }
         if (groups.contain(group)) throw new AssertionError("Group still present");
+        System.out.println("rehearsal: completed");
     }
 }

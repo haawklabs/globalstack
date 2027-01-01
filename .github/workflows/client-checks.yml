@@ -7,6 +7,8 @@ on:
     paths:
       - .github/workflows/client-checks.yml
       - scripts/e2e/client-rehearsal.sh
+      - scripts/e2e/azure-powershell-smoke.ps1
+      - scripts/e2e/azd-sample/**
       - scripts/e2e/second-container*
       - scripts/e2e/second-container/**
   workflow_call:
@@ -19,6 +21,42 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  clients:
+    name: ${{ matrix.client }}
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [arm, bicep, azurerm, terraform, tofu, pulumi, ps, az, azd, python, js, net, java, go]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CLIENT: ${{ matrix.client }}
+      GSC_EMULATOR_IMAGE: globalstack-rehearsal:local
+      GSC_CLIENT_KIT: ${{ runner.temp }}/client-kit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
+      - run: bash scripts/e2e/second-container/prepare.sh "$CLIENT" "$GSC_CLIENT_KIT"
+      - id: rehearsal
+        run: |
+          ulimit -f 8192
+          bash scripts/e2e/client-rehearsal.sh "$CLIENT" >"$RUNNER_TEMP/client.log" 2>&1 || {
+            tail -40 "$RUNNER_TEMP/client.log"
+            exit 1
+          }
+      - if: always()
+        env:
+          OUTCOME: ${{ steps.rehearsal.outcome }}
+        run: node scripts/e2e/second-container/table.mjs row "$CLIENT" "$RUNNER_TEMP/client.log" "$OUTCOME"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: client-row-${{ matrix.client }}
+          path: ${{ matrix.client }}.json
+          overwrite: true
+          if-no-files-found: error
   ansible:
     name: Ansible (${{ matrix.shard }} of 2)
     # The checks are split between two runners. Each one builds the emulator and the kit for itself.
@@ -45,4 +83,48 @@ jobs:
           bash scripts/e2e/second-container/prepare-ansible.sh "$RUNNER_TEMP/client-kit"
           wait "$build" || { cat "$RUNNER_TEMP/build.log"; exit 1; }
       - name: Run the rehearsal, and require each broken safeguard to fail it
+        id: rehearsal
+        env:
+          GSC_CLIENT_LOG: ${{ runner.temp }}/client.log
         run: bash scripts/e2e/second-container/ansible-negative.sh
+      - if: always() && matrix.shard == 1
+        env:
+          OUTCOME: ${{ steps.rehearsal.outcome }}
+        run: node scripts/e2e/second-container/table.mjs row ans "$RUNNER_TEMP/client.log" "$OUTCOME"
+      - if: always() && matrix.shard == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: client-row-ans
+          path: ans.json
+          overwrite: true
+          if-no-files-found: error
+  table:
+    needs: [clients, ansible]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node --test scripts/e2e/second-container/table.test.mjs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: client-row-*
+          path: rows
+      - if: always()
+        env:
+          ANSIBLE: ${{ needs.ansible.result }}
+          CLIENTS: ${{ needs.clients.result }}
+        run: |
+          shopt -s nullglob
+          node scripts/e2e/second-container/table.mjs report "$ANSIBLE" "$CLIENTS" rows/client-row-*/*.json >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: client-results
+          path: |
+            client-results.json
+            client-results.md
+          overwrite: true
+          if-no-files-found: error

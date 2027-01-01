@@ -1,5 +1,9 @@
 """Creates a resource group and a storage account and round-trips a blob with the Azure SDK for Python, by Azure host names."""
 import os
+from importlib.metadata import version
+
+for package in ("azure-identity", "azure-mgmt-resource", "azure-storage-blob", "azure-core"):
+    print(f"version: {package} {version(package)}")
 
 from azure.core.exceptions import ResourceNotFoundError
 from azure.core.rest import HttpRequest
@@ -48,3 +52,4 @@ print("ok: blob created, updated, deleted and recreated")
 arm.resource_groups.begin_delete(group).result()
 assert arm.resource_groups.check_existence(group) is False
 print("ok: resource group deleted")
+print("rehearsal: completed")

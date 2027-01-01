@@ -44,3 +44,4 @@ terraform destroy -input=false -no-color -auto-approve
 [ "$(arm "$rule")" = 404 ] || { echo "FAIL: subscription rule still exists" >&2; exit 1; }
 [ "$(arm "$group?api-version=2022-12-01")" = 404 ] || { echo "FAIL: the resource group is still there" >&2; exit 1; }
 echo "ok: init, plan, apply, plan without changes, drift repair, refused destroy, destroy"
+echo "rehearsal: completed"

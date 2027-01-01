@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "dependencies": {
+    "@azure/arm-resources": "8.0.0",
+    "@azure/arm-storage": "21.0.0",
+    "@azure/identity": "4.14.1",
+    "@azure/storage-blob": "12.34.0"
+  }
+}

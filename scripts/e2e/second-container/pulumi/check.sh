@@ -6,6 +6,11 @@ export PATH=/cli:$PATH
 cd "$(mktemp -d)"
 cp /fixtures/pulumi/Pulumi.yaml .
 mkdir state
+echo "version: pulumi $(pulumi version)"
+pulumi plugin ls --json >plugins.json
+python -c 'import json
+for p in json.load(open("plugins.json")):
+    print("version:", p["name"], p["version"])'
 pulumi login "file://$PWD/state"
 pulumi stack init test
 url="$GLOBALSTACK_ENDPOINT/subscriptions/$AZURE_SUBSCRIPTION_ID/resourcegroups/gs-pulumi?api-version=2022-09-01"
@@ -25,3 +30,4 @@ test "$(tag)" = managed
 pulumi preview --expect-no-changes
 pulumi destroy --yes
 test "$(curl -H 'Authorization: Bearer globalstack-local-token' -sS -o /dev/null -w '%{http_code}' "$url")" = 404
+echo "rehearsal: completed"
