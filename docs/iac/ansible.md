@@ -89,9 +89,3 @@ LOCAL_TASK_PATH=/absolute/path/to/my-project \
 ```
 
 See [IaC tools](README.md) for how runners work and where the reports are.
-
-The client rehearsal checks four full ARM IDs and requires the recorded effects to
-precede the independent state checks. It also verifies an empty sealed ARM inventory.
-CI retains the tested commit, image and client versions, lifecycle request statuses,
-isolation, cleanup and negative check results. The evidence excludes module results
-and resource bodies.

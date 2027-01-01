@@ -3,12 +3,7 @@
     "ansible": "python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7"
   },
   "proven": {
-    "ansible": [
-      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-gs-ansible",
-      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-gs-ansible/providers/Microsoft.Storage/storageAccounts/gsansstore01",
-      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-gs-ansible/providers/Microsoft.KeyVault/vaults/gs-ans-vault01",
-      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-gs-ansible/providers/Microsoft.Network/virtualNetworks/gs-ans-vnet01"
-    ]
+    "ansible": "rg-gs-ansible gsansstore01 gs-ans-vault01 gs-ans-vnet01"
   },
   "collection": {
     "name": "azure.azcollection",

@@ -44,5 +44,3 @@ Thumbs.db
 *.webm
 *.mp4
 
-
-/scripts/e2e/second-container/__pycache__/

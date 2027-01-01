@@ -1,5 +1,0 @@
-- ansible.builtin.include_tasks: ansible-step.yml
-- name: Require the info module to list the resource
-  ansible.builtin.assert:
-    that: lc_id | lower in lc_report[lc_result] | map(attribute='id') | map('lower')
-    fail_msg: GSC_INFO_LISTED

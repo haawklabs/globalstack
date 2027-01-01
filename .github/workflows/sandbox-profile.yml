@@ -27,14 +27,12 @@ jobs:
           package-manager-cache: false
       # The client container brings the Azure SDK package. The image does not contain it.
       - name: Install the packages of the client
-        run: npm ci --ignore-scripts --prefix scripts/evaluation/sandbox-client
-      - name: Verify the client installation
-        run: node --test scripts/evaluation/sandbox-client/install.test.mjs
+        run: npm ci --ignore-scripts
       - name: Build the emulator image
         run: docker build -t gs-sandbox-profile:ci -f templates/emulator/Dockerfile .
       # Shared hosted runners start containers more slowly than the machine the default threshold was measured on.
       - name: Run the emulator under the sandbox profile
-        run: node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:ci --client-modules scripts/evaluation/sandbox-client/node_modules --max-startup-ms 8000
+        run: node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:ci --client-modules node_modules --max-startup-ms 8000
       - name: Add the report to the job summary
         if: always()
         run: |

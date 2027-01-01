@@ -1,7 +1,0 @@
-{
-  "name": "sandbox-profile-client",
-  "private": true,
-  "dependencies": {
-    "@azure/core-rest-pipeline": "1.23.0"
-  }
-}
