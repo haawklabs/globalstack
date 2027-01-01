@@ -92,8 +92,13 @@ async function azuriteFetch({ method, url, headers = {}, body, account = azurite
       })}`;
     }
   }
-  if (body !== undefined && !('content-length' in requestHeaders) && !('Content-Length' in requestHeaders)) {
-    requestHeaders['content-length'] = String(bodyBuffer.length);
+
+  const lengths = Object.keys(requestHeaders).filter(name => name.toLowerCase() === 'content-length');
+  if (lengths.length === 1) {
+    const length = requestHeaders[lengths[0]];
+    const matchesLength = length === bodyBuffer.length
+      || (typeof length === 'string' && /^[\t ]*[0-9]+[\t ]*$/.test(length) && Number(length) === bodyBuffer.length);
+    if (matchesLength) delete requestHeaders[lengths[0]];
   }
 
   let response;
