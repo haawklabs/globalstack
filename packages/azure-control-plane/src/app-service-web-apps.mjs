@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { appServicePublishingCredentials, connectionStringTypes, isWebAppKind, swapSiteConfigs, webAppHostNames } from '../../core/src/app-service-sites.mjs';
 import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
+import { refusedMountPolicy, withStoredWriteOnly, withoutMountKeys } from './arm-response.mjs';
 import { appServiceError, envelopedError } from './provider-validation-support.mjs';
 import { serverFarmRouteFromId } from './server-support.mjs';
 
@@ -55,7 +56,7 @@ function slotLimit(plan) {
 
 export function preserveSiteSettings(config, stored, webApp) {
   // A client can send back the null placeholders from a GET. Empty arrays explicitly clear the settings.
-  for (const key of ['appSettings', 'connectionStrings']) {
+  for (const key of ['appSettings', 'connectionStrings', 'azureStorageAccounts']) {
     if (config[key] != null) continue;
     // A list that an earlier version stored malformed is not carried over, as before.
     if (stored?.[key] != null && (webApp === undefined || !validateSiteSettings({ [key]: stored[key] }, webApp))) config[key] = stored[key]; else delete config[key];
@@ -190,12 +191,26 @@ function webAppTarget(store, providerRoute) {
 const settingLists = ['appSettings', 'connectionStrings'];
 
 // What a config/web write stores: fields that are left out stay and null clears one, except for the lists, where a GET shows null.
-function webConfig(target, sent) {
+function webConfig(target, sent, preview = false) {
   const stored = target?.properties?.siteConfig;
   const properties = { ...stored, ...sent, appSettings: sent.appSettings, connectionStrings: sent.connectionStrings };
   for (const name in sent) if (sent[name] === null) delete properties[name];
   preserveSiteSettings(properties, stored, isWebAppKind(target?.kind));
+  if (preview && sent.azureStorageAccounts == null && properties.azureStorageAccounts != null) {
+    properties.azureStorageAccounts = withoutMountKeys(properties.azureStorageAccounts);
+  }
+  if (!preview && target && sent.azureStorageAccounts != null) {
+    const mounts = keptMounts(target, sent.azureStorageAccounts);
+    if (mounts.refused) return mounts;
+    properties.azureStorageAccounts = mounts.value;
+  }
   return { stored, properties };
+}
+
+// The mounts as a write stores them, with the access keys that it may keep.
+function keptMounts(target, azureStorageAccounts) {
+  const result = withStoredWriteOnly(target.type, { properties: { siteConfig: { azureStorageAccounts } } }, target);
+  return result.refused ? result : { value: result.body.properties.siteConfig.azureStorageAccounts };
 }
 
 const webConfigWrite = ({ base, parts }, { stored, properties }) => ({ id: `${base}/${parts.join('/')}`, name: parts.filter((_, index) => index % 2 === 1).join('/'), type: 'Microsoft.Web/sites/config', body: { properties }, kept: { stored } });
@@ -206,10 +221,11 @@ export function withKeptSettings(store, providerRoute, write) {
   if (!object(write.body) || !object(sent)) return write;
   if (/^microsoft\.web\/sites(\/slots)?\/config$/.test(type) && /\/web$/i.test(write.id)) {
     const route = webAppTarget(store, providerRoute);
-    return { ...write, ...webConfigWrite(route, webConfig(route.target, sent)) };
+    return { ...write, ...webConfigWrite(route, webConfig(route.target, sent, true)), unknownMountKeys: sent.azureStorageAccounts == null ? 'inherited' : 'omitted' };
   }
   const key = { 'microsoft.web/sites': 'siteConfig', 'microsoft.web/sites/slots': 'siteConfig', 'microsoft.cache/redis': 'redisConfiguration' }[type];
-  const stored = store.resources.get(write.id.toLowerCase())?.properties?.[key], omitted = sent[key] == null, value = sent[key] ?? stored;
+  const target = store.resources.get(write.id.toLowerCase());
+  const stored = target?.properties?.[key], omitted = sent[key] == null, value = sent[key] ?? stored;
   if (!key || !object(value)) return write;
   const config = { ...value };
   if (key === 'siteConfig') preserveSiteSettings(config, stored);
@@ -266,14 +282,14 @@ export function validateAppSettings(properties) {
   return valid ? null : badRequest('Application settings must be a dictionary of string values.');
 }
 
-const configWrites = new Set(['appsettings', 'connectionstrings', 'web', 'slotconfignames']);
+const configWrites = new Set(['appsettings', 'connectionstrings', 'web', 'slotconfignames', 'azurestorageaccounts']);
 // Config documents shared by web apps and Function Apps.
 const sharedSiteConfig = new Set([...configWrites, 'publishingcredentials']);
 const missing = (providerRoute, targetPath) => ({ status: 404, body: { error: { code: 'ResourceNotFound',
   message: `The Resource 'Microsoft.Web/${targetPath}' under resource group '${providerRoute.resourceGroupName}' was not found.` } } });
 
 /**
- * Applies a config write (appsettings, connectionstrings, web, slotConfigNames) to a web app or slot record and resyncs it.
+ * Applies a config write (appsettings, connectionstrings, web, slotConfigNames, azurestorageaccounts) to a web app or slot record and resyncs it.
  * Used by direct ARM calls and by template deployments of Microsoft.Web/sites/config. Returns null for other routes.
  */
 export function applyWebAppConfigWrite({ store, providerRoute, method, body, apiVersion, onResourcePut, evaluate = () => ({}) }) {
@@ -312,9 +328,24 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
       .map(([key, value]) => ({ name: key, connectionString: value.value, type: value.type ?? 'Custom' })) })
       ?? ok(configResource(target, 'connectionstrings', connectionDictionary(target)));
   }
+  if (name === 'azurestorageaccounts' && method === 'PUT') {
+    const sent = body?.properties;
+    if (!object(sent)) return badRequest("Missing 'properties'");
+    let mounts = keptMounts(target, sent);
+    if (mounts.refused) return mounts;
+    const { properties, error } = decide(value => object(value) ? null : badRequest("Missing 'properties'"));
+    if (error) return error;
+    if (properties !== sent) mounts = keptMounts(target, properties);
+    if (mounts.refused) return mounts;
+    return update({ ...config, azureStorageAccounts: mounts.value }, {})
+      ?? ok(configResource(target, 'azurestorageaccounts', Object.fromEntries(Object.entries(properties).map(([mount, settings]) =>
+        [mount, object(settings) ? Object.fromEntries(Object.entries(settings).filter(([key]) => lower(key) !== 'accesskey')) : settings]))));
+  }
   if (name === 'web') {
     if (!object(body?.properties)) return badRequest('The parameter SiteConfig has an invalid value.');
-    const { properties: next } = webConfig(target, body.properties);
+    const prepared = webConfig(target, body.properties);
+    if (prepared.refused) return prepared;
+    const { properties: next } = prepared;
     // Only the lists that were sent, or that a policy set, are checked here.
     const validate = isWebAppKind(target.kind) ? validateSiteConfig : validateSiteSettings;
     const checked = (now, sent) => validate({ ...now, ...Object.fromEntries(settingLists.map(key => [key, sent(key) ? now[key] : undefined])) });
@@ -324,6 +355,10 @@ export function applyWebAppConfigWrite({ store, providerRoute, method, body, api
     if (gate.error) return gate.error;
     const properties = gate.changed ? gate.view.properties : next;
     const invalid = withoutSettings(properties) || gate.changed && checked(properties, key => !isDeepStrictEqual(properties[key], next[key]));
+    if (!invalid && gate.changed) {
+      const refused = refusedMountPolicy(body.properties.azureStorageAccounts, next.azureStorageAccounts, properties.azureStorageAccounts);
+      if (refused) return { refused };
+    }
     return invalid || (update(properties, {}) ?? ok(configResource(target, 'web', target.properties.siteConfig)));
   }
   if (name === 'slotconfignames' && method === 'PUT' && !slotted) {

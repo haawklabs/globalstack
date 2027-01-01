@@ -1,3 +1,4 @@
+import { readableResource } from '../../azure-control-plane/src/arm-response.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { securityFindings, severities } from '../../core/src/security-rules.mjs';
 import { createHash } from 'node:crypto';
@@ -65,7 +66,7 @@ export function portalResource({ store, activityLogStore, flow, id }) {
     .map(item => ({ at: item.eventTimestamp, operation: item.operationName, status: item.status, caller: item.caller, correlationId: item.correlationId }));
   const hosts = resourceHosts(resource);
   const hops = flow ? flow.list().filter(hop => hosts.includes(hop.from) || hosts.includes(hop.to)).slice(-100) : [];
-  return { resource: store.linked()({ ...resource }), hosts, history, hops };
+  return { resource: readableResource(store.linked()({ ...resource })), hosts, history, hops };
 }
 
 // Milliseconds between two snapshots on one stream. The first change after a pause is sent at once.

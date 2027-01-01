@@ -1007,12 +1007,12 @@ export function scopedDiagnosticSettingsRoute(providerRoute) {
 }
 
 export function scopedEventGridEventSubscriptionRoute(providerRoute) {
-  const marker = '/providers/Microsoft.EventGrid/eventSubscriptions/';
-  const index = providerRoute.typePath.indexOf(marker);
+  const marker = '/providers/microsoft.eventgrid/eventsubscriptions/';
+  const index = providerRoute.typePath.toLowerCase().indexOf(marker);
   if (index < 0) return null;
   const scopeTypePath = providerRoute.typePath.slice(0, index);
   const subscriptionName = providerRoute.typePath.slice(index + marker.length);
-  if (!scopeTypePath || !subscriptionName) return null;
+  if (!scopeTypePath || !/^[^/]+(?:\/getFullUrl)?$/i.test(subscriptionName)) return null;
   return {
     scopeRoute: {
       ...providerRoute,

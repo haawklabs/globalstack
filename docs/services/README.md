@@ -78,6 +78,41 @@ Blob Storage stores block blobs only. Page blobs, append blobs and copies from a
 | Event Hubs | `Microsoft.EventHub` | Opt-in: AMQP and Kafka served by Microsoft's Event Hubs emulator, one per namespace. See [Service Bus and Event Hubs messaging](#service-bus-and-event-hubs-messaging). |
 | IoT Hub | `Microsoft.Devices` | Yes, port 10015 (HTTPS API) and 8883 (MQTT over TLS) |
 
+ARM supports creating, reading, updating and deleting event subscriptions at subscription, resource group, topic and storage account scope. Ordinary reads show the webhook base address. POST to `getFullUrl` on the event subscription with a supported Event Grid API version to read the full address. Role checks require `Microsoft.EventGrid/eventSubscriptions/getFullUrl/action`, or `Microsoft.EventGrid/systemTopics/eventSubscriptions/getFullUrl/action` for system topics. A read-only lock blocks the action. The action refuses destinations that do not have a webhook address.
+
+### Credential review coverage
+
+The ARM write-only conformance cases name credential fields independently of the response rule table. The table below records the local API cases and the paths reviewed for this change. API versions identify the local requests. They do not establish what a live service returns.
+
+| Local API case | Reviewed properties |
+|---|---|
+| Synapse workspaces, `2021-06-01` | `sqlAdministratorLoginPassword` |
+| SQL servers and auditing settings, `2023-08-01` | Administrator password and auditing storage access key |
+| MySQL and PostgreSQL flexible servers | `administratorLoginPassword` |
+| Key Vault ARM secrets, `2023-07-01` | `value` |
+| App managed environments and environment storage, `2024-03-01` | Log Analytics shared key, Application Insights and Dapr credentials, custom domain certificate and password, Datadog key and Azure Files account key |
+| Dapr components, Container Apps and jobs, 2025-01-01 | Literal secret values in the resource, deployment history and grading. Authorized secret actions still return stored values. |
+| IoT Hubs, `2023-06-30` | Routing endpoint connection strings and keys, default storage endpoint connection string |
+| Service Bus, `2022-10-01-preview`, and Event Hubs, `2024-01-01` | Namespace and entity authorization rule keys |
+| Event Grid, `2022-06-15` | `destination.properties.endpointUrl` and secret delivery header values, including identity destinations |
+| Logic workflows, `2019-05-01` | Inline values of secure workflow parameters |
+| API Management, `2022-08-01` | Subscription keys, logger credentials, cache connection strings and service certificate credentials |
+| Data Factory linked services, `2018-06-01` | SecureString values anywhere below linked service properties |
+| App Service sites, slots and mount configuration, `2023-12-01` | Storage mount access keys |
+| Redis, `2024-11-01` | Backup storage connection strings and access keys |
+
+The following checks remain open. Local provider metadata supplies versions, but it does not describe which values the service returns.
+
+| API case for follow-up | Properties to verify | Local evidence |
+|---|---|---|
+| Data Migration projects and tasks, `2022-03-30-preview` | Passwords in `sourceConnectionInfo` and `targetConnectionInfo`, including task `properties.input` | The local runner filters password fields in its output. Project and task ARM response behavior still needs a capture. |
+| API Management backends, service case `2022-08-01` | `properties.credentials.authorization.parameter`, `properties.credentials.header` and `properties.credentials.query` | The local gateway consumes credential settings. The backend response schema for this version still needs verification. |
+| Data Factory pipelines, `2018-06-01`, and Logic workflows, `2019-05-01` | Secure parameter `properties.parameters.*.defaultValue` on pipelines and `properties.definition.parameters.*.defaultValue` on workflows | Local linked service and inline workflow parameter tests cover other fields. |
+| App managed environments, local case `2024-03-01` | OTLP destination headers under `properties.openTelemetryConfiguration.destinationsConfiguration` | Local cases cover the Datadog key. The OTLP property and response schema still need verification against a version that supports them. |
+
+Release evidence still needs an independent reconciliation of the modelled resource inventory against versioned API descriptions and captured responses. The Terraform acceptance case requires the pinned provider to apply, refresh and return exit code 0 for an unchanged plan. It also requires exit code 2 for an intentional change, a clean plan after applying it, and cleanup. Event Grid action and delivery tests cover separate behavior. Webhook delivery does not yet apply configured static headers.
+
+
 ## Security and identity
 
 | Service | Resource provider | Local data plane |

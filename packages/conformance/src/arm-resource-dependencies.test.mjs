@@ -1,6 +1,7 @@
 import { createReplayTransport } from './arm-replay-transport.mjs';
 import { graderResources } from '../../../apps/emulator/grader.mjs';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
@@ -456,6 +457,7 @@ for (const [parentType, child, apiVersion, properties] of [
       const invalid = { ...properties.azureFile, accessMode: 'bad', accountKey: 'replacement' };
       assert.equal((await call('PUT', id, { properties: { azureFile: invalid } })).status, 400);
       assert.ok(!JSON.stringify(serializeState(store)).includes(invalid.accountKey));
+      assert.ok(isDeepStrictEqual(store.appSecrets.get(id.toLowerCase()), [{ name: 'accountKey', value: accountKey }]), 'The stored mount credential differs.');
     }
     for (const record of [before, (await call('GET', list)).body.value[0]]) {
       for (const key of Object.keys(expected)) assert.deepEqual(record.properties[key], expected[key]);

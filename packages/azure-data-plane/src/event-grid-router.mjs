@@ -252,12 +252,7 @@ export class EventGridRouter {
       this.events.set(topicName.toLowerCase(), existing);
       for (const subscription of this.subscriptions.get(topicName.toLowerCase()) ?? []) {
         const endpointType = String(subscription.destination?.endpointType ?? '');
-        const endpointUrl = String(
-          subscription.destination?.endpointUrl
-          ?? subscription.destination?.properties?.endpointUrl
-          ?? subscription.destination?.properties?.endpointBaseUrl
-          ?? '',
-        );
+        const endpointUrl = String(subscription.destination?.properties?.endpointUrl ?? '');
         if (this.disposed || this.topics.get(topicName.toLowerCase()) !== topic) break;
         if (endpointType === 'AzureFunction') {
           this.deliverToFunction(topicName, subscription.subscriptionName, String(subscription.destination?.properties?.resourceId ?? ''), body, overload);
