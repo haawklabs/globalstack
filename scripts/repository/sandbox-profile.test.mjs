@@ -181,7 +181,7 @@ test('the report renders measurements, flags, writable paths and steps', () => {
   assert.match(text, /\| Memory, idle after start \| 52\.0 MiB \| 128 MiB \|/);
   assert.match(text, /\| Memory, cgroup peak including page cache \| not measured \|/);
   assert.match(text, /\| Image size \| 423\.8 MiB \|/);
-  assert.match(text, /docker run --detach --name gs-sandbox-emulator --network gs-sandbox-net --read-only --tmpfs \/tmp:/);
+  assert.match(text, /docker run --pull never --detach --name gs-sandbox-emulator --network gs-sandbox-net --read-only --tmpfs \/tmp:/);
   assert.match(text, /\| `\/tmp` \| tmpfs `rw,noexec,nosuid,nodev,size=16m` \|/);
   assert.match(text, /\| client: create a \\\| group \| pass \| line one line two \|/);
   assert.doesNotMatch(text, /Threshold failures|Findings/);
@@ -239,7 +239,7 @@ test('the workflow follows the repository conventions and runs the script on the
     const commands = job.steps.map(step => step.run ?? '').join('\n');
     assert.match(commands, /docker build .*-f templates\/emulator\/Dockerfile/);
     assert.match(commands, /node scripts\/evaluation\/sandbox-profile\.mjs/);
-    assert.match(commands, /npm ci --ignore-scripts\n[\s\S]*sandbox-profile\.mjs \S+ --client-modules node_modules /);
+    assert.match(commands, /npm ci --ignore-scripts --prefix scripts\/evaluation\/sandbox-client\nnode --test scripts\/evaluation\/sandbox-client\/install\.test\.mjs\n[\s\S]*sandbox-profile\.mjs \S+ --client-modules scripts\/evaluation\/sandbox-client\/node_modules /);
     assert.match(commands, /report\.md >> "\$GITHUB_STEP_SUMMARY"/);
   }
 });

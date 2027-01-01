@@ -64,11 +64,20 @@ export PULUMI_HOME="$k/pulumi"
 The script needs Docker, curl and jq. The runner also needs Python 3 on the host to check the record of requests. It takes the image, the collection archive and
 every Python package from `clients.lock.json` and `ansible-requirements.txt`, checks
 their SHA-256 hashes, installs without network access and fails if the packages do not
-cover the collection's `requirements.txt`. `$k/ans` must not exist yet.
+cover the collection's `requirements.txt`. Use a separate temporary kit for Ansible.
+The mount limits staging to 2 GiB. It allows Python to load native wheels and
+disables device files and setuid privileges. Keep the mount until the rehearsal ends.
 
 ```bash
-bash "$f/prepare-ansible.sh" "$k"
-bash scripts/e2e/client-rehearsal.sh ans
+(
+  set -e
+  kit=$(mktemp -d)
+  trap 'rmdir "$kit"' EXIT
+  sudo mount -t tmpfs -o "size=2g,mode=0755,uid=$(id -u),gid=$(id -g),nosuid,nodev" tmpfs "$kit"
+  trap 'sudo umount "$kit" && rmdir "$kit"' EXIT
+  bash "$f/prepare-ansible.sh" "$kit"
+  GSC_CLIENT_KIT="$kit" bash scripts/e2e/client-rehearsal.sh ans
+)
 ```
 
 To change the versions, set the image and the collection version, address and hash (the
@@ -77,7 +86,15 @@ Galaxy API lists them) in `clients.lock.json`, and the `ansible-core` line in
 with another Python version, and run the preparation in an empty kit:
 
 ```bash
-bash "$f/prepare-ansible.sh" "$(mktemp -d)" --pins >/tmp/pins && cp /tmp/pins "$f/ansible-requirements.txt"
+(
+  set -e
+  kit=$(mktemp -d)
+  trap 'rmdir "$kit"' EXIT
+  sudo mount -t tmpfs -o "size=2g,mode=0755,uid=$(id -u),gid=$(id -g),nosuid,nodev" tmpfs "$kit"
+  trap 'sudo umount "$kit" && rmdir "$kit"' EXIT
+  bash "$f/prepare-ansible.sh" "$kit" --pins >"$kit/pins"
+  cp "$kit/pins" "$f/ansible-requirements.txt"
+)
 ```
 
 ## Run
@@ -97,28 +114,33 @@ state. They do not establish Azure parity, real tenant access, quotas or billing
 
 ## Checks shared by the clients
 
-Before a client starts, the runner (except for PowerShell) requires an internal network
-with an isolated gateway that holds only the emulator and the client, and runs `probe.mjs`:
-no direct connection out, a strict proxy that refuses outside hosts, and an HTTPS
-management request that succeeds with the emulator certificate.
+The Docker runner checks the internal network, the isolated gateway, the strict proxy,
+and the emulator certificate before starting a workload. Repository rehearsals launched
+through the inspected runner also check the workload's network attachment and membership
+before it starts. The fixed Ansible runner checks the client restrictions and grader
+isolation as well. Trusted callers of `--client` supply Docker run arguments and have
+900 seconds for the workload when no enclosing deadline is set.
 
 - `arm.py` holds what each lifecycle step must report and leave stored, and checks it with its own read of the
   management API. A client sends `arm.py step <step> <resource ID> <api version> <properties> <refusal text>` its
-  report as JSON. With `GSC_PROVE` set to the resource names, the runner then reads the emulator's record of requests
-  from outside the client and runs `arm.py proven`, which requires the client's own requests for every step.
-  The `ansible-*.yml` files do this for Ansible, with the names under `proven` in `clients.lock.json`.
+  report as JSON. The fixed Ansible entry point validates the four ARM IDs in
+  `clients.lock.json` before starting containers and requires a sealed proof.
+  Trusted callers of `--client` can opt in with full ARM IDs in `GSC_PROVE`.
 - `test_arm.py` gives the rules of `arm.py` and of `refused` wrong inputs, without containers.
-- `negatives.sh` has `refused`, which requires a command to end on a given message, and
+- `negatives.sh` has `refused`, which requires the expected exit status and terminal diagnostic, and
   the broken isolation cases and failed provisioning. `together` and `settle` run checks side by side. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
 
 What each claim rests on. The record is the activity log of the [grader interface](../../../docs/evaluation/grader-interface.md),
 which listens only inside the emulator's container. `arm.py` marks in it where its own requests begin and end. The runner
 seals the run before it reads the log. `arm.py` refuses the whole log when it does not match the seal receipt, when a
-request is unanswered, failed, unfinished, refused or cut, or when a write belongs to no request. The marks have to pair, and nothing may change after the last step.
+request is unanswered, failed, unfinished, refused or cut, or when a write belongs to no request. The marks have to pair. Each lifecycle effect belongs to its request and keeps its
+position in the record. The effect must precede the independent observation that proves
+it. Lock, unlock and purge each have their own checks. The final sealed ARM inventory
+must match the empty baseline.
 
 | Claim | From the server | From the client only |
 |---|---|---|
-| The client did the step | One request of its own: a direct read (a list step may use the unfiltered collection), an accepted write, a refused delete, or a delete that removed the resource | The marks that separate the steps |
+| The client did the step | One request of its own: a direct read (a list step may use the unfiltered collection), an accepted write to the expected ID, a refused delete, or a delete that removed the expected ID | The marks that separate the steps |
 | Nothing was written by an unchanged step | No change recorded for the client's requests, late writes included, no write sent, and the resource read back is the same | |
 | The resource is stored as documented, or gone | `arm.py`'s own read after the step | |
 | The lock refused the delete | The delete answered 409, and `ScopeLocked` in the activity log | That the module's whole error is that refusal |
@@ -129,3 +151,49 @@ request is unanswered, failed, unfinished, refused or cut, or when a write belon
 The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs the Ansible
 preparation, then the rehearsal and negative checks side by side, split between two jobs: weekly, before each release, on pull requests
 that change these files, and by hand with `gh workflow run client-checks.yml`.
+The two execution jobs depend on one run of the shared tests.
+
+The fixed client has a read-only root, a bounded temporary directory and limits on CPU,
+memory and processes. It runs without root or Linux capabilities. The grader must answer
+on emulator loopback and refuse connections from the client network before the client
+starts. Cleanup verifies that the containers and networks owned by the run are gone.
+
+CI verifies both shards and retains a compact result for the tested commit. It includes
+the running image ID from each shard, pinned client image, lock hashes, checked versions,
+full resource IDs, supporting response statuses
+and sequence numbers, seal head, final state, isolation, cleanup and refusal results.
+It contains no resource bodies or raw workload output. The case ID identifies the expected
+refusal category and the result records its exit status. The group membership assertion
+shares the successful named read and its sequence number.
+
+The checked-in playbook and its step marks are trusted. The proof checks them against
+emulator observations and refuses incomplete records. The trusted boundary includes
+the checked-in fixtures and the seal receipt collected by the host.
+
+## Comparing release measurements
+
+Run the same sandbox profile checkout against the 0.1.10 image and the candidate image
+on one runner class and architecture. Use the same configuration, dependencies, workload
+and cache policy. Keep at least three separate reports per image from fresh containers.
+Measure installed package bytes using the same installation method for both releases.
+Use the release version from the image's `org.opencontainers.image.version` label.
+When building the candidate, set that label to its intended version. Select a
+separate local client image ID with `--client-image` and provide the SDK installation
+with `--client-modules scripts/evaluation/sandbox-client/node_modules`. Prepare it with
+`npm ci --ignore-scripts --prefix scripts/evaluation/sandbox-client`. Use the same client
+image and SDK installation for both releases. The comparison requires identical executed
+checks and a successful SDK read.
+
+For each release, put the raw profile reports into a JSON object with `version`, `runner`,
+`cache`, `installedBytes` and `reports`. Compare the two objects with
+`node scripts/evaluation/sandbox-profile.mjs --compare baseline.json candidate.json`.
+Each file can hold up to 1 MiB. The comparison flags increases in package size and in
+the medians for image size, startup time, idle memory, memory after the workload,
+sampled peak memory, cgroup peak memory and workload time. It also flags increases in
+the highest sampled and cgroup peaks observed for each release. Investigate each increase
+before accepting the comparison.
+
+Record rehearsal cost separately. Measure cold preparation time and installed kit bytes,
+then warm execution time and peak memory. Retain the wall time and runner minutes for
+both shards. Use these runs to compare full kit compilation and verified kit reuse before
+extending the rehearsal to another tool.

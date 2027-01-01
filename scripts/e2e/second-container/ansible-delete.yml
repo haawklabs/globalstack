@@ -12,4 +12,4 @@
 - name: Require the info module to list nothing
   ansible.builtin.assert:
     that: lc_report[lc_result] | length == 0
-    fail_msg: "{{ lc_id }}: the info module still lists something after the delete"
+    fail_msg: GSC_INFO_LIST

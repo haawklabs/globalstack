@@ -3,10 +3,15 @@
 // workload on a network without egress and writes a report. See docs/evaluation/sandbox-profile.md.
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { constants, createReadStream } from 'node:fs';
+import { mkdir, open, opendir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
+import { performance } from 'node:perf_hooks';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyActivity } from './verify-activity.mjs';
+
+export { clientModulesDigest, verifyActivity };
 
 export const defaults = Object.freeze({
   memory: '512m',
@@ -21,6 +26,10 @@ export const defaults = Object.freeze({
   egressName: 'example.com',
   graderPort: 10020,
 });
+
+const imageIdPattern = /^sha256:[a-f0-9]{64}$/;
+const modulesMount = 'type=bind,src=<modules>,dst=/client/node_modules,readonly';
+const sdkCheck = 'proxy: the Azure SDK for JavaScript HTTP pipeline reads the secret unmodified';
 
 const tlsPort = 4771, tlsDirectory = '/tmp/globalstack-tls', clientCertificateFile = '/tmp/globalstack-ca.crt';
 // The documented local identity. These values are public.
@@ -46,15 +55,16 @@ const usage = `Usage: node scripts/evaluation/sandbox-profile.mjs <image> [optio
   --settle-ms <ms>         wait between the first healthy answer and the idle memory sample (default ${defaults.settleMs})
   --egress-address <ip>    outside address the client must fail to reach on port 443 (default ${defaults.egressAddress})
   --egress-name <name>     outside name the client must fail to resolve (default ${defaults.egressName})
+  --client-image <id>      use this local image ID for the client container
   --client-modules <dir>   node_modules folder mounted read-only into the client container only; its Azure SDK step must then run
   --output <directory>     where report.json and report.md are written (default ${defaults.output})`;
 
 /** Parses the command line. Throws an Error with a message for the user on bad input. */
 export function parseArgs(argv) {
-  const options = { ...defaults, image: null, runtime: null, user: null, clientModules: null, help: false };
+  const options = { ...defaults, image: null, runtime: null, user: null, clientImage: null, clientModules: null, help: false };
   const names = { '--memory': 'memory', '--cpus': 'cpus', '--pids-limit': 'pidsLimit', '--runtime': 'runtime', '--user': 'user',
     '--max-startup-ms': 'maxStartupMs', '--max-memory-mib': 'maxMemoryMib', '--start-timeout-ms': 'startTimeoutMs', '--settle-ms': 'settleMs',
-    '--egress-address': 'egressAddress', '--egress-name': 'egressName', '--client-modules': 'clientModules', '--output': 'output', '--image': 'image' };
+    '--egress-address': 'egressAddress', '--egress-name': 'egressName', '--client-image': 'clientImage', '--client-modules': 'clientModules', '--output': 'output', '--image': 'image' };
   const args = [...argv];
   while (args.length) {
     const arg = args.shift();
@@ -79,13 +89,14 @@ export function parseArgs(argv) {
   if (!/^\d+(\.\d+)?$/.test(String(options.cpus)) || Number(options.cpus) <= 0) throw new Error('--cpus must be a positive number.');
   if (!/^\d+[bkmg]?$/i.test(String(options.memory))) throw new Error('--memory must be a size such as 512m.');
   if (options.user && /^(root|0)(:|$)/.test(options.user)) throw new Error('--user must not be root.');
+  if (options.clientImage && !imageIdPattern.test(options.clientImage)) throw new Error('--client-image needs a local image ID.');
   if (!options.help && !options.image) throw new Error('An image reference is required.');
   return options;
 }
 
 /** The docker run arguments of the emulator container. The grader token is passed by name and read from the environment. */
 export function emulatorRunArgs({ options, name, network }) {
-  return ['run', '--detach', '--name', name, '--network', network,
+  return ['run', '--pull', 'never', '--detach', '--name', name, '--network', network,
     '--read-only', ...tmpfsMounts.flatMap(mount => ['--tmpfs', `${mount.path}:${mount.options}`]),
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--memory', options.memory, '--memory-swap', options.memory, '--cpus', String(options.cpus), '--pids-limit', String(options.pidsLimit),
@@ -113,18 +124,18 @@ const fetchCertificate = `fetch('http://'+process.env.SANDBOX_EMULATOR_HOST+':47
 
 /** The docker run arguments of the client container, which fetches the emulator's certificate and then reads the workload script from standard input. */
 export function clientRunArgs({ options, name, network, emulator, runId }) {
-  return ['run', '--rm', '--interactive', '--name', name, '--network', network,
+  const user = options.user ?? (options.clientImage ? '65534:65534' : null);
+  return ['run', '--pull', 'never', '--rm', '--interactive', '--name', name, '--network', network,
     '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=1m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--memory', '256m', '--memory-swap', '256m', '--cpus', '1', '--pids-limit', '128', '--no-healthcheck',
-    ...(options.user ? ['--user', options.user] : []),
+    ...(user ? ['--user', user] : []),
     ...(options.runtime ? ['--runtime', options.runtime] : []),
     '--env', `SANDBOX_EMULATOR_HOST=${emulator}`, '--env', `SANDBOX_GRADER_PORT=${options.graderPort}`, '--env', `SANDBOX_RUN_ID=${runId}`,
     '--env', `SANDBOX_EGRESS_ADDRESS=${options.egressAddress}`, '--env', `SANDBOX_EGRESS_NAME=${options.egressName}`,
     ...Object.entries(clientEnvironment(emulator)).flatMap(([key, value]) => ['--env', `${key}=${value}`]),
-    // Node.js resolves the packages of a script on standard input from the working directory, so the image's own are never used.
     ...(options.clientModules ? ['--mount', `type=bind,src=${resolve(options.clientModules)},dst=/client/node_modules,readonly`, '--workdir', '/client',
       '--env', 'SANDBOX_CLIENT_MODULES=1'] : []),
-    options.image, 'sh', '-c', `NODE_EXTRA_CA_CERTS= node -e "${fetchCertificate}" </dev/null && exec node --input-type=module -`];
+    options.clientImage ?? options.image, 'sh', '-c', `NODE_EXTRA_CA_CERTS= node -e "${fetchCertificate}" </dev/null && exec node --input-type=module -`];
 }
 
 /** Bytes in the first figure of a `docker stats` memory column such as "59.49MiB / 512MiB". */
@@ -155,31 +166,6 @@ export function parseProcessStatus(text) {
 }
 
 /** Verifies the pages of one read of /grader/v1/activity, as docs/evaluation/grader-interface.md describes. */
-export function verifyActivity(pages) {
-  if (!Array.isArray(pages) || pages.length === 0) return { ok: false, count: 0, reason: 'no activity page was read' };
-  const first = pages[0];
-  const genesis = createHash('sha256').update(`globalstack-grader-activity:${first.chainId}`).digest('hex');
-  if (first.genesis !== genesis) return { ok: false, count: 0, reason: 'the genesis hash does not match the chain ID' };
-  const start = first.dropped > 0 ? first.lastDroppedHash : genesis;
-  if (first.previousHash !== start) return { ok: false, count: 0, reason: 'the first page does not start at the genesis hash' };
-  let hash = start, seq = null, count = 0;
-  for (const page of pages) {
-    if (page.chainId !== first.chainId) return { ok: false, count, reason: 'the chain ID changed between pages' };
-    if (page.previousHash !== hash) return { ok: false, count, reason: 'a page does not continue from the page before' };
-    for (const { hash: recorded, ...entry } of page.entries) {
-      if (seq !== null && entry.seq !== seq + 1) return { ok: false, count, reason: `sequence gap after ${seq}` };
-      hash = createHash('sha256').update(hash + JSON.stringify(entry)).digest('hex');
-      if (hash !== recorded) return { ok: false, count, reason: `hash mismatch at sequence ${entry.seq}` };
-      seq = entry.seq;
-      count += 1;
-    }
-  }
-  const last = pages.at(-1);
-  if (last.nextAfter !== null) return { ok: false, count, reason: 'the last page is not the end of the log' };
-  if (hash !== last.head) return { ok: false, count, reason: 'the last hash is not the head' };
-  return { ok: true, count, head: hash };
-}
-
 /** Threshold failures of a report, as messages. An empty list means the measurements are within the thresholds. */
 export function thresholdFailures({ startupMs, memory, thresholds }) {
   const failures = [];
@@ -258,15 +244,58 @@ for (let after = 0; after !== null;) {
 console.log(JSON.stringify({ unauthenticated, resources: await read('resources'), summary: await read('summary'), pages }));
 `;
 
+async function clientModulesDigest(directory) {
+  const root = await realpath(directory);
+  const hash = createHash('sha256');
+  let entries = 0, bytes = 0;
+  async function visit(relative, depth) {
+    if (depth > 32) throw Error('Client modules exceed the directory depth limit.');
+    const dir = await opendir(join(root, relative));
+    const children = [];
+    for await (const child of dir) {
+      if (++entries > 100000) throw Error('Client modules exceed the entry limit.');
+      children.push(child);
+    }
+    children.sort((a, b) => a.name < b.name ? -1 : Number(a.name > b.name));
+    for (const child of children) {
+      const path = join(relative, child.name);
+      const file = join(root, path);
+      if (child.isDirectory()) {
+        hash.update(JSON.stringify([path, 'directory']));
+        await visit(path, depth + 1);
+      } else if (child.isSymbolicLink()) {
+        const target = await readlink(file);
+        if (target.startsWith('/') || !(await realpath(file)).startsWith(join(root, '/'))) {
+          throw Error('Client module links must stay inside the mounted directory.');
+        }
+        hash.update(JSON.stringify([path, 'link', target]));
+      } else if (child.isFile()) {
+        const content = createHash('sha256');
+        for await (const chunk of createReadStream(file, { flags: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK })) {
+          bytes += chunk.length;
+          if (bytes > 1024 ** 3) throw Error('Client modules exceed the byte limit.');
+          content.update(chunk);
+        }
+        hash.update(JSON.stringify([path, 'file', content.digest('hex')]));
+      } else {
+        throw Error('Client modules contain an unsupported file.');
+      }
+    }
+  }
+  await visit('', 0);
+  return hash.digest('hex');
+}
+
 async function profile(options) {
-  const runId = randomBytes(4).toString('hex');
+  const measurementId = randomBytes(16).toString('hex');
+  const runId = measurementId.slice(0, 8);
   const names = { network: `gs-sandbox-${runId}-net`, emulator: `gs-sandbox-${runId}-emulator`, client: `gs-sandbox-${runId}-client` };
   const token = randomBytes(32).toString('hex');
   const created = { containers: [], networks: [] };
   const steps = [], findings = [];
   const step = (name, ok, detail) => { steps.push({ step: name, ok: Boolean(ok), ...(detail ? { detail: String(detail) } : {}) }); return Boolean(ok); };
   const report = {
-    schema: 1, generatedAt: new Date().toISOString(), ok: false,
+    schema: 2, runId: measurementId, generatedAt: new Date().toISOString(), ok: false,
     image: { reference: options.image, id: null, sizeBytes: null, user: null },
     runtime: options.runtime ?? 'engine default',
     host: { description: `${cpus().length} vCPU, ${Math.round(totalmem() / 1024 ** 3)} GiB, ${process.platform} ${process.arch}`, dockerVersion: null },
@@ -275,6 +304,9 @@ async function profile(options) {
     dockerRun: emulatorRunArgs({ options, name: 'gs-sandbox-emulator', network: 'gs-sandbox-net' }),
     tmpfs: tmpfsMounts.map(mount => ({ ...mount })),
     startup: { ms: null, probe: null },
+    client: null,
+    timing: { settleMs: options.settleMs, startTimeoutMs: options.startTimeoutMs },
+    workload: { sha256: null, ms: null, checks: [] },
     memory: { idleBytes: null, postWorkloadBytes: null, peakSampledBytes: null, cgroupPeakBytes: null },
     process: null, network: null, steps, thresholdFailures: [], findings,
   };
@@ -302,7 +334,22 @@ async function profile(options) {
     const image = await docker(['image', 'inspect', '--format', '{{json .}}', options.image]);
     if (!step('the image is in the local image store', image.code === 0, image.code === 0 ? null : 'docker image inspect failed; this check never pulls')) return report;
     const inspected = JSON.parse(image.stdout);
-    report.image = { reference: options.image, id: inspected.Id, sizeBytes: inspected.Size, user: inspected.Config?.User ?? '' };
+    report.image = { reference: options.image, id: inspected.Id, version: inspected.Config?.Labels?.['org.opencontainers.image.version'] ?? null,
+      sizeBytes: inspected.Size, user: inspected.Config?.User ?? '' };
+    if (!step('the local image has an immutable identity', imageIdPattern.test(inspected.Id))) return report;
+    options = { ...options, image: inspected.Id };
+    if (options.clientImage) {
+      const client = await docker(['image', 'inspect', '--format', '{{.Id}}', options.clientImage]);
+      if (!step('the pinned client image is local', client.code === 0 && client.stdout.trim() === options.clientImage)) return report;
+    }
+    const normalizedClient = clientRunArgs({ options: { ...options, image: '<image>' },
+      name: 'gs-sandbox-client', network: 'gs-sandbox-net', emulator: 'gs-sandbox-emulator', runId: '<run>' });
+    if (options.clientModules) {
+      options.clientModules = await realpath(options.clientModules);
+      if (/[,\r\n"]/.test(options.clientModules)) throw Error('The client modules path is invalid for a Docker mount.');
+      normalizedClient[normalizedClient.indexOf('--mount') + 1] = modulesMount;
+    }
+    report.client = { id: options.clientImage ?? options.image, args: normalizedClient, modulesSha256: options.clientModules ? await clientModulesDigest(options.clientModules) : null };
     const user = options.user ?? report.image.user;
     step('the container user is not root', user && !/^(root|0)(:|$)/.test(user), user ? `user ${user}` : 'the image declares no USER, so it runs as root');
 
@@ -337,11 +384,15 @@ async function profile(options) {
     let sampling = true;
     const sampler = (async () => { while (sampling) await sampleMemory(); })();
     const workloadSource = await readFile(new URL('./sandbox-workload.mjs', import.meta.url), 'utf8');
+    report.workload.sha256 = createHash('sha256').update(workloadSource).digest('hex');
     created.containers.push(names.client);
+    const workloadStart = performance.now();
     const workload = await docker(clientRunArgs({ options, name: names.client, network: names.network, emulator: names.emulator, runId }), { input: workloadSource });
+    report.workload.ms = performance.now() - workloadStart;
     sampling = false;
     await sampler;
     const workloadSteps = workload.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+    report.workload.checks = workloadSteps.map(({ step, ok, skipped }) => ({ step, ok, skipped }));
     for (const result of workloadSteps) step(`client: ${result.step}`, result.ok, result.detail);
     step('the client workload ran to the end', workload.code === 0 && workloadSteps.length > 0, workload.code === 0 ? `${workloadSteps.length} steps` : workload.stderr.trim().slice(0, 500));
 
@@ -411,7 +462,111 @@ async function profile(options) {
   }
 }
 
+export function compareProfiles(baseline, candidate) {
+  const positive = value => Number.isFinite(value) && value > 0;
+  const median = values => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+  };
+  const configuration = report => JSON.stringify([
+    report.host, report.runtime, report.dockerRun.slice(0, -1), report.timing,
+    report.client.id, report.client.args, report.client.modulesSha256, report.image.user, report.workload.sha256,
+    report.workload.checks.map(check => check.step),
+  ]);
+  if (baseline?.version !== '0.1.10' || !/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?$/.test(candidate?.version) || candidate.version === baseline.version) {
+    throw Error('Missing baseline or candidate measurements');
+  }
+  const runs = new Set();
+  const measures = [baseline, candidate].map(input => {
+    const { reports, installedBytes, runner, cache } = input;
+    if (!runner || !cache || !positive(installedBytes) || !Array.isArray(reports) || reports.length < 3) {
+      throw Error('Missing measurements');
+    }
+    const samples = reports.map(report => {
+      if (report?.ok !== true || !imageIdPattern.test(report.image?.id) ||
+          !/^[0-9a-f]{64}$/.test(report.workload?.sha256) || !report.host?.dockerVersion ||
+          !Array.isArray(report.dockerRun) || !Array.isArray(report.client?.args) || !report.client.args.length ||
+          (typeof report.client.id !== 'string' || !imageIdPattern.test(report.client.id)) || report.client.id === report.image.id ||
+          !report.client.args.includes(report.client.id) || !report.client.args.includes(modulesMount) ||
+          !/^[0-9a-f]{64}$/.test(report.client.modulesSha256)) {
+        throw Error('Missing measurement configuration');
+      }
+      const { checks } = report.workload;
+      if (!Array.isArray(checks) || !checks.every(check => typeof check?.step === 'string' && check.step &&
+          check.ok === true && check.skipped === false) || !checks.some(check => check.step === sdkCheck) ||
+          new Set(checks.map(check => check.step)).size !== checks.length) {
+        throw Error('Missing or skipped workload checks');
+      }
+      if (report.image.version !== input.version) throw Error('Image release does not match the measurements.');
+      if (!/^[0-9a-f]{32}$/.test(report.runId) || runs.has(report.runId)) throw Error('Measurements must use fresh runs.');
+      runs.add(report.runId);
+      const metrics = {
+        imageBytes: report.image.sizeBytes, startupMs: report.startup?.ms, idleBytes: report.memory?.idleBytes,
+        postWorkloadBytes: report.memory?.postWorkloadBytes, peakBytes: report.memory?.peakSampledBytes,
+        cgroupPeakBytes: report.memory?.cgroupPeakBytes, workloadMs: report.workload.ms,
+      };
+      if (!Object.values(metrics).every(positive)) throw Error('Missing measurements');
+      if (configuration(report) !== configuration(reports[0]) || report.image.id !== reports[0].image.id) {
+        throw Error('Inconsistent measurement configuration');
+      }
+      return metrics;
+    });
+    return {
+      installedBytes,
+      ...Object.fromEntries(Object.keys(samples[0]).map(key => [key, median(samples.map(sample => sample[key]))])),
+      maxSampledPeakBytes: samples.reduce((peak, sample) => Math.max(peak, sample.peakBytes), 0),
+      maxCgroupPeakBytes: samples.reduce((peak, sample) => Math.max(peak, sample.cgroupPeakBytes), 0),
+    };
+  });
+  if (baseline.reports[0].image.id === candidate.reports[0].image.id) throw Error('Releases must use distinct images.');
+  if (baseline.runner !== candidate.runner || baseline.cache !== candidate.cache ||
+      baseline.reports.length !== candidate.reports.length ||
+      configuration(baseline.reports[0]) !== configuration(candidate.reports[0])) {
+    throw Error('Inconsistent measurement configuration');
+  }
+  const [before, after] = measures;
+  const regressions = Object.keys(before).filter(key => after[key] > before[key]);
+  return { ok: regressions.length === 0, baseline: before, candidate: after, regressions };
+}
+
+async function readComparisonInput(path) {
+  const limit = 1024 ** 2;
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > limit) throw Error('Comparison inputs must be bounded regular files.');
+    const buffer = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset !== info.size) throw Error('Comparison input changed while reading.');
+    return JSON.parse(buffer.toString('utf8', 0, offset));
+  } finally {
+    await file.close();
+  }
+}
+
+export async function readComparisonInputs(files) {
+  if (files.length !== 2) throw Error('Comparison requires exactly two files.');
+  return Promise.all(files.map(readComparisonInput));
+}
+
 async function main() {
+  if (process.argv[2] === '--compare') {
+    try {
+      const reports = await readComparisonInputs(process.argv.slice(3));
+      const comparison = compareProfiles(...reports);
+      console.log(JSON.stringify(comparison, null, 2));
+      process.exitCode = comparison.ok ? 0 : 1;
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    return;
+  }
   let options;
   try {
     options = parseArgs(process.argv.slice(2));

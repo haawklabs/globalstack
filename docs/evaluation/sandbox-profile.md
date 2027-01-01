@@ -9,7 +9,7 @@ Evaluation frameworks run the services of a task inside hardened sandboxes: no o
 ```bash
 docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated eval-net
 export GLOBALSTACK_GRADER_TOKEN="$(openssl rand -hex 32)"
-docker run --detach --name globalstack --network eval-net \
+docker run --pull never --detach --name globalstack --network eval-net \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
   --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --memory-swap 512m --cpus 1 --pids-limit 256 \
@@ -68,9 +68,9 @@ The startup time includes the time Docker takes to create and start the containe
 ## What the check does
 
 ```bash
-npm ci --ignore-scripts
+npm ci --ignore-scripts --prefix scripts/evaluation/sandbox-client
 docker build -t gs-sandbox-profile:local -f templates/emulator/Dockerfile .
-node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:local --client-modules node_modules
+node scripts/evaluation/sandbox-profile.mjs gs-sandbox-profile:local --client-modules scripts/evaluation/sandbox-client/node_modules
 ```
 
 The script needs Docker and Node.js and has no dependencies. `--client-modules` names the `node_modules` folder that holds the client's Azure SDK package; it is mounted read-only into the client container only. Without the option that step is skipped. The script never pulls an image. It:

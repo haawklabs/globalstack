@@ -4,7 +4,7 @@
 - name: Require the info module to find nothing before the create
   ansible.builtin.assert:
     that: lc_report[lc_result] | length == 0
-    fail_msg: "{{ lc_id }}: the info module found something before the create"
+    fail_msg: GSC_INFO_START
 - ansible.builtin.include_tasks: ansible-step.yml
   vars: {lc_is: create, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'initial'}}) }}"}
 - ansible.builtin.include_tasks: ansible-step.yml
@@ -13,17 +13,26 @@
   vars: {lc_is: update, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'updated'}}) }}"}
 - ansible.builtin.include_tasks: ansible-step.yml
   vars: {lc_is: read, lc_do: "{{ lc_info }}", lc_args: "{{ lc_read | default(lc_key) }}"}
-- name: Require the info module to show the updated resource
+- name: Require one named resource
   ansible.builtin.assert:
-    that:
-      - lc_report[lc_result] | length == 1
-      - lc_report[lc_result][0].tags.stage == 'updated'
-      - lc_report[lc_result][0] | combine(lc_expect) == lc_report[lc_result][0]
-      - lc_report[lc_result][0].id | lower == lc_id | lower
-# The same list is required to be empty before the create and after the delete, which proves nothing unless it can show the resource.
-- ansible.builtin.include_tasks: ansible-step.yml
-  vars: {lc_is: listed, lc_do: "{{ lc_info }}", lc_args: "{{ lc_list | default(lc_key) }}"}
-- name: Require the info module to list the resource
+    that: lc_report[lc_result] | length == 1
+    fail_msg: GSC_INFO_COUNT
+- name: Require the updated tag
   ansible.builtin.assert:
-    that: lc_id | lower in lc_report[lc_result] | map(attribute='id') | map('lower')
-    fail_msg: "{{ lc_id }}: the info module does not list the resource"
+    that: lc_report[lc_result][0].tags.stage == 'updated'
+    fail_msg: GSC_INFO_TAG
+- name: Require the configured properties
+  ansible.builtin.assert:
+    that: lc_report[lc_result][0] | combine(lc_expect) == lc_report[lc_result][0]
+    fail_msg: GSC_INFO_PROPERTIES
+- name: Require the expected resource ID
+  ansible.builtin.assert:
+    that: lc_report[lc_result][0].id | lower == lc_id | lower
+    fail_msg: GSC_INFO_ID
+# A named group lookup also supplies the collection evidence when there is no distinct list.
+- ansible.builtin.include_tasks: "{{ 'ansible-check.yml' if lc_reuse_report else 'ansible-listed.yml' }}"
+  vars:
+    lc_is: listed
+    lc_reuse_report: "{{ '/providers/' not in (lc_id | lower) and lc_list is undefined }}"
+    lc_do: "{{ lc_info }}"
+    lc_args: "{{ lc_list | default(lc_key) }}"

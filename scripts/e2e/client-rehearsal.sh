@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 : "${GSC_EMULATOR_IMAGE:?Build and select a local emulator image}"
 t=$(realpath "${GSC_CLIENT_KIT:?Set the prepared client directory}")
 f=$PWD/scripts/e2e/second-container
-run(){ bash scripts/e2e/second-container-clients.sh --client "$@"; }
+run(){ bash scripts/e2e/second-container-clients.sh --inspected "$@"; }
 case "${1:-}" in
 js)
   run -u 0 \
@@ -29,9 +29,7 @@ go)
     -v "$t/go/storage-check:/client:ro" python:3.12-bookworm /client ;;
 ans)
   python_image=$(jq -er .images.ansible "$f/clients.lock.json")
-  GSC_PROVE=$(jq -er .proven.ansible "$f/clients.lock.json") run \
-    -v "$t/ans:/setup:ro" \
-    -v "$f:/fixtures:ro" "$python_image" bash /fixtures/ansible.sh ;;
+  exec bash scripts/e2e/second-container-clients.sh --ansible "$t/ans" "$f" "$python_image" ;;
 pulumi)
   run \
     -v "$t/pulumi/cli:/cli:ro" \
