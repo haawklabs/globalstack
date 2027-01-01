@@ -2412,6 +2412,13 @@ export class ResourceStore {
     resource.properties.authorizationPolicies = policies.map(({ keyName, rights }) => ({ keyName, rights }));
   }
 
+  regenerateRedisKey(resource, keyType) {
+    const id = resource.id.toLowerCase();
+    const keys = { ...this.listServiceKeys(resource), [keyType.toLowerCase() + 'Key']: this.random.bytes(32).toString('base64') };
+    this.serviceKeys.set(id, keys);
+    return keys;
+  }
+
   listServiceKeys(resource) {
     const key = resource.id.toLowerCase();
     const secret = () => this.random.bytes(32).toString('base64');

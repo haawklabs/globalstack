@@ -1,18 +1,17 @@
 import { isSecret } from '../../core/src/local-keys.mjs';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, isIP } from 'node:net';
 import { duplexPair } from 'node:stream';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { setTimeout as delay } from 'node:timers/promises';
-import { promisify } from 'node:util';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { microsoftEulas, requireMicrosoftEula } from './microsoft-eula.mjs';
 import { requireFreeDisk } from './docker-workloads.mjs';
 import { checkBridgePolicy } from './bridge-policy.mjs';
 import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
+import { docker, engineArgs, engineConnectionsAllowed, ipv4Number, LocalEngines, removeDockerObject } from './local-engines.mjs';
 import { sqlServerImage } from './sql-server-image.mjs';
 import { privateLinkPath } from './private-link-access.mjs';
 import {
@@ -22,7 +21,6 @@ import {
 
 export { sqlServerImage };
 export const sqlAudiences = ['https://database.windows.net/', 'https://database.windows.net'];
-const runDocker = promisify(execFile);
 const systemDatabases = new Set(['master', 'model', 'msdb', 'tempdb']);
 const lower = value => String(value ?? '').toLowerCase();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -42,12 +40,6 @@ export const sqlErrors = {
   databaseMissing: database => ({ number: 4060, state: 1, severity: 11, message: `Cannot open database "${database}" requested by the login. The login failed.` }),
   serverMissing: () => ({ number: 40532, state: 1, severity: 20, message: 'Cannot open server requested by the login. The login failed.' }),
 };
-
-function ipv4Number(value) {
-  const address = String(value ?? '').replace(/^::ffff:/i, '');
-  if (isIP(address) !== 4) return null;
-  return address.split('.').reduce((number, octet) => number * 256 + Number(octet), 0);
-}
 
 // Effective Azure SQL server settings from the ARM store, including the administrators and Entra-only child resources.
 export function sqlServerState(store, host) {
@@ -103,17 +95,12 @@ const externalUser = /^\s*CREATE\s+USER\s+(\[(?:[^\]]|\]\])+\]|"[^"]+"|[A-Za-z_]
 const unquote = name => name.startsWith('[') ? name.slice(1, -1).replaceAll(']]', ']') : name.startsWith('"') ? name.slice(1, -1) : name;
 
 // One SQL Server container per Azure SQL logical server. Entra principals map to engine logins named after their object ID.
-export class AzureSqlEngines {
+export class AzureSqlEngines extends LocalEngines {
   constructor({ image = sqlServerImage, label = 'globalstack.engine=azure-sql', memory = '2g', directory = null, start } = {}) {
+    super('SQL', start);
     this.image = image; this.label = label; this.memory = memory; this.directory = directory;
-    this.engines = new Map();
-    this.operations = new Map();
     this.databases = new Map();
     this.dirty = new Set();
-    this.retiring = new Map();
-    this.cleanups = new Map();
-    this.shutdown = new AbortController();
-    this.startEngine = start ?? (id => this.startContainer(id));
   }
 
   async startContainer(serverId) {
@@ -128,25 +115,18 @@ export class AzureSqlEngines {
     const name = `gs-sql-${lower(serverName).replace(/[^a-z0-9-]/g, '').slice(0, 30)}-${randomBytes(6).toString('hex')}`;
     const password = `Gs${randomBytes(18).toString('hex')}!`;
     const network = this.directory ? `${name}-net` : null;
-    const docker = async (args, env) => (await runDocker('docker', args, { env, timeout: 30000, maxBuffer: 16384 })).stdout.trim();
-    const remove = async (args, missing) => {
-      try { await docker(args); }
-      catch (error) {
-        if (!String(error.stderr ?? '').includes(missing)) throw new Error('Could not remove the SQL backend.');
-      }
-    };
     const stop = async () => {
-      await remove(['rm', '-fv', name], 'No such container');
-      if (network) await remove(['network', 'rm', network], 'not found');
+      await removeDockerObject(['rm', '-fv', name], 'No such container', 'SQL');
+      if (network) await removeDockerObject(['network', 'rm', network], 'not found', 'SQL');
       this.cleanups.delete(serverId);
     };
     this.cleanups.set(serverId, stop);
     try {
       if (network) await docker(['network', 'create', ...internalBridgeArgs(), ...workloadOwnerArgs(), network]);
       this.shutdown.signal.throwIfAborted();
-      await docker(['run', '-d', '--rm', '--pull', 'never', '--name', name, '--label', this.label, ...workloadOwnerArgs(),
+      await docker([...engineArgs(name, this.label, this.memory),
         // The SQL Server binary carries this capability and does not start without it.
-        '--memory', this.memory, '--pids-limit', '512', '--cap-drop', 'ALL', '--cap-add', 'NET_BIND_SERVICE', '--security-opt', 'no-new-privileges',
+        '--cap-add', 'NET_BIND_SERVICE',
         '-e', 'ACCEPT_EULA=Y', '-e', 'MSSQL_SA_PASSWORD', '-e', 'MSSQL_PID=Developer',
         ...(network ? ['--network', network] : ['-p', '127.0.0.1::1433']), this.image],
       { ...process.env, MSSQL_SA_PASSWORD: password });
@@ -166,39 +146,8 @@ export class AzureSqlEngines {
     }
   }
 
-  engine(serverId) {
-    const key = lower(serverId);
-    const { signal } = this.shutdown;
-    if (signal.aborted) return Promise.reject(signal.reason);
-    if (this.retiring.has(key)) {
-      const pending = this.stop(key), retirement = this.retiring.get(key);
-      return pending.then(() => {
-        if (retirement.deletionRequested) throw new Error('The SQL server was deleted.');
-        return this.engine(key);
-      });
-    }
-    if (!this.engines.has(key)) {
-      const ready = (async () => {
-        const engine = await this.startEngine(key);
-        const deadline = Date.now() + 90000;
-        try {
-          for (;;) {
-            signal.throwIfAborted();
-            try { await this.admin(engine, 'master', 'SELECT 1'); break; }
-            catch (error) { if (Date.now() >= deadline) throw error; }
-            await delay(1000, undefined, { signal });
-          }
-          signal.throwIfAborted();
-          return engine;
-        } catch (error) {
-          await engine.stop?.();
-          throw signal.aborted ? signal.reason : error;
-        }
-      })();
-      ready.catch(() => this.engines.delete(key));
-      this.engines.set(key, ready);
-    }
-    return this.engines.get(key);
+  probe(engine) {
+    return this.admin(engine, 'master', 'SELECT 1');
   }
 
   async admin(engine, database, text) {
@@ -230,23 +179,11 @@ export class AzureSqlEngines {
     return { user: `entra_${lower(objectId)}`, password: `Gs${createHmac('sha256', engine.password).update(lower(objectId)).digest('hex').slice(0, 48)}!` };
   }
 
-  async ensureEntraLogin(serverId, objectId) {
-    const engine = await this.engine(serverId);
+  async ensureEntraLogin(serverId, objectId, accepting) {
+    const engine = await this.engine(serverId, accepting);
     const { user, password } = this.entraCredentials(engine, objectId);
     await this.admin(engine, 'master', `IF SUSER_ID(${quoteText(user)}) IS NULL CREATE LOGIN ${quoteName(user)} WITH PASSWORD = ${quoteText(password)}, CHECK_POLICY = OFF`);
     return user;
-  }
-
-  // A server deletion and its database operations share one queue.
-  enqueue(serverId, action) {
-    const pending = (this.operations.get(serverId) ?? Promise.resolve()).catch(() => {}).then(() => {
-      this.shutdown.signal.throwIfAborted();
-      return action();
-    });
-    this.operations.set(serverId, pending);
-    const done = () => { if (this.operations.get(serverId) === pending) this.operations.delete(serverId); };
-    pending.then(done, done);
-    return pending;
   }
 
   sync(resource) {
@@ -298,36 +235,10 @@ export class AzureSqlEngines {
     });
   }
 
-  stop(serverId) {
-    const key = lower(serverId);
-    const current = this.retiring.get(key);
-    if (current) return current.pending;
-    const pending = (async () => {
-      const engine = await this.engines.get(key)?.catch(() => null);
-      const cleanup = this.cleanups.get(key);
-      if (cleanup) await cleanup();
-      else await engine?.stop?.();
-      this.engines.delete(key);
-      for (const id of this.dirty) if (id.startsWith(key + '/')) this.dirty.delete(id);
-    })();
-    this.retiring.set(key, { pending, deletionRequested: false });
-    // Keep the server marked for retirement while allowing another cleanup attempt.
-    pending.then(() => this.retiring.delete(key), () => this.retiring.set(key, null));
-    return pending;
+  retired(key) {
+    for (const id of this.dirty) if (id.startsWith(key + '/')) this.dirty.delete(id);
   }
 
-  dispose() {
-    return this.disposal ??= this.disposeEngines();
-  }
-
-  async disposeEngines() {
-    this.shutdown.abort(new Error('The SQL backend is stopping.'));
-    await Promise.allSettled(this.operations.values());
-    this.dirty.clear();
-    const ids = new Set([...this.engines.keys(), ...this.cleanups.keys()]);
-    const stopped = await Promise.allSettled([...ids].map(id => this.stop(id).catch(() => this.stop(id))));
-    if (stopped.some(result => result.status === 'rejected')) throw new Error('SQL backend cleanup is incomplete.');
-  }
 }
 
 function responseMessage(error, server) {
@@ -383,6 +294,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
   const strictContext = createSecureContext({ ...tls, ALPNProtocols: ['tds/8.0'] });
   const verifiers = trusts.map(item => ({ trust: item, jwks: createLocalJWKSet(item.jwks) }));
   const sockets = new Set();
+  const canConnect = () => engineConnectionsAllowed(store, accepting);
 
   async function principalFromToken(token) {
     for (const { trust, jwks } of verifiers) {
@@ -436,7 +348,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
       const privatePath = access === 'public' && caller
         && privateLinkPath(store, { callerResourceId: caller, targetResourceId: state.id, groupId: 'sqlServer', hostname: host }).private;
       if (access === 'public' && !privatePath) {
-        if (lower(settings.publicNetworkAccess) === 'disabled') return fail(sqlErrors.publicDenied(), 'public-denied');
+        if (typeof settings.publicNetworkAccess !== 'string' || lower(settings.publicNetworkAccess) === 'disabled') return fail(sqlErrors.publicDenied(), 'public-denied');
         if (!sqlFirewallAllows(store, state.id, raw.remoteAddress, { azureServices })) {
           return fail(sqlErrors.firewall(state.name, String(raw.remoteAddress).replace(/^::ffff:/, '')), 'firewall-denied');
         }
@@ -478,16 +390,17 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     clearTimeout(loginTimer);
     const waiting = new AbortController();
     raw.once('close', () => waiting.abort());
+    const sameResources = () => store.resources.get(state.id) === state.server
+      && (master || store.resources.get(databaseId) === resource);
     let engine;
     try {
       engine = await Promise.race([
         (async () => {
+          if (!canConnect() || !sameResources()) throw new Error('SQL resources are unavailable.');
           await engines.ready(master ? state.server : resource);
-          if (store.resources.get(state.id) !== state.server || !master && store.resources.get(databaseId) !== resource) {
-            throw new Error('SQL resources changed during login.');
-          }
+          if (!sameResources()) throw new Error('SQL resources changed during login.');
           waiting.signal.throwIfAborted();
-          return engines.engine(state.id);
+          return engines.engine(state.id, canConnect);
         })(),
         delay(150000, undefined, { signal: waiting.signal, ref: false }).then(() => { throw new Error('SQL readiness timed out.'); }),
       ]);
@@ -495,6 +408,8 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
       if (!raw.destroyed) return fail(sqlErrors.databaseUnavailable(), 'database-unavailable');
       return;
     } finally { waiting.abort(); }
+    if (raw.destroyed) return;
+    if (!canConnect() || !sameResources()) return fail(sqlErrors.databaseUnavailable(), 'database-unavailable');
     let credentials;
     if (principal) {
       const sid = lower(state.admin?.sid);
@@ -505,8 +420,9 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     }
     const session = await openEngineSession({ host: engine.host, port: engine.port,
       login: buildLogin7(login, { userName: credentials.user, password: credentials.password, database }) });
+    raw.once('close', () => session.socket.destroy());
     const current = sqlServerState(store, host);
-    if (raw.destroyed || current?.server !== state.server || current.admin !== state.admin
+    if (raw.destroyed || !canConnect() || current?.server !== state.server || current.admin !== state.admin
       || !master && store.resources.get(databaseId) !== resource) {
       session.socket.destroy();
       if (!raw.destroyed) return fail(sqlErrors.databaseUnavailable(), 'database-unavailable');
@@ -529,18 +445,23 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     const packetSize = negotiatedPacketSize(session.tokens);
     stream.write(packets(packetType.response, login.fedAuth ? withFedAuthAck(session.response.payload) : session.response.payload, packetSize));
     observe({ surface: 'azure-sql', outcome: 'connected', database, principal: principal?.objectId ?? null });
-    pipeSession({ client: stream, clientReader: reader, session, state, engines, store, packetSize });
+    pipeSession({ client: stream, clientReader: reader, session, state, engines, store, packetSize, canConnect });
     stream.resume();
   }
 
-  const server = createServer(raw => {
-    if (!accepting()) return raw.destroy();
-    sockets.add(raw);
-    const loginTimer = setTimeout(() => raw.destroy(), 30000);
-    raw.once('close', () => { sockets.delete(raw); clearTimeout(loginTimer); });
-    raw.setNoDelay(true);
-    raw.on('error', () => {});
-    handle(raw, loginTimer).catch(error => { observe({ surface: 'azure-sql', outcome: 'rejected', reason: error.message }); raw.destroy(); });
+  const server = createServer(async raw => {
+    try {
+      if (!canConnect()) return raw.destroy();
+      sockets.add(raw);
+      const loginTimer = setTimeout(() => raw.destroy(), 30000);
+      raw.once('close', () => { sockets.delete(raw); clearTimeout(loginTimer); });
+      raw.setNoDelay(true);
+      raw.on('error', () => {});
+      await handle(raw, loginTimer);
+    } catch (error) {
+      raw.destroy();
+      observe({ surface: 'azure-sql', outcome: 'rejected', reason: error.message });
+    }
   });
   server.maxConnections = 64;
   server.closeAllConnections = () => { for (const socket of sockets) socket.destroy(); };
@@ -548,7 +469,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
 }
 
 // Forwards client messages to the engine in order, rewriting CREATE USER ... FROM EXTERNAL PROVIDER.
-function pipeSession({ client, clientReader, session, state, engines, store, packetSize }) {
+function pipeSession({ client, clientReader, session, state, engines, store, packetSize, canConnect }) {
   const backend = session.socket;
   const leftover = session.reader.detach();
   if (leftover.length) client.write(leftover);
@@ -574,7 +495,7 @@ function pipeSession({ client, clientReader, session, state, engines, store, pac
       const name = unquote(match[1]);
       const principal = match[2] ? { objectId: lower(match[2]) } : resolveExternalPrincipal(store, name);
       const rewritten = principal
-        ? `CREATE USER ${quoteName(name)} FOR LOGIN ${quoteName(await engines.ensureEntraLogin(state.id, principal.objectId))}`
+        ? `CREATE USER ${quoteName(name)} FOR LOGIN ${quoteName(await engines.ensureEntraLogin(state.id, principal.objectId, canConnect))}`
         : `RAISERROR(${quoteText(`Principal '${name}' could not be found or this principal type is not supported.`)}, 16, 1)`;
       backend.write(rpc ? packets(packetType.rpc, rebuildRpcStatement(message.payload, rewritten, rpc.collation), packetSize)
         : packets(packetType.sqlBatch, rebuildSqlBatch(message.payload, rewritten), packetSize));

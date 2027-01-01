@@ -400,6 +400,7 @@ export function createArmRequestHandler({
   unregisteredProviders = [],
   openAiRestrictions = [],
   redisCreationRetired = false,
+  onRedisKeyChange = null,
   onResourcePut = null,
   onResourceDelete = null,
   stateContents = null,
@@ -4131,6 +4132,16 @@ export function createArmRequestHandler({
             onResourcePut({ store, providerRoute: appRoute, resourceType: app.type, body: app, apiVersion: url.searchParams.get('api-version'), resource: app });
           }
           res.writeHead(200, { 'content-length': 0 }); return res.end();
+        }
+
+        if (onRedisKeyChange && method === 'POST' && resourceType.toLowerCase() === 'microsoft.cache/redis/regeneratekey' && isCollectionRoute(providerRoute)) {
+          const { keyType } = await readBody(req) ?? {};
+          if (!['Primary', 'Secondary'].includes(keyType)) return sendError(res, 400, 'InvalidKeyType', 'Use Primary or Secondary.');
+          const resource = store.getResource({ ...providerRoute, typePath: providerRoute.typePath.slice(0, -'/regenerateKey'.length) });
+          if (!resource) return sendError(res, 404, 'ResourceNotFound', 'The resource was not found.');
+          const keys = store.regenerateRedisKey(resource, keyType);
+          onRedisKeyChange();
+          return sendJson(res, 200, keys);
         }
 
         if (method === 'POST' && ['microsoft.cache/redis/listkeys', 'microsoft.appconfiguration/configurationstores/listkeys',
