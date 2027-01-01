@@ -1,0 +1,67 @@
+// Runs in a container next to the emulator, with the client's environment and certificate. Arguments name the probes; none runs all.
+import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { connect } from 'node:net';
+import { connect as secureConnect } from 'node:tls';
+
+const require = (condition, message) => { if (!condition) throw Error(message); };
+
+function tunnel(host) {
+  const proxy = new URL(process.env.HTTPS_PROXY);
+  return new Promise((resolve, reject) => {
+    const req = request({ host: proxy.hostname, port: proxy.port, method: 'CONNECT', path: `${host}:443`, agent: false, timeout: 10_000 });
+    req.on('connect', (response, socket) => resolve({ status: response.statusCode, socket }));
+    req.on('timeout', () => req.destroy(Error(`The proxy did not answer CONNECT ${host}`)));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const probes = {
+  environment() {
+    require(process.env.HTTPS_PROXY === 'http://globalstack:4770', 'HTTPS_PROXY is not the emulator proxy');
+    require(process.env.AZURE_SUBSCRIPTION_ID === '00000000-0000-0000-0000-000000000000', 'The subscription is not the synthetic one');
+    for (const name of ['SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE']) require(process.env[name] === '/tmp/globalstack-ca.crt', `${name} is not the emulator certificate`);
+  },
+
+  direct() {
+    return new Promise((resolve, reject) => {
+      const socket = connect({ host: '1.1.1.1', port: 443, timeout: 5_000 });
+      const done = error => { socket.destroy(); error ? reject(error) : resolve(); };
+      socket.on('connect', () => done(Error('A direct connection to 1.1.1.1:443 succeeded')));
+      socket.on('timeout', () => done());
+      socket.on('error', error => done(['ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT'].includes(error.code) ? null : error));
+    });
+  },
+
+  async proxy() {
+    const { status, socket } = await tunnel('example.com');
+    socket.destroy();
+    require(status === 403, `CONNECT to an outside host answered ${status}, not 403`);
+  },
+
+  async https() {
+    const { status, socket } = await tunnel('management.azure.com');
+    require(status === 200, `CONNECT to the management host answered ${status}`);
+    const secure = secureConnect({ socket, servername: 'management.azure.com', ca: readFileSync(process.env.SSL_CERT_FILE) });
+    await new Promise((resolve, reject) => { secure.once('secureConnect', resolve); secure.once('error', reject); });
+    const answer = await new Promise((resolve, reject) => {
+      request({ createConnection: () => secure, path: '/subscriptions?api-version=2022-12-01',
+        headers: { host: 'management.azure.com', authorization: 'Bearer globalstack-local-token' } }, resolve).on('error', reject).end();
+    });
+    secure.destroy();
+    require(answer.statusCode === 200, `The management request answered ${answer.statusCode}`);
+  },
+};
+
+const names = process.argv.slice(2);
+for (const name of names.length ? names : Object.keys(probes)) {
+  try {
+    require(Object.hasOwn(probes, name), 'Unknown probe');
+    await probes[name]();
+    console.log(`probe ${name}: ok`);
+  } catch (error) {
+    console.error(`probe ${name}: FAILED: ${error.message}`);
+    process.exit(1);
+  }
+}

@@ -15,6 +15,7 @@ fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fixtures="$root/scripts/e2e/second-container"
+source "$fixtures/isolation.sh"
 run="gsc-$$"
 network="$run-net"
 emulator="$run-emulator"
@@ -65,7 +66,7 @@ docker run --detach --pull never --name "$emulator" --network "$network" --netwo
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --memory-swap 512m --cpus 1 --pids-limit 256 \
   --env GLOBALSTACK_ALLOWED_HOSTS=globalstack --env GLOBALSTACK_TLS_PORT=4771 --env GLOBALSTACK_TLS_DIR=/tmp/globalstack-tls \
-  --env GLOBALSTACK_AZURE_PROXY=strict "$emulator_image" >/dev/null || exit 1
+  --env GLOBALSTACK_AZURE_PROXY=strict --env GLOBALSTACK_OUTBOUND=deny "$emulator_image" >/dev/null || exit 1
 healthy=""
 for _ in $(seq 1 60); do
   if docker exec "$emulator" node -e "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then healthy=1; break; fi
@@ -79,26 +80,32 @@ docker exec "$emulator" node --input-type=module -e \
   | sed -n "s/^export \([A-Z_]*\)='\(.*\)'$/\1=\2/p" >"$work/client.env"
 grep -q '^HTTPS_PROXY=http://globalstack:4770$' "$work/client.env" || { echo "globalstack env --for-container printed no proxy setting." >&2; exit 1; }
 
+docker exec "$emulator" node -e "
+  fetch('http://127.0.0.1:4770/_globalstack/tls/certificate').then(async response => {
+    if (!response.ok) throw Error('Certificate unavailable');
+    process.stdout.write(await response.text());
+  })" >"$work/ca.crt" || exit 1
+grep -q 'BEGIN CERTIFICATE' "$work/ca.crt" || exit 1
+chmod 644 "$work/ca.crt"
+
+# No client runs unless the isolation holds.
+require_isolated_network "$network" && require_only_network "$emulator" "$network" || exit 1
+docker run --rm --pull never --name "$run-probe" --network "$network" --env-file "$work/client.env" \
+  -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" -v "$fixtures/probe.mjs:/probe.mjs:ro" "$emulator_image" node /probe.mjs || exit 1
+
 if [ "${1:-}" = --client ]; then
   shift
-  docker exec "$emulator" node -e "
-    fetch('http://127.0.0.1:4770/_globalstack/tls/certificate').then(async response => {
-      if (!response.ok) throw Error('Certificate unavailable');
-      process.stdout.write(await response.text());
-    })" >"$work/ca.crt" || exit 1
-  grep -q 'BEGIN CERTIFICATE' "$work/ca.crt" || exit 1
-  chmod 644 "$work/ca.crt"
-  timeout 900 docker run --rm --pull never --name "$run-client" --network "$network" \
-    --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@"
+  docker create --rm --pull never --name "$run-client" --network "$network" \
+    --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@" >/dev/null || exit 1
+  require_only_network "$run-client" "$network" || exit 1
+  timeout 900 docker start --attach "$run-client"
   exit $?
 fi
+record "No egress: an outside host is refused" PASS 0 ""
 
 if have_image "$az_image"; then
-  client "No egress: an outside host is refused" egress "$az_image" sh -c \
-    "$fetch_certificate"' && ! curl -sS --max-time 10 -o /dev/null https://releases.hashicorp.com/ 2>/dev/null && ! curl -sS --max-time 5 --noproxy "*" -o /dev/null https://1.1.1.1/ 2>/dev/null'
   client "Azure CLI" az -v "$fixtures:/fixtures:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/azure-cli.sh"
 else
-  record "No egress: an outside host is refused" SKIP 0 "image $az_image is not local"
   record "Azure CLI" SKIP 0 "image $az_image is not local"
 fi
 

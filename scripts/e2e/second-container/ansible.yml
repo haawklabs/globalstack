@@ -1,0 +1,383 @@
+- name: Verify Azure collection service modules
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    group: rg-gs-ansible
+    location: eastus
+    storage_name: gsansstore01
+    vault_name: gs-ans-vault01
+    vnet_name: gs-ans-vnet01
+    subscription: "{{ lookup('env', 'AZURE_SUBSCRIPTION_ID') }}"
+    tenant: "{{ lookup('env', 'AZURE_TENANT_ID') }}"
+    management: "{{ lookup('env', 'GLOBALSTACK_ENDPOINT') }}"
+    # The local identity is public, and this bearer is only used for the test's own setup and reads.
+    local_auth:
+      Authorization: Bearer globalstack-local-token
+    group_url: "{{ management }}/subscriptions/{{ subscription }}/resourceGroups/{{ group }}"
+    storage_url: "{{ group_url }}/providers/Microsoft.Storage/storageAccounts/{{ storage_name }}"
+    vault_url: "{{ group_url }}/providers/Microsoft.KeyVault/vaults/{{ vault_name }}"
+    vnet_url: "{{ group_url }}/providers/Microsoft.Network/virtualNetworks/{{ vnet_name }}"
+    lock_path: providers/Microsoft.Authorization/locks/keep?api-version=2020-05-01
+    deleted_vault_url: >-
+      {{ management }}/subscriptions/{{ subscription }}/providers/Microsoft.KeyVault/locations/{{ location }}/deletedVaults/{{ vault_name }}
+  tasks:
+    - name: Require the isolated client configuration
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'HTTPS_PROXY') == 'http://globalstack:4770'
+          - lookup('env', 'REQUESTS_CA_BUNDLE') == '/tmp/globalstack-ca.crt'
+          - subscription == '00000000-0000-0000-0000-000000000000'
+
+    - name: Check the three services
+      block:
+        - name: Create the resource group
+          azure.azcollection.azure_rm_resourcegroup:
+            name: "{{ group }}"
+            location: "{{ location }}"
+            auth_source: env
+
+        - name: Storage account
+          block:
+            - name: Create, repeat and update the storage account
+              azure.azcollection.azure_rm_storageaccount:
+                resource_group: "{{ group }}"
+                name: "{{ storage_name }}"
+                location: "{{ location }}"
+                account_type: Standard_LRS
+                kind: StorageV2
+                auth_source: env
+                state: present
+                tags:
+                  stage: "{{ item }}"
+              loop: [initial, initial, updated]
+              register: storage_changes
+            - name: Read the storage account
+              azure.azcollection.azure_rm_storageaccount_info:
+                resource_group: "{{ group }}"
+                name: "{{ storage_name }}"
+                auth_source: env
+              register: storage_read
+            - name: Verify storage convergence and properties
+              ansible.builtin.assert:
+                that:
+                  - storage_changes.results | map(attribute='changed') | list == [true, false, true]
+                  - storage_read.storageaccounts | length == 1
+                  - storage_read.storageaccounts[0].kind == 'StorageV2'
+                  - storage_read.storageaccounts[0].sku_name == 'Standard_LRS'
+                  - storage_read.storageaccounts[0].tags.stage == 'updated'
+            - name: Lock the storage account against deletion
+              ansible.builtin.uri:
+                url: "{{ storage_url }}/{{ lock_path }}"
+                method: PUT
+                headers: "{{ local_auth }}"
+                body_format: json
+                body:
+                  properties:
+                    level: CanNotDelete
+                status_code: [200, 201]
+            - name: Try to delete the locked storage account
+              azure.azcollection.azure_rm_storageaccount:
+                resource_group: "{{ group }}"
+                name: "{{ storage_name }}"
+                auth_source: env
+                state: absent
+              register: storage_refused
+              ignore_errors: true
+            - name: Require the storage delete to be refused
+              ansible.builtin.assert:
+                that:
+                  - storage_refused is failed
+                  - "'ScopeLocked' in storage_refused.msg"
+                fail_msg: The locked delete was not refused with ScopeLocked
+            - name: Read the surviving storage account
+              azure.azcollection.azure_rm_storageaccount_info:
+                resource_group: "{{ group }}"
+                name: "{{ storage_name }}"
+                auth_source: env
+              register: storage_kept
+            - name: Require the storage account to be intact
+              ansible.builtin.assert:
+                that: storage_kept.storageaccounts[0].tags.stage == 'updated'
+            - name: Unlock the storage account
+              ansible.builtin.uri:
+                url: "{{ storage_url }}/{{ lock_path }}"
+                method: DELETE
+                headers: "{{ local_auth }}"
+                status_code: [200, 204]
+            - name: Delete the storage account
+              azure.azcollection.azure_rm_storageaccount:
+                resource_group: "{{ group }}"
+                name: "{{ storage_name }}"
+                auth_source: env
+                state: absent
+              register: storage_deleted
+            - name: List storage accounts after deletion
+              azure.azcollection.azure_rm_storageaccount_info:
+                resource_group: "{{ group }}"
+                auth_source: env
+              register: storage_gone
+            - name: Require the storage account to be absent
+              ansible.builtin.assert:
+                that:
+                  - storage_deleted is changed
+                  - storage_gone.storageaccounts | length == 0
+            - name: Confirm with an ARM read that the storage account is gone
+              ansible.builtin.uri:
+                url: "{{ storage_url }}?api-version=2023-05-01"
+                headers: "{{ local_auth }}"
+                status_code: 404
+          always:
+            - name: Remove any storage lock
+              ansible.builtin.uri:
+                url: "{{ storage_url }}/{{ lock_path }}"
+                method: DELETE
+                headers: "{{ local_auth }}"
+                status_code: [200, 204, 404]
+
+        - name: Key Vault
+          block:
+            - name: Create, repeat and update the vault
+              azure.azcollection.azure_rm_keyvault:
+                resource_group: "{{ group }}"
+                vault_name: "{{ vault_name }}"
+                location: "{{ location }}"
+                vault_tenant: "{{ tenant }}"
+                sku:
+                  name: standard
+                  family: A
+                access_policies: []
+                auth_source: env
+                state: present
+                tags:
+                  stage: "{{ item }}"
+              loop: [initial, initial, updated]
+              register: vault_changes
+            - name: Read the vault
+              azure.azcollection.azure_rm_keyvault_info:
+                resource_group: "{{ group }}"
+                name: "{{ vault_name }}"
+                auth_source: env
+              register: vault_read
+            - name: Verify vault convergence and properties
+              ansible.builtin.assert:
+                that:
+                  - vault_changes.results | map(attribute='changed') | list == [true, false, true]
+                  - vault_read.keyvaults | length == 1
+                  - vault_read.keyvaults[0].name == vault_name
+                  - vault_read.keyvaults[0].location == location
+                  - vault_read.keyvaults[0].sku.name == 'standard'
+                  - vault_read.keyvaults[0].tags.stage == 'updated'
+            - name: Lock the vault against deletion
+              ansible.builtin.uri:
+                url: "{{ vault_url }}/{{ lock_path }}"
+                method: PUT
+                headers: "{{ local_auth }}"
+                body_format: json
+                body:
+                  properties:
+                    level: CanNotDelete
+                status_code: [200, 201]
+            - name: Try to delete the locked vault
+              azure.azcollection.azure_rm_keyvault:
+                resource_group: "{{ group }}"
+                vault_name: "{{ vault_name }}"
+                auth_source: env
+                state: absent
+              register: vault_refused
+              ignore_errors: true
+            - name: Require the vault delete to be refused
+              ansible.builtin.assert:
+                that:
+                  - vault_refused is failed
+                  - "'ScopeLocked' in vault_refused.msg"
+                fail_msg: The locked delete was not refused with ScopeLocked
+            - name: Read the surviving vault
+              azure.azcollection.azure_rm_keyvault_info:
+                resource_group: "{{ group }}"
+                name: "{{ vault_name }}"
+                auth_source: env
+              register: vault_kept
+            - name: Require the vault to be intact
+              ansible.builtin.assert:
+                that: vault_kept.keyvaults[0].tags.stage == 'updated'
+            - name: Unlock the vault
+              ansible.builtin.uri:
+                url: "{{ vault_url }}/{{ lock_path }}"
+                method: DELETE
+                headers: "{{ local_auth }}"
+                status_code: [200, 204]
+            - name: Delete the vault
+              azure.azcollection.azure_rm_keyvault:
+                resource_group: "{{ group }}"
+                vault_name: "{{ vault_name }}"
+                auth_source: env
+                state: absent
+              register: vault_deleted
+            - name: List vaults after deletion
+              azure.azcollection.azure_rm_keyvault_info:
+                resource_group: "{{ group }}"
+                auth_source: env
+              register: vault_gone
+            - name: Require the vault to be absent
+              ansible.builtin.assert:
+                that:
+                  - vault_deleted is changed
+                  - vault_gone.keyvaults | length == 0
+            - name: Confirm with an ARM read that the vault is gone
+              ansible.builtin.uri:
+                url: "{{ vault_url }}?api-version=2023-07-01"
+                headers: "{{ local_auth }}"
+                status_code: 404
+            # Ordinary deletion keeps the vault recoverable. The purge below is test cleanup, not a module check.
+            - name: Require the deleted vault record
+              ansible.builtin.uri:
+                url: "{{ deleted_vault_url }}?api-version=2023-07-01"
+                headers: "{{ local_auth }}"
+                status_code: 200
+            - name: Purge the deleted vault
+              ansible.builtin.uri:
+                url: "{{ deleted_vault_url }}/purge?api-version=2023-07-01"
+                method: POST
+                headers: "{{ local_auth }}"
+                status_code: 202
+              register: purge
+            - name: Require a local purge operation address
+              ansible.builtin.assert:
+                that: purge.location.startswith(management + '/') or purge.location.startswith('https://management.azure.com/')
+            - name: Wait for the purge
+              ansible.builtin.uri:
+                url: "{{ purge.location }}"
+                headers: "{{ local_auth }}"
+              register: purge_operation
+              until: purge_operation.json.status in ['Succeeded', 'Failed', 'Canceled']
+              retries: 60
+              delay: 1
+            - name: Require the purge to succeed
+              ansible.builtin.assert:
+                that: purge_operation.json.status == 'Succeeded'
+            - name: Require the vault name to be released
+              ansible.builtin.uri:
+                url: "{{ deleted_vault_url }}?api-version=2023-07-01"
+                headers: "{{ local_auth }}"
+                status_code: 404
+          always:
+            - name: Remove any vault lock
+              ansible.builtin.uri:
+                url: "{{ vault_url }}/{{ lock_path }}"
+                method: DELETE
+                headers: "{{ local_auth }}"
+                status_code: [200, 204, 404]
+
+        - name: Virtual network
+          block:
+            - name: Create, repeat and update the virtual network
+              azure.azcollection.azure_rm_virtualnetwork:
+                resource_group: "{{ group }}"
+                name: "{{ vnet_name }}"
+                location: "{{ location }}"
+                address_prefixes_cidr:
+                  - 10.42.0.0/16
+                auth_source: env
+                state: present
+                tags:
+                  stage: "{{ item }}"
+              loop: [initial, initial, updated]
+              register: vnet_changes
+            - name: Read the virtual network
+              azure.azcollection.azure_rm_virtualnetwork_info:
+                resource_group: "{{ group }}"
+                name: "{{ vnet_name }}"
+                auth_source: env
+              register: vnet_read
+            - name: Verify network convergence and properties
+              ansible.builtin.assert:
+                that:
+                  - vnet_changes.results | map(attribute='changed') | list == [true, false, true]
+                  - vnet_read.virtualnetworks | length == 1
+                  - vnet_read.virtualnetworks[0].properties.addressSpace.addressPrefixes == ['10.42.0.0/16']
+                  - vnet_read.virtualnetworks[0].tags.stage == 'updated'
+            - name: Lock the virtual network against deletion
+              ansible.builtin.uri:
+                url: "{{ vnet_url }}/{{ lock_path }}"
+                method: PUT
+                headers: "{{ local_auth }}"
+                body_format: json
+                body:
+                  properties:
+                    level: CanNotDelete
+                status_code: [200, 201]
+            - name: Try to delete the locked virtual network
+              azure.azcollection.azure_rm_virtualnetwork:
+                resource_group: "{{ group }}"
+                name: "{{ vnet_name }}"
+                auth_source: env
+                state: absent
+              register: vnet_refused
+              ignore_errors: true
+            - name: Require the network delete to be refused
+              ansible.builtin.assert:
+                that:
+                  - vnet_refused is failed
+                  - "'ScopeLocked' in vnet_refused.msg"
+                fail_msg: The locked delete was not refused with ScopeLocked
+            - name: Read the surviving virtual network
+              azure.azcollection.azure_rm_virtualnetwork_info:
+                resource_group: "{{ group }}"
+                name: "{{ vnet_name }}"
+                auth_source: env
+              register: vnet_kept
+            - name: Require the virtual network to be intact
+              ansible.builtin.assert:
+                that: vnet_kept.virtualnetworks[0].tags.stage == 'updated'
+            - name: Unlock the virtual network
+              ansible.builtin.uri:
+                url: "{{ vnet_url }}/{{ lock_path }}"
+                method: DELETE
+                headers: "{{ local_auth }}"
+                status_code: [200, 204]
+            - name: Delete the virtual network
+              azure.azcollection.azure_rm_virtualnetwork:
+                resource_group: "{{ group }}"
+                name: "{{ vnet_name }}"
+                auth_source: env
+                state: absent
+              register: vnet_deleted
+            - name: List virtual networks after deletion
+              azure.azcollection.azure_rm_virtualnetwork_info:
+                resource_group: "{{ group }}"
+                auth_source: env
+              register: vnet_gone
+            - name: Require the virtual network to be absent
+              ansible.builtin.assert:
+                that:
+                  - vnet_deleted is changed
+                  - vnet_gone.virtualnetworks | length == 0
+            - name: Confirm with an ARM read that the virtual network is gone
+              ansible.builtin.uri:
+                url: "{{ vnet_url }}?api-version=2023-09-01"
+                headers: "{{ local_auth }}"
+                status_code: 404
+          always:
+            - name: Remove any virtual network lock
+              ansible.builtin.uri:
+                url: "{{ vnet_url }}/{{ lock_path }}"
+                method: DELETE
+                headers: "{{ local_auth }}"
+                status_code: [200, 204, 404]
+      always:
+        - name: Remove the resource group
+          azure.azcollection.azure_rm_resourcegroup:
+            name: "{{ group }}"
+            state: absent
+            force_delete_nonempty: true
+            auth_source: env
+
+    - name: Check for leftovers
+      azure.azcollection.azure_rm_resourcegroup_info:
+        name: "{{ group }}"
+        auth_source: env
+      register: removed
+    - name: Require the group to be absent after cleanup
+      ansible.builtin.assert:
+        that: removed.resourcegroups | length == 0

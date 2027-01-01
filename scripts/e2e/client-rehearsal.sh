@@ -28,11 +28,10 @@ go)
   run \
     -v "$t/go/storage-check:/client:ro" python:3.12-bookworm /client ;;
 ans)
+  python_image=$(jq -er .images.ansible "$f/clients.lock.json")
   run \
     -v "$t/ans:/setup:ro" \
-    -v "$f:/fixtures:ro" \
-    -e PYTHONPATH=/setup/lib \
-    -e ANSIBLE_COLLECTIONS_PATH=/setup/collections python:3.13-slim-bookworm sh -ec 'export AZURE_TENANT=$AZURE_TENANT_ID AZURE_SECRET=$AZURE_CLIENT_SECRET ANSIBLE_AZURE_AUTH_SOURCE=env; python /setup/lib/bin/ansible-playbook /fixtures/group.yml' ;;
+    -v "$f:/fixtures:ro" "$python_image" sh /fixtures/ansible.sh ;;
 pulumi)
   run \
     -v "$t/pulumi/cli:/cli:ro" \

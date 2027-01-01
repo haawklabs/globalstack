@@ -1,0 +1,64 @@
+name: Client checks
+# Runs real Azure tools against the emulator in containers without egress. Ordinary pull requests do not start it:
+# only changes to these files do, and the weekly run catches changes in the emulator and the runner images.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/client-checks.yml
+      - scripts/e2e/client-rehearsal.sh
+      - scripts/e2e/second-container*
+      - scripts/e2e/second-container/**
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 3'
+concurrency:
+  group: client-checks-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  ansible:
+    name: Ansible
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GSC_EMULATOR_IMAGE: globalstack-rehearsal:local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
+      - name: Resolve the dependencies
+        run: |
+          export GSC_CLIENT_KIT="$RUNNER_TEMP/client-kit"
+          echo "GSC_CLIENT_KIT=$GSC_CLIENT_KIT" >> "$GITHUB_ENV"
+          mkdir -p "$GSC_CLIENT_KIT/ans"
+          docker pull python:3.13-slim-bookworm
+          image=$(docker image inspect -f '{{index .RepoDigests 0}}' python:3.13-slim-bookworm)
+          echo "IMAGE $image"
+          jq -n --arg image "python:3.13-slim-bookworm@${image#*@}" '{images: {ansible: $image}, collection: {version: "4.3.0"}}' > scripts/e2e/second-container/clients.lock.json
+          docker pull "python:3.13-slim-bookworm@${image#*@}"
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$GSC_CLIENT_KIT/ans:/setup" python:3.13-slim-bookworm bash -ec '
+            pip install --quiet --target /setup/tools ansible-core==2.21.6
+            PYTHONPATH=/setup/tools python /setup/tools/bin/ansible-galaxy collection install azure.azcollection:4.3.0 -p /setup/collections
+            pip install --quiet --only-binary=:all: --target /setup/lib --report /setup/report.json ansible-core==2.21.6 -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt
+            PYTHONPATH=/setup/lib python -m pip check
+            echo ===LOCK
+            python -c "
+          import json
+          for i in sorted(json.load(open(\"/setup/report.json\"))[\"install\"], key=lambda i: i[\"metadata\"][\"name\"].lower()):
+              print(i[\"metadata\"][\"name\"], i[\"metadata\"][\"version\"], i[\"download_info\"][\"archive_info\"][\"hashes\"][\"sha256\"], i[\"download_info\"][\"url\"].rsplit(\"/\", 1)[-1])
+          "
+            echo ===DOCS
+            for m in storageaccount keyvault virtualnetwork; do
+              PYTHONPATH=/setup/lib ANSIBLE_COLLECTIONS_PATH=/setup/collections python /setup/lib/bin/ansible-doc --json azure.azcollection.azure_rm_$m azure.azcollection.azure_rm_${m}_info |
+                python -c "
+          import json, sys
+          for name, d in json.load(sys.stdin).items():
+              print(name, \"OPTIONS\", sorted(d[\"doc\"][\"options\"]))
+              print(name, \"RETURN\", json.dumps(d.get(\"return\"))[:1500])
+          "
+            done'
+      - name: Run the Ansible rehearsal
+        run: bash scripts/e2e/client-rehearsal.sh ans
