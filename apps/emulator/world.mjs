@@ -45,7 +45,7 @@ import { databricksResourceAppId, createDatabricksWorkspaceServer, createDatabri
 import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
 import { createDefaultWorkloads } from '../../packages/azure-data-plane/src/default-workloads.mjs';
 import { dockerWorkloadsEnabled } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
-import { configuredHost, endpointDefinition, endpointDefinitions } from './endpoints.mjs';
+import { configuredHost, endpointDefinition, listenerDefinitions } from './endpoints.mjs';
 import { createMessagingEngine } from '../../packages/azure-data-plane/src/messaging-emulators.mjs';
 
 const loopbackHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host;
@@ -83,7 +83,7 @@ export class WorldStartError extends Error {}
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, localRoute = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
-    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
+    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, sqlTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
     tlsListener = () => null, tlsDescription = () => null, started = () => true, replacing } = context;
   let checksRoles;
   try { checksRoles = roleChecks(env); } catch (error) { throw new WorldStartError(error.message, { cause: error }); }
@@ -117,7 +117,13 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // Microsoft's Service Bus and Event Hubs emulators, started per namespace when one is created. The AMQPS listener signs with the local certificate.
   const messaging = createMessagingEngine({ store, directory: workloadDirectory ? join(workloadDirectory, 'messaging') : null, host: configuredHost('amqps'),
     signingKey: () => tlsListener()?.material.key ?? null });
-  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, storageTokenTrusts: workloads && !checksRoles ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
+  const sql = sqlTls && (!profile || profile.listens('sql')) ? await import('../../packages/azure-data-plane/src/azure-sql-gateway.mjs') : null;
+  const azureSqlEngines = sql ? new sql.AzureSqlEngines({ directory: workloadDirectory }) : null;
+  const sqlActive = () => started() && !replacing?.();
+  if (sql) servers.sql = sql.createAzureSqlGateway({ store, engines: azureSqlEngines, tls: sqlTls, accepting: sqlActive,
+    trusts: checksRoles ? entraTrust([]) : [...entraTrust([]), imdsIdentity.trust] });
+  const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, azureSqlEngines,
+    sqlActive, storageTokenTrusts: workloads && !checksRoles ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
     keyVaultTokenTrusts: entraTrust(trustFiles.keyVault), searchTokenTrusts: entraTrust(trustFiles.search), cognitiveTokenTrusts: entraTrust(trustFiles.cognitive),
     apiManagementOptions: {
       resolveBackend(target) {
@@ -196,7 +202,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // A world that is still being filled must not reach the file.
   if (initial) startSaving();
 
-  const listening = () => Object.fromEntries(endpointDefinitions.filter(({ name }) => servers[name]?.listening)
+  const listening = () => Object.fromEntries(listenerDefinitions.filter(({ name }) => servers[name]?.listening)
     .map(({ name, scheme = 'http' }) => [name, { port: servers[name].address().port, scheme }]));
   const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
   const authorization = checksRoles ? { trusts: [entra.trust, imdsIdentity.trust], publicToken: null, signIn: entra.handler(),
@@ -317,10 +323,11 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   async function dispose() {
     if (disposed) return;
     disposed = true;
-    if (deferIdentity) await Promise.all([broker.dispose(), directory.dispose()]);
-    else imdsIdentity.dispose();
-    await databricks.dispose();
-    await runtime.dispose?.();
+    try {
+      if (deferIdentity) await Promise.all([broker.dispose(), directory.dispose()]);
+      else imdsIdentity.dispose();
+      await databricks.dispose();
+    } finally { await runtime.dispose?.(); }
     if (entra) entra.dispose();
   }
   return { store, runtime, directory: checksRoles || !grader ? entra.directory : null, stateContents, stateDirectory, startSaving, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };

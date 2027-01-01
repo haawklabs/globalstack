@@ -8,6 +8,8 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Added
 
+- SQL clients connect to deployed Azure SQL databases. Set `GLOBALSTACK_SQL_PORT`, enable Docker workloads and accept the SQL Server image terms. See [Connect to Azure SQL](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#connect-to-azure-sql). Rows are not part of snapshots.
+
 - CI pushes an image to the Container Registry of the emulator with the Docker client and pulls it again. See [Push and pull with Docker](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#push-and-pull-with-docker).
 
 - Custom roles at subscription and resource-group scope support ARM templates and role-aware data operations.

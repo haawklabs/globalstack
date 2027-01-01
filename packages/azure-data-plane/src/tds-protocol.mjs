@@ -25,7 +25,11 @@ export function packets(type, payload, packetSize = 4096) {
 export class MessageReader {
   constructor(stream) {
     this.stream = stream; this.buffer = Buffer.alloc(0); this.waiters = []; this.ended = null;
-    this.onData = chunk => { this.buffer = Buffer.concat([this.buffer, chunk]); this.pump(); };
+    this.onData = chunk => {
+      if (this.buffer.length + chunk.length > maxMessageBytes) return stream.destroy(new Error('TDS buffer exceeds limit'));
+      this.buffer = Buffer.concat([this.buffer, chunk]);
+      this.pump();
+    };
     this.onEnd = error => { this.ended = error instanceof Error ? error : new Error('TDS stream ended'); this.pump(); };
     stream.on('data', this.onData); stream.on('end', this.onEnd); stream.on('close', this.onEnd); stream.on('error', this.onEnd);
   }
