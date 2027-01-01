@@ -96,7 +96,7 @@ function monitorFixture(options) {
     assert.equal(result.status, status, method + ' ' + id + ' ' + JSON.stringify(result.body?.error));
     return result.body;
   };
-  return { store, request, subscription, group, base, scope };
+  return { store, call, request, subscription, group, base, scope };
 }
 
 test('Monitor scope updates retain the scope ID and rejected writes leave the scope unchanged', async () => {
@@ -433,16 +433,27 @@ test('Monitor scope and link writes avoid enumerating links and private endpoint
   assert.equal(store.resources.linkedTo(linkedResourceId.toLowerCase()).length, 0);
 });
 
-test('Monitor scopes and scoped resources remain unsupported in what-if', async () => {
-  const { request, base } = monitorFixture();
-  for (const resource of [
+test('what-if previews a Monitor scope and reports a missing parent for a scoped resource', async () => {
+  const { call, base } = monitorFixture();
+  const resources = [
     { type: scopeType, name: 'scope', apiVersion: version, ...scopeBody },
     { type: scopeType + '/scopedResources', name: 'scope/logs', apiVersion: version,
       properties: { linkedResourceId: base + 'Microsoft.OperationalInsights/workspaces/logs' } },
-  ]) {
+  ];
+  for (const [index, resource] of resources.entries()) {
     const input = { properties: { mode: 'Incremental', template: { resources: [resource] } } };
-    const result = await request('POST', base + 'Microsoft.Resources/deployments/check/whatIf', input, 501, '2022-09-01');
-    assert.equal(result.error.code, 'GlobalStackWhatIfNotImplemented');
+    const accepted = await call('POST', base + 'Microsoft.Resources/deployments/check/whatIf?api-version=2022-09-01', input);
+    assert.equal(accepted.status, 202);
+    const poll = new URL(accepted.headers.location);
+    const result = (await call('GET', poll.pathname + poll.search)).body;
+    if (index === 0) {
+      assert.equal(result.status, 'Succeeded');
+      assert.equal(result.properties.changes[0].changeType, 'Create');
+      assert.equal(result.properties.changes[0].after.properties.accessModeSettings.queryAccessMode, scopeBody.properties.accessModeSettings.queryAccessMode);
+    } else {
+      assert.equal(result.status, 'Failed');
+      assert.match(result.error.code, /NotFound/);
+    }
   }
 });
 

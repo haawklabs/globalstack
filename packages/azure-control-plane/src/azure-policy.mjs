@@ -91,6 +91,13 @@ function stateOf(store) {
   return states.get(store);
 }
 
+export function copyPreviewPolicies(store, fork, copy) {
+  const current = states.get(store);
+  if (!current) return;
+  const detached = stateOf(fork);
+  for (const field of ['definitions', 'sets', 'assignments', 'exemptions']) copy(current[field], detached[field]);
+}
+
 /** The code of a write that is refused because a policy passed a limit. It says nothing about compliance. */
 export const policyLimitCode = 'GlobalStackPolicyEvaluationLimit';
 
