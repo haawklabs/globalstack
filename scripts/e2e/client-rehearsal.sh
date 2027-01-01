@@ -29,7 +29,7 @@ go)
     -v "$t/go/storage-check:/client:ro" python:3.12-bookworm /client ;;
 ans)
   python_image=$(jq -er .images.ansible "$f/clients.lock.json")
-  GSC_PROVE=$(cat "$f/ansible.resources") run \
+  GSC_PROVE=$(jq -er .proven.ansible "$f/clients.lock.json") run \
     -v "$t/ans:/setup:ro" \
     -v "$f:/fixtures:ro" "$python_image" bash /fixtures/ansible.sh ;;
 pulumi)

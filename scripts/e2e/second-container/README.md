@@ -106,7 +106,7 @@ management request that succeeds with the emulator certificate.
   management API. A client sends `arm.py step <step> <resource ID> <api version> <properties> <refusal text>` its
   report as JSON. With `GSC_PROVE` set to the resource names, the runner then reads the emulator's record of requests
   from outside the client and runs `arm.py proven`, which requires the client's own requests for every step.
-  The `ansible-*.yml` files and `ansible.resources` do this for Ansible.
+  The `ansible-*.yml` files do this for Ansible, with the names under `proven` in `clients.lock.json`.
 - `test_arm.py` gives the rules of `arm.py` and of `refused` wrong inputs, without containers.
 - `negatives.sh` has `refused`, which requires a command to end on a given message, and
   the broken isolation cases and failed provisioning. `together` and `settle` run checks side by side. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
