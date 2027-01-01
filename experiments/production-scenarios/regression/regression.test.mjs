@@ -160,6 +160,19 @@ test('a passing report cannot clear an abnormal exit or a handled timeout', () =
   assert.match(runnerFailure({ code: 0, timedOut: true }), /timed out/);
 });
 
+test('a failed cleanup names its stage and code, also next to an earlier failure', async t => {
+  const out = await mkdtemp(join(tmpdir(), 'gs-evidence-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const nativeCleanupFailure = { stage: 'native-cleanup', name: 'Error', code: 'EIO' };
+  const read = async extra => {
+    await writeFile(join(out, 'result.json'), JSON.stringify({ stages: [], nativeCleanupError: 'Native container cleanup failed', nativeCleanupFailure, ...extra }));
+    return scenarios.find(item => item.name === 'document-core').read(out);
+  };
+  assert.deepEqual(await read({}), { results: [], crashed: 'stage native-cleanup (EIO)', cleanupVerified: false });
+  assert.equal((await read({ failure: { stage: 'public-flow', name: 'Error' }, cleanupFailure: { stage: 'resource-cleanup', name: 'Error' } })).crashed,
+    'stage public-flow; stage resource-cleanup; stage native-cleanup (EIO)');
+});
+
 test('a failed settlement after a good deployment reports its stage and remedy without private text', async t => {
   const out = await mkdtemp(join(tmpdir(), 'gs-evidence-'));
   t.after(() => rm(out, { recursive: true, force: true }));

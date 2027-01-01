@@ -89,7 +89,7 @@ export async function checkDocumentPrerequisites({ env = process.env, cwd, enter
 
 // Only fixed texts: the code selects one, and nothing else of the error is shown.
 export function failureText({ stage = 'unknown', code }) {
-  return Object.hasOwn(failureMessages, code) ? `stage ${stage} (${code}): ${failureMessages[code]}` : `stage ${stage}`;
+  return `stage ${stage}${code ? ` (${code})` : ''}${Object.hasOwn(failureMessages, code) ? `: ${failureMessages[code]}` : ''}`;
 }
 
 export const describeDocumentFailure = (name, failure) => `${name} failed at ${failureText(failure)}`;

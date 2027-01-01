@@ -44,11 +44,12 @@ function documentScenario(profile) {
     env: out => ({ ...documentProfiles[profile], LOCAL_COMBINED_RUN_DIR: out, LOCAL_SCANNER_IMAGE: regressionScannerImage }),
     async read(out) {
       const evidence = JSON.parse(await readFile(resolve(out, 'result.json'), 'utf8'));
+      const failures = [evidence.failure, evidence.cleanupFailure, evidence.nativeCleanupFailure, evidence.queueTimingFailure].filter(Boolean);
       // These stages fail before any workload exists, so there is nothing to clean up.
       const notStarted = /^(?:preflight-|(?:image-inspection|run-metadata|signing-keys)$)/.test(evidence.failure?.stage);
       return {
         results: documentChecks(profile, evidence),
-        crashed: evidence.failure ? failureText(evidence.failure) : undefined,
+        crashed: failures.map(failureText).join('; ') || undefined,
         cleanupVerified: notStarted ? undefined
           : !evidence.cleanupError && !evidence.nativeCleanupError && evidence.nativeCleanup === true,
       };

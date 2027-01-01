@@ -56,9 +56,10 @@ test('each missing prerequisite has its own code and stops the later checks', as
     stages: ['preflight-host-policy'], bridges: [] });
 });
 
-test('failure texts are fixed and an unknown code adds nothing', () => {
+test('failure texts are fixed and an unknown code is only named', () => {
   assert.match(failureText({ stage: 'preflight-host-policy', code: 'WORKLOAD_CGROUP_REQUIRED' }), /^stage preflight-host-policy \(WORKLOAD_CGROUP_REQUIRED\): .*\/sys\/fs\/cgroup\/globalstack/);
-  for (const code of ['ERR_ASSERTION', 'toString', undefined]) assert.equal(failureText({ stage: 'open-ingress', code }), 'stage open-ingress');
+  for (const code of ['ERR_ASSERTION', 'toString']) assert.equal(failureText({ stage: 'open-ingress', code }), `stage open-ingress (${code})`);
+  assert.equal(failureText({ stage: 'open-ingress' }), 'stage open-ingress');
 });
 
 test('a workload that failed to start keeps its recognized code and private cause', () => {

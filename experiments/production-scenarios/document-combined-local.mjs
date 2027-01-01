@@ -73,6 +73,12 @@ const evidence = {
 const queueTiming = [];
 let queueTimingOverflow = false;
 let environment, setupStage, recording = null, recordedData = null;
+// The error stays in the private folder; the public result gets its bounded classification.
+async function keptFailure(error, stage) {
+  process.exitCode = 1;
+  try { await retainPrivateRunFailure(directory, error, stage, 'globalstack'); } catch { /* Diagnostics cannot prevent teardown. */ }
+  return safeRunFailure(error, stage);
+}
 try {
   setupStage = 'preflight-settings';
   checkDocumentSettings(process.env);
@@ -877,21 +883,19 @@ try {
   }
 } catch (error) {
   evidence.error = 'Combined local run failed; inspect the retained stage classification';
-  evidence.failure = safeRunFailure(error, setupStage); process.exitCode = 1;
+  evidence.failure = await keptFailure(error, setupStage);
   console.error(describeDocumentFailure('Document scenario', evidence.failure));
-  // Preserve operator diagnostics privately; public results keep bounded classifications.
-  try { await retainPrivateRunFailure(directory, error, setupStage, 'globalstack'); } catch { /* Diagnostics cannot prevent teardown. */ }
 }
 finally {
   if (environment) {
     try { evidence.cleanup = await cleanupCombinedDocument(manifest, environment.request, { timeoutMs: 120000 }); }
-    catch (error) { evidence.cleanupError = 'Local resource cleanup failed'; evidence.cleanupFailure = safeRunFailure(error, 'resource-cleanup'); process.exitCode = 1; }
+    catch (error) { evidence.cleanupError = 'Local resource cleanup failed'; evidence.cleanupFailure = await keptFailure(error, 'resource-cleanup'); }
     if (recording) {
       try { await recording.page.locator('.tabs button[data-tab="changes"]').click(); await recording.mark('deleted', { settleMs: 4000 }); evidence.portalRecording = await recording.stop(); }
       catch (error) { evidence.portalRecordingError = String(error.message).slice(0, 300); }
     }
     try { await environment.dispose(); evidence.nativeCleanup = true; }
-    catch (error) { evidence.nativeCleanupError = 'Native container cleanup failed'; evidence.nativeCleanupFailure = safeRunFailure(error, 'native-cleanup'); process.exitCode = 1; }
+    catch (error) { evidence.nativeCleanupError = 'Native container cleanup failed'; evidence.nativeCleanupFailure = await keptFailure(error, 'native-cleanup'); }
   }
   if (environment?.serviceBusBackendReport) evidence.serviceBusBackend = environment.serviceBusBackendReport;
   if (environment?.runtimeLogCaptures) evidence.runtimeLogCaptures = environment.runtimeLogCaptures;
@@ -900,14 +904,14 @@ finally {
       evidence.runtimeTrace = await verifyNativeDocumentLogTrace({ directory: resolve(directory, 'runtime-logs.private'),
         captures: evidence.runtimeLogCaptures, flow: evidence.publicFlow });
     } catch (error) {
-      evidence.runtimeTrace = { succeeded: false, ...safeRunFailure(error, 'runtime-log-trace') }; process.exitCode = 1;
+      evidence.runtimeTrace = { succeeded: false, ...await keptFailure(error, 'runtime-log-trace') };
     }
   }
   if (process.env.LOCAL_DOCUMENT_QUEUE_TIMING === 'true') {
     try {
       await writeFile(resolve(directory, 'queue-timing.private.json'), JSON.stringify({ overflow: queueTimingOverflow, observations: queueTiming }),
         { mode: 0o600, flag: 'wx' });
-    } catch { evidence.queueTimingCaptureFailed = true; process.exitCode = 1; }
+    } catch (error) { evidence.queueTimingFailure = await keptFailure(error, 'queue-timing-capture'); }
   }
   evidence.completedAt = new Date().toISOString();
   await writeFile(resolve(directory, 'result.json'), JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
