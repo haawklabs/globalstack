@@ -10,7 +10,8 @@ import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { relayHead } from '../../core/src/relay-head.mjs';
-import { keyHash } from '../../core/src/local-keys.mjs';
+import { readRequestBody, refuseComplexJson } from '../../core/src/json-limits.mjs';
+import { isSecret, keyHash } from '../../core/src/local-keys.mjs';
 import { loadYaml } from './optional-modules.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
@@ -53,15 +54,6 @@ function requestHostName(headers) {
   return String(forwardedHost(headers) ?? headers['x-globalstack-kubernetes-host'] ?? headers.host ?? '')
     .split(':')[0]
     .toLowerCase();
-}
-
-function readRequestBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
 }
 
 async function streamToBuffer(stream) {
@@ -2336,14 +2328,14 @@ export class AksClusterManager {
   }
 
   authRole(entry, headers) {
-    const auth = String(headers.authorization ?? '');
-    if (auth === `Bearer ${entry.adminToken}`) return 'admin';
-    if (auth === `Bearer ${entry.userToken}`) return 'user';
+    const token = /^Bearer (.+)$/.exec(headers.authorization ?? '')?.[1];
+    if (isSecret(token, entry.adminToken)) return 'admin';
+    if (isSecret(token, entry.userToken)) return 'user';
     return null;
   }
 
   handler() {
-    return async (req, res) => {
+    return refuseComplexJson(async (req, res) => {
       let url;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch {
@@ -2473,7 +2465,7 @@ export class AksClusterManager {
           });
         });
       }
-    };
+    }, sendStatusError);
   }
 }
 

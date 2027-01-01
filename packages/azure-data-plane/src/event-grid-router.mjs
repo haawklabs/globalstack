@@ -1,13 +1,13 @@
+import { secretMatcher } from '../../core/src/local-keys.mjs';
 import { createServer } from 'node:http';
 import { outboundFetch } from './outbound-policy.mjs';
 import { functionDestinationProblem, maxFunctionDeliveries } from './storage-event-delivery.mjs';
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { URL } from 'node:url';
-import { checkJsonShape, refuseComplexJson } from '../../core/src/json-limits.mjs';
+import { checkJsonShape, readRequestBody, refuseComplexJson } from '../../core/src/json-limits.mjs';
 
 async function readBody(req) {
-  let text = '';
-  for await (const chunk of req) text += chunk;
+  const text = (await readRequestBody(req)).toString('utf8');
   if (!text) return null;
   checkJsonShape(text);
   try {
@@ -221,7 +221,7 @@ export class EventGridRouter {
       }
 
       const key = req.headers['aeg-sas-key'];
-      if (!key || !topic.keys.has(String(key))) {
+      if (![...topic.keys].some(secretMatcher(key))) {
         return sendError(res, 401, 'Unauthorized', 'The aeg-sas-key header is missing or invalid for this Event Grid topic.');
       }
 

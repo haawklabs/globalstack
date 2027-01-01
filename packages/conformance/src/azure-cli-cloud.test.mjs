@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import https from 'node:https';
 import { connect as tlsConnect } from 'node:tls';
@@ -79,6 +79,19 @@ test('the certificate is created once and reused', async t => {
   const second = await ensureLocalCertificate(join(directory, 'tls'));
   assert.equal(second.created, false);
   assert.equal(second.cert, first.cert);
+  // A key that others can read is closed, also when a new one is written into its file.
+  for (const cert of [first.cert, 'expired']) {
+    await writeFile(first.certFile, cert);
+    await chmod(first.keyFile, 0o644);
+    await ensureLocalCertificate(join(directory, 'tls'));
+    assert.equal((await stat(first.keyFile)).mode & 0o077, 0);
+  }
+  // A file of another user stands for a key whose mode cannot be changed.
+  if (process.getuid?.()) {
+    await rm(first.keyFile);
+    await symlink('/etc/passwd', first.keyFile);
+    await assert.rejects(ensureLocalCertificate(join(directory, 'tls')), /Other users can read/);
+  }
 });
 
 test('the HTTPS listener serves the management API, the routes Azure CLI sign-in needs and local service hostnames', { timeout: 60000 }, async t => {

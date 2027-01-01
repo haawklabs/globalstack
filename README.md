@@ -76,7 +76,7 @@ Optional [role checks](docs/evaluation/role-checks.md) restrict management acces
 For release 0.2.0, install Node.js 22.23.0 or newer and npm 10.9.9 or newer.
 
 ```bash
-npm install --global globalstack-azure@0.2.0
+npm install --global --ignore-scripts globalstack-azure@0.2.0
 globalstack start
 ```
 

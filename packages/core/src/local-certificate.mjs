@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, X509Certificate } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 
@@ -100,6 +100,12 @@ export function localCertificateUsable(cert, { names = localCertificateNames, mi
  */
 export async function ensureLocalCertificate(directory) {
   const certFile = join(directory, 'globalstack-local.crt'), keyFile = join(directory, 'globalstack-local.key');
+  // A file keeps its mode when it is written again.
+  await chmod(keyFile, 0o600).catch(async error => {
+    if (error.code === 'ENOENT') return;
+    // A key on a read-only volume still works, but only if no other user can read it.
+    if ((await stat(keyFile)).mode & 0o044) throw new Error(`Other users can read ${keyFile} and its mode cannot be changed. Make it readable for its owner only.`, { cause: error });
+  });
   try {
     const [cert, key] = await Promise.all([readFile(certFile, 'utf8'), readFile(keyFile, 'utf8')]);
     if (localCertificateUsable(cert)) return { cert, key, certFile, keyFile, created: false };

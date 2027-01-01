@@ -120,3 +120,22 @@ export function refuseComplexJson(handler, sendError) {
     }
   };
 }
+
+/** True for the error of a call stack that is full, which nested input causes. Other range errors have their own meaning. */
+export const isStackOverflow = error => error instanceof RangeError && /call stack/i.test(error.message);
+
+/**
+ * A request body as a Buffer, at most `maxBytes` long. The rest of a longer one is read but not kept, so that the caller can
+ * read the error, which `refuseComplexJson` sends.
+ */
+export async function readRequestBody(req, maxBytes = 8 * 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= maxBytes) chunks.push(Buffer.from(chunk));
+    else chunks.length = 0;
+  }
+  if (size > maxBytes) throw Object.assign(new JsonShapeError(`The request body exceeds the local limit of ${maxBytes} bytes.`), { status: 413, code: 'RequestBodyTooLarge' });
+  return Buffer.concat(chunks);
+}

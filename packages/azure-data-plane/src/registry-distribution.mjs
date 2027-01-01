@@ -1,3 +1,4 @@
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { listActionResultForResourceId } from '../../core/src/resource-store.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
@@ -59,7 +60,7 @@ export function createRegistryDistribution(store, { maxBytes = 64 * 1024 * 1024,
       r.name.toLowerCase() === name?.toLowerCase());
     const registry = matches.length === 1 && matches[0];
     const admin = registry && registry.properties.adminUserEnabled === true && listActionResultForResourceId(registry.id, 'listCredentials');
-    if (!admin || !admin.passwords.some(p => credentials === admin.username + ':' + p.value)) {
+    if (!admin || !admin.passwords.some(p => isSecret(credentials, admin.username + ':' + p.value))) {
       return fail(res, 401, 'UNAUTHORIZED', { 'WWW-Authenticate': 'Basic realm="GlobalStack"' });
     }
     if (root && read) return reply(res, 200, {});

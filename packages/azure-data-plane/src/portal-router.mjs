@@ -1,5 +1,6 @@
 import { withHostAllowlist } from '../../core/src/host-allowlist.mjs';
 import { securityFindings, severities } from '../../core/src/security-rules.mjs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { portalPage } from './portal-page.mjs';
 import { explainPage } from './portal-explain.mjs';
@@ -70,9 +71,15 @@ export function portalResource({ store, activityLogStore, flow, id }) {
 // Milliseconds between two snapshots on one stream. The first change after a pause is sent at once.
 const snapshotInterval = 250;
 
+// The page shows names and values that others wrote: no page of another site can frame it, and only its own script runs.
+const pageScript = createHash('sha256').update(/<script>([^]*?)<\/script>/.exec(portalPage)[1]).digest('base64');
+const pageHeaders = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin', 'referrer-policy': 'no-referrer',
+  'content-security-policy': `default-src 'none'; script-src 'sha256-${pageScript}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` };
+
 export function createPortalServer({ store, activityLogStore, flow, explained = false }) {
   const page = explained ? portalPage.replace('<span class="live">', '<a class="sub" href="/explain">Error codes</a>$&') : portalPage;
   return createServer(withHostAllowlist((req, res) => {
+    for (const [name, value] of Object.entries(pageHeaders)) res.setHeader(name, value);
     const url = new URL(req.url, 'http://portal');
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
     if (url.pathname === '/api/state') {

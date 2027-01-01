@@ -8,7 +8,7 @@ import { createArmServer } from '../../packages/azure-control-plane/src/server.m
 import { closeLocalRoutes } from './local-routes.mjs';
 import { guardRequests } from './request-guard.mjs';
 import { explainErrors } from './explain-header.mjs';
-import { protectLocalKeys } from '../../packages/core/src/local-keys.mjs';
+import { isSecret, protectLocalKeys } from '../../packages/core/src/local-keys.mjs';
 import { createArmAuthorizer } from '../../packages/azure-control-plane/src/arm-authorization.mjs';
 import { createActivityLog } from '../../packages/azure-control-plane/src/activity-log.mjs';
 import { deploymentRecoverySnapshots } from '../../packages/azure-control-plane/src/deployment-recovery.mjs';
@@ -88,7 +88,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   let checksRoles;
   try { checksRoles = roleChecks(env); } catch (error) { throw new WorldStartError(error.message, { cause: error }); }
   protectLocalKeys(checksRoles ? localIdentity.clientSecret : null);
-  const isAdministrator = req => /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1] === localIdentity.accessToken;
+  const isAdministrator = req => isSecret(/^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1], localIdentity.accessToken);
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
   const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random, maxRecordBytes, issueIdentities: checksRoles });
@@ -136,7 +136,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
         return url;
       },
     },
-    ...(checksRoles ? { appServiceOptions: { verifyScmBearer: token => token === localIdentity.accessToken } } : {}),
+    ...(checksRoles ? { appServiceOptions: { verifyScmBearer: token => isSecret(token, localIdentity.accessToken) } } : {}),
     flow, functionsOrigin, evaluationLimits: Boolean(grader), ...workloads });
 
   profile?.limitBlob(runtime.storageRouter);

@@ -183,8 +183,8 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
         return res.end();
       }
       if (operation === 'query') {
-        const chunks = [];
-        for await (const chunk of req) { chunks.push(chunk); if (Buffer.concat(chunks).length > 65536) return fail(413, 'RequestEntityTooLarge', 'The query exceeds the supported byte limit.'); }
+        const chunks = []; let received = 0;
+        for await (const chunk of req) { chunks.push(chunk); received += chunk.length; if (received > 65536) return fail(413, 'RequestEntityTooLarge', 'The query exceeds the supported byte limit.'); }
         let compiled;
         try { compiled = compileQuery(parseBoundedJson(Buffer.concat(chunks).toString('utf8') || '{}', { maxScalars: maxVectorScalars })); }
         catch (error) { return fail(error.status ?? 400, error.status === 501 ? 'NotImplemented' : 'BadRequest', error.message); }

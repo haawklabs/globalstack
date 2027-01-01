@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { listActionResultForResourceId, listKeysResultForResourceId, ResourceStore } from '../../core/src/resource-store.mjs';
 import { createApiManagementRouter, createApiManagementRouterServer } from '../../azure-data-plane/src/api-management-router.mjs';
+import { compileQuery, runQuery } from '../../azure-data-plane/src/cosmos-query.mjs';
+import { runKql } from '../../azure-data-plane/src/kql.mjs';
+import { EdgeRouter } from '../../azure-data-plane/src/edge-router.mjs';
 import { createCosmosItemHandler } from '../../azure-data-plane/src/cosmos-item-router.mjs';
 import { cloudInitScript } from '../../azure-data-plane/src/compute-runtime.mjs';
 import { createDigitalTwinsRouter, createDigitalTwinsRouterServer } from '../../azure-data-plane/src/digital-twins-router.mjs';
@@ -100,6 +103,31 @@ test('the scan counts what JSON.parse would build, by kind', () => {
   assert.throws(() => checkJsonShape(`["a",${listOf('""', maxValues - 1).slice(1)}`), refused);
 });
 
+test('a request body is read whole up to its limit, and not kept past it', async () => {
+  const pieces = [Buffer.from('"caf'), Buffer.from([0xc3]), Buffer.from([0xa9]), Buffer.from('"')];
+  assert.equal((await limits.readRequestBody(pieces, 7)).toString('utf8'), '"café"');
+  let read = 0;
+  const long = (function* () { for (; read < 20; read += 1) yield Buffer.alloc(1024); })();
+  await assert.rejects(limits.readRequestBody(long, 4096), { status: 413, code: 'RequestBodyTooLarge' });
+  assert.equal(read, 20);
+});
+
+test('a query nested too deeply is refused with a clear error', () => {
+  const deep = `${'('.repeat(100_000)}1${')'.repeat(100_000)}`;
+  assert.throws(() => runKql(`T | where ${deep} == 1`, { T: [] }), { name: 'Error', message: 'The query is nested too deeply.' });
+  assert.throws(() => compileQuery({ query: `SELECT * FROM c WHERE ${deep} = 1` }), { status: 400, message: 'The query is nested too deeply.' });
+  // The parser loops over a long chain, so that only running it goes deep.
+  const literal = { kind: 'literal', value: true }, chain = Array.from({ length: 200_000 }).reduce(left => ({ kind: 'and', left, right: literal }), literal);
+  assert.throws(() => runQuery({ where: chain }, [{ id: '1' }]), { status: 400, message: 'The query is nested too deeply.' });
+  assert.throws(() => runKql("T | project d = datetime('bad')", { T: [{ a: 1 }] }), { message: 'The argument of datetime() is not a valid date.' });
+});
+
+test('arithmetic with a missing value gives no value in a log query', () => {
+  const rows = query => runKql(query, { T: [{ d: null, n: null }, { d: '2024-01-01', n: 2 }] }).tables[0].rows;
+  assert.deepEqual(rows("T | where datetime(d) + 1d < datetime('2025-01-01') | project n"), [[2]]);
+  assert.deepEqual(rows('T | project next = datetime(d) + 1d, sum = n + 1, less = -n'), [[null, null, null], ['2024-01-02T00:00:00.000Z', 3, -2]]);
+});
+
 test('integer property names are charged the array slots that a copy of their object takes', () => {
   const { checkJsonShape, maxJsonIndexSlots, JsonShapeError } = limits, slots = text => checkJsonShape(text).slots;
   assert.equal(slots('{"1020":0}'), 1546);
@@ -182,16 +210,16 @@ test('each listener accepts a body at the limits, refuses one past them and stor
       send: (body, name) => env.arm('PUT', `${group}-${name}`, '2022-09-01', body), stored: async name => (await env.arm('GET', `${group}-${name}`, '2022-09-01')).status === 200 },
     'Key Vault secret': { frame: fill => `{"value":"v","tags":{"a":${fill}}}`, accepted: 200, code: 'BadParameter',
       send: (body, name) => env.call('keyVault', 'PUT', `/secrets/${name}?api-version=7.4`, vault, body), stored: async name => (await env.call('keyVault', 'GET', `/secrets/${name}?api-version=7.4`, vault)).status === 200 },
-    'Key Vault key': { frame: fill => `{"kty":"RSA","tags":{"a":${fill}}}`, accepted: 200, code: 'BadParameter',
+    'Key Vault key': { bytes: 8 * 1024 ** 2, frame: fill => `{"kty":"RSA","tags":{"a":${fill}}}`, accepted: 200, code: 'BadParameter',
       send: (body, name) => env.call('keyVault', 'POST', `/keys/${name}/create?api-version=7.4`, vault, body), stored: async name => (await env.call('keyVault', 'GET', `/keys/${name}?api-version=7.4`, vault)).status === 200 },
-    'App Configuration': { frame: fill => `{"value":"v","tags":{"a":${fill}}}`, accepted: 201, code: tooComplex,
+    'App Configuration': { bytes: 8 * 1024 ** 2, frame: fill => `{"value":"v","tags":{"a":${fill}}}`, accepted: 201, code: tooComplex,
       send: (body, name) => env.call('appConfiguration', 'PUT', `/kv/${name}?api-version=1.0`, store, body), stored: async name => (await env.call('appConfiguration', 'GET', `/kv/${name}?api-version=1.0`, store)).status === 200 },
-    'Event Grid': { frame: fill => `[{"id":"1","eventType":"a","subject":"s","eventTime":"2026-01-01T00:00:00Z","dataVersion":"1","data":{"a":${fill}}}]`, accepted: 200, code: tooComplex,
+    'Event Grid': { bytes: 8 * 1024 ** 2, frame: fill => `[{"id":"1","eventType":"a","subject":"s","eventTime":"2026-01-01T00:00:00Z","dataVersion":"1","data":{"a":${fill}}}]`, accepted: 200, code: tooComplex,
       send: body => env.call('eventGrid', 'POST', '/api/events?api-version=2018-01-01', 'shapetopic.eastus-1.eventgrid.azure.net', body, { 'aeg-sas-key': topicKey }) },
-    'AI Search': { numbers: maxVectorNumbers, frame: (fill, name) => `{"name":"${name}","fields":[{"name":"id","key":true,"type":"Edm.String"}],"corsOptions":{"a":${fill}}}`, accepted: 201, code: tooComplex,
+    'AI Search': { bytes: 64 * 1024 ** 2, numbers: maxVectorNumbers, frame: (fill, name) => `{"name":"${name}","fields":[{"name":"id","key":true,"type":"Edm.String"}],"corsOptions":{"a":${fill}}}`, accepted: 201, code: tooComplex,
       send: (body, name) => env.call('search', 'PUT', `/indexes('${name}')?api-version=2024-07-01`, search, body, { 'api-key': 'local-synthetic-key' }),
       stored: async name => (await env.call('search', 'GET', `/indexes('${name}')?api-version=2024-07-01`, search, undefined, { 'api-key': 'local-synthetic-key' })).status === 200 },
-    'Table entity': { frame: (fill, name) => `{"PartitionKey":"p","RowKey":"${name}","x":${fill}}`, accepted: 201, code: null,
+    'Table entity': { bytes: 4 * 1024 ** 2, frame: (fill, name) => `{"PartitionKey":"p","RowKey":"${name}","x":${fill}}`, accepted: 201, code: null,
       send: body => tableCall('POST', '/shapes', body), stored: async name => (await tableCall('GET', '/shapes')).json.value.some(entity => entity.RowKey === name) },
     'Table batch': { frame: (fill, name) => `{"PartitionKey":"p","RowKey":"${name}","x":${fill}}`, accepted: 202, code: 'InvalidInput',
       send: body => tableCall('POST', '/$batch', batch(body), 'multipart/mixed; boundary=b'), stored: async name => (await tableCall('GET', '/shapes')).json.value.some(entity => entity.RowKey === name) },
@@ -211,6 +239,11 @@ test('each listener accepts a body at the limits, refuses one past them and stor
   const languageKey = (await env.ok('POST', `${provider('Microsoft.CognitiveServices/accounts/shapelang')}/listKeys`, '2024-10-01')).json.key1;
   cases.Language = { frame: fill => `{"kind":"PiiEntityRecognition","analysisInput":{"documents":${fill}}}`, code: 'InvalidRequestBodyFormat', acceptedCode: true,
     send: body => env.call('cognitive', 'POST', '/language/:analyze-text?api-version=2023-04-01', 'shapelang.cognitiveservices.azure.com', body, { 'ocp-apim-subscription-key': languageKey }) };
+  await env.ok('PUT', `${accountId}/queueServices/default/queues/shapes`, '2023-05-01', { properties: {} });
+  const queue = 'shapelimits01.queue.core.windows.net', queueDate = new Date().toUTCString(), message = `<QueueMessage><MessageText>${'x'.repeat(512 * 1024)}</MessageText></QueueMessage>`;
+  const queueSignature = createHmac('sha256', Buffer.from(accountKey, 'base64')).update(['POST', '', '', message.length, '', 'application/xml', '', '', '', '', '', '', `x-ms-date:${queueDate}`, 'x-ms-version:2023-11-03', '/shapelimits01/shapes/messages'].join('\n')).digest('base64');
+  const longMessage = await env.call('queue', 'POST', '/shapes/messages', queue, message, { 'x-ms-date': queueDate, 'x-ms-version': '2023-11-03', 'content-type': 'application/xml', authorization: `SharedKey shapelimits01:${queueSignature}` });
+  assert.deepEqual([longMessage.status, longMessage.text.includes('RequestBodyTooLarge')], [413, true], longMessage.text.slice(0, 300));
   let refusals = 0;
   for (const [name, item] of Object.entries(cases)) {
     await t.test(name, async () => {
@@ -226,6 +259,12 @@ test('each listener accepts a body at the limits, refuses one past them and stor
         if (item.acceptedCode) assert.ok(!at.text.includes(item.code), at.text.slice(0, 300));
         else assert.equal(at.status, item.accepted, `${kind}: ${at.text.slice(0, 300)}`);
         if (item.stored) assert.equal(await item.stored(`${label}-at`), true, `${kind}: an accepted body was not stored`);
+      }
+      if (item.bytes) {
+        const label = `${name}-bytes`.toLowerCase().replaceAll(' ', '-'), long = await item.send(item.frame(`"${'x'.repeat(item.bytes)}"`, label), label);
+        assert.equal(long.status, 413, long.text.slice(0, 300));
+        await env.healthy(`${name} bytes`);
+        if (item.stored) assert.equal(await item.stored(label), false, 'a body over the size limit was stored');
       }
     });
   }
@@ -272,6 +311,7 @@ test('routers that the emulator opens inside another listener, or behind a sign-
       const at = await post(bodies[`at${kind}`]);
       assert.equal(at.status, accepted, `${kind}: ${JSON.stringify(at).slice(0, 300)}`);
     }
+    if (code === 'RequestContentTooComplex') assert.equal((await post(frame(`"${'x'.repeat(8 * 1024 ** 2)}"`))).status, 413);
   });
 
   const twins = createDigitalTwinsRouter();
@@ -292,6 +332,18 @@ test('routers that the emulator opens inside another listener, or behind a sign-
   process.env.GLOBALSTACK_FUNCTIONS_ECHO = 'on';
   t.after(() => { delete process.env.GLOBALSTACK_FUNCTIONS_ECHO; });
   await check('Functions', fill => `{"a":${fill}}`, body => send(functionsPort, 'POST', '/api/echo', { host: 'shapeapp.azurewebsites.net', headers, body }), 200, 'RequestContentTooComplex');
+
+  await t.test('Front Door', async () => {
+    const edge = new EdgeRouter();
+    let received = 0;
+    const origin = await serve(http.createServer((req, res) => { received = 0; req.on('data', chunk => { received += chunk.length; }); req.on('end', () => res.writeHead(201).end()); }));
+    edge.registerEndpoint({ endpointName: 'shape', hostName: 'shape.azurefd.net', kind: 'frontdoor', proxyMode: 'http-forward', origins: [{ name: 'origin', hostName: '127.0.0.1', httpPort: origin }] });
+    const port = await serve(http.createServer(edge.handler()));
+    // A block of a blob upload may have 32 MiB and a whole blob 256 MiB.
+    assert.equal((await send(port, 'PUT', '/', { host: 'shape.azurefd.net', body: Buffer.alloc(33 * 1024 ** 2) })).status, 201);
+    assert.equal(received, 33 * 1024 ** 2);
+    assert.equal((await send(port, 'PUT', '/', { host: 'shape.azurefd.net', body: Buffer.alloc(256 * 1024 ** 2 + 1) })).status, 413);
+  });
 
   const iot = createIotHubRouter();
   iot.registerHub({ hubName: 'shapehub', hostName: 'shapehub.azure-devices.net' });
