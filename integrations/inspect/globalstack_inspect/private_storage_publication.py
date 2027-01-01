@@ -24,6 +24,7 @@ from typing import Any
 from . import private_storage_runs
 from .grader import SEAL_DISAGREEMENT
 from .private_storage import FIXTURES
+from .private_storage_oracle import SETTINGS_CONTRACT
 from .private_storage_runs import attempt_name, check_end, check_start, json_equal, regrade_records
 
 VERSION = "0.1.10"
@@ -162,7 +163,7 @@ def published_records(manifest, files, digest):
             require(record["cause"] is None and record["reasons"] == [] and record["failures"] == []
                     and record["failedDuringCall"] is False and record["death"] is None,
                     f"{name}: invalid passing outcome metadata")
-        check_end(record, attempt, digest)
+        check_end(record, attempt, digest, manifest.get("contract", SETTINGS_CONTRACT))
         require(record["servedModels"] == [model], f"{name}: served configuration differs from the request")
         record.update(name=name, fixture=attempt["fixture"], epoch=attempt["epoch"], startedAt=begun["startedAt"])
         records.append(record)
@@ -237,7 +238,7 @@ def check_run(files: dict[str, bytes], hashes: dict[str, str]) -> dict[str, Any]
 
     replay_message = ("grading the archives again differs. Preserve the published files. "
                       "Review the changed verdicts and record an explicit compatibility decision. First differences: ")
-    regraded, differences = regrade_records(found, read_archive, show_values=False, grade_archive=grade_archive)
+    regraded, differences = regrade_records(found, read_archive, manifest.get("contract"), show_values=False, grade_archive=grade_archive)
     require(not differences, replay_message + ", ".join(differences[:3]))
     require(regraded == len(found) and all(each["outcome"] == "passed" for each in found), "not every sample is graded again as passed")
     derived = summary(manifest, found, regraded, len(differences))

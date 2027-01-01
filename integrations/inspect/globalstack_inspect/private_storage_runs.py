@@ -269,7 +269,7 @@ def regrade(folder: Path, found: list[dict[str, Any]] | None = None, contract: s
     if found is None:
         manifest = read_manifest(folder)
         found, contract = results(folder, manifest), manifest.get("contract")
-    return regrade_records(found, read_archive, contract=contract)
+    return regrade_records(found, read_archive, contract)
 
 
 def json_equal(left, right):
@@ -284,7 +284,7 @@ def json_equal(left, right):
     return left == right
 
 
-def regrade_records(records, read_archive, *, contract=None, show_values=True, grade_archive=None) -> tuple[int, list[str]]:
+def regrade_records(records, read_archive, contract, *, show_values=True, grade_archive=None) -> tuple[int, list[str]]:
     """`contract` is the one the manifest names. A run from before the contracts were named has none."""
     count, differences = 0, []
     for each in records:
@@ -407,7 +407,7 @@ def check_start(begun, digest, name):
         raise ReportError(f"the manifest was changed after {name} started")
 
 
-def check_end(record, attempt, digest, contract=SETTINGS_CONTRACT):
+def check_end(record, attempt, digest, contract):
     name = attempt_name(attempt)
     if (record.get("manifestSha256"), record.get("attempt")) != (digest, name):
         raise ReportError(f"{name}.end.json is the record of another sample or run")
