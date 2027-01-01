@@ -174,7 +174,7 @@ test('ARM resource ID functions include scope and interleave child resource name
 });
 
 
-test('nested deployment defaults use the target resource group location', () => {
+test('inner scope nested deployment defaults use the target resource group location', () => {
   const expanded = expandDeploymentTemplate({
     subscriptionId: 'sub-local', resourceGroupName: 'parent', resourceGroupLocation: 'eastus',
     resourceGroupLocations: { existing: 'westus' },
@@ -182,7 +182,7 @@ test('nested deployment defaults use the target resource group location', () => 
       resources: [
         ...['existing', 'created'].map(name => ({
           type: 'Microsoft.Resources/deployments', name, resourceGroup: name,
-          properties: { template: {
+          properties: { expressionEvaluationOptions: { scope: 'inner' }, template: {
             parameters: { location: { type: 'string', defaultValue: '[resourceGroup().location]' } },
             resources: [{ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', name: 'identity', apiVersion: '2023-01-31', location: "[parameters('location')]" }],
           } },

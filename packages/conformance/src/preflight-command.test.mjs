@@ -185,6 +185,7 @@ test('a subscription template is checked with the resource group it creates', as
   const passes = await f.check(nested(account('preflight04', { location: 'westus2' })));
   assert.deepEqual([passes.scope, passes.codes], ['subscription', []]);
   assert.deepEqual((await f.check(nested(account('preflight04', { location: 'westus2', apiVersion: '1999-01-01' })))).codes, ['API version: NoRegisteredProviderFound']);
+  assert.deepEqual((await f.check(nested(account('preflight04', { location: 'westus2', tags: { group: '[resourceGroup().name]' } })))).codes, ['template: InvalidTemplate']);
 });
 
 test('a Bicep file, an unreadable file and a wrong call are refused with what to do', async t => {

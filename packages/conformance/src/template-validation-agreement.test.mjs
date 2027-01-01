@@ -173,6 +173,74 @@ for (const [name, body] of Object.entries(notHere)) test(`validation and deploym
   assert.deepEqual((await call('GET', `${group}/resources?api-version=2021-04-01`)).body.value, []);
 });
 
+const elsewhere = scope => `${subscription}/resourceGroups/${scope}`, inGroup = resourceGroup => ({ resourceGroup });
+const seen = { group: '[resourceGroup().name]', location: '[resourceGroup().location]', id: "[resourceId('Microsoft.Network/networkSecurityGroups', 'x')]" };
+const seenFrom = (name, location) => ({ group: name, location, id: `${elsewhere(name)}/providers/Microsoft.Network/networkSecurityGroups/x` });
+// The name shows what validation saw. The dependency has the ID that the same functions give.
+const witness = template([network("[concat('in-', resourceGroup().name)]", { tags: seen, dependsOn: ["[resourceId('Microsoft.Network/networkSecurityGroups', 'first')]"] }), network('first')]);
+const fromApps = seenFrom('apps', 'westeurope'), fromOther = seenFrom('other', 'northeurope');
+const scopes = {
+  'an outer template sees the group of its parent': [nested('one', witness, {}, inGroup('other'), 'outer'), 'other', fromApps],
+  'an outer template inside an outer one sees the group of the outermost': [nested('one', template([nested('two', witness, {}, inGroup('third'), 'outer')]), {}, inGroup('other'), 'outer'), 'third', fromApps],
+  'an outer template inside an inner one sees the target of the inner one': [nested('one', template([nested('two', witness, {}, inGroup('third'), 'outer')]), {}, inGroup('other')), 'third', fromOther],
+  'an outer template without a group is written where its parent is': [nested('one', template([nested('two', witness, {}, {}, 'outer')]), {}, inGroup('other'), 'outer'), 'other', fromApps],
+};
+for (const [name, [module, target, tags]] of Object.entries(scopes)) test(name, async () => {
+  const { call, both } = await fixture();
+  for (const [other, location] of [['other', 'northeurope'], ['third', 'eastus']]) await call('PUT', elsewhere(other) + version, { location });
+  if (module.properties.expressionEvaluationOptions.scope === 'outer') delete module.properties.expressionEvaluationOptions;
+  const { validation, properties, failure } = await both(template([module]));
+  const ids = ['first', `in-${tags.group}`].map(each => `${elsewhere(target)}/providers/Microsoft.Network/networkSecurityGroups/${each}`);
+  assert.deepEqual(validation.body.properties?.validatedResources.map(({ id }) => id), ids, JSON.stringify(validation.body));
+  assert.deepEqual(properties?.outputResources?.map(({ id }) => id), ids, JSON.stringify(failure));
+  assert.deepEqual((await call('GET', `${ids[1]}?api-version=2023-09-01`)).body.tags, tags);
+});
+
+test('an outer template that waits for a reference() and its modules see the group of the parent', async () => {
+  const { call, both } = await fixture();
+  await call('PUT', elsewhere('other') + version, { location: 'northeurope' });
+  const inside = nested('inside', template([network('first')]), {}, {}, 'outer');
+  const waits = template([network('last', { tags: seen, dependsOn: ["[resourceId('Microsoft.Resources/deployments', 'inside')]", "[resourceId('Microsoft.Network/networkSecurityGroups', 'skipped')]"] }), inside, network('skipped', { condition: false })], forValue);
+  const { ok, properties, failure } = await both(template([storage('agreement01'), nested('waiting', waits, { value: blob }, { ...inGroup('other'), dependsOn: ['agreement01'] }, 'outer')]));
+  assert.ok(ok, JSON.stringify(failure));
+  assert.deepEqual(properties.outputResources.map(({ id }) => id.split('/').at(-1)), ['agreement01', 'first', 'last']);
+  assert.deepEqual((await call('GET', `${elsewhere('other')}/providers/Microsoft.Network/networkSecurityGroups/last?api-version=2023-09-01`)).body.tags, fromApps);
+});
+
+test('resourceGroup() is refused where there is no resource group, before anything is written', async () => {
+  const { call, both } = await fixture(), first = newGroup('fresh');
+  const uses = value => template([], { outputs: { value: { ...text, value } } });
+  const chosen = condition => `[if(${condition}, resourceGroup().name, 'none')]`, afterReference = `[concat(${output.slice(1, -1)}, resourceGroup().name)]`;
+  for (const value of ['[resourceGroup().name]', '[resourceGroup().id]', '[resourceGroup().location]', "[uniqueString(resourceGroup().id)]", chosen('true()'), afterReference]) {
+    const before = nested('settings', uses('x'), {}, inGroup('apps'));
+    for (const body of [{ ...forSubscription([first, before]), outputs: uses(value).outputs },
+      forSubscription([first, before, nested('module', uses(value), {}, { ...inGroup('apps'), dependsOn: ['settings'] }, 'outer')])]) {
+      const { validation, code, failure } = await both(body);
+      assert.deepEqual([validation.status, validation.body.error?.code, code], [400, 'InvalidTemplate', 'InvalidTemplate'], value);
+      assert.equal(failure.message, validation.body.error.message);
+      assert.match(failure.message, /'inner', or use subscription\(\)/);
+      assert.equal((await call('GET', elsewhere('fresh') + version)).status, 404);
+    }
+  }
+  const skipped = nested('skipped', uses('[resourceGroup().name]'), {}, { ...inGroup('apps'), condition: false }, 'outer');
+  for (const module of [nested('module', uses(chosen('false()')), {}, inGroup('apps'), 'outer'), skipped, nested('module', uses('[resourceGroup().location]'), {}, inGroup('apps'))]) {
+    const { validation, ok, failure } = await both(forSubscription([module]));
+    assert.deepEqual([validation.status, ok], [200, true], JSON.stringify(failure));
+  }
+});
+
+test('the full ID of a deployment reads only that deployment, and its name reads the one in the template', async () => {
+  const { call, both } = await fixture(), valued = value => template([], { outputs: { value: { ...text, value } } });
+  await call('PUT', elsewhere('other') + version, { location: 'northeurope' });
+  const byId = "[reference(resourceId('Microsoft.Resources/deployments', 'settings'), '2022-09-01').outputs.value.value]";
+  const reads = template([nested('settings', valued('other'), {}, inGroup('other'))], { outputs: { id: { ...text, value: byId }, name: { ...text, value: output } } });
+  const absent = await both(reads);
+  assert.equal(absent.code, 'ResourceNotFound');
+  assert.ok((await both(valued('apps'), {}, 'settings')).ok);
+  const { properties, failure } = await both(reads);
+  assert.deepEqual([properties?.outputs?.id.value, properties?.outputs?.name.value], ['apps', 'other'], JSON.stringify(failure));
+});
+
 test('validation and deployment refuse the outer scope inside a skipped languageVersion 2.0 module before anything is written', async () => {
   const { call, both } = await fixture(), inner = symbolic({ module: nested('module', template([]), {}, {}, 'outer') }, forValue);
   const { validation, code } = await both(template([storage('agreement01'), nested('waiting', inner, { value: blob }, { dependsOn: ['agreement01'] })]));

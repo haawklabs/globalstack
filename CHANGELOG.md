@@ -63,6 +63,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - With role checks or the grader interface on, every path below `/_globalstack/` on every listener needs the token of the administrator or the grader, except the public ones. Published Event Grid events, API Management backends and the names and state of other services could be read without a token. See [Inspection routes](https://github.com/haawklabs/globalstack/blob/main/docs/endpoints.md#inspection-routes).
 - With role checks or the grader interface on, `/_globalstack/health` lists the messaging namespaces and their connection strings only for the administrator or the grader. Status, version and endpoints stay public.
 - A Synapse workspace name with upper-case letters or `-ondemand` is refused, and the error names the rule, as Azure answers.
+- In a nested deployment with the `outer` scope, which is the default, `resourceGroup()` and `resourceId()` use the resource group of the parent template, as on Azure. They used the nested target. Resources are still written to the target, and Bicep modules do not change. In a subscription deployment, where there is no resource group, `resourceGroup()` is refused with `400` and no longer gives names and IDs with `null`. `reference()` with the full ID of a deployment no longer returns the outputs of a deployment with the same name in another resource group. See [Nested deployments](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#nested-deployments).
 
 ## [0.1.10] - 2026-12-31
 
