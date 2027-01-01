@@ -70,6 +70,8 @@ stage() {
   local limits=("${client_limits[@]}") status=0 pid
   limits[1]="$(id -u):$(id -g)"
   limits[4]=/tmp:rw,nosuid,nodev,size=768m,mode=1777
+  # What the container writes to the kit and to /tmp counts as its memory, because both are tmpfs.
+  limits[10]=3g limits[12]=3g
   docker_seconds=300 docker run --ulimit fsize=134217728:134217728 --rm --pull never "${labels[@]}" "${limits[@]}" -e HOME=/tmp -e PIP_NO_CACHE_DIR=1 \
     -v "$kit:/setup" -v "$here/ansible-requirements.txt:/requirements.txt:ro" "$@" &
   pid=$!
