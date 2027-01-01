@@ -7,6 +7,14 @@ using Azure.ResourceManager.Storage.Models;
 using Azure.Storage;
 using Azure.Storage.Blobs;
 
+// By name: Azure.Identity forwards its types to Azure.Core.
+foreach (var package in new[] { "Azure.Core", "Azure.Identity", "Azure.ResourceManager.Storage", "Azure.Storage.Blobs" })
+{
+    var assembly = System.Reflection.Assembly.Load(package);
+    var info = (System.Reflection.AssemblyInformationalVersionAttribute)assembly.GetCustomAttributes(
+        typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).Single();
+    Console.WriteLine($"version: {assembly.GetName().Name} {info.InformationalVersion.Split('+')[0]}");
+}
 const string sub = "00000000-0000-0000-0000-000000000000";
 const string name = "gsdotnetstore01";
 if (Environment.GetEnvironmentVariable("HTTPS_PROXY") != "http://globalstack:4770")
@@ -46,3 +54,4 @@ finally
 }
 if (await groups.ExistsAsync("gs-dotnet")) throw new InvalidDataException("Group remains");
 Console.WriteLine("Storage lifecycle and cleanup passed");
+Console.WriteLine("rehearsal: completed");

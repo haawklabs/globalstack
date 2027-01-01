@@ -21,31 +21,36 @@ expect "GlobalStack Local Subscription" az account show --query name
 expect false az group exists -n "$rg"
 expect Succeeded az group create -n "$rg" -l eastus --query properties.provisioningState
 
-expect rehearsal az group update -n "$rg" --set tags.stage=rehearsal --query tags.stage
-expect rehearsal az group show -n "$rg" --query tags.stage
-expect Succeeded az storage account create -n gscazstore01 -g "$rg" -l eastus --sku Standard_LRS --query provisioningState
-expect true az storage container create -n data --account-name gscazstore01 --auth-mode key --query created
-echo "hello from az" >/tmp/up.txt
-az storage blob upload --account-name gscazstore01 --auth-mode key -c data -n hello.txt -f /tmp/up.txt --only-show-errors --no-progress -o none
-az storage blob download --account-name gscazstore01 --auth-mode key -c data -n hello.txt -f /tmp/down.txt --only-show-errors --no-progress -o none
-[ "$(cat /tmp/down.txt)" = "hello from az" ] || { echo "FAIL: the downloaded blob differs" >&2; exit 1; }
-echo "ok: blob uploaded and downloaded"
+if [ "${1:-both}" != arm ]; then
+  expect rehearsal az group update -n "$rg" --set tags.stage=rehearsal --query tags.stage
+  expect rehearsal az group show -n "$rg" --query tags.stage
+  expect Succeeded az storage account create -n gscazstore01 -g "$rg" -l eastus --sku Standard_LRS --query provisioningState
+  expect true az storage container create -n data --account-name gscazstore01 --auth-mode key --query created
+  echo "hello from az" >/tmp/up.txt
+  az storage blob upload --account-name gscazstore01 --auth-mode key -c data -n hello.txt -f /tmp/up.txt --only-show-errors --no-progress -o none
+  az storage blob download --account-name gscazstore01 --auth-mode key -c data -n hello.txt -f /tmp/down.txt --only-show-errors --no-progress -o none
+  [ "$(cat /tmp/down.txt)" = "hello from az" ] || { echo "FAIL: the downloaded blob differs" >&2; exit 1; }
+  echo "ok: blob uploaded and downloaded"
 
-expect Succeeded az keyvault create -n gsc-az-kv01 -g "$rg" -l eastus --query properties.provisioningState
-expect db-password az keyvault secret set --vault-name gsc-az-kv01 -n db-password --value s3cret --query name
-expect s3cret az keyvault secret show --vault-name gsc-az-kv01 -n db-password --query value
-
-expect Succeeded az deployment group create -g "$rg" -n arm-json --template-file /fixtures/template.json --parameters accountName=gscazarm01 --query properties.provisioningState
-expect https://gscazarm01.blob.core.windows.net/ az deployment group show -g "$rg" -n arm-json --query properties.outputs.blobEndpoint.value
-expect initial az storage account show -n gscazarm01 -g "$rg" --query tags.stage
-if az deployment group create -g "$rg" -n invalid --template-file /fixtures/template.json --parameters accountName=gscazarm01 stage=invalid -o none 2>/tmp/invalid.log; then
-  echo 'FAIL: invalid stage accepted' >&2
-  exit 1
+  expect Succeeded az keyvault create -n gsc-az-kv01 -g "$rg" -l eastus --query properties.provisioningState
+  expect db-password az keyvault secret set --vault-name gsc-az-kv01 -n db-password --value s3cret --query name
+  expect s3cret az keyvault secret show --vault-name gsc-az-kv01 -n db-password --query value
 fi
-grep -qi 'stage' /tmp/invalid.log
-expect initial az storage account show -n gscazarm01 -g "$rg" --query tags.stage
-expect Succeeded az deployment group create -g "$rg" -n arm-json --template-file /fixtures/template.json --parameters accountName=gscazarm01 stage=updated --query properties.provisioningState
-expect updated az storage account show -n gscazarm01 -g "$rg" --query tags.stage
+
+if [ "${1:-both}" != az ]; then
+  expect Succeeded az deployment group create -g "$rg" -n arm-json --template-file /fixtures/template.json --parameters accountName=gscazarm01 --query properties.provisioningState
+  expect https://gscazarm01.blob.core.windows.net/ az deployment group show -g "$rg" -n arm-json --query properties.outputs.blobEndpoint.value
+  expect initial az storage account show -n gscazarm01 -g "$rg" --query tags.stage
+  if az deployment group create -g "$rg" -n invalid --template-file /fixtures/template.json --parameters accountName=gscazarm01 stage=invalid -o none 2>/tmp/invalid.log; then
+    echo 'FAIL: invalid stage accepted' >&2
+    exit 1
+  fi
+  grep -qi 'stage' /tmp/invalid.log
+  expect initial az storage account show -n gscazarm01 -g "$rg" --query tags.stage
+  expect Succeeded az deployment group create -g "$rg" -n arm-json --template-file /fixtures/template.json --parameters accountName=gscazarm01 stage=updated --query properties.provisioningState
+  expect updated az storage account show -n gscazarm01 -g "$rg" --query tags.stage
+fi
 
 az group delete -n "$rg" --yes --only-show-errors
 expect false az group exists -n "$rg"
+echo "rehearsal: completed"

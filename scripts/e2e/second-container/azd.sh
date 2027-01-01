@@ -5,6 +5,8 @@ test "$AZURE_SUBSCRIPTION_ID" = 00000000-0000-0000-0000-000000000000
 export AZD_CONFIG_DIR=/tmp/azd AZD_SKIP_UPDATE_CHECK=1 AZURE_DEV_COLLECT_TELEMETRY=no
 mkdir -p "$AZD_CONFIG_DIR/bin"
 cp /tools/bicep "$AZD_CONFIG_DIR/bin/bicep"
+azd version | awk '/^azd version / { print "version: azd " $3 }'
+"$AZD_CONFIG_DIR/bin/bicep" --version | awk '/^Bicep CLI version / { print "version: bicep " $4 }'
 cp -r /sample /tmp/project
 cd /tmp/project
 azd auth login --client-id "$AZURE_CLIENT_ID" --client-secret "$AZURE_CLIENT_SECRET" --tenant-id "$AZURE_TENANT_ID"
@@ -26,3 +28,4 @@ test "$(azd env get-value AZURE_STORAGE_ACCOUNT)" = "$account"
 curl -fsS -H "$auth" "$group?api-version=2022-09-01" | grep -Eq '"revision": *"second"'
 azd down --force --purge --no-prompt
 test "$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$group?api-version=2022-09-01")" = 404
+echo "rehearsal: completed"

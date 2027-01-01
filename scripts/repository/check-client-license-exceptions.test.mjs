@@ -75,6 +75,11 @@ test('Ansible client exceptions apply only to the reviewed packages, licenses an
     const [name, version] = pin.split('@');
     const entry = { change_type: 'added', manifest: 'scripts/e2e/second-container/ansible-requirements.txt', package_url: `pkg:pypi/${pin}`, name, ecosystem: 'pip', version, license };
     assert.equal(check([entry]), 0, pin);
+    // The Python client uses certifi too. No other exception extends to it.
+    const python = { ...entry, manifest: 'scripts/e2e/second-container/python/requirements.txt' };
+    assert.equal(check([python]), name === 'certifi' ? 0 : 1, pin);
+    assert.equal(check([{ ...python, license: 'unknown' }]), 1);
+    assert.equal(check([{ ...python, version: '99.0.0', package_url: `pkg:pypi/${name}@99.0.0` }]), 1);
     for (const change of [
       { manifest: 'requirements.txt' },
       { version: '99.0.0', package_url: `pkg:pypi/${name}@99.0.0` },

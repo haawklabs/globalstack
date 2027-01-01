@@ -5,15 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path"
+	"runtime/debug"
+	"time"
+
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
-	"io"
-	"os"
-	"time"
 )
 
 func must[T any](v T, err error) T {
@@ -29,6 +32,19 @@ func missing(err error) {
 	}
 }
 func main() {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		panic("Go build information is missing")
+	}
+	for _, dep := range info.Deps {
+		switch path.Base(dep.Path) {
+		case "azcore", "azidentity", "armresources", "armstorage", "azblob":
+			if dep.Replace != nil {
+				panic("replaced module " + dep.Path)
+			}
+			fmt.Println("version:", path.Base(dep.Path), dep.Version)
+		}
+	}
 	if os.Getenv("HTTPS_PROXY") != "http://globalstack:4770" {
 		panic("run in the isolated test network")
 	}
@@ -47,7 +63,7 @@ func main() {
 		must(must(groups.BeginDelete(cleanup, group, nil)).PollUntilDone(cleanup, nil))
 		_, err := groups.Get(cleanup, group, nil)
 		missing(err)
-		fmt.Println("Group cleanup passed")
+		fmt.Println("rehearsal: completed")
 	}()
 	create := must(accounts.BeginCreate(ctx, group, account, armstorage.AccountCreateParameters{Location: to.Ptr("eastus"), Kind: to.Ptr(armstorage.KindStorageV2), SKU: &armstorage.SKU{Name: to.Ptr(armstorage.SKUNameStandardLRS)}}, nil))
 	must(create.PollUntilDone(ctx, nil))
