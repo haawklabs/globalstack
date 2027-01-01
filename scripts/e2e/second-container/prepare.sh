@@ -47,7 +47,6 @@ pulumi)
   tar -xzf "$kit/pulumi.tar.gz" --strip-components=1 -C "$kit/pulumi/cli" --wildcards '*/pulumi'
   for plugin in azure-native yaml; do
     download "$plugin" "$kit/plugin.tar.gz"
-    kind=resource; [[ $plugin != yaml ]] || kind=language
     url=$(jq -er --arg key "$plugin" '.files[$key].url' "$lock")
     directory=${url##*/}
     directory=${directory#pulumi-}
@@ -68,7 +67,8 @@ net)
   cp dotnet/{Client.csproj,Program.cs,packages.lock.json} "$kit/net/"
   jq -e '.dependencies | .[] | (length > 0 and all(.[]; .contentHash | test("^[A-Za-z0-9+/=]+$")))' "$manifest" >/dev/null
   # As root: .NET cannot create its locks for a user that the image does not know.
-  stage -u 0:0 -e NUGET_PACKAGES=/kit/net/packages -e NuGetAudit=false "$(image net)" dotnet restore /kit/net/Client.csproj --locked-mode
+  stage -u 0:0 -e DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    -e NUGET_PACKAGES=/kit/net/packages -e NuGetAudit=false "$(image net)" dotnet restore /kit/net/Client.csproj --locked-mode
   stage -u 0:0 --network none -e NUGET_PACKAGES=/kit/net/packages "$(image net)" dotnet publish /kit/net/Client.csproj --no-restore -o /kit/net/out ;;
 java)
   mkdir -p "$kit/java/lib"

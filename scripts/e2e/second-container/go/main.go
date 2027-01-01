@@ -39,6 +39,9 @@ func main() {
 	for _, dep := range info.Deps {
 		switch path.Base(dep.Path) {
 		case "azcore", "azidentity", "armresources", "armstorage", "azblob":
+			if dep.Replace != nil {
+				panic("replaced module " + dep.Path)
+			}
 			fmt.Println("version:", path.Base(dep.Path), dep.Version)
 		}
 	}
