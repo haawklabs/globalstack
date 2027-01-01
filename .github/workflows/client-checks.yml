@@ -29,10 +29,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
-      - name: Prepare the pinned Ansible kit
+      - name: Build the emulator and prepare the pinned Ansible kit
         run: |
           echo "GSC_CLIENT_KIT=$RUNNER_TEMP/client-kit" >> "$GITHUB_ENV"
+          docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile . > "$RUNNER_TEMP/build.log" 2>&1 &
+          build=$!
           bash scripts/e2e/second-container/prepare-ansible.sh "$RUNNER_TEMP/client-kit"
+          wait "$build" || { cat "$RUNNER_TEMP/build.log"; exit 1; }
       - name: Run the rehearsal, and require each broken safeguard to fail it
         run: bash scripts/e2e/second-container/ansible-negative.sh

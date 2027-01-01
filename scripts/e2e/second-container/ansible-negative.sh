@@ -75,6 +75,13 @@ deny() { on_step "changed_when: lc_is != '$1' and lc_report.changed | default(fa
 # Check mode reports a change and does nothing.
 dry() { on_step "check_mode: \"{{ lc_is == '$1' }}\""; }
 repeat='/lc_is: repeat,/'
+# Sed scripts for ansible.yml that take a resource out, so that a run holds only what its broken safeguard needs.
+no_storage='/- name: Run the storage account lifecycle$/,/lc_stored:/d'
+no_vault='/- name: Run the Key Vault lifecycle$/,/arm\.py purge/d'
+no_network='/- name: Run the virtual network lifecycle$/,/lc_stored:/d'
+group_only="$no_storage
+$no_vault
+$no_network"
 together broken_step "a skipped step" "the repeat step reported skipped=True" ansible-step.yml "$(on_step "when: lc_is != 'repeat'")"
 together broken_step "a create that did nothing" "resourceGroups/rg-gs-ansible?api-version=2022-09-01 answered 404, expected 200" ansible-step.yml "$(dry create)"
 together broken_step "a repeat that claims a change" "rg-gs-ansible: the repeat step reported skipped=False, changed=True" ansible-step.yml "$(claim repeat)"
@@ -85,28 +92,31 @@ together broken_step "a repeat that changes the resource" "rg-gs-ansible: after 
   ansible-step.yml "$(deny repeat)" ansible-create.yml "$repeat s/'initial'}}/'initial', 'drift': 'yes'}}/"
 together broken_step "an update that did nothing" "after the update step tags is" ansible-step.yml "$(dry update)"
 together broken_step "a read that claims a change" "the read step reported skipped=False, changed=True" ansible-step.yml "$(claim read)"
-together broken_step "a list that claims a change" "the list step reported skipped=False, changed=True" ansible-step.yml "$(claim list)"
-together broken_step "a refused delete that reports a change" "the refused step reported skipped=False, changed=True" ansible-step.yml "$(claim refused)"
+together broken_step "a list that claims a change" "the list step reported skipped=False, changed=True" ansible-step.yml "$(claim list)" ansible.yml "$group_only"
+together broken_step "a refused delete that reports a change" "the refused step reported skipped=False, changed=True" ansible-step.yml "$(claim refused)" ansible.yml "$group_only"
 # A change under the lock, which the refusal that follows does not report and which leaves the stage tag alone.
 together broken_step "a refused delete that changes the resource" "after the refused step tags is" ansible-delete.yml \
   '/- name: Lock against deletion$/,+1{/command:/a\- {action: "{{ lc_module }}", args: "{{ lc_key | combine(lc_present, {'\''tags'\'': {'\''stage'\'': '\''updated'\'', '\''drift'\'': '\''yes'\''}}) }}"}
-}'
-together broken_step "a delete without its lock" "the refused step reported skipped=False, changed=True, failed=False" ansible-delete.yml '/- name: Lock against deletion$/,+1d'
-together broken_step "a delete that did nothing" "answered 200, expected 404" ansible-step.yml "$(dry delete)"
-together broken_step "a skipped check" "A step was skipped." ansible-step.yml '/^- name: Check the step$/a\  when: lc_is != "list"'
-together broken_step "a lifecycle left out" "gs-ans-vnet01 did not complete the lifecycle, steps done: none" ansible.yml '/- name: Run the virtual network lifecycle$/,/lc_stored:/d'
+}' ansible.yml "$group_only"
+together broken_step "a delete without its lock" "the refused step reported skipped=False, changed=True, failed=False" ansible-delete.yml '/- name: Lock against deletion$/,+1d' ansible.yml "$group_only"
+together broken_step "a delete that did nothing" "answered 200, expected 404" ansible-step.yml "$(dry delete)" ansible.yml "$group_only"
+together broken_step "a skipped check" "A step was skipped." ansible-step.yml '/^- name: Check the step$/a\  when: lc_is != "list"' ansible.yml "$group_only"
+together broken_step "a lifecycle left out" "gsansstore01 did not complete the lifecycle, steps done: none" ansible.yml "$group_only"
 together broken_step "a lifecycle stopped halfway" "rg-gs-ansible did not complete the lifecycle, steps done: start, create, repeat, update, read" \
-  ansible.yml '/- name: Refuse, delete and list the resource group$/,+1d'
+  ansible.yml "$group_only
+/- name: Refuse, delete and list the resource group$/,+1d"
 
 # What is stored has to be what the documentation promises, whatever the info module shows.
-together broken_step "a storage account of another kind of redundancy" "sku.name is \"Standard_GRS\", expected \"Standard_LRS\"" \
+together broken_step "a storage account of another kind of redundancy" 'sku.name is \"Standard_GRS\", expected \"Standard_LRS\"' \
   ansible.yml '/lc_present:.*Standard_LRS/s/Standard_LRS/Standard_GRS/'
 together broken_step "a vault with an access policy" "properties.accessPolicies is " ansible.yml \
-  's/access_policies: \[\]/access_policies: [{tenant_id: 00000000-0000-0000-0000-000000000000, object_id: 00000000-0000-0000-0000-000000000000, keys: [get]}]/'
+  's/access_policies: \[\]/access_policies: [{tenant_id: 00000000-0000-0000-0000-000000000000, object_id: 00000000-0000-0000-0000-000000000000, keys: [get]}]/' ansible.yml "$no_storage"
 together broken_step "a network with a second prefix" "properties.addressSpace.addressPrefixes is " \
-  ansible.yml '/address_prefixes_cidr/s|10.42.0.0/16|10.42.0.0/16, 10.43.0.0/16|'
+  ansible.yml '/address_prefixes_cidr/s|10.42.0.0/16|10.42.0.0/16, 10.43.0.0/16|' ansible.yml "$no_storage
+$no_vault"
 together broken_step "a network with a subnet" "properties.subnets is " ansible-step.yml \
-  '/^- name: Check the step$/i\- {azure.azcollection.azure_rm_subnet: {resource_group: "{{ group }}", virtual_network_name: gs-ans-vnet01, name: extra, address_prefix_cidr: 10.42.1.0/24, auth_source: env}, when: "lc_is == \x27create\x27 and lc_api == \x272023-09-01\x27"}'
+  '/^- name: Check the step$/i\- {azure.azcollection.azure_rm_subnet: {resource_group: "{{ group }}", virtual_network_name: gs-ans-vnet01, name: extra, address_prefix_cidr: 10.42.1.0/24, auth_source: env}, when: "lc_is == \x27create\x27 and lc_api == \x272023-09-01\x27"}' ansible.yml "$no_storage
+$no_vault"
 # A group that is there before the run stands for an info module that finds what was never created.
 together broken_step "an info module that finds something before the create" "the info module found something before the create" ansible.yml \
   '/lc_key: {name: "{{ group }}", auth_source: env}$/a\        lc_list: {auth_source: env}
