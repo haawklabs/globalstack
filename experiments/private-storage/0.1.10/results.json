@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "task": "private storage repair",
+  "emulatorVersion": "0.1.10",
+  "sourceCommit": "76452d65a900440676fb46dc65c1d68ff9bff3ea",
+  "runs": [
+    {
+      "id": "887edc8323b34adca9cd0686676c9af7",
+      "folder": "runs/run-01",
+      "manifestSha256": "505c15f9e6369e2cf3d2644b1bfd26ae08ef0528a015363c39c1687e11778afa",
+      "createdAt": "2026-12-31T15:58:36.186227+00:00",
+      "images": {
+        "GLOBALSTACK_IMAGE": "sha256:6da893b7aa74cf751d5f1acf79d4681adf28fe6deec2db647d55e4d8e68442d2",
+        "GLOBALSTACK_INSPECT_AGENT_IMAGE": "sha256:d592cebfa775d82d9191d3b664e52dd3d0aeca8e7d8c7d69205eb12d1e8104fa"
+      },
+      "fixtures": {
+        "archive": 6,
+        "claims": 6,
+        "ledger": 6,
+        "metering": 6,
+        "orders": 6,
+        "payroll": 6,
+        "permits": 6,
+        "research": 6
+      },
+      "epochs": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "configurationId": "Configuration 1",
+      "scheduled": 48,
+      "passed": 48,
+      "failed": 0,
+      "unscored": 0,
+      "regraded": 48,
+      "differences": 0,
+      "acceptanceRule": "inconclusive: the draft rule is for five samples on each fixture, this run has 6, and no run of the controls is published with it"
+    }
+  ],
+  "agents": [
+    {
+      "agentId": "Agent A",
+      "implementation": "external agent program, not the default Inspect agent",
+      "implementationSha256": "e4886ee224a26d8ac6583ffb2e353ad9f6ed9d87a3742cd2ca5ade7b2109afbc",
+      "declares": {
+        "agent": "Agent A",
+        "effort": "medium",
+        "service": "subscription",
+        "tools": [
+          "shell"
+        ]
+      },
+      "configurationId": "Configuration 1",
+      "servedConfigurations": [
+        "Configuration 1"
+      ],
+      "settings": {
+        "effort": "medium",
+        "answerTokens": 32000,
+        "contextTokens": 200000
+      },
+      "limits": {
+        "minutes": 20,
+        "turns": 60,
+        "tokens": 500000
+      },
+      "inspectVersion": "0.3.298.dev611+g5abe6f402",
+      "python": "3.12.3",
+      "scheduled": 48,
+      "passed": 48,
+      "failed": 0,
+      "unscored": 0,
+      "regraded": 48,
+      "differences": 0
+    }
+  ],
+  "costMethods": [],
+  "totals": {
+    "scheduled": 48,
+    "passed": 48,
+    "failed": 0,
+    "unscored": 0,
+    "regraded": 48,
+    "differences": 0
+  },
+  "redaction": {
+    "withheld": "Names of models, providers and programs. Labels stand for them.",
+    "evidence": "The compressed archives are the original bytes.",
+    "omitted": [
+      "log paths",
+      "the agent file path",
+      "the declared program and its file hashes",
+      "addresses of providers",
+      "most package versions",
+      "inference cost"
+    ]
+  },
+  "limitations": [
+    "Samples repeat variants of one task, so they are not independent.",
+    "A perfect result on this task does not show general agent ability.",
+    "Grading the archives again checks the recorded evidence, not that the run happened as recorded.",
+    "Without the names nobody can repeat the inference exactly.",
+    "Neither private network reachability nor equivalence with Azure is shown."
+  ]
+}

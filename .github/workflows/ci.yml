@@ -233,6 +233,17 @@ jobs:
           # Without Inspect these tests are skipped, which would read as a pass.
           "$python" -B -c "import inspect_ai"
           "$python" -B tests/run_inspect.py --part "$PART"
+      - name: Check Table reset and restore with Afterstate
+        if: matrix.part == 1
+        run: |
+          umask 077
+          export AFTERSTATE_BINARY="$RUNNER_TEMP/afterstate-linux-amd64"
+          curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 5 --max-time 7 --retry 2 --retry-max-time 15 --max-filesize 8388608 \
+            --output "$AFTERSTATE_BINARY" \
+            https://github.com/haawklabs/afterstate/releases/download/v0.2.0/afterstate-linux-amd64
+          printf '%s  %s\n' a8a6624b49f5a75ae41ca4eef9ce8bcea968fb1012ab2946f93ae7a2f4d0f60b "$AFTERSTATE_BINARY" | sha256sum --check
+          node integrations/afterstate/afterstate.test.mjs
   inference:
     name: Inference evaluation tools
     runs-on: ubuntu-24.04

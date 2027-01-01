@@ -31,7 +31,8 @@ import { documentAtomicityFault, readDocumentAtomicityState } from './document-a
 import { verifyDocumentAtomicity } from './document-atomicity-probe.mjs';
 import { documentIdentity } from './document-app/repository.mjs';
 import { loadDocumentFailureFixtures, verifyDocumentFailureInputs } from './document-failure-inputs.mjs';
-import { safeRunFailure } from './run-failure.mjs';
+import { documentRunStage, safeRunFailure } from './run-failure.mjs';
+import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, documentTenant, needsDurableQueue, refusal } from './document-preflight.mjs';
 import { verifyDocumentRawSearch } from './document-raw-search.mjs';
 import { verifyDocumentUploadLimits } from './document-upload-limits.mjs';
 import { verifyDocumentUploadAuthentication } from './document-upload-auth.mjs';
@@ -55,64 +56,68 @@ import { verifyDocumentPublicationRecovery } from './document-publication-recove
 import { verifyDocumentFilterDenial } from './document-filter-denial.mjs';
 import { startPortalRecording } from './portal-recording.mjs';
 
-if (process.env.LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION === 'true') assert.equal(process.env.LOCAL_DOCUMENT_CONCURRENCY, 'true', 'Authorization fixtures require retained concurrent sources');
-if (process.env.LOCAL_DOCUMENT_DLQ_REPLAY === 'true') assert.equal(process.env.LOCAL_DOCUMENT_SCANNER_OUTAGE, 'true', 'Replay requires a real scanner outage and repair');
-if (process.env.LOCAL_DOCUMENT_TRANSIENT_RETRY === 'true') assert.equal(process.env.LOCAL_DOCUMENT_SCANNER_OUTAGE, 'true', 'Retry qualification requires scanner control');
-
-if (process.env.LOCAL_DOCUMENT_EVENTGRID_DEADLETTER === 'true') assert.equal(process.env.LOCAL_DOCUMENT_DISABLED_TRIGGER_PROBE, 'true');
-
-if (process.env.LOCAL_DOCUMENT_TRACE === 'true') assert.equal(process.env.LOCAL_DOCUMENT_CAPTURE_LOGS, 'true', 'Trace requires actual runtime streams');
-
-if (process.env.LOCAL_DOCUMENT_RESTART_REPLAY === 'true') {
-  assert.equal(process.env.LOCAL_PUBLICATION_RECOVERY, 'true', 'Restart replay requires the worker-replacement probe');
-  assert.equal(process.env.LOCAL_DOCUMENT_CONCURRENCY, 'true', 'Restart replay requires retained document evidence');
-}
-
-const latencyCorpus = process.env.LOCAL_DOCUMENT_LATENCY === 'true' ? await loadDocumentLatencyFixtures() : undefined;
-const ids = count => Array.from({ length: count }, randomUUID);
 const roleRequiredAttempt = process.env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT;
-assert.ok(roleRequiredAttempt === undefined || /^[0-2]$/.test(roleRequiredAttempt), 'Required native role attempt must be 0, 1 or 2');
+const ids = count => Array.from({ length: count }, randomUUID);
 const manifest = { subscription: '00000000-0000-0000-0000-000000000000', publisher: randomUUID(),
   group: 'gs-conformance-pilot', runId: randomBytes(6).toString('hex'), roles: ids(7),
   documentRoles: ids(3), searchRoles: ids(5), ingressRoles: ids(2), failureRoles: ids(2), ...(process.env.LOCAL_DOCUMENT_KEY_VAULT === 'true' ? { keyVaultRead: true, keyVaultReadRole: randomUUID() } : {}), operatorSearchDataMutation: process.env.LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION === 'true', controlledEgress: true };
-const config = { tenantId: process.env.GLOBALSTACK_AZURE_TENANT_ID ?? process.env.ARM_TENANT_ID
-  ?? '00000000-0000-0000-0000-000000000000', scannerAudience: randomUUID(), apiAudience: randomUUID(),
+const config = { tenantId: documentTenant(process.env), scannerAudience: randomUUID(), apiAudience: randomUUID(),
   allowedClientId: randomUUID(), allowedPrincipalId: randomUUID(), location: 'westus2', administratorName: 'pilot' };
 const directory = resolve(process.env.LOCAL_COMBINED_RUN_DIR ?? `reports/production-scenarios/combined-native-${manifest.runId}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
-const disk = await statfs(directory);
-assert.ok(disk.bavail * disk.bsize >= 40 * 1024 ** 3, 'At least 40 GiB free space is required');
-const images = new Map(), references = {}, pendingImages = [];
-for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-functions:local',
-  scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-scanner:regression', ingress: 'ghcr.io/haawklabs/globalstack/document-ingress:local',
-  ...(process.env.LOCAL_DOCUMENT_ROLLBACK === 'true' ? { 'worker-bad': 'ghcr.io/haawklabs/globalstack/document-functions:rollback-bad-v1' } : {}) })) {
-  const id = execFileSync('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
-  references[kind] = `gs${manifest.runId}images.azurecr.io/${kind}@${id}`;
-  pendingImages.push([references[kind], id]);
-}
+const images = new Map();
 const evidence = {
-  revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  sourceDirty: Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim()),
   scope: 'Local combined deployment and native readiness only. Local image config hashes are mapping identifiers, not registry manifest digests. Includes SQL and Search setup plus a public API clean-document lifecycle using a signed local test identity. Includes harmless detection-signature API probes. No Azure parity, real Entra sign-in, independent scanner artifact verification, failure-queue or full-scenario claim.',
   startedAt: new Date().toISOString(), stages: [], cleanup: false, nativeCleanup: false,
-  imageSources: Object.fromEntries(Object.entries(references).map(([kind, reference]) => [kind, pendingImages.find(([key]) => key === reference)[1]])),
 };
-const publisherKeys = await generateKeyPair('RS256');
-const publisherIssuer = 'https://publisher.local.example/';
-const publisherTrust = { issuer: publisherIssuer, tenantId: config.tenantId, subscriptionIds: [manifest.subscription],
-  jwks: { keys: [{ ...await exportJWK(publisherKeys.publicKey), kid: 'local-publisher', alg: 'RS256', use: 'sig' }] } };
-const ingressKeys = await generateKeyPair('RS256');
-const ingressIssuer = `https://login.microsoftonline.com/${config.tenantId}/v2.0`;
-const ingressTrust = { issuer: ingressIssuer, configurationIssuer: ingressIssuer, tenantId: config.tenantId,
-  subscriptionIds: [manifest.subscription],
-  jwks: { keys: [{ ...await exportJWK(ingressKeys.publicKey), kid: 'local-ingress', alg: 'RS256', use: 'sig' }] } };
 const queueTiming = [];
 let queueTimingOverflow = false;
-let environment, setupStage = 'native-initialization', recording = null, recordedData = null;
+let environment, setupStage, recording = null, recordedData = null;
+// The error stays in the private folder; the public result gets its bounded classification.
+async function keptFailure(error, stage) {
+  process.exitCode = 1;
+  try { await retainPrivateRunFailure(directory, error, stage, 'globalstack'); } catch { /* Diagnostics cannot prevent teardown. */ }
+  return safeRunFailure(error, stage);
+}
 try {
+  setupStage = 'preflight-settings';
+  checkDocumentSettings(process.env);
+  await checkDocumentPrerequisites({ enter: stage => { setupStage = stage; } });
+  setupStage = 'preflight-disk';
+  const disk = await statfs(directory);
+  if (disk.bavail * disk.bsize < documentMinFreeGiB(process.env) * 1024 ** 3) throw refusal('SCENARIO_DISK_SPACE');
+  setupStage = 'preflight-fixtures';
+  const latencyCorpus = process.env.LOCAL_DOCUMENT_LATENCY === 'true'
+    ? await loadDocumentLatencyFixtures().catch(cause => { throw refusal('DOCUMENT_LATENCY_FIXTURES_INVALID', cause); }) : undefined;
+  const references = {}, pendingImages = [];
+  setupStage = 'image-inspection';
+  for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-functions:local',
+    scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-scanner:regression', ingress: 'ghcr.io/haawklabs/globalstack/document-ingress:local',
+    ...(process.env.LOCAL_DOCUMENT_ROLLBACK === 'true' ? { 'worker-bad': 'ghcr.io/haawklabs/globalstack/document-functions:rollback-bad-v1' } : {}) })) {
+    const id = execFileSync('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
+    references[kind] = `gs${manifest.runId}images.azurecr.io/${kind}@${id}`;
+    pendingImages.push([references[kind], id]);
+  }
+  setupStage = 'run-metadata';
+  Object.assign(evidence, {
+    revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    sourceDirty: Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim()),
+    imageSources: Object.fromEntries(Object.entries(references).map(([kind, reference]) => [kind, pendingImages.find(([key]) => key === reference)[1]])),
+  });
+  setupStage = 'signing-keys';
+  const publisherKeys = await generateKeyPair('RS256');
+  const publisherIssuer = 'https://publisher.local.example/';
+  const publisherTrust = { issuer: publisherIssuer, tenantId: config.tenantId, subscriptionIds: [manifest.subscription],
+    jwks: { keys: [{ ...await exportJWK(publisherKeys.publicKey), kid: 'local-publisher', alg: 'RS256', use: 'sig' }] } };
+  const ingressKeys = await generateKeyPair('RS256');
+  const ingressIssuer = `https://login.microsoftonline.com/${config.tenantId}/v2.0`;
+  const ingressTrust = { issuer: ingressIssuer, configurationIssuer: ingressIssuer, tenantId: config.tenantId,
+    subscriptionIds: [manifest.subscription],
+    jwks: { keys: [{ ...await exportJWK(ingressKeys.publicKey), kid: 'local-ingress', alg: 'RS256', use: 'sig' }] } };
+  setupStage = 'native-initialization';
   environment = await createDocumentNativeEnvironment({ manifest, config, directory, images, publisherTrust, ingressTrust,
     captureRuntimeLogs: process.env.LOCAL_DOCUMENT_CAPTURE_LOGS === 'true',
-    enableDurableServiceBus: process.env.LOCAL_DOCUMENT_FAILURE_QUEUE === 'true' || process.env.LOCAL_DOCUMENT_DLQ_REPLAY === 'true',
+    enableDurableServiceBus: needsDurableQueue(process.env),
     observeQueueTiming: process.env.LOCAL_DOCUMENT_QUEUE_TIMING === 'true' ? event => {
       if (queueTiming.length < 100000) queueTiming.push(event); else queueTimingOverflow = true;
     } : undefined,
@@ -124,7 +129,7 @@ try {
   const deploy = createDocumentDeploymentAdapter({ manifest, requests: { globalstack: environment.request } });
   const results = {};
   for (const step of documentDeploymentPlan(manifest, config)) {
-    setupStage = `deployment-${step.stage}`;
+    setupStage = documentRunStage('deployment', step.stage);
     const template = JSON.parse(await readFile(new URL(`./document-infra/compiled/${step.file}.json`, import.meta.url)));
     const result = await deploy({ target: 'globalstack', step,
       body: { properties: { mode: 'Incremental', template, parameters: step.parameters(results, references) } } });
@@ -142,7 +147,7 @@ try {
       evidence.searchProvision = await environment.provisionSearch({ endpoint: results.search.searchEndpoint.value,
         storageResourceId: results.data.accountId.value, token });
     }
-    setupStage = `native-settlement-${step.stage}`;
+    setupStage = documentRunStage('native-settlement', step.stage);
     await environment.settle();
   }
   setupStage = 'workload-network';
@@ -331,14 +336,8 @@ try {
       scannerImage: images.get(references.scanner), storageToken, searchToken: directSearchToken,
       retainPrivate: capture => writeFile(resolve(privateDirectory, `${randomUUID()}.json`), JSON.stringify(capture), { mode: 0o600, flag: 'wx' }) });
     evidence.inflightOrderingObservations = [];
-    try {
-      evidence.inflightOrdering = await verifyDocumentInflightOrdering({ request, fixtures, ...observers,
-        deadline: Date.now() + 180000, observe: event => evidence.inflightOrderingObservations.push(event) });
-    } catch (error) {
-      await writeFile(resolve(privateDirectory, 'failure.private.json'), JSON.stringify({ name: error.name, code: error.code,
-        message: error.message, stack: error.stack }), { mode: 0o600, flag: 'wx' });
-      throw error;
-    }
+    evidence.inflightOrdering = await verifyDocumentInflightOrdering({ request, fixtures, ...observers,
+      deadline: Date.now() + 180000, observe: event => evidence.inflightOrderingObservations.push(event) });
   }
   if (process.env.LOCAL_DOCUMENT_SCANNER_OUTAGE === 'true') {
     setupStage = 'scanner-unavailable';
@@ -884,27 +883,19 @@ try {
   }
 } catch (error) {
   evidence.error = 'Combined local run failed; inspect the retained stage classification';
-  evidence.failure = safeRunFailure(error, setupStage); process.exitCode = 1;
-  const detail = (value, depth = 0) => value && depth < 4 ? {
-    name: String(value.name ?? 'Error').slice(0, 128), code: String(value.code ?? '').slice(0, 128),
-    message: String(value.message ?? '').slice(0, 8192), stack: String(value.stack ?? '').slice(0, 32768),
-    cause: detail(value.cause, depth + 1),
-    errors: Array.isArray(value.errors) ? value.errors.slice(0, 8).map(item => detail(item, depth + 1)) : undefined,
-  } : undefined;
-  // Preserve operator diagnostics privately; public results keep bounded classifications.
-  try { await writeFile(resolve(directory, 'failure.private.json'), JSON.stringify({ stage: setupStage, error: detail(error) }, null, 2) + '\n',
-    { mode: 0o600, flag: 'wx' }); } catch { /* Diagnostics cannot prevent teardown. */ }
+  evidence.failure = await keptFailure(error, setupStage);
+  console.error(describeDocumentFailure('Document scenario', evidence.failure));
 }
 finally {
   if (environment) {
     try { evidence.cleanup = await cleanupCombinedDocument(manifest, environment.request, { timeoutMs: 120000 }); }
-    catch (error) { evidence.cleanupError = 'Local resource cleanup failed'; evidence.cleanupFailure = safeRunFailure(error, 'resource-cleanup'); process.exitCode = 1; }
+    catch (error) { evidence.cleanupError = 'Local resource cleanup failed'; evidence.cleanupFailure = await keptFailure(error, 'resource-cleanup'); }
     if (recording) {
       try { await recording.page.locator('.tabs button[data-tab="changes"]').click(); await recording.mark('deleted', { settleMs: 4000 }); evidence.portalRecording = await recording.stop(); }
       catch (error) { evidence.portalRecordingError = String(error.message).slice(0, 300); }
     }
     try { await environment.dispose(); evidence.nativeCleanup = true; }
-    catch (error) { evidence.nativeCleanupError = 'Native container cleanup failed'; evidence.nativeCleanupFailure = safeRunFailure(error, 'native-cleanup'); process.exitCode = 1; }
+    catch (error) { evidence.nativeCleanupError = 'Native container cleanup failed'; evidence.nativeCleanupFailure = await keptFailure(error, 'native-cleanup'); }
   }
   if (environment?.serviceBusBackendReport) evidence.serviceBusBackend = environment.serviceBusBackendReport;
   if (environment?.runtimeLogCaptures) evidence.runtimeLogCaptures = environment.runtimeLogCaptures;
@@ -913,14 +904,14 @@ finally {
       evidence.runtimeTrace = await verifyNativeDocumentLogTrace({ directory: resolve(directory, 'runtime-logs.private'),
         captures: evidence.runtimeLogCaptures, flow: evidence.publicFlow });
     } catch (error) {
-      evidence.runtimeTrace = { succeeded: false, ...safeRunFailure(error, 'runtime-log-trace') }; process.exitCode = 1;
+      evidence.runtimeTrace = { succeeded: false, ...await keptFailure(error, 'runtime-log-trace') };
     }
   }
   if (process.env.LOCAL_DOCUMENT_QUEUE_TIMING === 'true') {
     try {
       await writeFile(resolve(directory, 'queue-timing.private.json'), JSON.stringify({ overflow: queueTimingOverflow, observations: queueTiming }),
         { mode: 0o600, flag: 'wx' });
-    } catch { evidence.queueTimingCaptureFailed = true; process.exitCode = 1; }
+    } catch (error) { evidence.queueTimingFailure = await keptFailure(error, 'queue-timing-capture'); }
   }
   evidence.completedAt = new Date().toISOString();
   await writeFile(resolve(directory, 'result.json'), JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });

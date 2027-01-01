@@ -16,10 +16,6 @@ updates:
       prefix: build(deps)
     labels: [dependencies]
     ignore:
-      # undici 8 bridges into the undici bundled with Node 22 and rejects built-in fetch requests
-      # (native-worker-fetch-compatibility.test.mjs). Revisit when that is fixed upstream.
-      - dependency-name: undici
-        update-types: [version-update:semver-major]
       # The OpenTelemetry SDK that @azure/monitor-opentelemetry 1.21.0 installs accepts API versions below
       # 1.10.0. A newer app copy cannot see the SDK's tracer provider, so every span is dropped
       # (scenario-lockfiles.test.mjs). Remove this when that package supports API 1.10.

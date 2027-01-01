@@ -1,0 +1,2 @@
+# The pinned digests are of the exact bytes, so Git must not convert line endings.
+experiments/private-storage/** -text

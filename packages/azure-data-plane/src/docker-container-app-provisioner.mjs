@@ -1,4 +1,4 @@
-import { checkBridgePolicy } from './bridge-policy.mjs';
+import { checkBridgePolicy, HostPolicyError } from './bridge-policy.mjs';
 import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
@@ -11,6 +11,14 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const digest = /^sha256:[a-f0-9]{64}$/;
+
+export const containerAppFailures = {
+  CONTAINER_APP_IMAGE_UNAVAILABLE: 'The approved app image is not in the local Docker store. Build or pull the image, then run again.',
+  CONTAINER_APP_EXITED: 'The app container stopped right after its start. The private run diagnostics hold its exit code.',
+  CONTAINER_APP_INSPECT_FAILED: 'The app container was started, but Docker did not describe it. Inspect the private run diagnostics and the Docker daemon.',
+  CONTAINER_APP_START_FAILED: 'The app container could not be started. Inspect the private run diagnostics and the Docker daemon.',
+  CONTAINER_APP_NOT_READY: 'The app did not pass its HTTP readiness probe before the deadline.',
+};
 
 export function containerAppRuntimeSpec(resource, images) {
   const p = resource.properties, template = p?.template, configuration = p?.configuration;
@@ -54,7 +62,7 @@ export function containerAppRuntimeSpec(resource, images) {
 // ARM selects an approved image, never host paths, credentials or Docker flags.
 // This runs one bounded replica. It does not emulate registry IAM or autoscaling.
 export function createDockerContainerAppProvisioner({ images, directory, startupTimeoutMs = 120000,
-  preparePlatform = null, retainLogs, dockerWorkloads = dockerWorkloadsEnabled() }) {
+  preparePlatform = null, retainLogs, dockerWorkloads = dockerWorkloadsEnabled(), execute = exec, checkBridge = checkBridgePolicy }) {
   assert.ok(images instanceof Map);
   assert.ok(retainLogs === undefined || typeof retainLogs === 'function');
   assert.ok(preparePlatform === null || typeof preparePlatform === 'function');
@@ -71,7 +79,7 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
       let logFailure;
       if (containerOwned) {
         logFailure = await retainBeforeContainerRemoval(retainLogs, { name, resource, image: spec.image });
-        try { await exec('docker', ['rm', '-f', name], { timeout: 20000 }); }
+        try { await execute('docker', ['rm', '-f', name], { timeout: 20000 }); }
         catch (error) { if (!String(error.stderr ?? '').includes(`No such container: ${name}`)) throw error; }
         containerOwned = false;
       }
@@ -79,20 +87,23 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
       try { await platform?.dispose?.(); } catch (error) { platformError = error; }
       platform = null;
       if (networkOwned) {
-        try { await exec('docker', ['network', 'rm', network], { timeout: 20000 }); }
+        try { await execute('docker', ['network', 'rm', network], { timeout: 20000 }); }
         catch (error) { if (!String(error.stderr ?? '').includes(`network ${network} not found`)) throw error; }
         networkOwned = false;
       }
       if (platformError || logFailure) throw new AggregateError([platformError, logFailure].filter(Boolean), 'Native platform disposal or runtime-log collection failed');
     }
+    let failure = 'CONTAINER_APP_START_FAILED';
     try {
       signal.throwIfAborted();
-      assert.equal((await exec('docker', ['image', 'inspect', spec.image, '--format', '{{.Id}}'], { signal, timeout: 10000 })).stdout.trim(), spec.image);
-      await checkBridgePolicy({ platform: Boolean(preparePlatform) });
+      const inspected = await execute('docker', ['image', 'inspect', spec.image, '--format', '{{.Id}}'], { signal, timeout: 10000 })
+        .catch(error => { if (/no such image/i.test(error.stderr)) failure = 'CONTAINER_APP_IMAGE_UNAVAILABLE'; throw error; });
+      assert.equal(inspected.stdout.trim(), spec.image);
+      await checkBridge({ platform: Boolean(preparePlatform) });
       networkOwned = true;
-      await exec('docker', ['network', 'create', ...internalBridgeArgs({ platform: Boolean(preparePlatform) }), '--label', 'globalstack.managed=container-app', ...workloadOwnerArgs(), network], { signal, timeout: 20000 });
+      await execute('docker', ['network', 'create', ...internalBridgeArgs({ platform: Boolean(preparePlatform) }), '--label', 'globalstack.managed=container-app', ...workloadOwnerArgs(), network], { signal, timeout: 20000 });
       if (preparePlatform) {
-        const inspected = JSON.parse((await exec('docker', ['network', 'inspect', network], { signal, timeout: 10000 })).stdout)[0];
+        const inspected = JSON.parse((await execute('docker', ['network', 'inspect', network], { signal, timeout: 10000 })).stdout)[0];
         const gateway = inspected.IPAM.Config[0].Gateway;
         platform = await preparePlatform({ resource, signal, directory: root, network, gateway });
         assert.ok(platform && typeof platform.dispose === 'function', 'Prepared Container App platform requires cleanup');
@@ -105,13 +116,18 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
       assert.ok(Array.isArray(hosts) && hosts.every(value => /^[a-z0-9.-]+:(?:\d{1,3}\.){3}\d{1,3}$/.test(value)));
       assert.ok(Array.isArray(mounts) && mounts.every(value => typeof value === 'string' && value.endsWith(':ro')));
       containerOwned = true;
-      await exec('docker', ['run', '-d', '--pull', 'never', '--name', name,
+      await execute('docker', ['run', '-d', '--pull', 'never', '--name', name,
         ...(retainLogs ? ['--log-driver', 'json-file', '--log-opt', 'mode=blocking'] : []), '--network', network,
         '--label', 'globalstack.managed=container-app', '--label', `globalstack.resource-id=${resource.id.toLowerCase()}`, ...workloadOwnerArgs(), '--memory', spec.memory, '--cpus', String(spec.cpu), '--pids-limit', '128',
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,size=1073741824',
         ...hosts.flatMap(value => ['--add-host', value]), ...mounts.flatMap(value => ['-v', value]),
         ...Object.keys(env).flatMap(key => ['-e', key]), spec.image], { signal, timeout: 20000, env: { ...process.env, ...env } });
-      const state = JSON.parse((await exec('docker', ['inspect', name], { signal, timeout: 10000 })).stdout)[0];
+      failure = 'CONTAINER_APP_INSPECT_FAILED';
+      const state = JSON.parse((await execute('docker', ['inspect', name], { signal, timeout: 10000 })).stdout)[0];
+      if (state.State?.Running === false) {
+        failure = 'CONTAINER_APP_EXITED';
+        throw new Error(`Container App exited with code ${state.State.ExitCode}`);
+      }
       const source = state.NetworkSettings.Networks[network].IPAddress;
       platform?.bindSource?.(source);
       const origin = `http://${source}:${spec.port}`;
@@ -131,11 +147,15 @@ export function createDockerContainerAppProvisioner({ images, directory, startup
         } catch { signal.throwIfAborted(); }
         await new Promise(done => setTimeout(done, 500));
       }
+      failure = 'CONTAINER_APP_NOT_READY';
       throw new Error('Container App readiness deadline exceeded');
-    } catch {
+    } catch (cause) {
+      // Only a host refusal has a text that may be shown; other causes stay private.
+      const refusal = cause instanceof HostPolicyError ? cause : null;
+      const details = { code: refusal?.code ?? failure };
       try { await dispose(); }
-      catch { throw Object.assign(new Error('Container App provisioning and cleanup failed'), { cleanup: dispose }); }
-      throw new Error('Container App provisioning failed');
+      catch { throw Object.assign(new Error('Container App provisioning and cleanup failed', { cause }), details, { cleanup: dispose }); }
+      throw Object.assign(new Error(`Container App provisioning failed${refusal ? `: ${refusal.message}` : ''}`, { cause }), details);
     }
   };
 }

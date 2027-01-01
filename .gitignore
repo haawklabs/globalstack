@@ -40,6 +40,7 @@ Thumbs.db
 
 # Evidence and screen recordings
 **/evidence/
+!experiments/private-storage/*/runs/*/evidence/
 **/portal-capture*/
 *.webm
 *.mp4

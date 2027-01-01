@@ -23,9 +23,11 @@ class RunPartsTest(unittest.TestCase):
 
     def test_each_job_of_the_workflow_runs_its_own_part(self):
         job = re.search(r"^  inspect:\n(?:(?:    .*)?\n)+", WORKFLOW.read_text("utf-8"), re.MULTILINE).group()
-        self.assertNotRegex(job, r"(?m)^ +(- )?(if|continue-on-error) *:")
+        scorer, afterstate = job.split("      - name: Check Table reset and restore with Afterstate\n")
+        self.assertTrue(afterstate.startswith("        if: matrix.part == 1\n"))
+        self.assertNotRegex(scorer + afterstate.partition("\n")[2], r"(?m)^ +(- )?(if|continue-on-error) *:")
         self.assertIn("        part: [1, 2, 3]\n", job)
-        step = [line.strip() for line in job[job.index("- name: Run the scorer"):].splitlines() if not line.strip().startswith("#")]
+        step = [line.strip() for line in scorer[scorer.index("- name: Run the scorer"):].splitlines() if not line.strip().startswith("#")]
         self.assertEqual(step[1:4], ["env:", "PART: ${{ strategy.job-index }}/${{ strategy.job-total }}", "run: |"])
         self.assertEqual(sum("PART" in line for line in step), 2, step)
         self.assertEqual(step[-1], '"$python" -B tests/run_inspect.py --part "$PART"')

@@ -21,12 +21,11 @@ Support varies by service and operation. Some resources run locally, while other
 | [Azure PowerShell](docs/iac/azure-powershell.md) | Run `Az` cmdlets against a registered environment. |
 | [Bicep](docs/iac/bicep.md) and [ARM templates](docs/iac/arm-templates.md) | Compile locally, then validate and deploy supported templates. Preview (`what-if`) covers few resource types. |
 | [Terraform](docs/iac/terraform.md) and [OpenTofu](docs/iac/opentofu.md) | Use AzureRM directly with Terraform, or AzAPI with either through the supplied runner. |
+| [Ansible](docs/iac/ansible.md) | Use `azure.azcollection` through the proxy. CI checks resource groups, storage accounts, Key Vault vaults and virtual networks with version 4.3.0; other modules and the supplied runner are not yet verified. |
 | [Pulumi](docs/iac/pulumi.md) | Use the Azure Native provider through the supplied runner. The TypeScript runner is verified; the Python and YAML runners are not yet. |
 | [Azure Developer CLI](docs/iac/azd.md) | Run `azd up`, `azd provision` and `azd down` through the proxy. |
 | [GitHub Actions](docs/ci/github-actions.md) | Start GlobalStack in a job with the setup action. |
 | [Azure SDKs](docs/evaluation/second-container-clients.md) | Call selected management and service APIs through local endpoints or a proxy. |
-
-An [Ansible runner](docs/iac/ansible.md) exists but is not yet verified.
 
 What runs locally, besides the management APIs:
 
@@ -121,7 +120,7 @@ Keep the emulator off untrusted networks. HTTP listeners check the request host 
 
 Docker workloads are disabled by default. Set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` only on a trusted, disposable host. Before upgrading from 0.1.7 or older, or enabling workloads, review the [Linux networking and upgrade instructions](docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads). With Docker workloads enabled, GlobalStack attempts to reclaim labelled containers and networks from stopped processes on the same host. Verify cleanup after interruptions.
 
-The scenario suite runs 7 profiles across 5 applications with a deterministic model stub. It checks previously passing behaviour, runner failures and cleanup. A full run requires a disposable Docker host, application dependencies, at least 40 GiB free and acceptance of applicable image licences. Read the [prerequisites](experiments/production-scenarios/README.md#running-locally) first.
+The scenario suite runs 7 profiles across 5 applications with a deterministic model stub. It checks previously passing behaviour, runner failures and cleanup. A full run requires a disposable Docker host, application dependencies, at least 41 GiB free and acceptance of applicable image licences. Read the [prerequisites](experiments/production-scenarios/README.md#running-locally) first.
 
 The separate Google Cloud workspace is experimental and on hold. The Azure package and compatibility results exclude it.
 

@@ -43,6 +43,7 @@ The npm package name is `globalstack-azure`; the command it installs is `globals
 
 - The tag is `v` followed by the `package.json` version, the tagged commit is on `main`, and `CHANGELOG.md` has a dated section for the version. That section becomes the release notes, followed by the pull request list from `.github/release.yml`.
 - `npm run ci:local` passes.
+- The [client checks](../.github/workflows/client-checks.yml) pass on the released commit. Nothing is packaged or pushed until they do.
 - The packed tarball installs into an empty project, and the installed `globalstack` command reports the version, starts on free ports, answers `/_globalstack/health` and stops cleanly (`scripts/repository/smoke-packed-tarball.mjs`).
 - The shipped dependencies pass the license policy.
 

@@ -1,12 +1,35 @@
 # Ansible
 
-A runner for Ansible exists and uses the `azure.azcollection` collection. It was not part of the beta run, so everything on this page beyond the runner's own sample is **not yet verified**.
+CI runs playbooks with the `azure.azcollection` collection against GlobalStack. A runner for Ansible also exists; it was not part of the beta run, and everything about the [runner](#how-the-runner-connects-ansible-to-the-emulator) beyond its own sample is **not yet verified**.
 
-| | |
-|---|---|
-| Platform | `azure-ansible-yaml` |
-| Image | `ghcr.io/haawklabs/globalstack/azure-ansible-yaml:local` (ansible-core 2.21.6, `azure.azcollection` 4.3.0, Azure CLI) |
-| Compose service | `runner` in `dist/platform-images/azure-ansible-yaml/docker-compose.yml` |
+## What CI checks
+
+The [Client checks](../../.github/workflows/client-checks.yml) workflow uses ansible-core 2.21.6 and `azure.azcollection` 4.3.0 on Python 3.13, Linux x86-64, weekly and before each release. The playbooks run in a container that can reach only the emulator, with TLS verification on.
+
+| Module | Read with | What the resource is |
+|---|---|---|
+| `azure_rm_resourcegroup` | `azure_rm_resourcegroup_info` | A resource group |
+| `azure_rm_storageaccount` | `azure_rm_storageaccount_info` | A `StorageV2`, `Standard_LRS` account |
+| `azure_rm_keyvault` | `azure_rm_keyvault_info` | A `standard` vault without access policies |
+| `azure_rm_virtualnetwork` | `azure_rm_virtualnetwork_info` | A network with one address prefix and no subnets |
+
+For each resource, creating reports `changed` and the management API then shows it with its tag. The same task again reports no change. A new tag value reports `changed`, and the `_info` module returns it and reports no change. Under a `CanNotDelete` management lock, `state: absent` fails with `ScopeLocked` and the resource stays unchanged. Without the lock it reports `changed` and the resource is gone. A skipped step fails the check, and so does a step for which the emulator's record of requests does not show the module's own requests.
+
+Deleting a vault keeps it recoverable, as on Azure, so its name stays taken. The playbook then purges it with a direct request. That is test cleanup: purging with the module (`is_purge_deleted: true`) is not checked.
+
+Not checked: other modules, other options of these modules (for example blob containers, network rules, access policies, subnets and peerings), other versions, and the runner.
+
+The [rehearsal instructions](../../scripts/e2e/second-container/README.md) run the same check with Docker on Linux.
+
+## Connect your own playbook
+
+Start from [Clients in another container](../evaluation/container-networking.md), which gives the emulator settings, the certificate and the proxy variables. The collection reads the certificate from `REQUESTS_CA_BUNDLE` and uses two variable names of its own for the local identity:
+
+```bash
+export AZURE_SECRET="$AZURE_CLIENT_SECRET" AZURE_TENANT="$AZURE_TENANT_ID" ANSIBLE_AZURE_AUTH_SOURCE=env
+```
+
+Use `auth_source: env` on each task.
 
 ## How the runner connects Ansible to the emulator
 
@@ -53,7 +76,7 @@ Requirements the runner checks:
 
 The `destroy` stage deletes the resource group with `azure_rm_resourcegroup` and `force_delete_nonempty: true`.
 
-The sample creates the resource group with `azure_rm_resourcegroup` and the storage account with the generic `azure_rm_resource` module. Service-specific modules such as `azure_rm_storageaccount` are not yet verified.
+The sample creates the resource group with `azure_rm_resourcegroup` and the storage account with the generic `azure_rm_resource` module. Service-specific modules such as `azure_rm_storageaccount` are checked [without the runner](#what-ci-checks), not in it.
 
 ## Run it
 

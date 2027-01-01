@@ -81,10 +81,32 @@ jobs:
           sql=$(node --input-type=module -e "import { sqlServerImage } from './packages/azure-data-plane/src/sql-server-image.mjs'; console.log(sqlServerImage)")
           docker pull "$scheduler"
           docker pull "$sql"
-      - name: Protect managed bridges on this disposable runner
+      # Before the policy is installed: the gate must refuse for the named reason
+      # and build or start nothing.
+      - name: Require the gate to refuse an unprepared host
+        if: matrix.scenario == 'document-faults'
+        env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
         run: |
           if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
           sudo mkdir /sys/fs/cgroup/globalstack
+          refused() {
+            if npm run e2e:scenarios -- --only=document-faults "--out=$2"; then exit 1; fi
+            jq -e --arg code "$1" '.ok == false and .scenarios == {} and .preflightFailure.code == $code' "$2/regression-report.json"
+          }
+          refused WORKLOAD_CGROUP_REQUIRED "$RUNNER_TEMP/refused-cgroup"
+          (
+            pid=$BASHPID
+            sudo tee /sys/fs/cgroup/globalstack/cgroup.procs <<<"$pid" >/dev/null
+            refused WORKLOAD_POLICY_MISSING "$RUNNER_TEMP/refused-policy"
+          )
+          containers=$(docker ps -aq)
+          built=$(docker images -q --filter 'reference=ghcr.io/haawklabs/globalstack/document-*')
+          test -z "$containers$built"
+      - name: Protect managed bridges on this disposable runner
+        run: |
+          if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
+          sudo mkdir -p /sys/fs/cgroup/globalstack
           sudo nft --file docs/security/workload-input.nft
       - name: Run the scenario against GlobalStack
         env:
@@ -99,7 +121,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scenario-${{ matrix.scenario }}
-          path: ${{ runner.temp }}/scenario-run/regression-report.json
+          path: |
+            ${{ runner.temp }}/scenario-run/regression-report.json
+            ${{ runner.temp }}/refused-*/regression-report.json
           retention-days: 14
           if-no-files-found: warn
       - name: Clean disposable runner after the scenario

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from globalstack_inspect import private_storage_runs as runs
 from globalstack_inspect.private_storage import FIXTURES, template_text
 from globalstack_inspect.private_storage_controls import (
     CONDITIONS, EMULATOR_KILLED, EXPECTED, FAILURES, RUNNER_KILLED, control_problem, control_script,
@@ -236,7 +237,7 @@ class RunsTest(unittest.TestCase):
                 self.assertEqual(found["verdict"], "inconclusive" if said else "conclusive", found)
                 self.assertIn(said or "", "; ".join(found["reasons"]))
                 self.assertEqual(len(found["reasons"]), 1 if said else 0, found)
-        self.regrade.side_effect = lambda folder: (40, ["ledger--1: outcome is failed, recorded passed"] if folder.name == "edited" else [])
+        self.regrade.side_effect = lambda folder, records: (40, ["ledger--1: outcome is failed, recorded passed"] if folder.name == "edited" else [])
         self.assertEqual(report(self.ran("edited"), controls)["acceptance"]["reasons"], ["ledger--1: outcome is failed, recorded passed"])
         folder = self.ran("address", frozen={**FROZEN, "environment": {"OPENAI_BASE_URL": "a hash"}})
         self.assertEqual(report(folder, controls)["acceptance"]["verdict"], "conclusive")
@@ -318,7 +319,10 @@ class RunsTest(unittest.TestCase):
             ("missing_evidence", {"scores": {}}, True),
         ):
             with self.subTest(cause):
-                self.assertEqual(end_record(record, started)["cause"], cause)
+                ended = end_record(record, started)
+                self.assertEqual(ended["cause"], cause)
+                if cause == "emulator_death":
+                    self.assertEqual(ended["death"], death)
         # The model call before the error was answered, so the error is not the provider's.
         for error in (None, "UnicodeEncodeError('utf-8', '', 6, 7, 'surrogates not allowed')"):
             own = end_record({**sample("failed", error="an error", failed=("S2",)), "events": [{**CALL, "error": error}]}, True)
@@ -369,6 +373,55 @@ class ArchiveTest(unittest.TestCase):
             finish(folder, attempt, {**PASS, "evidence": evidence})
         evidence_path(folder, attempts[1]).write_bytes(gzip.compress(b"{}"))
         self.assertEqual(regrade(folder), (0, ["ledger--1: scored, and nothing is archived", "payroll--1: the archive is missing or is not the one that was graded"]))
+
+    def test_truncated_archive_with_matching_digest_is_a_difference(self):
+        attempt = {"fixture": "ledger", "epoch": 1}
+        packed = gzip.compress(b"{}")[:-2]
+        evidence_path(self.root, attempt).parent.mkdir()
+        evidence_path(self.root, attempt).write_bytes(packed)
+        record = {**attempt, "name": "ledger--1", "evidence": hashlib.sha256(packed).hexdigest()}
+        self.assertEqual(regrade(self.root, [record]), (0, ["ledger--1: the archive could not be decoded"]))
+
+    def test_archived_replay_must_complete_immediately(self):
+        class Pause:
+            def __await__(self):
+                yield
+
+        closed = []
+
+        async def suspended(*args):
+            try:
+                await Pause()
+            finally:
+                closed.append(True)
+
+        attempt = {"fixture": "ledger", "epoch": 1}
+        packed = gzip.compress(b"{}")
+        evidence_path(self.root, attempt).parent.mkdir()
+        evidence_path(self.root, attempt).write_bytes(packed)
+        record = {**attempt, "name": "ledger--1", "evidence": hashlib.sha256(packed).hexdigest()}
+        with mock.patch.object(runs, "_grade_again", suspended):
+            with self.assertRaisesRegex(ReportError, "archived grading unexpectedly suspended"):
+                regrade(self.root, [record])
+        self.assertEqual(closed, [True])
+
+    def test_report_reuses_the_records_already_read(self):
+        with mock.patch.object(runs, "results", side_effect=AssertionError("read again")):
+            self.assertEqual(runs._record_problems(self.root, FROZEN, []), [])
+
+
+class JsonComparisonTest(unittest.TestCase):
+    def test_json_types_and_structure(self):
+        for left, right, equal in (
+            ({"nested": [1, {"b": 2, "a": 3}]}, {"nested": [1.0, {"a": 3, "b": 2}]}, True),
+            ({"nested": [True]}, {"nested": [1]}, False),
+            ([False], [0], False),
+            ([1, 2], [2, 1], False),
+            ({}, {"field": None}, False),
+            ([1], [1.1], False),
+        ):
+            with self.subTest(left=left, right=right):
+                self.assertEqual(runs.json_equal(left, right), equal)
 
 
 class ControlsTest(unittest.TestCase):

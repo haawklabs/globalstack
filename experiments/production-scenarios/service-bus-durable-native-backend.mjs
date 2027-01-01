@@ -10,6 +10,14 @@ import { createCorePeekLockClient } from './service-bus-core-lock-client.mjs';
 
 const exec = promisify(execFile);
 export const durableServiceBusImage = 'apache/artemis@sha256:69feac4bc8f736f2fefeb58312858f97cd8eb6b483aa69952529cb20b78da9d3';
+export const durableServiceBusMinFreeGiB = 41;
+// The broker's client libraries are compiled for this release.
+export const durableServiceBusJdk = 17;
+// Options of the user's own Java work can contradict the arguments, and Java echoes them before its version.
+export const withoutJavaOptions = env => ({ ...env, JAVA_TOOL_OPTIONS: undefined, _JAVA_OPTIONS: undefined, JDK_JAVA_OPTIONS: undefined, JDK_JAVAC_OPTIONS: undefined });
+// A newer javac must still write classes that the oldest accepted java loads.
+export const brokerClientCompileArgs = (classpath, output, sources) =>
+  ['--release', String(durableServiceBusJdk), '-proc:none', '-cp', classpath, '-d', output, ...sources];
 
 // Operator-owned adaptation uses a persistent broker outside worker lifetimes.
 // Application settings keep the Azure hostname and managed-identity flow.
@@ -23,7 +31,7 @@ export async function createDurableNativeServiceBusBackend({ directory, namespac
   const lifetimeCurrent = () => resourceStore.resources.get(namespaceId.toLowerCase()) === namespaceResource
     && resourceStore.resources.get(`${namespaceId}/queues/${queueName}`.toLowerCase()) === queueResource;
   const root = resolve(directory); await mkdir(root, { recursive: true, mode: 0o700 });
-  const disk = await statfs(root); assert.ok(disk.bavail * disk.bsize >= 41 * 1024 ** 3, 'Preserve the 40 GiB disk reserve');
+  const disk = await statfs(root); assert.ok(disk.bavail * disk.bsize >= durableServiceBusMinFreeGiB * 1024 ** 3, `At least ${durableServiceBusMinFreeGiB} GiB free disk is required`);
   const ownership = randomBytes(24).toString('hex');
   const suffix = randomBytes(6).toString('hex'), name = `gs-document-bus-${suffix}`, network = `${name}-net`, volume = `${name}-data`;
   const credentials = { ARTEMIS_USER: 'pilot', ARTEMIS_PASSWORD: randomBytes(32).toString('base64url') };
@@ -110,7 +118,7 @@ export async function createDurableNativeServiceBusBackend({ directory, namespac
     const library = resolve(clientDirectory, 'lib');
     const sources = ['TransactionalMove.java', 'PreservedAmqpEnvelope.java', 'PeekLockSession.java']
       .map(file => fileURLToPath(new URL(`./fixtures/service-bus-core/${file}`, import.meta.url)));
-    await exec('javac', ['-proc:none', '-cp', `${library}/*`, '-d', clientDirectory, ...sources], { timeout: 30000, maxBuffer: 65536 });
+    await exec('javac', brokerClientCompileArgs(`${library}/*`, clientDirectory, sources), { env: withoutJavaOptions(process.env), timeout: 30000, maxBuffer: 65536 });
     report.sourceFiles = await Promise.all(sources.map(async file => ({ file: file.split('/').at(-1), sha256: createHash('sha256').update(await readFile(file)).digest('hex') })));
     report.jars = await Promise.all((await readdir(library)).filter(file => file.endsWith('.jar')).sort().map(async file => ({ file, sha256: createHash('sha256').update(await readFile(resolve(library, file))).digest('hex') })));
     const client = queue => {
