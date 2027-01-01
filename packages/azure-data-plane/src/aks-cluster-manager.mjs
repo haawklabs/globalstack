@@ -16,7 +16,6 @@ import { isSecret, keyHash } from '../../core/src/local-keys.mjs';
 import { loadYaml } from './optional-modules.mjs';
 
 const DEFAULT_K3S_IMAGE = process.env.GLOBALSTACK_AKS_K3S_IMAGE ?? 'rancher/k3s:v1.29.2-k3s1';
-const DEFAULT_DOCKER_SOCKET = process.env.GLOBALSTACK_DOCKER_SOCKET ?? '/var/run/docker.sock';
 const AKS_NODE_READY_ATTEMPTS = Number(process.env.GLOBALSTACK_AKS_NODE_READY_ATTEMPTS ?? 300);
 const AKS_CLUSTER_USER = 'globalstack-cluster-user';
 const AKS_CLUSTER_ADMIN = 'globalstack-cluster-admin';
@@ -426,7 +425,7 @@ function overlayNode(entry, node) {
 
 export class AksClusterManager {
   constructor({
-    dockerSocketPath = DEFAULT_DOCKER_SOCKET,
+    dockerSocketPath,
     edgeRouter = null,
     store = null,
     dockerWorkloads = dockerWorkloadsEnabled(),
@@ -446,11 +445,12 @@ export class AksClusterManager {
   getDockerClient() {
     if (!this.docker) {
       const { DOCKER_HOST: host, GLOBALSTACK_DOCKER_SOCKET: socket } = process.env;
+      const chosen = this.dockerSocketPath ?? (socket || undefined);
       // A remote Docker must not be swapped for the local one without a word. A unix or npipe value never chose the socket.
-      if (host && !socket && !/^(unix|npipe):\/\//.test(host)) {
+      if (host && !chosen && !/^(unix|npipe):\/\//.test(host)) {
         throw new Error('DOCKER_HOST names a remote Docker, which AKS clusters do not support. Set GLOBALSTACK_DOCKER_SOCKET to the path of a local Docker socket.');
       }
-      this.docker = new DockerClient({ socketPath: this.dockerSocketPath });
+      this.docker = new DockerClient({ socketPath: chosen ?? '/var/run/docker.sock' });
     }
     return this.docker;
   }
@@ -538,14 +538,21 @@ export class AksClusterManager {
     };
   }
 
-  async removeContainer(name) {
+  // A name can belong to a container that is not this cluster's, so a removal by name says which cluster owns it.
+  async removeContainer(reference, owner) {
+    let id = reference;
     try {
-      const container = this.docker.getContainer(name);
+      if (owner !== undefined) {
+        const found = await this.docker.getContainer(reference).inspect();
+        if (found?.Config?.Labels?.['io.globalstack.resource-id'] !== owner) return;
+        id = found.Id;
+      }
+      const container = this.docker.getContainer(id);
       // v removes the anonymous volumes that the image declares.
       await container.remove({ force: true, v: true });
     } catch (error) {
       if (/already in progress/i.test(String(error?.message ?? error))) {
-        await this.waitForContainerGone(name);
+        await this.waitForContainerGone(id);
         return;
       }
       if (!isNotFoundError(error)) throw error;
@@ -575,7 +582,7 @@ export class AksClusterManager {
       return leftRole - rightRole;
     });
     for (const container of containers) {
-      await this.removeContainer(container.Names?.[0]?.replace(/^\//, '') ?? container.Id);
+      await this.removeContainer(container.Id);
     }
   }
 
@@ -885,7 +892,8 @@ export class AksClusterManager {
       delete entry.nodeAssignments[nodeName];
       entry.agentContainerNames = entry.agentContainerNames.filter(name => name !== agentContainerName);
       if (agentContainer?.id) entry.agentContainerIds = entry.agentContainerIds.filter(id => id !== agentContainer.id);
-      await this.removeContainer(agentContainerName).catch(() => {});
+      // Only what this attempt created: a refused name belongs to an existing container.
+      if (agentContainer) await this.removeContainer(agentContainer.id).catch(() => {});
       throw error;
     }
   }
@@ -902,7 +910,7 @@ export class AksClusterManager {
       '--ignore-not-found=true',
     ]);
     if (deletion.exitCode !== 0) throw new Error(`AKS node deletion failed: exit ${deletion.exitCode}`);
-    await this.removeContainer(assignment.containerName);
+    await this.removeContainer(assignment.containerName, entry.id);
     await this.waitForNodeAbsent(entry, assignment.nodeName);
     entry.agentContainerNames = entry.agentContainerNames.filter(name => name !== assignment.containerName);
     delete entry.nodeAssignments[assignment.nodeName];

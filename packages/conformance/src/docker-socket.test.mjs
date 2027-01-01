@@ -129,6 +129,44 @@ test('the AKS runtime waits for a removal that is already in progress', async t 
   assert.deepEqual(requests.map(({ method }) => method), ['DELETE', 'GET']);
 });
 
+const agentEntry = () => ({ id: '/clusters/one', name: 'one', image: 'k3s', serverContainerName: 'server', joinToken: 'join', commonLabels: {},
+  networkName: 'net', agentContainerNames: [], agentContainerIds: [], nodeAssignments: {} });
+
+test('a failed agent node removes only the container that the attempt created', async t => {
+  let taken = true;
+  const { docker, requests } = await engine(t, ({ url }, response) => {
+    if (url.startsWith('/containers/create')) return taken ? reply(response, 409, { message: 'name in use' }) : reply(response, 201, { Id: 'fresh' });
+    if (url.endsWith('/start')) return reply(response, 500, { message: 'no start' });
+    return reply(response, 204);
+  });
+  const removed = () => requests.filter(({ method }) => method === 'DELETE').map(({ url }) => url);
+  await assert.rejects(manager(docker).createAgentNode(agentEntry(), { name: 'user' }, 0), { statusCode: 409 });
+  assert.deepEqual(removed(), []);
+  taken = false;
+  await assert.rejects(manager(docker).createAgentNode(agentEntry(), { name: 'user' }, 0), { statusCode: 500 });
+  assert.deepEqual(removed(), ['/containers/fresh?force=true&v=true']);
+});
+
+test('containers are removed by ID, and by name only when the cluster owns them', async t => {
+  let owner = '/clusters/other';
+  const { docker, requests } = await engine(t, ({ method, url }, response) => {
+    if (url.startsWith('/containers/json')) return reply(response, 200, [{ Id: 'listed', Names: ['/reused'] }]);
+    if (method === 'GET') return reply(response, 200, { Id: 'found', Config: { Labels: { 'io.globalstack.resource-id': owner } } });
+    return reply(response, 204);
+  });
+  const removed = () => requests.filter(({ method }) => method === 'DELETE').map(({ url }) => url);
+  const clusters = manager(docker);
+  clusters.execCommand = async () => ({ exitCode: 0, output: '' });
+  clusters.waitForNodeAbsent = async () => {};
+  const remove = () => clusters.removeAgentNode(agentEntry(), { nodeName: 'node', containerName: 'reused' });
+  await remove();
+  assert.deepEqual(removed(), []);
+  owner = '/clusters/one';
+  await remove();
+  await clusters.removeContainersForResource('/clusters/one');
+  assert.deepEqual(removed(), ['/containers/found?force=true&v=true', '/containers/listed?force=true&v=true']);
+});
+
 test('a pull does not scan an unfinished progress line again with every piece', async t => {
   const { docker } = await engine(t, async (_request, response) => {
     response.write('{"status":"');
@@ -217,11 +255,12 @@ test('a remote DOCKER_HOST is refused unless a local socket is named', async t =
   }
   for (const host of ['', 'unix:///run/user/1000/docker.sock', 'npipe:////./pipe/docker_engine']) {
     process.env.DOCKER_HOST = host;
-    assert.equal(clusters().getDockerClient().socketPath, clusters().dockerSocketPath, host);
+    assert.equal(clusters().getDockerClient().socketPath, '/var/run/docker.sock', host);
   }
   process.env.DOCKER_HOST = 'tcp://10.0.0.1:2375';
-  process.env.GLOBALSTACK_DOCKER_SOCKET = '/run/docker.sock';
-  assert.ok(clusters().getDockerClient());
+  // Set after the runtime was loaded.
+  process.env.GLOBALSTACK_DOCKER_SOCKET = '/run/custom.sock';
+  assert.equal(clusters().getDockerClient().socketPath, '/run/custom.sock');
 });
 
 test('a connection that closes halfway fails the call', { timeout: 10_000 }, async t => {

@@ -16,7 +16,7 @@ const image = 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a7
 const lines = async args => (await exec('docker', args)).stdout.split('\n').filter(Boolean);
 const containersOf = id => lines(['ps', '-a', '-q', '--filter', `label=io.globalstack.resource-id=${id}`]);
 const networksOf = id => lines(['network', 'ls', '-q', '--filter', `label=io.globalstack.resource-id=${id}`]);
-const volumes = () => lines(['volume', 'ls', '-q']);
+const volumesOf = async containers => (await lines(['inspect', '--format', '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}', ...containers]));
 
 // A long output is compared around its first difference, which keeps a failure readable.
 function assertSameText(actual, expected) {
@@ -108,7 +108,6 @@ test('a managed cluster is created, runs a command and leaves nothing behind whe
   const group = `/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/aks-docker-${randomUUID().slice(0, 8)}`;
   const id = `${group}/providers/Microsoft.ContainerService/managedClusters/aks-docker`;
   const version = 'api-version=2024-02-01';
-  const volumesBefore = await volumes();
 
   assert.equal((await call('PUT', `${group}?api-version=2021-04-01`, { location: 'eastus' })).status, 201);
   const created = await call('PUT', `${id}?${version}`, { location: 'eastus', identity: { type: 'SystemAssigned' }, properties: {
@@ -120,7 +119,11 @@ test('a managed cluster is created, runs a command and leaves nothing behind whe
   assert.equal(credentials.status, 200, JSON.stringify(credentials.body));
   assert.match(Buffer.from(credentials.body.kubeconfigs[0].value, 'base64').toString(), /server: https:\/\/aks-docker/);
   const resourceId = (await call('GET', `${id}?${version}`)).body.id;
-  assert.equal((await containersOf(resourceId)).length, 1);
+  const containers = await containersOf(resourceId);
+  assert.equal(containers.length, 1);
+  // The volumes of this cluster only: others on the same host come and go.
+  const volumes = await volumesOf(containers);
+  assert.ok(volumes.length > 0);
 
   async function run(command) {
     const accepted = await call('POST', `${id}/runCommand?${version}`, { command });
@@ -140,5 +143,6 @@ test('a managed cluster is created, runs a command and leaves nothing behind whe
 
   assert.ok((await call('DELETE', `${id}?${version}`)).status < 300);
   await until(async () => !(await containersOf(resourceId)).length && !(await networksOf(resourceId)).length, 'The removal of the cluster');
-  assert.deepEqual((await volumes()).filter(volume => !volumesBefore.includes(volume)), [], 'volumes left behind');
+  const remaining = new Set(await lines(['volume', 'ls', '-q']));
+  assert.deepEqual(volumes.filter(volume => remaining.has(volume)), [], 'volumes left behind');
 });
