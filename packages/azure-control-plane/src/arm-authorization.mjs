@@ -120,6 +120,10 @@ export function armRequestAction(method, pathname) {
 // The constrained-delegation subset of role assignment conditions: ActionMatches, the RoleDefinitionId,
 // PrincipalId and PrincipalType attributes with GUID or string set comparisons, and !, AND, OR, parentheses.
 // Anything else does not parse, and an unparsable condition grants nothing.
+// A comparison is null without a value. Everything here returns the set of results that are still possible: one, except
+// for an attribute that `request.pending` names because its value is not known yet. A request passes while true is possible.
+const truth = [false, null, true];
+const combined = (pick, left, right) => new Set([...left].flatMap(a => [...right].map(b => truth[pick(truth.indexOf(a), truth.indexOf(b))])));
 export function evaluateDelegationCondition(condition, request) {
   const text = String(condition);
   let position = 0;
@@ -128,27 +132,28 @@ export function evaluateDelegationCondition(condition, request) {
   const fail = () => { throw new Error('unsupported condition'); };
   const attributes = { roledefinitionid: 'roleDefinitionId', principalid: 'principalId', principaltype: 'principalType' };
   function primary() {
-    if (take(/^!/)) { const value = primary(); return value === null ? null : !value; }
+    if (take(/^!/)) return new Set([...primary()].map(value => (value === null ? null : !value)));
     if (take(/^\(/)) { const value = disjunction(); if (!take(/^\)/)) fail(); return value; }
     const action = take(/^ActionMatches\s*\{\s*'([^']+)'\s*\}/i);
-    if (action) return tooLong(action[1]) ? fail() : matches(action[1], request.action);
+    if (action) return tooLong(action[1]) ? fail() : new Set([matches(action[1], request.action)]);
     const attribute = take(/^@(Request|Resource)\[Microsoft\.Authorization\/roleAssignments:(RoleDefinitionId|PrincipalId|PrincipalType)\]\s*(ForAnyOfAnyValues:|ForAnyOfAllValues:|ForAllOfAnyValues:|ForAllOfAllValues:)?(GuidEquals|GuidNotEquals|StringEqualsIgnoreCase|StringNotEqualsIgnoreCase|StringEquals|StringNotEquals)\s*/i);
     if (!attribute) fail();
     const values = take(/^\{([^}]*)\}/) ?? take(/^'([^']*)'/) ?? fail();
     const wanted = values[1].split(',').map(item => lower(item.trim().replace(/^'|'$/g, ''))).filter(Boolean);
     const source = attribute[1].toLowerCase() === 'request' ? request.requested : request.existing;
     const raw = lower(source?.[attributes[attribute[2].toLowerCase()]]);
+    if (attribute[1].toLowerCase() === 'request' && request.pending?.includes(attributes[attribute[2].toLowerCase()])) return new Set(truth);
     // Without the value to compare, neither the comparison nor its negation holds.
-    if (!raw && attribute[1].toLowerCase() === (/\/write$/i.test(request.action) ? 'request' : 'resource')) return null;
+    if (!raw && attribute[1].toLowerCase() === (/\/write$/i.test(request.action) ? 'request' : 'resource')) return new Set([null]);
     // RoleDefinitionId is compared by its GUID, whether the request carries the GUID or the full definition ID.
     const actual = attribute[2].toLowerCase() === 'roledefinitionid' ? raw.split('/').at(-1) : raw;
     const negate = /Not/i.test(attribute[4]);
     const found = wanted.includes(actual);
-    return negate ? !found : found;
+    return new Set([negate ? !found : found]);
   }
-  function conjunction() { let value = primary(); while (take(/^AND\b/i)) { const next = primary(); value = value === false || next === false ? false : value && next; } return value; }
-  function disjunction() { let value = conjunction(); while (take(/^OR\b/i)) { const next = conjunction(); value = value === true || next === true ? true : value === null || next === null ? null : false; } return value; }
-  try { const value = disjunction(); skip(); return position === text.length && value === true; }
+  function conjunction() { let value = primary(); while (take(/^AND\b/i)) { const next = primary(); value = combined(Math.min, value, next); } return value; }
+  function disjunction() { let value = conjunction(); while (take(/^OR\b/i)) { const next = conjunction(); value = combined(Math.max, value, next); } return value; }
+  try { const value = disjunction(); skip(); return position === text.length && value.has(true); }
   catch { return false; }
 }
 
@@ -198,10 +203,12 @@ export function createArmAuthorizer({ store, trusts = [], localToken, publicToke
           && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action))));
       }
       if (!grantsByRole.get(key)) continue;
+      // A stored assignment with a condition that cannot be read grants nothing.
+      if ([properties.condition, properties.conditionVersion].some(item => typeof (item ?? '') !== 'string')) continue;
       if (properties.condition) {
-        if (String(properties.conditionVersion ?? '2.0') !== '2.0') continue;
+        if ((properties.conditionVersion ?? '2.0') !== '2.0') continue;
         if (!/^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(action)) { granted = true; continue; }
-        if (!evaluateDelegationCondition(properties.condition, { action, requested: requested?.properties ?? null, existing })) continue;
+        if (!evaluateDelegationCondition(properties.condition, { action, requested: requested?.properties ?? null, existing, pending: requested?.pending })) continue;
       }
       granted = true;
     }

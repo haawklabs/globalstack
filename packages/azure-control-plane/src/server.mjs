@@ -98,6 +98,7 @@ import {
   readBody,
   scopedDiagnosticSettingsRoute,
   scopedEventGridEventSubscriptionRoute,
+  hasDeferredExpression, isSubscriptionRole,
   listRoleAssignments,
   scopedRoleAssignmentRoute,
   segments,
@@ -141,13 +142,13 @@ import {
   metricAlertStatusRoute,
   metricQueryExtensionRoute,
   withInlineTemplate, physicalRegions, regionCatalog, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
-  deployerKey,
+  deployerKey, generatedKey,
   guardKey,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
 import { checkTags, StoreRefusal } from '../../core/src/stored-records.mjs';
-import { storeOwnedResource } from '../../core/src/group-inventory.mjs';
+import { assignmentKey, storeOwnedResource } from '../../core/src/group-inventory.mjs';
 
 // Revision templates seen per Container App, keyed by resource store.
 const containerAppRevisionsByStore = new WeakMap();
@@ -709,7 +710,10 @@ export function createArmRequestHandler({
     const resource = store.resources.get(String(id).toLowerCase());
     if (resource) return store.linked()(structuredClone(resource));
     const match = /^(.*\/providers\/Microsoft\.Network\/[^/]+\/[^/]+)\/([^/]+)\/([^/]+)$/i.exec(id);
-    if (!match) return null;
+    if (!match) {
+      const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(id);
+      return role && role[1].toLowerCase() === localIdentity.subscriptionId.toLowerCase() ? builtinRoleDefinition(role[2], role[1], '2022-04-01') : null;
+    }
     const parent = store.resources.get(match[1].toLowerCase());
     const collections = parent?.type === 'Microsoft.Network/loadBalancers' ? balancerCollections
       : parent?.type === 'Microsoft.Network/applicationGateways' ? ['gatewayIPConfigurations', 'frontendIPConfigurations',
@@ -951,7 +955,10 @@ export function createArmRequestHandler({
     try { return store.atomic(() => writeProviderResource(request)); } catch (error) { return refusalAnswer(error); }
   }
   // policyBase is the stored resource a PATCH merges into: Azure evaluates policy on the resulting resource.
-  function writeProviderResource({ providerRoute, apiVersion, body, policyAction, ifMatch, policyBase = null, tagUpdate = false, provisioningFault = null, direct = false, caller = null, homeReplication = false }) {
+  // `planned` is for a role at the subscription that a deployment is about to write: `get` and `taken` read the stored
+  // resources and assignments with what it writes earlier, and `unknown` names the properties without a value so far.
+  // The write is then only checked, without policies, and the answer is null when nothing refuses it.
+  function writeProviderResource({ providerRoute, apiVersion, body, policyAction, ifMatch, policyBase = null, tagUpdate = false, provisioningFault = null, direct = false, caller = null, homeReplication = false, planned = null }) {
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -974,7 +981,8 @@ export function createArmRequestHandler({
       return envelopedError(400, 'BadRequest', 'The request body and properties must be objects.');
     }
     if (checksResourceEnvelope(resourceType) && !plain(body)) return envelopedError(400, 'InvalidRequestContent', 'The request body must be an object.');
-    const outside = profile?.refusedWrite(resourceType, body);
+    const atSubscription = isSubscriptionRole(providerRoute);
+    const outside = profile?.refusedWrite(resourceType, body, !atSubscription);
     if (outside) return outside;
     const scope = providerRoute.scopeId ?? '/subscriptions/' + providerRoute.subscriptionId +
       (providerRoute.resourceGroupName ? '/resourceGroups/' + providerRoute.resourceGroupName : '');
@@ -1015,7 +1023,7 @@ export function createArmRequestHandler({
     // Returned below, after the types that have their own error for it, but before a policy can turn the body into an object.
     const malformed = plain(body) ? null : envelopedError(400, resourceType.startsWith('Microsoft.Network/') ? 'InvalidRequestFormat'
       : /^Microsoft\.(EventHub|ServiceBus)\/namespaces\//.test(resourceType) ? 'RequestJsonDeserializationFailure' : 'InvalidRequestContent', 'The request body must be an object.');
-    if (providerRoute.scopeId) {
+    if (providerRoute.scopeId && !atSubscription) {
       const scopeRoute = providerRouteFromResourceId(providerRoute.scopeId);
       if (!scopeRoute || !(store.getResource(scopeRoute)
         || resourceType === 'Microsoft.Authorization/roleAssignments' && searchRouter?.resolveIndexScope(scopeRoute))) {
@@ -1024,21 +1032,22 @@ export function createArmRequestHandler({
       if (resourceType === 'Microsoft.EventGrid/eventSubscriptions') {
         body = { ...body, properties: { ...body?.properties, scope: providerRoute.scopeId } };
       }
-      if (resourceType === 'Microsoft.Authorization/roleAssignments') {
-        body = { ...body, properties: { ...body?.properties, scope: providerRoute.scopeId } };
-        const existing = store.getResource(providerRoute);
-        if (existing && ['principalId', 'roleDefinitionId'].some(name => String(existing.properties?.[name]).toLowerCase() !== String(body.properties?.[name]).toLowerCase())) {
-          return { status: 400, body: { error: { code: 'RoleAssignmentUpdateNotPermitted', message: 'The principal, role and scope of an existing role assignment cannot be changed.' } } };
-        }
-      }
     }
-    if (resourceType === 'Microsoft.Authorization/roleAssignments' && !providerRoute.scopeId && body?.properties) {
-      const scope = `/subscriptions/${providerRoute.subscriptionId}/resourceGroups/${providerRoute.resourceGroupName}`;
+    if (resourceType === 'Microsoft.Authorization/roleAssignments' && body?.properties) {
       body = { ...body, properties: { ...body.properties, scope } };
-      const existing = store.getResource(providerRoute);
-      if (existing && ['principalId', 'roleDefinitionId'].some(name => String(existing.properties?.[name]).toLowerCase() !== String(body.properties?.[name]).toLowerCase())) {
+      const existing = (planned ?? store.resources).get(`${scope}/providers/${resourceType}/${providerRoute.typePath.split('/')[1]}`.toLowerCase());
+      if (existing && ['principalId', 'roleDefinitionId'].some(name => !planned?.unknown.includes(name) && (typeof body.properties[name] !== 'string' || String(existing.properties?.[name]).toLowerCase() !== body.properties[name].toLowerCase()))) {
         return { status: 400, body: { error: { code: 'RoleAssignmentUpdateNotPermitted', message: 'The principal, role and scope of an existing role assignment cannot be changed.' } } };
       }
+      // Resource groups and resources accept a second assignment, which Azure refuses too.
+      if (atSubscription && !existing && (planned?.taken(assignmentKey(body)) ?? store.resources.linkedTo(assignmentKey(body)).length > 0)) {
+        return envelopedError(409, 'RoleAssignmentExists', 'The role assignment already exists.');
+      }
+    }
+    // A role definition must be assignable where it is written.
+    if (atSubscription && resourceType === 'Microsoft.Authorization/roleDefinitions' && Array.isArray(body?.properties?.assignableScopes)
+      && !body.properties.assignableScopes.some(item => typeof item === 'string' && item.toLowerCase() === scope.toLowerCase())) {
+      return envelopedError(501, 'GlobalStackRoleNotSupported', 'A custom role at a subscription needs that subscription as an assignable scope.');
     }
     if (!apiVersion) {
       return {
@@ -1071,7 +1080,7 @@ export function createArmRequestHandler({
       };
     }
 
-    if (!store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
+    if (!atSubscription && !store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)) {
       return {
         status: 404,
         body: {
@@ -1247,7 +1256,7 @@ export function createArmRequestHandler({
       }
     }
     const namesNoPlan = [undefined, null, ''].includes(body?.properties?.serverFarmId);
-    const gate = siteSettings ? {} : policyGate({ ...write, apiVersion });
+    const gate = siteSettings || planned ? {} : policyGate({ ...write, apiVersion });
     if (gate.error) return gate.error;
     if (gate.changed && malformed) return malformed;
     if (gate.changed) {
@@ -1844,7 +1853,7 @@ export function createArmRequestHandler({
       return envelopedError(400, 'BadRequest', 'Enabling the purge protection for a vault is an irreversible action.');
     }
     if (direct && resourceType === 'Microsoft.KeyVault/vaults/secrets' && validateKeyVaultName(resourceType, providerRoute)) return { status: 404 };
-    const validation = capturedProviderValidation({ store, stored: store.resources.get(resourceId.toLowerCase()), method: 'PUT', resourceType, body, providerRoute, apiVersion,
+    const validation = capturedProviderValidation({ store: planned ? { resources: planned } : store, stored: store.resources.get(resourceId.toLowerCase()), method: 'PUT', resourceType, body, providerRoute, apiVersion,
       siblings: resourceType === 'Microsoft.Network/virtualNetworks/subnets'
         ? store.listResourcesByType({ ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, -1).join('/') })
           .filter(child => child.id.toLowerCase() !== resourceId.toLowerCase())
@@ -1853,7 +1862,7 @@ export function createArmRequestHandler({
         ? store.resources.get(resourceId.toLowerCase().split('/subnets/')[0])?.properties?.addressSpace?.addressPrefixes
         : undefined,
       referencesExistingServerFarm, serverFarm, postgres, missingStorage });
-    if (validation) return validation;
+    if (validation || planned) return validation;
     if (policyBase && resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares'
       && body.properties?.enabledProtocols != null && body.properties.enabledProtocols !== policyBase.properties.enabledProtocols) {
       return envelopedError(400, 'InvalidHeaderValue', 'The share protocol cannot be changed.');
@@ -2285,10 +2294,19 @@ export function createArmRequestHandler({
     };
   }
 
-  function validateTemplate(caller, scope, body) {
+  function validateTemplate(caller, scope, body, generated = new Map()) {
     const guard = templateGuard(caller);
-    return validateDeployment({ evaluationMode, deployer: caller?.deployer, guard, checkComputeAvailability, isOpenAiRestricted, ...scope, ...templateSources(scope.subscriptionId, guard), body,
+    let roles = false;
+    const checked = operation => operation.kind === 'deployment' || Boolean(operation.end) || isSubscriptionRole(operation.providerRoute);
+    const validation = validateDeployment({ evaluationMode, generated, onExpanded: operations => { roles = operations.some(checked); }, deployer: caller?.deployer, guard, checkComputeAvailability, isOpenAiRestricted, ...scope, ...templateSources(scope.subscriptionId, guard), body,
       resourceExists: id => { const route = providerRouteFromResourceId(id); return Boolean(route && store.getResource(route)); }, storedResource: storedAsIs });
+    const { validationLevel, ...properties } = body?.properties ?? {};
+    if (validation.status !== 200 || !roles || validationLevel === 'Template') return validation;
+    // Roles at the subscription and nested deployments get the checks that the deployment makes before the first write.
+    // Complete mode cannot be deployed here but can be validated, and the template can read which mode was asked for.
+    return applyDeployment({ ...scope, caller: validationLevel === 'ProviderNoRbac' && caller ? { ...caller, owner: true } : caller,
+      body: { ...body, name: scope.deploymentName, properties: { ...properties, mode: 'Incremental' } }, deploymentMode: properties.mode, generated,
+      inspect: (operations, beforeWrite) => beforeWrite(...operations.filter(checked)) ?? validation });
   }
 
   function sendDeployment(req, res, url, { status, body }) {
@@ -2307,7 +2325,8 @@ export function createArmRequestHandler({
   function applyDeployment(request) {
     let release;
     try {
-      release = store.records?.reserve(8192);
+      // An inspection writes no record.
+      if (!request.inspect) release = store.records?.reserve(8192);
       return withTemplateMeter(outermost => applyMeteredDeployment(request, outermost, release), evaluationMode);
     } catch (error) { return refusalAnswer(error); } finally { release?.(); }
   }
@@ -2326,9 +2345,9 @@ export function createArmRequestHandler({
   }
 
   // A deployment that a recovery starts while another one writes shares the limits of that one. With `inspect`, nothing is
-  // written: it is called with the operations of the template, the checks before the first write, for one of them, and what
+  // written: it is called with the operations of the template, the checks before the first write, for some of them, and what
   // gives the body of one, and its result is the answer.
-  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null, inspect = null }, outermost, releaseRecordRoom) {
+  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null, inspect = null, deploymentMode = body.properties?.mode, generated }, outermost, releaseRecordRoom) {
     const originalTemplate = JSON.stringify(body.properties?.template);
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
@@ -2368,14 +2387,14 @@ export function createArmRequestHandler({
     let expanded, vaultRead = false;
     const guard = templateGuard(caller);
     const expansion = {
-      inheritedParameters: { [deployerKey]: caller?.deployer, [guardKey]: guard },
+      inheritedParameters: { [deployerKey]: caller?.deployer, [guardKey]: guard, [generatedKey]: generated },
       deferOutputFailures: Boolean(resourceGroupName),
       template,
       parameters: body.properties?.parameters ?? {},
       subscriptionId,
       resourceGroupName,
       deploymentName: body.name ?? 'deployment',
-      deploymentMode: body.properties?.mode,
+      deploymentMode,
       deploymentLocation: body.location,
       resourceGroupLocation: store.getResourceGroup(subscriptionId, resourceGroupName)?.location,
       ...templateSources(subscriptionId, guard, () => { vaultRead = true; }),
@@ -2468,6 +2487,61 @@ export function createArmRequestHandler({
       return { status: created ? 201 : 200, body: saveDeployment({ onErrorDeployment, error: { code: 'DeploymentFailed',
         message: 'At least one resource deployment operation failed. Please list deployment operations for details.', details: [inner] } }) };
     }
+    // The body of an operation as far as it is known before the deployment writes, and the names of the properties that are not.
+    function knownBody({ body, evaluationContext }, lookup) {
+      const evaluate = value => passing(() => finishArmValue(value, evaluationContext, { __resourceLookup: rememberingLookup(lookup) }));
+      try { return { body: evaluate(body), unknown: [] }; } catch { /* each property by itself */ }
+      const properties = {}, missing = [];
+      // A property whose own name is open can be any of them.
+      if (!plain(body.properties) || Object.keys(body.properties).some(hasDeferredExpression)) return { body: { properties }, unknown: ['principalId', 'principalType', 'roleDefinitionId'] };
+      for (const [name, value] of Object.entries(body.properties)) {
+        try { properties[name] = evaluate(value); } catch { missing.push(name); }
+      }
+      return { body: { properties }, unknown: missing };
+    }
+    // What is certain now to refuse the roles at the subscription, by operation. The rest is refused when it is written.
+    function subscriptionRoleRefusals(deployed, lookupFor) {
+      const refusals = new Map(), earlier = new Map(), assigned = new Set(), isRole = (route, type) => route?.typePath.startsWith(`${type}/`) && route.providerNamespace === 'Microsoft.Authorization';
+      // A role that is missing now can still be defined for the subscription, by a resource of this deployment or in a nested one that waits.
+      // The operations are in the order in which they run, so a nested one that comes later is of no help.
+      let waits = false;
+      const defined = new Set(deployed.filter(({ providerRoute }) => isRole(providerRoute, 'roleDefinitions')).filter(operation => {
+        const { assignableScopes } = knownBody(operation, lookupFor(operation)).body.properties ?? {};
+        return !Array.isArray(assignableScopes) || assignableScopes.some(scope => typeof scope === 'string' && scope.toLowerCase() === `/subscriptions/${subscriptionId}`.toLowerCase());
+      }).map(({ providerRoute }) => providerRoute.typePath.split('/')[1].toLowerCase()));
+      const wellFormed = { principalId: '00000000-0000-0000-0000-000000000000', roleDefinitionId: builtinRoleDefinition('acdd72a7-3385-48ef-bd42-f606fba81ae7', subscriptionId).id };
+      for (const operation of deployed) {
+        waits ||= operation.kind === 'deployment';
+        if (!isSubscriptionRole(operation.providerRoute)) continue;
+        const { providerRoute, apiVersion } = operation, id = operationId(operation), { body, unknown } = knownBody(operation, lookupFor(operation));
+        const assignment = isRole(providerRoute, 'roleAssignments'), open = ['principalId', 'roleDefinitionId'].some(name => unknown.includes(name));
+        const planned = { get: key => earlier.get(key) ?? store.resources.get(key), unknown, taken: key => !open && (assigned.has(key) || store.resources.linkedTo(key).length > 0) };
+        // The validation stops at the first missing value, so these let it check the others. Nothing is compared with them.
+        for (const [name, value] of assignment ? Object.entries(wellFormed) : []) if (unknown.includes(name)) body.properties[name] = value;
+        const rejected = !assignment && unknown.length
+          ? envelopedError(501, 'GlobalStackRoleNotSupported', `The custom role '${id}' has a value that is known only during the deployment.`)
+          : apiVersionError(operation, body) ?? writeProviderResource({ providerRoute, apiVersion, body, planned });
+        const definable = assignment && rejected?.body.error.code === 'GlobalStackRoleNotSupported'
+          && (waits || defined.has(String(body.properties.roleDefinitionId).toLowerCase().split('/').at(-1)));
+        if (rejected && !definable) {
+          refusals.set(operation, rejected.status === 501 ? rejected : { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
+            message: `The template deployment '${deploymentName}' is not valid according to the validation procedure. See inner errors for details.`,
+            details: [rejected.body.error] } } });
+        }
+        if (!assignment || open) continue;
+        const item = { properties: { ...body.properties, scope: providerRoute.scopeId } };
+        earlier.set(id.toLowerCase(), item);
+        assigned.add(assignmentKey(item));
+      }
+      return refusals;
+    }
+    // A template resource is held to the same API versions and regions as a direct request.
+    function apiVersionError({ providerRoute, apiVersion }, body) {
+      return providerRoute.scopeId && !isSubscriptionRole(providerRoute) || !apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
+        groupLocation: store.getResourceGroup(providerRoute.subscriptionId, providerRoute.resourceGroupName)?.location,
+        providerRoute, apiVersion, body, findResource: route => store.getResource(route) });
+    }
+    const starts = new WeakMap(), selfAndAbove = id => id.split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/'));
     // Checks that run over a set of expanded operations before any of them is applied.
     function preflight(operations, deployed = operations) {
       // A template error in any resource is reported before the first resource is written.
@@ -2477,13 +2551,23 @@ export function createArmRequestHandler({
         const unknown = providerRoute && invalidNamespace(providerRoute.providerNamespace);
         if (unknown) return unknown;
       }
-      const written = new Set(deployed.filter(operation => operation.kind === 'resource').map(operation => operationId(operation).toLowerCase()));
+      if (!starts.has(deployed)) {
+        const ids = deployed.filter(operation => operation.kind === 'resource').map(operation => operationId(operation).toLowerCase());
+        const first = deployed.findIndex(operation => operation.kind === 'deployment');
+        starts.set(deployed, { nested: first >= 0, written: new Set(ids), above: new Set(ids.flatMap(selfAndAbove)), afterNested: new Set(first < 0 ? [] : deployed.slice(first)) });
+      }
+      const start = starts.get(deployed), { nested, written, above, afterNested } = start;
       // An inline child that this deployment writes, itself or with its parent, is read once the write is done.
       // The same holds for any child when a nested deployment is still to be read.
-      const nested = deployed.some(operation => operation.kind === 'deployment');
       const settledResource = id => {
         const key = String(id).toLowerCase(), pending = nested || written.has(key) || written.has(key.split('/').slice(0, -2).join('/'));
         return pending && !store.resources.has(key) ? null : storedResource(id);
+      };
+      // A role is judged at the start only by what this deployment leaves as it is. A write can change what is above or below it too.
+      // So can a nested deployment that waits, if it runs before.
+      const untouchedBefore = operation => id => {
+        const key = String(id).toLowerCase();
+        return afterNested.has(operation) || above.has(key) || selfAndAbove(key).some(at => written.has(at)) ? null : storedResource(id);
       };
       for (const operation of operations) {
         if (operation.kind !== 'resource' || operation.providerRoute.scopeId) continue;
@@ -2528,17 +2612,17 @@ export function createArmRequestHandler({
       // Authorization preflight for opt-in caller authorization: every resource write before any is applied, as Azure does.
       if (armAuthorizer && caller) {
         for (const operation of operations) {
-          if (operation.kind !== 'resourceGroup' && !operation.providerRoute) continue;
+          // A nested deployment is a write too. Of its two links, the one that starts it has an end.
+          const nestedStart = operation.kind === 'deployment' || Boolean(operation.end);
+          if (operation.kind !== 'resourceGroup' && !operation.providerRoute && !nestedStart) continue;
           const route = operation.providerRoute;
-          const id = operation.kind === 'resourceGroup' ? `/subscriptions/${operation.subscriptionId}/resourceGroups/${operation.name}`
-            : `${route.scopeId ?? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}`}/providers/${route.providerNamespace}/${route.typePath}`;
-          const type = operation.kind === 'resourceGroup' ? 'Microsoft.Resources/subscriptions/resourceGroups'
+          const id = operationId(operation);
+          const type = operation.kind === 'resourceGroup' ? 'Microsoft.Resources/subscriptions/resourceGroups' : nestedStart ? 'Microsoft.Resources/deployments'
             : `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
           let requested = null;
           if (/^microsoft\.authorization\/roleassignments$/i.test(type)) {
-            try { requested = { existingId: id, properties: finishArmValue(operation.body, operation.evaluationContext, {
-              __resourceLookup: rememberingLookup(settledResource) })?.properties ?? null }; }
-            catch { requested = { existingId: id, properties: null }; }
+            const { body, unknown } = knownBody(operation, untouchedBefore(operation));
+            requested = { existingId: id, properties: body?.properties ?? null, pending: unknown };
           }
           if (!armAuthorizer.allowed(caller, id, `${type}/write`, requested)) {
             return { status: 400, body: { error: { code: 'InvalidTemplateDeployment',
@@ -2547,6 +2631,9 @@ export function createArmRequestHandler({
           }
         }
       }
+      start.refusals ??= subscriptionRoleRefusals(deployed, untouchedBefore);
+      const refused = operations.find(operation => start.refusals.has(operation));
+      if (refused) return start.refusals.get(refused);
       // Policy preflight: a deny fails the whole deployment before any resource is written. Bodies that need
       // reference() to resources the deployment creates are evaluated when they are written instead.
       for (const operation of policy.hasAssignments() ? operations : []) {
@@ -2603,7 +2690,7 @@ export function createArmRequestHandler({
       const group = parseResourceGroupRoute(id);
       if (group?.resourceGroupName && !group.rest.length) return store.getResourceGroup(group.subscriptionId, group.resourceGroupName);
       const route = providerRouteFromResourceId(id);
-      if (!route) return null;
+      if (!route) return storedResource(id);
       const setting = databaseSetting(route);
       if (!setting) return store.getResource(route) ?? storedResource(id);
       const result = databaseSettingRequest(route, setting, 'GET');
@@ -2665,11 +2752,12 @@ export function createArmRequestHandler({
           error: policyResult.status >= 400 ? policyResult.body?.error : undefined }, operationStartedAt);
         return policyResult.status >= 400 ? { failed: policyResult } : {};
       }
-      // A template resource is held to the same API versions and regions as a direct request.
-      const metadataError = operation.providerRoute.scopeId || !operation.apiVersion ? null : validateAgainstProviderMetadata({ method: 'PUT', providerCatalog,
-        groupLocation: store.getResourceGroup(operation.providerRoute.subscriptionId, operation.providerRoute.resourceGroupName)?.location,
-        providerRoute: operation.providerRoute, apiVersion: operation.apiVersion, body: evaluatedBody, findResource: route => store.getResource(route) });
-      let result = metadataError ?? identityRefusal(caller, operationId(operation), `${operationType}/write`, evaluatedBody) ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
+      // What an earlier step wrote can change a value that the check before the deployment read.
+      const action = `${operationType}/write`, id = operationId(operation);
+      const denied = armAuthorizer && caller && operationType === 'Microsoft.Authorization/roleAssignments'
+        && !armAuthorizer.allowed(caller, id, action, { existingId: id, properties: evaluatedBody?.properties ?? null })
+        ? { status: 403, body: { error: armAuthorizer.denial(caller, id, action) } } : null;
+      let result = denied ?? apiVersionError(operation, evaluatedBody) ?? identityRefusal(caller, id, action, evaluatedBody) ?? putProviderResource({ ...operation, caller, body: evaluatedBody, provisioningFault: provisioningFault ? target => provisioningFault({ ...target, template: true }) : null });
       if (result.status === 202 || result.asyncOperation) {
         for (let attempt = 0; attempt < 6; attempt += 1) {
           const ready = store.getResource(operation.providerRoute);
@@ -2715,7 +2803,7 @@ export function createArmRequestHandler({
       return complete ? {} : { failed: true };
     }
     if (inspect) {
-      return inspect(expanded.operations, operation => preflight([operation], expanded.operations),
+      return inspect(expanded.operations, (...checked) => preflight(checked, expanded.operations),
         (operation, onMissing) => finishArmValue(operation.body, operation.evaluationContext, { __resourceLookup: rememberingLookup(id => storedResource(id) ?? onMissing(id)) }));
     }
     const rejected = preflight(expanded.operations);
@@ -2773,6 +2861,26 @@ export function createArmRequestHandler({
       if (String(output.type).toLowerCase() === 'array') output.type = 'Array';
     }
     return { status: resourceGroupName && existingDeployment ? 200 : 201, body: saveDeployment({ outputs }) };
+  }
+
+  /** A request for a role assignment at a resource or a subscription, which `route` names as its scopeId. */
+  async function handleScopedRoleAssignment(req, res, method, route, apiVersion) {
+    if (method === 'PUT') {
+      const result = putProviderResource({ providerRoute: route, apiVersion, body: await readBody(req) });
+      return sendJson(res, result.status, result.body);
+    }
+    const resource = store.getResource(route);
+    if (method === 'GET') {
+      if (!resource) return sendError(res, 404, 'RoleAssignmentNotFound', `The role assignment '${route.typePath.split('/')[1]}' is not found.`);
+      return sendJson(res, 200, resource);
+    }
+    if (method === 'DELETE') {
+      if (!resource) return sendJson(res, 204);
+      store.deleteResource(route);
+      if (typeof onResourceDelete === 'function') onResourceDelete({ providerRoute: route, resourceType: 'Microsoft.Authorization/roleAssignments', resource });
+      return sendJson(res, 200, resource);
+    }
+    return sendError(res, 405, 'MethodNotAllowed', 'This operation is not supported for role assignments.');
   }
 
   function sendRoleAssignments(res, scope, url) {
@@ -2928,8 +3036,8 @@ export function createArmRequestHandler({
           if (request?.[name] !== undefined && (typeof request[name] !== 'string' || !request[name])) return sendError(res, 400, 'InvalidRequestContent', `'${name}' must be a string that is not empty.`);
         }
         return sendJson(res, 200, preflightReport({ store, subscriptionId, request, policyAssigned: policy.hasAssignments(),
-          validate: (route, deployment) => validateTemplate(caller, route, deployment),
-          inspect: (route, deployment, inspect) => applyDeployment({ ...route, caller, origin: facadeOrigin(req), body: deployment, inspect }),
+          validate: (route, deployment, generated) => validateTemplate(caller, route, deployment, generated),
+          inspect: (route, deployment, inspect, generated) => applyDeployment({ ...route, caller, origin: facadeOrigin(req), body: deployment, inspect, generated }),
           checkGroup: (name, group) => checkResourceGroup(subscriptionId, name, group, true).error ?? null, readSecret: secretReference,
           namesTaken: { 'microsoft.storage/storageaccounts': storageNameAvailability, 'microsoft.web/sites': siteNameAvailability, 'microsoft.keyvault/vaults': vaultNameAvailability } }));
       }
@@ -3085,6 +3193,16 @@ export function createArmRequestHandler({
 
       if (lowered[0] === 'subscriptions' && rawSegments[1] && lowered[2] === 'locations' && method === 'GET') {
         return sendJson(res, 200, { value: subscriptionLocations(rawSegments[1]) });
+      }
+
+      if (rawSegments.length === 6 && lowered[0] === 'subscriptions' && lowered.slice(2, 5).join('/') === 'providers/microsoft.authorization/roleassignments') {
+        const apiVersion = url.searchParams.get('api-version');
+        if (!apiVersion) return sendError(res, 400, 'MissingApiVersionParameter', 'The api-version query parameter is required.');
+        const providerRoute = { scopeId: `/subscriptions/${rawSegments[1]}`, subscriptionId: rawSegments[1], resourceGroupName: null,
+          providerNamespace: 'Microsoft.Authorization', typePath: `roleAssignments/${rawSegments[5]}` };
+        const refused = validateAgainstProviderMetadata({ method, providerCatalog, providerRoute, apiVersion, body: null, findResource: route => store.getResource(route) });
+        if (refused) return sendJson(res, refused.status, refused.body);
+        return await handleScopedRoleAssignment(req, res, method, providerRoute, apiVersion);
       }
 
       // Role definitions are readable at every scope of a subscription and always include Azure's built-in roles.
@@ -3983,23 +4101,7 @@ export function createArmRequestHandler({
         if (scopedAssignment) {
           const parent = store.getResource(scopedAssignment.scopeRoute) ?? searchRouter?.resolveIndexScope(scopedAssignment.scopeRoute);
           if (!parent) return sendError(res, 404, 'ResourceNotFound', 'The role assignment scope does not exist.');
-          const route = { ...scopedAssignment.assignmentRoute, scopeId: parent.id };
-          if (method === 'PUT') {
-            const result = putProviderResource({ providerRoute: route, apiVersion, body: await readBody(req) });
-            return sendJson(res, result.status, result.body);
-          }
-          const resource = store.getResource(route);
-          if (method === 'GET') {
-            if (!resource) return sendError(res, 404, 'RoleAssignmentDoesNotExist', 'The role assignment does not exist.');
-            return sendJson(res, 200, resource);
-          }
-          if (method === 'DELETE') {
-            if (!resource) return sendJson(res, 204);
-            store.deleteResource(route);
-            if (typeof onResourceDelete === 'function') onResourceDelete({ providerRoute: route, resourceType: 'Microsoft.Authorization/roleAssignments', resource });
-            return sendJson(res, 200, resource);
-          }
-          return sendError(res, 405, 'MethodNotAllowed', 'This operation is not supported for role assignments.');
+          return await handleScopedRoleAssignment(req, res, method, { ...scopedAssignment.assignmentRoute, scopeId: parent.id }, apiVersion);
         }
 
         const scopedEventSubscriptionRoute = scopedEventGridEventSubscriptionRoute(providerRoute);
