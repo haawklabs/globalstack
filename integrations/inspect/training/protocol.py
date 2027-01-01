@@ -34,7 +34,7 @@ def validate(protocol: dict) -> None:
 
 def record_file(path: Path, mode: str = "r"):
     return open(path, mode, encoding=None if "b" in mode else "utf-8",
-                opener=lambda name, flags: os.open(name, flags, 0o600))
+                opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW, 0o600))
 
 def most_probable(probabilities: list) -> int:
     """The greedy choice. Of equal answers the first."""
