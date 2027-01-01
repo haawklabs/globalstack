@@ -80,6 +80,7 @@ const accepted = {
   'a module in an existing resource group with a symbolic name': { ...forSubscription({ apps: { existing: true, ...newGroup('apps') }, module: nested('module', located, {}, { resourceGroup: 'apps' }) }), languageVersion: '2.0' },
   'a role for the subscription that a condition leaves out': template([settings, nested('module', { ...forSubscription([{ ...grant, condition: "[equals(parameters('value'), 'other')]" }]), ...forValue }, { value: output },
     { subscriptionId: own, location: 'westeurope', dependsOn: ['settings'] })]),
+  'a role for the subscription': forSubscription([grant]),
   'listKeys() with a short name': template([storage('agreement01')], { outputs: { key: { type: 'securestring', value: "[listKeys('agreement01', '2023-05-01').keys[0].value]" } } }),
   'a nested template in the scope of its parent': template([nested('outer', template([storage("[variables('account')]")]), {}, {}, 'outer')], { variables: { account: 'agreement01' } }),
   'user functions': template([storage("[local.lower('AGREEMENT01')]")], { functions: [{ namespace: 'local', members: { lower: { parameters: [{ name: 'value', type: 'string' }], output: { type: 'string', value: "[toLower(parameters('value'))]" } } } }] }),
@@ -161,8 +162,8 @@ const notHere = {
   'a management group': nested('away', template([]), {}, { scope: "[format('Microsoft.Management/managementGroups/{0}', 'one')]", location: 'westeurope' }), 'the tenant': nested('away', template([]), {}, { scope: '/', location: 'westeurope' }),
   'another subscription inside a skipped module': waiting(nested('away', template([]), {}, { subscriptionId: foreign, resourceGroup: 'apps' })),
   'a template link': linked({ templateLink: link }), 'a parameters link': linked({ template: template([]), parametersLink: link }), 'a template link inside a skipped module': waiting(linked({ templateLink: link })),
-  'a role assignment for the subscription': nested('away', forSubscription([grant]), {}, { subscriptionId: own, location: 'westeurope', dependsOn: ['agreement01'] }),
-  'a role assignment for the subscription inside a skipped module': waiting(nested('away', forSubscription([grant]), {}, { subscriptionId: own, location: 'westeurope' })),
+  'a resource of a group for the subscription': nested('away', forSubscription([network('misplaced')]), {}, { subscriptionId: own, location: 'westeurope', dependsOn: ['agreement01'] }),
+  'a resource of a group for the subscription inside a skipped module': waiting(nested('away', forSubscription([network('misplaced')]), {}, { subscriptionId: own, location: 'westeurope' })),
   'Complete mode inside a skipped module': waiting(linked({ mode: 'Complete', template: template([]) })),
 };
 for (const [name, body] of Object.entries(notHere)) test(`validation and deployment answer 501 for a module with ${name} and write nothing`, async () => {
@@ -248,9 +249,9 @@ test('validation and deployment refuse the outer scope inside a skipped language
   assert.deepEqual((await call('GET', `${group}/resources?api-version=2021-04-01`)).body.value, []);
 });
 
-test('a subscription deployment refuses a role assignment and writes a lock', async () => {
+test('a subscription deployment refuses a resource of a group and writes a lock', async () => {
   const { both } = await fixture(), lock = { type: 'Microsoft.Authorization/locks', apiVersion: '2020-05-01', name: 'keep', properties: { level: 'CanNotDelete' } };
-  const refusal = await both(forSubscription([grant])), written = await both(forSubscription([lock]));
+  const refusal = await both(forSubscription([network('misplaced')])), written = await both(forSubscription([lock]));
   assert.deepEqual([refusal.validation.status, refusal.validation.body.error.code, refusal.code], [501, ...Array(2).fill('GlobalStackUnsupportedResourceScope')]);
   assert.deepEqual([written.validation.status, written.ok], [200, true]);
   assert.deepEqual(written.validation.body.properties.validatedResources, [{ id: `${subscription}/providers/Microsoft.Authorization/locks/keep` }]);

@@ -3303,6 +3303,8 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
     if (!isNonEmptyString(body.properties.roleDefinitionId)) {
       return invalidRequestContent('roleDefinitionId');
     }
+    const misfit = ['condition', 'conditionVersion'].find(name => typeof (body.properties[name] ?? '') !== 'string');
+    if (misfit) return envelopedError(400, 'InvalidRequestContent', `The content of your request was not valid, and the original object could not be deserialized. The value of 'properties.${misfit}' is no string.`);
     const scoped = body.properties.roleDefinitionId.match(/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Authorization\/roleDefinitions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
     if (scoped) {
       return envelopedError(400, 'RoleDefinitionDoesNotExist',

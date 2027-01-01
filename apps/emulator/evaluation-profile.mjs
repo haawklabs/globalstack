@@ -140,9 +140,9 @@ export function evaluationProfile(env = process.env) {
   return {
     name,
     listens: listener => listeners.includes(listener),
-    /** The answer to a write of a type outside the profile, also of a peering inside the body of a network, or null. */
-    refusedWrite(type, body) {
-      if (!allows(type, 'write')) return refused(type);
+    /** The answer to a write outside a resource group or of a type outside the profile, also of a peering inside the body of a network, or null. */
+    refusedWrite(type, body, inGroup = true) {
+      if (!inGroup || !allows(type, 'write')) return refused(type);
       const peerings = lower(type) === 'microsoft.network/virtualnetworks'
         && Object.entries(body?.properties ?? {}).some(([key, value]) => lower(key) === 'virtualnetworkpeerings' && value !== null && !(Array.isArray(value) && value.length === 0));
       return peerings && !allows(`${type}/virtualNetworkPeerings`, 'write') ? refused(`${type}/virtualNetworkPeerings`) : null;

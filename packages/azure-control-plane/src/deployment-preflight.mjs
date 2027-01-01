@@ -4,7 +4,7 @@ import { secretDeclarations } from './deployment-evidence.mjs';
 import { recoversVault } from './key-vault-management.mjs';
 import { lockedOperation } from './management-locks.mjs';
 import { capturedPutMissingParent } from './provider-validation.mjs';
-import { nearestCapabilityParentRoute } from './server-support.mjs';
+import { isSubscriptionRole, nearestCapabilityParentRoute } from './server-support.mjs';
 
 const checkOf = { RequestDisallowedByPolicy: 'policy', NoRegisteredProviderFound: 'API version', InvalidResourceType: 'API version',
   ResourceGroupNotFound: 'resource group', LocationNotAvailableForResourceType: 'region', InvalidResourceLocation: 'region', ScopeLocked: 'lock' };
@@ -130,14 +130,15 @@ export function preflightReport({ store, subscriptionId, request, policyAssigned
   function checkTemplate() {
     const route = { subscriptionId, resourceGroupName, deploymentName: 'preflight' };
     const body = () => structuredClone({ ...(resourceGroupName ? {} : { location: region }), properties: { mode: 'Incremental', template, parameters } });
-    const { status, body: { error } } = validate(route, body());
+    // Both read the template with the same values of newGuid() and utcNow().
+    const generated = new Map(), { status, body: { error } } = validate(route, body(), generated);
     if (status === 501) skip('template and resource definitions', error.message);
     else if (error) {
       const provider = error.code === 'InvalidTemplateDeployment' || Object.hasOwn(checkOf, error.code);
       fail(provider ? 'resource definition' : 'template', error);
       if (provider) skip('resource definition', 'Validation stops at the first resource that fails. Run the check again after the fix.');
     } else passes.push({ check: 'template and resource definitions' });
-    const refused = inspect(route, { ...body(), name: 'preflight' }, checkOperations);
+    const refused = inspect(route, { ...body(), name: 'preflight' }, checkOperations, generated);
     if (refused?.status === 501) skip('deployment checks', refused.body.error.message);
     // The template error is reported already when validation failed.
     else if (refused && !error) fail('template', refused.body.error);
@@ -208,10 +209,10 @@ export function preflightReport({ store, subscriptionId, request, policyAssigned
     }
     const findResource = parent => store.getResource(parent)
       ?? planned.get(`/subscriptions/${parent.subscriptionId}/resourceGroups/${parent.resourceGroupName}/providers/${parent.providerNamespace}/${parent.typePath}`.toLowerCase());
-    const error = providerRoute.scopeId ? null : validateAgainstProviderMetadata({ method: 'PUT', providerRoute, apiVersion, body, findResource,
+    const error = providerRoute.scopeId && !isSubscriptionRole(providerRoute) ? null : validateAgainstProviderMetadata({ method: 'PUT', providerRoute, apiVersion, body, findResource,
       groupLocation: store.getResourceGroup(subscriptionId, providerRoute.resourceGroupName)?.location });
     if (error) fail('API version', error.body.error, id);
-    if (!error && type?.locations.includes(regionName(body.location))) pass('region', id);
+    if (!error && typeof body.location === 'string' && type?.locations.includes(regionName(body.location))) pass('region', id);
     if (error) return;
     if (type && acceptsApiVersion(type, apiVersion)) pass('API version', id);
     else skip('API version', `GlobalStack has no list of API versions that settles '${apiVersion}' for this resource.`, id);

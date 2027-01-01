@@ -2,7 +2,10 @@ import { endpointConnections } from './linked-properties.mjs';
 
 const typeKey = record => typeof record?.type === 'string' ? record.type.toLowerCase() : '';
 
-// Lower-case IDs with what is found under each: a scoped resource under its scope and target, what extends a scoped resource, and the connections of a Monitor scope.
+/** One principal holds a role at a scope once. This is under what the inventory links the assignment that does. The GUID tells the role, as in authorization: the ID of a built-in role can name any subscription. */
+export const assignmentKey = ({ properties }) => JSON.stringify([properties?.scope, properties?.principalId, typeof properties?.roleDefinitionId === 'string' ? properties.roleDefinitionId.split('/').at(-1) : null]).toLowerCase();
+
+// Lower-case IDs with what is found under each: a scoped resource under its scope and target, what extends a scoped resource, and the connections of a Monitor scope. A role assignment is under its assignmentKey.
 function indexEntries(key, type, record) {
   if (type === 'microsoft.insights/privatelinkscopes/scopedresources') {
     return [[key.slice(0, key.lastIndexOf('/')), record], [String(record.properties?.linkedResourceId).toLowerCase(), record]];
@@ -11,7 +14,7 @@ function indexEntries(key, type, record) {
     return endpointConnections(record).filter(([id]) => /\/providers\/microsoft\.insights\/privatelinkscopes\/[^/]+$/.test(id));
   }
   const extended = /^.*?\/providers\/microsoft\.insights\/privatelinkscopes\/[^/]+\/scopedresources\/[^/]+(?=\/providers\/)/.exec(key);
-  return extended ? [[extended[0], record]] : [];
+  return [...extended ? [[extended[0], record]] : [], ...type === 'microsoft.authorization/roleassignments' ? [[assignmentKey(record), record]] : []];
 }
 
 /** A resource map that also keeps the keys of each resource type, so a lookup by type does not scan every record. */

@@ -95,8 +95,8 @@ async function assignmentLists(t) {
   async function assign(scope, principalId = alice) {
     const id = `${collectionOf(scope)}/12345678-1234-4234-8234-${String(++count).padStart(12, '0')}`;
     const properties = { principalId, principalType: 'ServicePrincipal', roleDefinitionId: `${sub}/providers/Microsoft.Authorization/roleDefinitions/${catalog.roles[0].id}` };
-    // The emulator has no PUT for an assignment at subscription scope, and serves one subscription.
-    if (scope === sub || !scope.startsWith(`${sub}/`)) store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type: 'Microsoft.Authorization/roleAssignments', properties: { ...properties, scope } });
+    // The emulator serves one subscription.
+    if (scope !== sub && !scope.startsWith(`${sub}/`)) store.resources.set(id.toLowerCase(), { id, name: id.split('/').at(-1), type: 'Microsoft.Authorization/roleAssignments', properties: { ...properties, scope } });
     else assert.equal((await call('PUT', id, '2022-04-01', { properties })).status, 201);
     return id;
   }

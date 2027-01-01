@@ -12,8 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { withTemplateMeter } from './arm-expression-meter.mjs';
 import {
   addTemplateVariables, copyContexts, deploymentFunctionValue, deploymentResourceId, evaluateArmValue, expandDeploymentTemplate, withInlineTemplate, isDeferredArmReference, hasDeferredExpression,
-  invalidNamespace, declaredGroupLocations, deferredArmReference, nestedResourceGroup, nestedScope, parameterContext, providerNamespaces, refuseLinks, resourceCopy, missingSiteKind, storedResourceType, templateParameterViolation,
-  deployerKey, guardKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
+  invalidNamespace, declaredGroupLocations, deferredArmReference, isSubscriptionRole, nestedResourceGroup, nestedScope, parameterContext, providerNamespaces, refuseLinks, resourceCopy, missingSiteKind, storedResourceType, templateParameterViolation,
+  deployerKey, generatedKey, guardKey, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
 } from './server-support.mjs';
 import { preflightWebPlanSku } from './web-plan-validation.mjs';
 import { validateSearchPreflight, validateSearchServiceName } from './search-validation.mjs';
@@ -349,7 +349,7 @@ function checkResource(rawResource, context, resourcePath, depth) {
       throw new ValidationFailure('InvalidResourceNameTrailingCharacters', 'Resource names cannot end in a period or space.', resourcePath + '.name');
     }
   }
-  if (context.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath);
+  if (context.__level !== 'Template') checkRuntimeValues(resource.type, evaluated, resourcePath, Boolean(context.__targetGroupName));
   if (object(resource.resources) || Array.isArray(resource.resources)) checkResources(Object.entries(resource.resources), context, resourcePath, depth, resource.type);
 }
 
@@ -392,9 +392,9 @@ function openAiPreflight(body, stored) {
   return null;
 }
 
-function checkRuntimeValues(type, evaluated, path) {
+function checkRuntimeValues(type, evaluated, path, inGroup) {
   const lowerType = type.toLowerCase();
-  if (lowerType === 'microsoft.authorization/roleassignments' && !runtimeGuid(evaluated.properties?.principalId)) {
+  if (lowerType === 'microsoft.authorization/roleassignments' && inGroup && !runtimeGuid(evaluated.properties?.principalId)) {
     unsupported('Role assignment principals outside a GUID or reference() value are not validated locally.', path);
   }
   if (lowerType !== 'microsoft.web/sites') return;
@@ -443,7 +443,7 @@ function validateDocumentWorker(type, route, body, { subscriptionId, declaredIds
   }
   if (type === 'Microsoft.Authorization/roleAssignments') {
     const p = body.properties;
-    const definition = String(p?.roleDefinitionId ?? '').match(/^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i);
+    const definition = (typeof p?.roleDefinitionId === 'string' ? p.roleDefinitionId : '').match(/^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i);
     const groupScope = `/subscriptions/${subscriptionId}/resourceGroups/`.toLowerCase();
     if (!guid.test(name) || !onlyKeys(body, ['properties']) || !onlyKeys(p, ['roleDefinitionId', 'principalId', 'principalType', 'description'])
       || !definition || definition[1].toLowerCase() !== subscriptionId.toLowerCase() || !guid.test(definition[2])
@@ -530,7 +530,7 @@ export function validateDeployment(request) {
   return withTemplateMeter(() => validateMeteredDeployment(request), request.evaluationMode);
 }
 
-function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocations = {}, resourceGroupLocation = resourceGroupLocations[resourceGroupName?.toLowerCase()], secretReference, deploymentName, body, onValidatedResource, resourceExists = () => false, storedResource = () => undefined }) {
+function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, isOpenAiRestricted, subscriptionId, resourceGroupName = null, resourceGroupLocations = {}, resourceGroupLocation = resourceGroupLocations[resourceGroupName?.toLowerCase()], secretReference, deploymentName, body, onValidatedResource, onExpanded, generated, resourceExists = () => false, storedResource = () => undefined }) {
   try {
     body = withInlineTemplate(body);
     if (!object(body) || !object(body.properties)) invalid('Deployment properties must be an object.', 'properties');
@@ -549,14 +549,15 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
     const parameters = body.properties.parameters ?? {};
     const deployment = deploymentFunctionValue({ name: deploymentName, template, parameters, mode: body.properties.mode,
       location: body.location, resourceGroupScoped: Boolean(resourceGroupName) });
-    checkTemplate(template, secretsDeferred(parameters), { [deployerKey]: deployer, [guardKey]: guard, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __targetGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation,
+    checkTemplate(template, secretsDeferred(parameters), { [deployerKey]: deployer, [guardKey]: guard, [generatedKey]: generated, __subscriptionId: subscriptionId, __resourceGroupName: resourceGroupName, __targetGroupName: resourceGroupName, __resourceGroupLocation: resourceGroupLocation,
       __groupLocations: { ...resourceGroupLocations, ...(resourceGroupName ? { [resourceGroupName.toLowerCase()]: resourceGroupLocation } : {}) }, __level: level, __deployment: deployment }, 'properties.template');
     const expanded = expandDeploymentTemplate({
       template, parameters, subscriptionId, resourceGroupName, resourceGroupLocation, resourceGroupLocations, secretReference, deploymentName,
       deploymentMode: body.properties.mode, deploymentLocation: body.location,
-      inheritedParameters: { __strictValidation: true, [deployerKey]: deployer, [guardKey]: guard },
+      inheritedParameters: { __strictValidation: true, [deployerKey]: deployer, [guardKey]: guard, [generatedKey]: generated },
       deferOutputFailures: Boolean(resourceGroupName),
     });
+    onExpanded?.(expanded.operations);
     const waiting = expanded.operations.filter(({ kind }) => kind === 'deployment');
     const groups = new Set([resourceGroupName, ...Object.keys(resourceGroupLocations), ...expanded.operations.filter(({ kind }) => kind === 'resourceGroup').map(({ name }) => name)].map(name => String(name).toLowerCase()));
     for (const operation of level === 'Template' ? [] : expanded.operations) {
@@ -597,6 +598,11 @@ function validateMeteredDeployment({ deployer, guard, checkComputeAvailability, 
       const rawType = `${route.providerNamespace}/${route.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
       const type = rawType.toLowerCase() === 'microsoft.insights/metricalerts' ? 'Microsoft.Insights/metricAlerts' : rawType;
       const id = resourceId(route);
+      // The caller of this pass runs the checks of the deployment for these.
+      if (isSubscriptionRole(route)) {
+        recordResource(id, type, operation);
+        continue;
+      }
       if (isDeferred(operation.body.tags)) operation.body = { ...operation.body, tags: undefined };
       const partial = hasDeferredExpression({ ...operation.body, tags: undefined });
       if (regionOnlyPreflight(type, operation.apiVersion)) {

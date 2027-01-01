@@ -1722,12 +1722,26 @@ export function templateParameterViolation(template, supplied, valueOf, inherite
 
 // The caller of a deployment travels with the parameters under a key that no template can name.
 export const deployerKey = Symbol('deployer');
+/** A Map in which each pass over a template for one answer finds what newGuid() and utcNow() gave before. It has a Map for each parameter and for each nested deployment. */
+export const generatedKey = Symbol('generated');
+// Set while the default of a parameter is evaluated: { made, calls }, its values and how many it has asked for.
+const defaultKey = Symbol('default');
+const mapIn = (map, key) => {
+  if (!map.has(key)) map.set(key, new Map());
+  return map.get(key);
+};
+function generated({ [defaultKey]: place }, call, make) {
+  if (!place.made) return make();
+  const key = JSON.stringify([place.calls += 1, ...call]);
+  if (!place.made.has(key)) place.made.set(key, make());
+  return place.made.get(key);
+}
 // So does the check of what the template reads: (resource ID, action) => throws when the caller may not.
 export const guardKey = Symbol('guard');
 
 /** What an inner template or a template function sees of its surroundings: the deployment, not its parameters and variables. */
 function scopeOf(context) {
-  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey] };
+  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey], [generatedKey]: context[generatedKey], [defaultKey]: context[defaultKey] };
 }
 
 /** A field that Azure needs before a deployment starts, so before a resource can be read. */
@@ -1775,7 +1789,8 @@ export function nestedScope(resource, context) {
 }
 
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
-  const parameters = { ...inherited };
+  const made = inherited[generatedKey] && mapIn(inherited[generatedKey], `deployment ${JSON.stringify([inherited.__targetGroupName, inherited.__deployment?.name]).toLowerCase()}`);
+  const parameters = { ...inherited, [generatedKey]: made };
   const declarations = Object.entries(template?.parameters ?? {}).map(([name, own]) => [name, parameterDeclaration(template, own) ?? own]);
   for (const [name, definition] of declarations) {
     if (definition.defaultValue !== undefined) parameters[name] = definition.defaultValue;
@@ -1788,7 +1803,8 @@ export function parameterContext(template, deploymentParameters = {}, inherited 
   }
   for (const [name, definition] of declarations) {
     if (deploymentParameters[name]?.value === undefined && definition.defaultValue !== undefined) {
-      parameters[name] = evaluateArmValue(definition.defaultValue, { ...parameters, __deferResourceReferences: false, __parameterDefault: true });
+      parameters[name] = evaluateArmValue(definition.defaultValue, { ...parameters, __deferResourceReferences: false,
+        [defaultKey]: { made: made && mapIn(made, `parameter ${name}`), calls: 0 } });
     }
     checkValue(parameters[name]);
   }
@@ -2781,8 +2797,8 @@ const armGeneralFunctions = {
   deployer: (raw, p) => { armArgs(raw, p, 0); const { objectId, tenantId } = p[deployerKey] ?? localIdentity; return { objectId, tenantId }; },
   tenant: (raw, p) => { armArgs(raw, p, 0); return { tenantId: localIdentity.tenantId, countryCode: 'US', displayName: 'GlobalStack local tenant' }; },
   deployment: (raw, p) => { armArgs(raw, p, 0); if (!p.__deployment) throw notImplemented('deployment() is not available in this evaluation scope.'); return cloned(p.__deployment); },
-  utcnow: (raw, p) => { const [format] = strings(armArgs(raw, p, 0, 1)); if (!p.__parameterDefault) throw parameterDefaultOnly('utcNow'); return formatArmDateTime(new Date(), format); },
-  newguid: (raw, p) => { armArgs(raw, p, 0); if (!p.__parameterDefault) throw parameterDefaultOnly('newGuid'); return randomUUID(); },
+  utcnow: (raw, p) => { const [format] = strings(armArgs(raw, p, 0, 1)); if (!p[defaultKey]) throw parameterDefaultOnly('utcNow'); return generated(p, format === undefined ? ['utcNow'] : ['utcNow', format], () => formatArmDateTime(new Date(), format)); },
+  newguid: (raw, p) => { armArgs(raw, p, 0); if (!p[defaultKey]) throw parameterDefaultOnly('newGuid'); return generated(p, ['newGuid'], randomUUID); },
 };
 
 // Only a string with both brackets is an expression, or an escaped literal when it starts with '[['.
@@ -3105,7 +3121,10 @@ function armTemplateResourceEntries(template) {
 }
 
 const createsGroups = /^microsoft\.resources\/(?:resourcegroups|deployments)$/i;
-const needsGroup = ({ type, scope }) => scope === undefined && /^microsoft\./i.test(type) && !createsGroups.test(type) && !/^microsoft\.authorization\/(?:locks|policy\w+)$/i.test(type);
+const roleTypes = /^microsoft\.authorization\/role(?:assignments|definitions)$/i;
+const needsGroup = ({ type, scope }) => scope === undefined && /^microsoft\./i.test(type) && !createsGroups.test(type) && !/^microsoft\.authorization\/(?:locks|policy\w+|roleassignments)$/i.test(type);
+/** True for the route of a role assignment or definition at a subscription. Its scope is the subscription, which is no resource. */
+export const isSubscriptionRole = route => Boolean(route?.scopeId) && !route.resourceGroupName;
 
 /**
  * The location of each resource group that the template or a nested deployment in it creates, by its name in lower case.
@@ -3121,7 +3140,7 @@ export function declaredGroupLocations(template, context) {
       if (enabled === false) continue;
       if (misplaced) {
         if (enabled !== true) continue;
-        throw Object.assign(new Error(`A deployment to a subscription can only write resource groups, nested deployments, locks and policies, not '${resource.type}'.`),
+        throw Object.assign(new Error(`A deployment to a subscription can only write resource groups, nested deployments, locks, policies and role assignments, not '${resource.type}'.`),
           { status: 501, code: 'GlobalStackUnsupportedResourceScope' });
       }
       if (resource.type.toLowerCase() === 'microsoft.resources/deployments') {
@@ -3211,6 +3230,7 @@ function expandMeteredTemplate({
     __subscriptionId: subscriptionId,
     __resourceGroupName: functionGroupName,
     __resourceGroupLocation: groupLocations[functionGroupName?.toLowerCase()],
+    __targetGroupName: resourceGroupName,
     __deployment: deployment,
   });
   parameterViolation(templateParameterViolation(template, parameters ?? {}, name => parameterValues[name], inheritedParameters));
@@ -3480,7 +3500,7 @@ function expandMeteredTemplate({
         declareTarget(addOperation({ kind: 'error', status: 501, code: 'GlobalStackUnsupportedResourceScope', message: 'Only supported resource extensions in the deployment resource group are emulated.' }), target);
         return;
       }
-    }
+    } else if (!resourceGroupName && roleTypes.test(resource.type)) scopeId = deploymentScope;
     declareWrite(target.ids[0]);
     // The resource keeps the scope it was made in; a large one takes a table of its own.
     const scopeKeys = Object.keys(context).length;

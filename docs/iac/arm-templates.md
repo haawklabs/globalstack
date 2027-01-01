@@ -26,7 +26,7 @@ Both deployment scopes used in the tests work:
 | Resource group | `/subscriptions/{sub}/resourcegroups/{group}/providers/Microsoft.Resources/deployments/{name}` |
 | Subscription | `/subscriptions/{sub}/providers/Microsoft.Resources/deployments/{name}` |
 
-For a subscription-scope deployment, put a `location` next to `properties` in the request body, as Azure requires. Its template can create resource groups, nested deployments into them, locks and policies. Any other resource at that scope, for example a role assignment, gets `501` with `GlobalStackUnsupportedResourceScope` before anything is written, also in a nested deployment.
+For a subscription-scope deployment, put a `location` next to `properties` in the request body, as Azure requires. Its template can create resource groups, nested deployments into them, locks, policies and [role assignments](#role-assignments-at-the-subscription). Any other resource at that scope, for example a budget, gets `501` with `GlobalStackUnsupportedResourceScope` before anything is written, also in a nested deployment.
 
 ## Check a template before you deploy it
 
@@ -81,6 +81,16 @@ A nested deployment, which is what a Bicep module compiles to, can target the re
 - `reference()` with the full ID of a deployment reads only that deployment. For a nested deployment in another group, put the group in the ID or use the name.
 - Two resources with the same ID in one template are refused. When one of them has a false `condition`, GlobalStack accepts the template, but Azure can still refuse it ([Azure/bicep issue 7561](https://github.com/Azure/bicep/issues/7561)).
 - `resourceGroup().location` needs a group that exists or whose name and location are known at the start. It has no value for a group made by a nested deployment that waits for a `reference()`.
+
+## Role assignments at the subscription
+
+A role assignment in a template for the subscription, or in a module with `scope: subscription()`, is stored at `/subscriptions/{sub}/providers/Microsoft.Authorization/roleAssignments/{name}`. `PUT`, `GET` and `DELETE` on that path work too. The role holds in every resource group.
+
+- With [role checks](../evaluation/role-checks.md), the deployer needs `Microsoft.Authorization/roleAssignments/write` at the subscription. An owner of a resource group does not have it. The condition of a delegated administrator is checked with the role and principal that are written.
+- The deployer also needs `Microsoft.Resources/deployments/write` where each nested deployment goes.
+- A missing right, an unknown role, a `principalId` that is not a GUID and a changed or second assignment of the same role are refused before anything is written, in validation too, as far as the values are known at the start. A nested deployment whose parameters wait for a `reference()` is checked when it starts, and a value that the deployment itself changes when it is written, so these refusals come during the deployment and what was written before stays.
+- Use a name that stays the same, such as `guid(subscription().id, principalId, roleDefinitionId)`. A second name for the same principal and role gets `RoleAssignmentExists`. In resource groups and on resources GlobalStack accepts the second assignment, but Azure refuses it.
+- A custom role (`roleDefinitions`) at the subscription gets `501` with `GlobalStackUnsupportedResourceScope` before anything is written. Built-in roles can be read with `existing`.
 
 ## Validate a template
 
