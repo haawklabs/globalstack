@@ -42,19 +42,21 @@ jobs:
       - id: rehearsal
         run: |
           ulimit -f 8192
-          bash scripts/e2e/client-rehearsal.sh "$CLIENT" >"$RUNNER_TEMP/client.log" 2>&1 || {
-            tail -40 "$RUNNER_TEMP/client.log"
+          bash scripts/e2e/client-rehearsal.sh "$CLIENT" >"$CLIENT.log" 2>&1 || {
+            tail -40 "$CLIENT.log"
             exit 1
           }
       - if: always()
         env:
           OUTCOME: ${{ steps.rehearsal.outcome }}
-        run: node scripts/e2e/second-container/table.mjs row "$CLIENT" "$RUNNER_TEMP/client.log" "$OUTCOME"
+        run: node scripts/e2e/second-container/table.mjs row "$CLIENT" "$CLIENT.log" "$OUTCOME"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: client-row-${{ matrix.client }}
-          path: ${{ matrix.client }}.json
+          path: |
+            ${{ matrix.client }}.json
+            ${{ matrix.client }}.log
           overwrite: true
           if-no-files-found: error
   ansible:
