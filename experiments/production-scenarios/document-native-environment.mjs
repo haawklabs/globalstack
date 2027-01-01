@@ -3,7 +3,7 @@ import { createDurableNativeServiceBusBackend } from './service-bus-durable-nati
 import { verifyDurableInstanceResponse } from './document-durable-response.mjs';
 import { readDocumentDurableHistory } from './document-durable-history.mjs';
 import { createNativeRuntimeLogCapture } from './document-native-log-capture.mjs';
-import { assertWorkloadRunning } from './document-preflight.mjs';
+import { assertWorkloadRunning, documentTenant } from './document-preflight.mjs';
 import { readDocumentFailureState } from './document-failure-inputs.mjs';
 import { waitForNativePostgres } from './native-postgres-readiness.mjs';
 import assert from 'node:assert/strict';
@@ -54,8 +54,7 @@ export async function createDocumentNativeEnvironment({ manifest, config, direct
   const scope = combinedDocumentScope(manifest);
   assert.ok(images instanceof Map);
   assert.equal(process.env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? '00000000-0000-0000-0000-000000000000', manifest.subscription);
-  assert.equal(process.env.GLOBALSTACK_AZURE_TENANT_ID ?? process.env.ARM_TENANT_ID
-    ?? '00000000-0000-0000-0000-000000000000', config.tenantId, 'Runtime and ARM identity tenants must agree');
+  assert.equal(documentTenant(process.env), config.tenantId, 'Runtime and ARM identity tenants must agree');
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const store = new ResourceStore();
   const identity = await createManagedIdentityService({ store, tenantId: config.tenantId,

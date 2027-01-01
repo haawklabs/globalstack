@@ -32,7 +32,7 @@ import { verifyDocumentAtomicity } from './document-atomicity-probe.mjs';
 import { documentIdentity } from './document-app/repository.mjs';
 import { loadDocumentFailureFixtures, verifyDocumentFailureInputs } from './document-failure-inputs.mjs';
 import { documentRunStage, safeRunFailure } from './run-failure.mjs';
-import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, refusal } from './document-preflight.mjs';
+import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, documentTenant, needsDurableQueue, refusal } from './document-preflight.mjs';
 import { verifyDocumentRawSearch } from './document-raw-search.mjs';
 import { verifyDocumentUploadLimits } from './document-upload-limits.mjs';
 import { verifyDocumentUploadAuthentication } from './document-upload-auth.mjs';
@@ -60,8 +60,7 @@ const ids = count => Array.from({ length: count }, randomUUID);
 const manifest = { subscription: '00000000-0000-0000-0000-000000000000', publisher: randomUUID(),
   group: 'gs-conformance-pilot', runId: randomBytes(6).toString('hex'), roles: ids(7),
   documentRoles: ids(3), searchRoles: ids(5), ingressRoles: ids(2), failureRoles: ids(2), ...(process.env.LOCAL_DOCUMENT_KEY_VAULT === 'true' ? { keyVaultRead: true, keyVaultReadRole: randomUUID() } : {}), operatorSearchDataMutation: process.env.LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION === 'true', controlledEgress: true };
-const config = { tenantId: process.env.GLOBALSTACK_AZURE_TENANT_ID ?? process.env.ARM_TENANT_ID
-  ?? '00000000-0000-0000-0000-000000000000', scannerAudience: randomUUID(), apiAudience: randomUUID(),
+const config = { tenantId: documentTenant(process.env), scannerAudience: randomUUID(), apiAudience: randomUUID(),
   allowedClientId: randomUUID(), allowedPrincipalId: randomUUID(), location: 'westus2', administratorName: 'pilot' };
 const directory = resolve(process.env.LOCAL_COMBINED_RUN_DIR ?? `reports/production-scenarios/combined-native-${manifest.runId}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -111,7 +110,7 @@ try {
   setupStage = 'native-initialization';
   environment = await createDocumentNativeEnvironment({ manifest, config, directory, images, publisherTrust, ingressTrust,
     captureRuntimeLogs: process.env.LOCAL_DOCUMENT_CAPTURE_LOGS === 'true',
-    enableDurableServiceBus: process.env.LOCAL_DOCUMENT_FAILURE_QUEUE === 'true' || process.env.LOCAL_DOCUMENT_DLQ_REPLAY === 'true',
+    enableDurableServiceBus: needsDurableQueue(process.env),
     observeQueueTiming: process.env.LOCAL_DOCUMENT_QUEUE_TIMING === 'true' ? event => {
       if (queueTiming.length < 100000) queueTiming.push(event); else queueTimingOverflow = true;
     } : undefined,

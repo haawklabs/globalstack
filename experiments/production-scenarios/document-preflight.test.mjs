@@ -7,10 +7,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { HostPolicyError } from '../../packages/azure-data-plane/src/bridge-policy.mjs';
-import { assertWorkloadRunning, checkDocumentPrerequisites, documentMinFreeGiB, failureText } from './document-preflight.mjs';
+import { assertWorkloadRunning, checkDocumentPrerequisites, documentMinFreeGiB, documentTenant, failureText } from './document-preflight.mjs';
 import { scenarioImages } from './regression/images.mjs';
 import { documentProfiles } from './regression/scenarios.mjs';
-import { brokerClientCompileArgs } from './service-bus-durable-native-backend.mjs';
+import { brokerClientCompileArgs, withoutJavaOptions } from './service-bus-durable-native-backend.mjs';
 import { safeRunFailure } from './run-failure.mjs';
 
 const enabled = { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' };
@@ -247,6 +247,7 @@ test('every wrong setting has its own reason in both entry points', linux, async
     [{ LOCAL_DOCUMENT_RESTART_REPLAY: 'true' }, 'DOCUMENT_RESTART_REPLAY_INCOMPLETE', /LOCAL_PUBLICATION_RECOVERY=true/],
     [{ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: '7' }, 'DOCUMENT_ROLE_ATTEMPT_INVALID', /0, 1 or 2/],
     [{ ARM_TENANT_ID: 'contoso' }, 'DOCUMENT_TENANT_INVALID', /GUID/],
+    [{ AZURE_TENANT_ID: 'contoso' }, 'DOCUMENT_TENANT_INVALID', /AZURE_TENANT_ID/],
     [{ GLOBALSTACK_AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /Unset/],
     [{ ARM_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /ARM_SUBSCRIPTION_ID/],
     [{ AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /AZURE_SUBSCRIPTION_ID/]]) {
@@ -261,6 +262,17 @@ test('every wrong setting has its own reason in both entry points', linux, async
   const mixed = await entryPoint(t, './regression/run.mjs', ['--only=document-core,document-faults', '--out=ROOT/out'], { LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION: 'true' });
   const { preflightFailure } = await mixed.json('out/regression-report.json');
   assert.deepEqual([preflightFailure.code, preflightFailure.scenarios], ['DOCUMENT_AUTHORIZATION_ISOLATION_INCOMPLETE', ['document-faults']]);
+});
+
+test('the scenario uses the tenant that the emulator uses', async () => {
+  const names = ['GLOBALSTACK_AZURE_TENANT_ID', 'ARM_TENANT_ID', 'AZURE_TENANT_ID'], ids = names.map(() => crypto.randomUUID());
+  for (const first of [0, 1, 2]) {
+    const set = Object.fromEntries(names.map((name, index) => [name, ids[index]]).slice(first));
+    const env = { PATH: process.env.PATH, ...set };
+    const emulator = spawnSync(process.execPath, ['--input-type=module', '-e', `import { localIdentity } from '${new URL('../../packages/azure-control-plane/src/server-support.mjs', import.meta.url)}'; console.log(localIdentity.tenantId)`], { env, encoding: 'utf8' });
+    assert.equal(documentTenant(env), ids[first]);
+    assert.equal(emulator.stdout.trim(), ids[first], emulator.stderr);
+  }
 });
 
 test('a wrong number is reported as such, not as a full disk or a timeout', linux, async t => {
@@ -311,7 +323,8 @@ test('a newer javac still writes broker client classes for the oldest accepted j
   const root = await mkdtemp(join(tmpdir(), 'gs-javac-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'Probe.java'), 'class Probe {}\n');
-  const result = spawnSync('javac', brokerClientCompileArgs(root, root, [join(root, 'Probe.java')]), { encoding: 'utf8' });
+  const result = spawnSync('javac', brokerClientCompileArgs(root, root, [join(root, 'Probe.java')]), { encoding: 'utf8',
+    env: withoutJavaOptions({ ...process.env, JDK_JAVAC_OPTIONS: '-source 17 -target 17' }) });
   assert.equal(result.status, 0, result.stderr);
   assert.equal((await readFile(join(root, 'Probe.class'))).readUInt16BE(6), 61, 'class file version of Java 17');
 });

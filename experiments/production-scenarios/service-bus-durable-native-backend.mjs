@@ -13,6 +13,8 @@ export const durableServiceBusImage = 'apache/artemis@sha256:69feac4bc8f736f2fef
 export const durableServiceBusMinFreeGiB = 41;
 // The broker's client libraries are compiled for this release.
 export const durableServiceBusJdk = 17;
+// Options of the user's own Java work can contradict the arguments, and Java echoes them before its version.
+export const withoutJavaOptions = env => ({ ...env, JAVA_TOOL_OPTIONS: undefined, _JAVA_OPTIONS: undefined, JDK_JAVA_OPTIONS: undefined, JDK_JAVAC_OPTIONS: undefined });
 // A newer javac must still write classes that the oldest accepted java loads.
 export const brokerClientCompileArgs = (classpath, output, sources) =>
   ['--release', String(durableServiceBusJdk), '-proc:none', '-cp', classpath, '-d', output, ...sources];
@@ -116,7 +118,7 @@ export async function createDurableNativeServiceBusBackend({ directory, namespac
     const library = resolve(clientDirectory, 'lib');
     const sources = ['TransactionalMove.java', 'PreservedAmqpEnvelope.java', 'PeekLockSession.java']
       .map(file => fileURLToPath(new URL(`./fixtures/service-bus-core/${file}`, import.meta.url)));
-    await exec('javac', brokerClientCompileArgs(`${library}/*`, clientDirectory, sources), { timeout: 30000, maxBuffer: 65536 });
+    await exec('javac', brokerClientCompileArgs(`${library}/*`, clientDirectory, sources), { env: withoutJavaOptions(process.env), timeout: 30000, maxBuffer: 65536 });
     report.sourceFiles = await Promise.all(sources.map(async file => ({ file: file.split('/').at(-1), sha256: createHash('sha256').update(await readFile(file)).digest('hex') })));
     report.jars = await Promise.all((await readdir(library)).filter(file => file.endsWith('.jar')).sort().map(async file => ({ file, sha256: createHash('sha256').update(await readFile(resolve(library, file))).digest('hex') })));
     const client = queue => {
