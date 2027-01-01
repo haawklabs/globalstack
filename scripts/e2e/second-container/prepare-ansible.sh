@@ -19,8 +19,8 @@ docker pull --quiet "$image" >&2
 stage() {
   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$kit:/setup" -v "$here/ansible-requirements.txt:/requirements.txt:ro" "$@"
 }
+tar -xzf "$kit/dist/$archive" -C "$kit/dist" requirements.txt
 if [ "${2:-}" = --pins ]; then
-  tar -xzf "$kit/dist/$archive" -C "$kit/dist" requirements.txt
   core=$(grep -o '^ansible-core==[^ ]*' "$here/ansible-requirements.txt")
   stage "$image" pip install --quiet --dry-run --ignore-installed --only-binary=:all: --report - "$core" -r /setup/dist/requirements.txt |
     jq -r --arg core "${core#*==}" --arg collection "$(lock .collection.version)" '
@@ -31,9 +31,11 @@ if [ "${2:-}" = --pins ]; then
   exit
 fi
 stage "$image" pip download --quiet --require-hashes --only-binary=:all: -r /requirements.txt -d /setup/dist/wheels
+# The lock must hold everything the collection asks for. This is found out before the long installation.
+stage --network none "$image" pip install --quiet --dry-run --no-index --find-links /setup/dist/wheels -r /setup/dist/requirements.txt
 stage --network none "$image" sh -ec '
-  pip install --quiet --no-index --find-links /setup/dist/wheels --require-hashes --only-binary=:all: --target /setup/lib -r /requirements.txt
+  pip install --quiet --no-compile --no-index --find-links /setup/dist/wheels --require-hashes --only-binary=:all: --target /setup/lib -r /requirements.txt
+  # Compiled on every processor. As with pip, a file that does not compile stays source.
+  python -m compileall -qq -j 0 /setup/lib || true
   PYTHONPATH=/setup/lib python -m pip check
-  PYTHONPATH=/setup/lib python /setup/lib/bin/ansible-galaxy collection install --offline "/setup/dist/$0" -p /setup/collections
-  # The lock must hold everything the collection asks for. Nothing can be fetched here.
-  PYTHONPATH=/setup/lib pip install --quiet --dry-run --no-index -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt' "$archive"
+  PYTHONPATH=/setup/lib python /setup/lib/bin/ansible-galaxy collection install --offline "/setup/dist/$0" -p /setup/collections' "$archive"

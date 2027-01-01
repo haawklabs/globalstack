@@ -19,7 +19,6 @@ STEPS = {
     'delete': (True, 'gone'),
     'list': (False, 'gone'),
 }
-RECORD = Path(tempfile.gettempdir(), 'lifecycle.json')
 
 
 def call(method, url, expect=(200,), body=None):
@@ -61,22 +60,41 @@ def purge(location, name):
     call('GET', f'{deleted}?api-version=2023-07-01', (404,))
 
 
+def record(label):
+    """The file that holds the finished steps of one resource and what was last stored."""
+    return Path(tempfile.gettempdir(), f'lifecycle-{label}.json')
+
+
+def read(label):
+    return json.loads(record(label).read_text()) if record(label).exists() else {'done': [], 'stored': None}
+
+
+def missing(expected, found, path=''):
+    """Where the found value differs from the expected properties. An object may hold more, a list may not."""
+    if isinstance(expected, dict) and isinstance(found, dict):
+        return [line for key, value in expected.items() for line in missing(value, found.get(key), f'{path}.{key}' if path else key)]
+    return [] if expected == found else [f'{path} is {json.dumps(found)}, expected {json.dumps(expected)}']
+
+
 def settled(url):
-    """The stored resource, once no operation on it is still running."""
+    """The stored resource, once it is provisioned. Any other end than Succeeded fails."""
     for _ in range(60):
         stored = call('GET', url)[0]
-        if stored.get('properties', {}).get('provisioningState') in (None, 'Succeeded', 'Failed', 'Canceled'):
+        state = stored.get('properties', {}).get('provisioningState')
+        if state in (None, 'Succeeded'):
             return stored
+        if state in ('Failed', 'Canceled'):
+            sys.exit(f'arm: {url} ended provisioning as {state}')
         time.sleep(1)
     sys.exit(f'arm: {url} is still being provisioned')
 
 
-def step(name, resource, version):
-    """Checks one step: the client's report, as JSON on stdin, and the complete stored resource."""
+def step(name, resource, version, properties):
+    """Checks one step: the client's report, as JSON on stdin, and the complete stored resource. The resource as
+    created also has to hold the properties, given as JSON in the shape of the management API."""
     changed, after = STEPS[name]
     label = resource.rsplit('/', 1)[1]
-    record = json.loads(RECORD.read_text()) if RECORD.exists() else {}
-    entry = record.setdefault(label, {'done': [], 'stored': None})
+    entry = read(label)
     if entry['done'] != list(STEPS)[:list(STEPS).index(name)]:
         sys.exit(f'arm: {label}: the {name} step came after: {", ".join(entry["done"]) or "nothing"}')
     report = json.load(sys.stdin)
@@ -92,20 +110,20 @@ def step(name, resource, version):
         expected = entry['stored'] if after != 'initial' else {**stored, 'tags': {'stage': 'initial'}}
         if after == 'updated':
             expected = {**expected, 'tags': {**expected['tags'], 'stage': 'updated'}}
-        differs = [f'{key} is {json.dumps(stored.get(key))}, expected {json.dumps(expected.get(key))}'
+        differs = missing(json.loads(properties), stored) if after == 'initial' else []
+        differs += [f'{key} is {json.dumps(stored.get(key))}, expected {json.dumps(expected.get(key))}'
                    for key in sorted({*stored, *expected}) if stored.get(key) != expected.get(key)]
         if differs:
             sys.exit(f'arm: {label}: after the {name} step {"; ".join(differs)[:600]}')
     entry['done'].append(name)
     entry['stored'] = stored
-    RECORD.write_text(json.dumps(record))
+    record(label).write_text(json.dumps(entry))
 
 
 def complete(*names):
     """Fails unless every named resource went through every step."""
-    record = json.loads(RECORD.read_text()) if RECORD.exists() else {}
     for name in names:
-        done = record.get(name, {}).get('done', [])
+        done = read(name)['done']
         if done != list(STEPS):
             sys.exit(f'arm: {name} did not complete the lifecycle, steps done: {", ".join(done) or "none"}')
     print(f'arm: completed the lifecycle: {", ".join(names)}')
@@ -126,4 +144,5 @@ def main(command, *args):
         sys.exit(f'arm: unknown command {command}')
 
 
-main(*sys.argv[1:])
+if __name__ == '__main__':
+    main(*sys.argv[1:])

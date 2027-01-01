@@ -1,6 +1,10 @@
 # First half of a lifecycle. The caller sets the lc_ variables.
 - ansible.builtin.include_tasks: ansible-step.yml
   vars: {lc_is: start, lc_do: "{{ lc_info }}", lc_args: "{{ lc_list | default(lc_key) }}"}
+- name: Require the info module to find nothing before the create
+  ansible.builtin.assert:
+    that: lc_report[lc_result] | length == 0
+    fail_msg: "{{ lc_id }}: the info module found something before the create"
 - ansible.builtin.include_tasks: ansible-step.yml
   vars: {lc_is: create, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'initial'}}) }}"}
 - ansible.builtin.include_tasks: ansible-step.yml

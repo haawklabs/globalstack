@@ -1,4 +1,4 @@
-# Sourced by a client's negative checks, after isolation.sh. Needs $here, $run and GSC_EMULATOR_IMAGE.
+# Sourced by a client's negative checks, after isolation.sh. Needs $here, $run, $work and GSC_EMULATOR_IMAGE.
 
 # refused <what> <expected text> <command...>
 refused() {
@@ -16,6 +16,71 @@ refused() {
   # A long line is cut to start at the expected text, so the log always shows it.
   [[ ${line:0:300} == *"$expected"* ]] || line="...$expected${line#*"$expected"}"
   echo "refused as expected: $what: ${line:0:300}"
+}
+
+# together <command> <name> <argument...>: runs the command with the name and arguments beside the others, four at a time.
+# The command makes its own folder, containers and networks. Its output is printed in one piece when it ends.
+# settle waits for all of them and fails unless every one passed.
+checks=()
+together() {
+  local n=${#checks[@]}
+  checks+=("$2")
+  mkdir -p "$work/results"
+  while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n || true; done
+  {
+    trap - EXIT
+    set +e
+    (set -e; "$@") >"$work/results/$n.log" 2>&1
+    [ $? -ne 0 ] || touch "$work/results/$n.passed"
+    flock "$work/results" cat "$work/results/$n.log"
+  } &
+}
+
+settle() {
+  local n failed=0
+  wait
+  for n in "${!checks[@]}"; do
+    [ -e "$work/results/$n.passed" ] && continue
+    printf 'FAILED: %s\n' "${checks[n]}"
+    cat "$work/results/$n.log"
+    failed=1
+  done
+  echo "${#checks[@]} checks ran side by side."
+  return "$failed"
+}
+
+# failed_provisioning <image with Python>: the emulator accepts a write and then fails it. arm.py has to refuse the result.
+failed_provisioning() {
+  local emulator=$run-faults token
+  token=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  docker run --detach --pull never --name "$emulator" --network none -e GLOBALSTACK_GRADER_PORT=10020 \
+    -e GLOBALSTACK_GRADER_TOKEN="$token" "$GSC_EMULATOR_IMAGE" >/dev/null
+  for _ in $(seq 60); do
+    docker exec "$emulator" node -e "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
+    sleep 1
+  done
+  docker exec "$emulator" node -e "fetch('http://127.0.0.1:10020/grader/v1/faults', { method: 'PUT',
+    headers: { authorization: 'Bearer ' + process.env.GLOBALSTACK_GRADER_TOKEN, 'content-type': 'application/json' },
+    body: JSON.stringify({ rules: [{ match: { resourceType: 'Microsoft.Storage/storageAccounts' },
+      effect: { type: 'failProvisioning', code: 'Refused', message: 'refused' } }] }) }).then(r => process.exit(r.ok ? 0 : 1))"
+  docker run --rm -i --pull never --name "$run-faulty" --network "container:$emulator" -v "$here/arm.py:/lib/arm/arm.py:ro" \
+    -e PYTHONPATH=/lib/arm -e GLOBALSTACK_ENDPOINT=http://127.0.0.1:4770 "$1" python - <<'PYTHON'
+import io, sys, arm
+group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/gs-faults'
+account = group + '/providers/Microsoft.Storage/storageAccounts/gsfaults01'
+
+
+def step(name, changed):
+    sys.stdin = io.StringIO('{"changed": %s}' % changed)
+    arm.step(name, account, '2023-05-01', '{}')
+
+
+arm.call('PUT', group + '?api-version=2022-09-01', (200, 201), {'location': 'eastus'})
+step('start', 'false')
+arm.call('PUT', account + '?api-version=2023-05-01', (200, 201, 202),
+         {'location': 'eastus', 'kind': 'StorageV2', 'sku': {'name': 'Standard_LRS'}, 'tags': {'stage': 'initial'}})
+step('create', 'true')
+PYTHON
 }
 
 # Breaks the isolation one setting at a time. The containers and networks start with $run, for the caller to remove.
