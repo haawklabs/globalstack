@@ -69,7 +69,7 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          paths='^(packages/azure-data-plane/src/(aks-cluster-manager|docker-socket|docker-workloads)\.mjs|packages/conformance/src/aks-docker\.test\.mjs|\.github/workflows/native-smoke\.yml)$'
+          paths='^(packages/azure-data-plane/src/(aks-cluster-manager|docker-socket|docker-workloads)\.mjs|packages/conformance/src/aks-docker\.test\.mjs|\.github/workflows/native-smoke\.yml|scripts/repository/check-installed-packages\.mjs|package(-lock)?\.json)$'
           base='HEAD^1'
           # A push can carry several commits, so it is compared with what the branch held before.
           if [ "$GITHUB_EVENT_NAME" = push ]; then
@@ -91,6 +91,14 @@ jobs:
         if: steps.changed.outputs.aks == 'true'
         timeout-minutes: 4
         run: npm ci --ignore-scripts
+      - name: Check that the locked packages have no install script or native code
+        if: steps.changed.outputs.aks == 'true'
+        timeout-minutes: 3
+        run: |
+          mkdir "$RUNNER_TEMP/locked-install"
+          cp package.json package-lock.json "$RUNNER_TEMP/locked-install/"
+          npm ci --prefix "$RUNNER_TEMP/locked-install" --omit=dev --workspaces=false --ignore-scripts --no-audit --no-fund
+          node scripts/repository/check-installed-packages.mjs "$RUNNER_TEMP/locked-install/node_modules"
       - name: Create an AKS cluster on the Docker of the runner
         if: steps.changed.outputs.aks == 'true'
         timeout-minutes: 10

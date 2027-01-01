@@ -1219,7 +1219,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
   }
 
-  function unsyncResource({ providerRoute, resourceType, resource, replaced }) {
+  function unsyncResource({ providerRoute, resourceType, resource }) {
     registry.remove(resource);
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'delete' });
     if (eventHostTypes.test(resourceType)) storageEventDelivery.cover(resource?.id ?? resourcePath(providerRoute));
@@ -1402,7 +1402,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.ContainerService/managedClusters') {
-      kubernetesRouter.unregisterCluster(resource ?? providerRoute.typePath.split('/')[1], { replaced });
+      kubernetesRouter.unregisterCluster(resource ?? providerRoute.typePath.split('/')[1]);
       return;
     }
 

@@ -21,7 +21,6 @@ test('AKS node metadata and image label updates invoke kubectl directly without 
     agentPools: [{ name: 'user', mode: 'User', type: 'VirtualMachineScaleSets', vmSize: 'Standard_DS2_v2', osType: 'Linux', nodeImageVersion: 'AKSUbuntu$(id)' }],
   };
   manager.clustersById = new Map([['/clusters/c1', entry]]);
-  manager.turns = new Map();
 
   await manager.refreshPoolNodeMetadata(entry, {
     name: 'user', mode: 'User', type: 'VirtualMachineScaleSets', vmSize: 'Standard_DS2_v2',
@@ -46,7 +45,6 @@ test('failed node labeling leaves the pool image unchanged for a retry', async (
   const nodes = ['first', 'second'].map(nodeName => ({ nodeName, nodeImageVersion: pool.nodeImageVersion }));
   const entry = { ready: true, nodeAssignments: Object.fromEntries(nodes.map(node => [node.nodeName, node])), agentPools: [pool] };
   manager.clustersById = new Map([['/clusters/c1', entry]]);
-  manager.turns = new Map();
   manager.poolAssignments = () => nodes;
   let persisted;
   manager.persistRuntimePoolCount = (_entry, _name, update) => { persisted = update; };
