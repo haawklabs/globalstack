@@ -43,6 +43,7 @@ test('a failed Container App keeps a code for its step, a private cause and its 
   for (const [failing, code, cleanup] of [['image', 'CONTAINER_APP_START_FAILED', []],
     ['network create', 'CONTAINER_APP_START_FAILED', ['network rm']],
     ['run', 'CONTAINER_APP_START_FAILED', ['rm', 'network rm']],
+    ['inspect', 'CONTAINER_APP_INSPECT_FAILED', ['rm', 'network rm']],
     [undefined, 'CONTAINER_APP_NOT_READY', ['rm', 'network rm']]]) {
     const { error, calls } = await provision(t, { failing });
     assert.equal(error.code, code, String(failing));

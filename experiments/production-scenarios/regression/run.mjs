@@ -83,7 +83,7 @@ async function freeGiB(path) {
 // leftovers, so stopped containers from earlier, unrelated runs never block the gate.
 function workloadContainers() {
   return new Set(execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}'], { encoding: 'utf8' })
-    .split('\n').filter(name => /^gs-(container-app|functions|native|document)-/.test(name)));
+    .split('\n').filter(name => /^gs-(container-app|functions|native|document|combined-db)-/.test(name)));
 }
 
 // Refuses the whole run before anything is built or started.
