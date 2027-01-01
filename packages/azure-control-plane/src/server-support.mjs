@@ -1,7 +1,7 @@
 import { isFunctionAppKind } from './provider-validation.mjs';
 import { databaseSetting } from './sql-database-settings.mjs';
 import { azureErrorText } from './arm-error-text.mjs';
-import { armResponseReplacer, hiddenResponse, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
+import { armResponseReplacer, hiddenResponse, readableResource, resourceResponse, withoutBillingFeatures } from './arm-response.mjs';
 import { within } from './management-locks.mjs';
 import { forwardedProtocol } from '../../core/src/host-allowlist.mjs';
 import { loopbackStorageSuffix, storageEndpointBase } from '../../core/src/storage-endpoints.mjs';
@@ -1738,10 +1738,11 @@ function generated({ [defaultKey]: place }, call, make) {
 }
 // So does the check of what the template reads: (resource ID, action) => throws when the caller may not.
 export const guardKey = Symbol('guard');
+export const previewTemplateKey = Symbol('previewTemplate');
 
 /** What an inner template or a template function sees of its surroundings: the deployment, not its parameters and variables. */
 function scopeOf(context) {
-  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey], [generatedKey]: context[generatedKey], [defaultKey]: context[defaultKey] };
+  return { ...Object.fromEntries(Object.entries(context).filter(([key]) => key.startsWith('__') && key !== '__variables')), [deployerKey]: context[deployerKey], [guardKey]: context[guardKey], [previewTemplateKey]: context[previewTemplateKey], [generatedKey]: context[generatedKey], [defaultKey]: context[defaultKey] };
 }
 
 /** A field that Azure needs before a deployment starts, so before a resource can be read. */
@@ -1789,6 +1790,7 @@ export function nestedScope(resource, context) {
 }
 
 export function parameterContext(template, deploymentParameters = {}, inherited = {}) {
+  inherited[previewTemplateKey]?.(template);
   const made = inherited[generatedKey] && mapIn(inherited[generatedKey], `deployment ${JSON.stringify([inherited.__targetGroupName, inherited.__deployment?.name]).toLowerCase()}`);
   const parameters = { ...inherited, [generatedKey]: made };
   const declarations = Object.entries(template?.parameters ?? {}).map(([name, own]) => [name, parameterDeclaration(template, own) ?? own]);
@@ -2515,13 +2517,28 @@ function evaluateArmExpressionText(expression, parameters) {
     }
     if (mode !== undefined && String(mode).toLowerCase() !== 'full') throw new Error('Unsupported ARM reference mode.');
     let value = mode === undefined ? resource.properties : withoutBillingFeatures(resource);
+    const preview = parameters[previewTemplateKey];
+    let readable;
+    if (preview) {
+      const { globalstack, templateJson, ...visible } = readableResource(withoutBillingFeatures(resource));
+      if (resource.type === 'Microsoft.Insights/components') {
+        const withoutCredentials = object => Object.fromEntries(Object.entries(object ?? {})
+          .filter(([key]) => !/^(instrumentationKey|connectionString)$/i.test(key)));
+        readable = mode === undefined ? withoutCredentials(visible.properties)
+          : { ...withoutCredentials(visible), properties: withoutCredentials(visible.properties) };
+      } else readable = mode === undefined ? visible.properties : visible;
+    }
     for (const key of referenceMatch[2]?.split('.') ?? []) {
       const found = propertyKey(value, key);
       if (found === undefined) {
         const error = new Error(`The referenced resource has no property '${key}'.`);
         error.code = 'InvalidTemplate'; error.status = 400; throw error;
       }
+      if (preview) readable = readable?.[found];
       value = value[found];
+    }
+    if (preview && !isDeepStrictEqual(value, readable)) {
+      throw Object.assign(new Error('Use only readable configuration fields in resource references for what-if.'), { code: 'GlobalStackWhatIfNotImplemented' });
     }
     return value;
   }

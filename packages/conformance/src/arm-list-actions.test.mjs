@@ -433,7 +433,13 @@ test('registry templates deploy webhooks and replications and check them first',
         serviceUri: `[reference(resourceId('${type}/webhooks', 'templates', 'hook1')).scope]` } }];
   const request = changed => ({ properties: { mode: 'Incremental', template: { ...schema, resources: changed ?? resources } } });
   await call('PUT', group + childVersion, { location });
-  assert.equal((await call('POST', `${deployment}/whatIf?api-version=2022-09-01`, request())).body.error.code, 'GlobalStackWhatIfNotImplemented');
+  const accepted = await call('POST', `${deployment}/whatIf?api-version=2022-09-01`, request());
+  assert.equal(accepted.status, 202);
+  const poll = new URL(accepted.headers.location);
+  const preview = (await call('GET', poll.pathname + poll.search)).body;
+  assert.equal(preview.status, 'Succeeded', JSON.stringify(preview.error));
+  assert.equal(preview.properties.changes.length, resources.length);
+  assert.ok(preview.properties.changes.every(change => change.changeType === 'Create'));
   const validate = changed => call('POST', `${deployment}/validate?api-version=2022-09-01`, request(changed));
   for (const [change, code] of [[{ properties: { ...properties, serviceUri: 'x' } }, 'InvalidServiceUri'], [{ properties: { ...properties, scope: {} } }, 'InvalidRequestContent'],
     [{ properties: { ...properties, serviceUri: "[json('\"[bad]\"')]" } }, 'InvalidServiceUri'], [{ name: 'templates/bad-name' }, 'ResourceNameInvalid']]) {

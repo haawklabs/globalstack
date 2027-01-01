@@ -50,15 +50,41 @@ cat >"$work/template.json" <<'JSON'
   "parameters": { "accountName": { "type": "string" } },
   "resources": [
     { "type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-05-01", "name": "[parameters('accountName')]", "location": "[resourceGroup().location]",
-      "kind": "StorageV2", "sku": { "name": "Standard_LRS" } }
+      "kind": "StorageV2", "sku": { "name": "Standard_LRS" }, "tags": { "stage": "dev" } }
   ],
   "outputs": { "blobEndpoint": { "type": "string", "value": "[reference(parameters('accountName')).primaryEndpoints.blob]" } }
 }
 JSON
+what_if=(az deployment group what-if -g "$rg" -n smoke --parameters accountName=clismokedep01)
+account_id="/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/$rg/providers/Microsoft.Storage/storageAccounts/clismokedep01"
+expect Create "${what_if[@]}" --template-file "$work/template.json" --no-pretty-print --query "changes[?resourceId=='$account_id'].changeType"
+expect 0 az deployment group list -g "$rg" --query "length(@)"
 expect Succeeded az deployment group validate -g "$rg" --template-file "$work/template.json" --parameters accountName=clismokedep01 --query properties.provisioningState
 expect Succeeded az deployment group create -g "$rg" -n smoke --template-file "$work/template.json" --parameters accountName=clismokedep01 --query properties.provisioningState
 expect true az deployment group show -g "$rg" -n smoke --query "ends_with(properties.outputResources[0].id, '/storageAccounts/clismokedep01')"
 expect 1 az deployment group list -g "$rg" --query "length(@)"
+expect NoChange "${what_if[@]}" --template-file "$work/template.json" --no-pretty-print --query "changes[?resourceId=='$account_id'].changeType"
+sed 's/"stage": "dev"/"stage": "test"/' "$work/template.json" > "$work/template-modified.json"
+"${what_if[@]}" --template-file "$work/template-modified.json" --no-pretty-print --only-show-errors -o json > "$work/preview.json"
+node --input-type=module - "$work/preview.json" "$account_id" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const [, , file, id] = process.argv;
+const change = JSON.parse(readFileSync(file, 'utf8')).changes.find(item => item.resourceId === id);
+assert.equal(change.changeType, 'Modify');
+assert.equal(change.before.tags.stage, 'dev');
+assert.equal(change.after.tags.stage, 'test');
+assert.deepEqual(change.delta, [{ path: 'tags.stage', propertyChangeType: 'Modify', before: 'dev', after: 'test' }]);
+JS
+if "${what_if[@]}" --template-file "$work/template.json" --mode Complete > "$work/complete.out" 2> "$work/complete.err"; then
+  echo "Complete what-if unexpectedly succeeded" >&2
+  exit 1
+fi
+grep -q 'Use Incremental mode' "$work/complete.out" "$work/complete.err"
+if grep -Eqi 'Traceback|already consumed' "$work/complete.out" "$work/complete.err"; then
+  cat "$work/complete.out" "$work/complete.err" >&2
+  exit 1
+fi
 
 cat > "$work/function.json" <<'JSON'
 {

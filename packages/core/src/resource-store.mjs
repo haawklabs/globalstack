@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { GroupInventory, TypedInventory, storeOwnedResource } from './group-inventory.mjs';
 import { createHash } from 'node:crypto';
-import { systemClock, systemRandom } from './world-sources.mjs';
+import { fixedClock, systemClock, systemRandom } from './world-sources.mjs';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId } from './resource-type-names.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
-import { RecordMeter, checkTags } from './stored-records.mjs';
+import { RecordMeter, StoreRefusal, checkTags, recordBytes } from './stored-records.mjs';
 import { linkedProperties, registryHost, withoutLinkedProperties } from './linked-properties.mjs';
 import { withoutTrailing } from './trim-run.mjs';
 import { keyHash, secretMatcher } from './local-keys.mjs';
@@ -732,6 +732,32 @@ export class ResourceStore {
       : new RecordMeter([this.resourceGroups, this.resources, this.deployments, this.deploymentOperations, this.registryWebhooks, this.registryWebhookEvents], maxRecordBytes);
     for (const map of [this.#webGenerations, this.asyncOperations, this.heldProvisioning, this.searchKeys, this.serviceKeys, this.daprSecrets, this.appSecrets, this.deletedVaults, this.deletedServices, this.storageDeletions,
       this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
+  }
+
+  forkForPreview(copyExtra) {
+    const fork = new ResourceStore({ subscriptionId: this.subscriptionId,
+      clock: fixedClock(this.clock.now()), issueIdentities: this.issueIdentities });
+    let count = 0, bytes = 0;
+    function copy(from, to) {
+      const entries = [];
+      for (const [key, value] of from) {
+        if (typeof value === 'function') {
+          throw new StoreRefusal(409, 'GlobalStackWhatIfNotImplemented', 'Wait for pending resource deletions to finish before previewing.');
+        }
+        if (++count > 16384 || (bytes += recordBytes(value) + key.length * 2) > 64 * 1024 * 1024) {
+          throw new StoreRefusal(413, 'GlobalStackWhatIfNotImplemented', 'Preview state exceeds 16,384 records or 64 MiB. Use a smaller local instance.');
+        }
+        entries.push([key, value]);
+      }
+      for (const [key, value] of structuredClone(entries)) to.set(key, value);
+    }
+    // References, policies and uniqueness checks can read outside the target group.
+    for (const field of ['resourceGroups', 'resources', 'deployments', 'heldProvisioning', 'resourceTimes',
+      'storageDeletions', 'pendingTableCors', 'managementLocks', 'deletedVaults', 'deletedServices',
+      'registryWebhooks', 'daprSecrets', 'appSecrets']) copy(this[field], fork[field]);
+    copyExtra?.(fork, copy);
+    fork.settleHeldProvisioning();
+    return fork;
   }
 
   /** Called after a stored record was changed in place, which the maps do not see. The grader adds to it to record the write. */

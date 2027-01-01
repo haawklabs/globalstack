@@ -195,7 +195,11 @@ for (const [type, version, properties, sku, preflight] of skuTypes) {
     assert.equal(validation.status, preflight ? 400 : 200);
     if (preflight) refused(validation, validation.body.error.details[0]);
     assert.equal((await send('POST', `${deployment}/validate?api-version=2025-04-01`, template(sku))).status, 200);
-    assert.ok(!accepted(await send('POST', `${deployment}/whatIf?api-version=2025-04-01`, template({ ...sku, name }))));
+    const preview = await send('POST', `${deployment}/whatIf?api-version=2025-04-01`, template({ ...sku, name }));
+    assert.equal(preview.status, 202);
+    const poll = new URL(preview.headers.location);
+    const result = (await send('GET', poll.pathname + poll.search)).body;
+    assert.deepEqual([result.status, result.error.code], ['Failed', expected.code]);
 
     await send('PUT', `${deployment}?api-version=2025-04-01`, template({ ...sku, name }));
     const deployed = await send('GET', `${deployment}?api-version=2025-04-01`);

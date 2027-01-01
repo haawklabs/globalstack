@@ -2,7 +2,7 @@ import { roleGuid } from './role-permissions.mjs';
 import { isRole, storedId } from './server-support.mjs';
 import { sqlAudit, validAudit, validVirtualNetworkRule, databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { lockedOperation, managementLock } from './management-locks.mjs';
-import { deploymentPreviews } from './deployment-preview.mjs';
+import { deploymentPreviews, previewRefusal } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
 import { exceededTemplateLimit, passing, rememberingLookup, startTemplateWrites, withRemediationMeter, withRequestBudget, withTemplateMeter, writtenPart } from './arm-expression-meter.mjs';
 import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
@@ -40,7 +40,7 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { createActivityLog } from './activity-log.mjs';
 import { armRequestAction, armRequestPath, createArmAuthorizer, filteredListScope, isTenantRead } from './arm-authorization.mjs';
-import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
+import { copyPreviewPolicies, createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired, validateMonitorEnvelope } from './provider-validation-support.mjs';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
@@ -145,7 +145,7 @@ import {
   metricQueryExtensionRoute,
   withInlineTemplate, physicalRegions, regionCatalog, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
   deployerKey, generatedKey,
-  guardKey,
+  guardKey, previewTemplateKey,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
@@ -438,7 +438,7 @@ export function createArmRequestHandler({
   // Keeps the resolved body of each deployment step for the grader.
   recordDeploymentBodies = false,
   activityLog = createActivityLog(),
-} = {}) {
+} = {}, detached = null) {
   void persist;
   const checkComputeAvailability = computeAvailabilityCheck(computeAvailability);
   const queue = deploymentQueue(store, deploymentQueueMs);
@@ -449,9 +449,44 @@ export function createArmRequestHandler({
   const unregistered = new Set(unregisteredProviders.map(name => name.toLowerCase()));
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken, publicToken: authorization.publicToken, administrator: authorization.administrator,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
-  const policy = createPolicyEngine({ store, evaluationMode, deploy: ({ principalId, ...args }) => withRemediationMeter(() => applyMeteredDeployment({ ...args,
+  function checkPreviewTemplate(template) {
+    const declared = secretDeclarations(template);
+    const secrets = new Set(Object.entries(template.parameters ?? {}).filter(([, definition]) => declared(definition)).map(([name]) => name.toLowerCase()));
+    if (!secrets.size) return;
+    // Secure parameters can only be read by an exact expression in an omitted property.
+    const hidden = new WeakMap();
+    if (!policy.hasAssignments()) for (const resource of Object.values(template.resources ?? {})) {
+      const fields = writeOnlyProperties.get(typeof resource?.type === 'string' ? resource.type.toLowerCase() : '');
+      if (!plain(resource?.properties) || !fields) continue;
+      hidden.set(resource.properties, new Set(fields.filter(field => !field.show && !field.path.includes('.')).map(field => field.path.toLowerCase())));
+    }
+    const waiting = [template];
+    while (waiting.length) {
+      const value = waiting.pop();
+      if (typeof value === 'string' && /^\s*\[(?!\[)/.test(value)) {
+        const expression = value.replace(/parameters\('([^']+)'\)/gi, (match, name) => secrets.has(name.toLowerCase()) ? match : '');
+        if (/\b(?:parameters|deployment)\s*\(/i.test(expression)) {
+          throw Object.assign(new Error('A secure parameter can reach the preview. Remove its expression uses or use deployment validate.'), { code: 'GlobalStackWhatIfNotImplemented' });
+        }
+      } else if (value && typeof value === 'object') {
+        for (const [key, item] of Object.entries(value)) {
+          waiting.push(key);
+          const direct = typeof item === 'string' && /^\s*\[\s*parameters\('([^']+)'\)\s*\]\s*$/.exec(item);
+          if (!direct || !secrets.has(direct[1].toLowerCase()) || !hidden.get(value)?.has(key.toLowerCase())) waiting.push(item);
+        }
+      }
+    }
+  }
+  let previewRemediation = false;
+  const policy = createPolicyEngine({ store, evaluationMode, deploy: ({ principalId, ...args }) => {
+    if (detached) {
+      previewRemediation = true;
+      return previewRefusal('Preview cannot run policy remediation. Deploy to a separate local instance.');
+    }
     // As on Azure, the deployment of a policy has the roles of the identity of its assignment.
-    caller: armAuthorizer ? { principal: String(principalId ?? '').toLowerCase(), owner: false } : null }, true), evaluationMode) });
+    return withRemediationMeter(() => applyMeteredDeployment({ ...args,
+      caller: armAuthorizer ? { principal: String(principalId ?? '').toLowerCase(), owner: false } : null }, true), evaluationMode);
+  } });
   // Checks what a template reads: a resource, the result of a list function, or a secret of a vault.
   const templateGuard = caller => (armAuthorizer && caller && !caller.owner ? (id, action) => {
     const target = typeof id === 'string' ? armRequestAction(action === 'read' ? 'GET' : 'POST', action === 'read' ? id : `${id}/${action}`) : null;
@@ -539,6 +574,10 @@ export function createArmRequestHandler({
         for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
       }
       if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } }, view: outcome.view };
+      if (detached && outcome.changed && !isDeepStrictEqual(body.properties,
+        readableResource({ id, type, properties: body.properties }).properties)) {
+        return { error: previewRefusal(`A policy can copy private values from ${type}. Preview without that policy or deploy to a separate local instance.`) };
+      }
       if (type === 'Microsoft.App/containerApps' && outcome.changed
         && ['managedEnvironmentId', 'environmentId'].some(name => outcome.view.properties?.[name] !== body?.properties?.[name])) {
         return { error: envelopedError(501, 'GlobalStackResourceTypeNotEmulated', 'A policy that changes the environment of an app is not supported locally.') };
@@ -597,7 +636,20 @@ export function createArmRequestHandler({
     policyAfterWrite(result.resourceGroup, resourceGroupType);
     return result;
   }
-  const previews = deploymentPreviews(store, { evaluationMode });
+  const previewView = (id, linked) => {
+    const record = store.resources.get(id.toLowerCase());
+    const network = /\/providers\/microsoft\.network\//i.test(id) ? networkSecurityPlane.readPreview(id, record) : record;
+    return network && (network === record ? linked({ ...record }) : network);
+  };
+  const previews = detached ? null : deploymentPreviews(store, (scope, body, caller) => {
+    const fork = store.forkForPreview((copy, entries) => copyPreviewPolicies(store, copy, entries));
+    const run = createArmRequestHandler({ store: fork, evaluationMode, capturedCreates, providerCatalog,
+      postgresRegions, computeAvailability, subscriptionAvailable, unregisteredProviders, openAiRestrictions,
+      redisCreationRetired, authorization: authorization ? {} : null, profile, deploymentQueueMs: 0, activityLog: null },
+    { compute: Boolean(compute || computeRuntime), containers: Boolean(containerGroupRuntime),
+      migration: Boolean(migrationRunner), functions: Boolean(functionsRouter) });
+    return { readBefore: previewView, ...run({ ...scope, body: { ...body, name: scope.deploymentName }, caller, generated: new Map() }) };
+  });
   const completedDeletions = new Map();
   function deletionLocation(req, subscriptionId, apiVersion, status = 204) {
     const now = Date.now();
@@ -1022,6 +1074,15 @@ export function createArmRequestHandler({
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    if (detached && ((detached.compute && computePlane.owns(resourceType) && resourceType !== 'Microsoft.Compute/disks')
+      || (detached.containers && containerGroupPlane.owns(resourceType))
+      || (detached.migration && resourceType.startsWith('Microsoft.DataMigration/'))
+      || (detached.functions && resourceType === 'Microsoft.EventGrid/systemTopics/eventSubscriptions'
+        && body?.properties?.destination?.endpointType === 'AzureFunction')
+      || (resourceType === 'Microsoft.KeyVault/vaults' && recoversVault(body))
+      || resourceType.startsWith('Microsoft.KeyVault/vaults/'))) {
+      return previewRefusal(`Cannot preview ${resourceType} with its runtime effects. Deploy to a separate local instance.`);
+    }
     if (resourceType === monitorScopeType || resourceType === monitorLinkType) {
       const error = plain(body) ? validateMonitorEnvelope(resourceType, body) : envelopedError(400, 'BadRequest', 'Expected a JSON object body.');
       if (error) return error;
@@ -2372,7 +2433,9 @@ export function createArmRequestHandler({
   function templateSources(subscriptionId, guard, onSecret = () => {}) {
     return {
       resourceGroupLocations: Object.fromEntries(store.listResourceGroups(subscriptionId).map(group => [group.name.toLowerCase(), group.location])),
-      secretReference: reference => { onSecret(); guard?.(reference?.keyVault?.id, 'deploy'); return secretReference(reference); },
+      secretReference: reference => {
+        if (detached) throw Object.assign(new Error('Use inline parameters instead of Key Vault references for what-if.'), { code: 'GlobalStackWhatIfNotImplemented' });
+        onSecret(); guard?.(reference?.keyVault?.id, 'deploy'); return secretReference(reference); },
     };
   }
 
@@ -2480,9 +2543,12 @@ export function createArmRequestHandler({
         message: 'Expected Incremental mode or a resource-group deployment using Complete mode.' } } };
     }
     let expanded, vaultRead = false;
-    const guard = templateGuard(caller);
+    const guard = detached ? (id, action) => {
+      if (action !== 'read') throw Object.assign(new Error('Remove list functions that can return credentials before previewing.'), { code: 'GlobalStackWhatIfNotImplemented' });
+      templateGuard(caller)?.(id, action);
+    } : templateGuard(caller);
     const expansion = {
-      inheritedParameters: { [deployerKey]: caller?.deployer, [guardKey]: guard, [generatedKey]: generated },
+      inheritedParameters: { [deployerKey]: caller?.deployer, [guardKey]: guard, [generatedKey]: generated, [previewTemplateKey]: detached ? checkPreviewTemplate : undefined },
       deferOutputFailures: Boolean(resourceGroupName),
       template,
       parameters: body.properties?.parameters ?? {},
@@ -2819,6 +2885,7 @@ export function createArmRequestHandler({
       if (operation.kind === 'link') return {};
       const operationStartedAt = Date.now();
       if (operation.kind === 'resourceGroup') {
+        if (detached) return { stop: previewRefusal('Deploy resource groups separately before running group what-if.') };
         evidence?.resolved(steps.length, operation.body);
         const result = putResourceGroupWithPolicy(operation.subscriptionId, operation.name, operation.body);
         if (result.error) {
@@ -2849,6 +2916,9 @@ export function createArmRequestHandler({
       if (setting) evaluatedBody.properties = normalizedSettingProperties(setting, evaluatedBody.properties);
       evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
         ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, withoutStorageAndClusterSecrets(evaluatedBody, operationType)));
+      if (detached && isPolicyResourceType(operationType)) {
+        return { stop: previewRefusal(`Cannot preview ${operationType}. Deploy policy resources separately.`) };
+      }
       if (isPolicyResourceType(operationType)) {
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
@@ -2944,7 +3014,7 @@ export function createArmRequestHandler({
           return value;
         }), __listAction: listAction }, outputKeys));
     } catch (error) {
-      if (resourceGroupName && error.evaluationFailed) return outputFailure();
+      if (resourceGroupName && error.evaluationFailed && (!detached || error.code !== 'GlobalStackWhatIfNotImplemented')) return outputFailure();
       if (recovery && missingOutput && error.code === 'ResourceNotFound') {
         const detail = { code: error.code, message: error.message };
         recordStep({ id: missingOutput, status: 404, error: detail }, startedAt);
@@ -2997,6 +3067,11 @@ export function createArmRequestHandler({
 
   const issuedOperations = new Set();
   // An issued operation that is no longer kept polls as Succeeded, which one that failed must not.
+  if (detached) return request => {
+    const answer = applyDeployment(request), linked = store.linked();
+    return { readAfter: id => previewView(id, linked), answer: previewRemediation
+      ? previewRefusal('Preview cannot run policy remediation. Deploy to a separate local instance.') : answer };
+  };
   const rememberOperation = id => { if (store.asyncOperations.get(id)?.terminalStatus !== 'Failed') issuedOperations.add(id); };
   // Many polling addresses are in the subscription, where a caller with a role in one group may not read. Whoever started
   // an operation may poll it. Other addresses, such as that of a new resource, need a role. So does that of a
@@ -3018,14 +3093,10 @@ export function createArmRequestHandler({
     const keyVaultSuffix = keyVaultEndpointSuffixFor(req.headers['user-agent'], req.headers.host);
     req.armResourceExists = (at, typePath) => Boolean(store.getResource({ subscriptionId: at.subscriptionId, resourceGroupName: at.resourceGroup, providerNamespace: at.namespace, typePath }));
     const diagnostics = req.headers['x-globalstack-diagnostics'] === 'include';
-    if (storageSuffix || keyVaultSuffix || diagnostics) {
-      const origin = facadeOrigin(req);
-      setResponseReplacer(res, createArmResponseReplacer({
-        storage: storageSuffix ? { origin, suffix: storageSuffix } : null,
-        keyVault: keyVaultSuffix ? { origin, suffix: keyVaultSuffix } : null,
-        diagnostics,
-      }));
-    }
+    const origin = storageSuffix || keyVaultSuffix ? facadeOrigin(req) : null;
+    const addresses = { storage: storageSuffix ? { origin, suffix: storageSuffix } : null,
+      keyVault: keyVaultSuffix ? { origin, suffix: keyVaultSuffix } : null };
+    if (origin || diagnostics) setResponseReplacer(res, createArmResponseReplacer({ ...addresses, diagnostics }));
 
     try {
       const requestPath = armRequestPath(req.url), { url } = requestPath;
@@ -3488,16 +3559,16 @@ export function createArmRequestHandler({
         if (!['2022-09-01', '2025-04-01'].includes(version)) return sendError(res, 501, 'GlobalStackWhatIfNotImplemented', 'Unsupported preview API version.');
         if (armAuthorizer && !req.armCaller?.owner) return sendError(res, 403, 'AuthorizationFailed', 'Local preview requires owner access.');
         if (method === 'POST' && rawSegments.length === 9) {
-          const result = previews.start({ ...resourceGroupDeploymentRoute, deployer: req.armCaller?.deployer }, await readBody(req), req.armCaller?.principal);
+          const result = previews.start(resourceGroupDeploymentRoute, await readBody(req), req.armCaller, addresses);
           if (!result.id) return sendJson(res, result.status, result.body);
           const location = `${facadeOrigin(req)}${pathname}/${result.id}?api-version=${encodeURIComponent(version)}`;
           res.writeHead(202, { location, 'retry-after': '0' });
           return res.end();
         }
         if (method === 'GET' && rawSegments.length === 10) {
-          const result = previews.read(resourceGroupDeploymentRoute, rawSegments[9], req.armCaller?.principal);
+          const result = previews.read(resourceGroupDeploymentRoute, rawSegments[9], req.armCaller);
           if (!result) return sendError(res, 404, 'OperationNotFound', 'Preview not found.');
-          setResponseReplacer(res, createArmResponseReplacer({ preview: true }));
+          setResponseReplacer(res, (_key, value) => value);
           return sendJson(res, 200, result);
         }
       }

@@ -780,6 +780,24 @@ export function createNetworkSecurityPlane({ store }) {
     return null;
   }
 
+  function readView(resource) {
+    if (resource.type === nsgType) return groupView(resource);
+    if (resource.type === prefixType) return prefixView(resource);
+    const key = childKey(resource.type);
+    return networkView(resource, 'Succeeded', key && subnetsFor(resource.id));
+  }
+
+  function readPreview(id, resource) {
+    if (resource && types.includes(resource.type)) return readView(resource);
+    const parent = stored(id.split('/').slice(0, -2).join('/'));
+    if (!parent) return resource;
+    const collection = id.split('/').at(-2).toLowerCase();
+    const key = Object.keys(parent.properties ?? {}).find(field => field.toLowerCase() === collection);
+    return (parent.type === nsgType || parent.type === balancerType || childKey(parent.type) === key && key)
+      && Array.isArray(parent.properties[key])
+      ? parent.properties[key].find(entry => lower(entry.id) === lower(id)) ?? resource : resource;
+  }
+
   // `write` is the server's PUT path, so policy and put hooks apply before this plane's put runs.
   async function handle({ req, res, method, providerRoute, apiVersion, write, onDelete }) {
     const send = result => sendJson(res, result.status, result.body, result.headers ?? {});
@@ -870,7 +888,7 @@ export function createNetworkSecurityPlane({ store }) {
       return res.end();
     }
     if (parts.length === 2 && method === 'GET') {
-      return top ? sendJson(res, 200, view(top, 'Succeeded', key && subnetsFor(top.id)), { etag: top.etag }) : send(resourceNotFound(type, parts[1], group));
+      return top ? sendJson(res, 200, readView(top), { etag: top.etag }) : send(resourceNotFound(type, parts[1], group));
     }
     if (parts.length === 2 && method === 'DELETE') {
       if (!top) { res.writeHead(204); return res.end(); }
@@ -933,7 +951,7 @@ export function createNetworkSecurityPlane({ store }) {
     return putGroup(route, route.typePath.split('/')[1], body, true);
   }
 
-  return { owns, put, handle, handleSubscriptionRoute, operationScope, networkList, validateGroup, validatePools, operationError, operationHeaders };
+  return { owns, put, handle, handleSubscriptionRoute, operationScope, networkList, readPreview, validateGroup, validatePools, operationError, operationHeaders };
 }
 
 /**

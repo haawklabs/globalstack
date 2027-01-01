@@ -161,11 +161,19 @@ See [IaC tools](README.md) for how runners work. The ARM template runner was not
 
 POST to the resource group deployment's `/whatIf` endpoint with API version
 `2022-09-01` or `2025-04-01`. Poll the returned Location for the result.
-A preview writes neither resources nor deployment history.
+What-if runs the incremental deployment on a detached copy of the store.
+Full results show Create, Modify, NoChange and Ignore, with readable resource
+values and deltas for modifications. Use `ResourceIdOnly` for IDs alone.
+It reports Deploy for existing resources in the template.
 
-The local preview covers incremental creation of empty network security groups
-and user-assigned identities in an empty group. Both `ResourceIdOnly` and
-`FullResourcePayloads` are available. Secure parameters, existing resources
-and complete mode are outside this subset. With ARM authorization enabled,
-only an owner can preview. Results are held in memory for five minutes, up to
-128 per server, and disappear when the group is deleted.
+An inline secure parameter can feed a write-only property directly when no
+policy assignments apply. Expressions that can expose secure parameters,
+Key Vault parameter references, and list functions that can return credentials
+fail the preview. Complete mode, recovery deployments, and targets that need
+a live provider runtime also fail. Use Incremental mode and inline templates,
+or deploy the template in a separate local instance to inspect those targets.
+
+With ARM authorization enabled, preview requires owner access. The copy is
+limited to 16,384 records or 64 MiB of accounted state. Each result is limited
+to 256 KiB. Up to 128 results are available per server for five minutes and
+expire sooner when their resource group is deleted.
