@@ -253,7 +253,7 @@
         "java"
       ],
       "files": [],
-      "lock": "java/dependencies.sha256"
+      "lock": "java/dependencies.txt"
     },
     "go": {
       "name": "Azure SDK for Go",

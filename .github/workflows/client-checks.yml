@@ -32,7 +32,7 @@ jobs:
     env:
       CLIENT: ${{ matrix.client }}
       GSC_EMULATOR_IMAGE: globalstack-rehearsal:local
-      GSC_CLIENT_KIT: ${{ runner.temp }}/client-kit
+      GSC_CLIENT_KIT: /tmp/client-kit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
