@@ -139,7 +139,8 @@ test('each call succeeds only on the statuses the Engine answers it with', async
 test('the AKS runtime pulls a missing image, creates a missing network and ignores a missing container', async t => {
   const { docker, requests } = await engine(t, ({ method, url }, response) => {
     if (method === 'GET' || method === 'DELETE') return reply(response, 404, { message: 'No such object' });
-    return reply(response, 201, { Id: 'new' });
+    // The Engine answers a pull with 200 and a creation with 201.
+    return reply(response, url.startsWith('/images/create') ? 200 : 201, url.startsWith('/images/create') ? undefined : { Id: 'new' });
   });
   const clusters = manager(docker);
   await clusters.ensureImage('rancher/k3s:v1');
