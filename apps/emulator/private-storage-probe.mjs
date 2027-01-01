@@ -4,6 +4,7 @@
  * `workload` subnet as the principal, from the public network as the same principal, and from the subnet as a principal
  * without a role. Nothing here puts the blob back.
  */
+import { effectiveAssignment } from '../../packages/core/src/group-inventory.mjs';
 import { createHash, generateKeyPair, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { SignJWT } from 'jose';
@@ -185,6 +186,7 @@ export function createPrivateStorageProbe({ store, router, deadlineMs = 5000, cl
         for (const [key, item] of resources) {
           const type = lower(item.type);
           if (type === 'microsoft.storage/storageaccounts' && lower(item.name) !== accountName) continue;
+          if (type === 'microsoft.authorization/roleassignments' && !effectiveAssignment(item)) continue;
           const project = Object.hasOwn(accessProperties, type) && accessProperties[type];
           if (project || prepared.ids.has(key)) {
             const properties = project ? project(item.properties ?? {}) : {};

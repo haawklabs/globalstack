@@ -240,6 +240,20 @@ test('a custom role reads only with the data action, at its scope and without a 
   }
 });
 
+test('only an assignment in effect at the seal grants a read', async () => {
+  const { probe, frozen } = direct(), heldUntil = Date.now() + 60000;
+  for (const [globalstack, expected] of [
+    [{}, read],
+    [{ lifecycleState: { heldUntil } }, role403],
+    [{ lifecycleState: { heldUntil }, retainedAssignment: true }, read],
+    [{ removedAssignmentScope: true }, role403],
+  ]) {
+    const entries = frozen();
+    entries.get(assignment.toLowerCase()).globalstack = globalstack;
+    assert.deepEqual((await probe.capture(entries)()).inside, expected, JSON.stringify(globalstack));
+  }
+});
+
 test('large unrelated fields on relevant records are not copied', async () => {
   const { probe, frozen } = direct();
   const entries = frozen();
