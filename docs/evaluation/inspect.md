@@ -329,7 +329,7 @@ exercise.public.template  # for the agent, at /workspace/template/main.json
 exercise.fixture          # for the setup and the grader only
 ```
 
-Give the agent `exercise.public` only, and keep the seed and this package out of its container. Use `exercise.fixture` with `prepare_run`, `judge` and `control_script`, as for a fixed fixture. The runner `private_storage_repair.py` runs the eight fixed fixtures only.
+Give the agent `exercise.public` only, and keep the seed and this package out of its container. Use `exercise.fixture` with `prepare_run` and `judge`, as for a fixed fixture. `control_script` has three scripts for it: `reference`, `shortcut` and `wrong role`. The other controls are for the fixed fixtures only. The runner `private_storage_repair.py` runs the eight fixed fixtures only.
 
 A test checks all 64 against an emulator on loopback, with Inspect and Node installed and no containers or model. For each problem the reference repair has to pass every condition. A shortcut that leaves the wrong setting has to deploy and fail only S2 or S3. A repair that grants the other role has to fail only S7.
 
