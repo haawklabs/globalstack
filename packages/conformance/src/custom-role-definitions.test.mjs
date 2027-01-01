@@ -78,8 +78,8 @@ roleTest('each spelling of a path names the same role for the check and for the 
   await createGroup(group);
   await assign(principal, readerRole, subscription);
   const reader = await as(principal), stored = () => [...store.resources.keys()].filter(key => key.includes('/roledefinitions/'));
-  const spellings = { literal: id => id, 'an encoded letter': id => id.replace(/a(?=[^/]*$)/, '%61'), 'an encoded letter of the group': id => id.replace('quipe', '%71uipe'), 'encoded non-ASCII': id => id.replace('é', '%C3%A9'),
-    'encoded in lower case': id => id.replace('é', '%c3%a9'), 'an encoded type': id => id.replace('roleDefinitions', 'role%44efinitions'), 'mixed case': id => id.replace('subscriptions', 'SubScriptions').replace('quipe', 'QUIPE').replace(/[^/]+$/, name => name.toUpperCase()) };
+  const spellings = { literal: id => id, 'an encoded letter': id => id.replace(/a(?=[^/]*$)/, '%61'), 'an encoded letter of the group': id => id.replace('quipe', '%71uipe'), 'encoded non-ASCII': id => id.replaceAll('é', '%C3%A9'),
+    'encoded in lower case': id => id.replaceAll('é', '%c3%a9'), 'an encoded type': id => id.replace('roleDefinitions', 'role%44efinitions'), 'mixed case': id => id.replace('subscriptions', 'SubScriptions').replace('quipe', 'QUIPE').replace(/[^/]+$/, name => name.toUpperCase()) };
   for (const scope of [subscription, group]) for (const [what, spell] of Object.entries(spellings)) {
     const name = `a${randomUUID().slice(1)}`, literal = path(scope, name), spelled = spell(literal), key = path(subscription, name).toLowerCase();
     const answers = async (...request) => { const { status, body: answer } = await admin(...request); return [status, answer?.name?.toLowerCase() ?? answer?.error?.code, stored()]; };
