@@ -12,16 +12,15 @@ A start without an end is a sample during which the runner died. It is counted a
 
 from __future__ import annotations
 
-import asyncio
-import fcntl
 import gzip
 import hashlib
 import json
 import math
 import os
 import uuid
+import zlib
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -152,6 +151,7 @@ def read_manifest(folder: Path) -> dict[str, Any]:
 @contextmanager
 def runner(folder: Path):
     """Marks the run as having a runner. The mark goes with the process, however that ends."""
+    import fcntl  # Unix only, and reading a run must work without it
     with open(folder / "manifest.json", encoding="utf-8") as held:
         try:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -161,6 +161,10 @@ def runner(folder: Path):
 
 
 def _active(folder: Path) -> bool:
+    try:
+        import fcntl
+    except ImportError:  # no runner can have started here
+        return False
     with open(folder / "manifest.json", encoding="utf-8") as file:
         try:
             fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -251,30 +255,67 @@ async def _grade_again(evidence: dict[str, Any], fixture: str) -> dict[str, Any]
     return {"conditions": {}, "reports": {}, **grade.metadata, "failedHandlers": sum(handlers)}
 
 
-def regrade(folder: Path) -> tuple[int, list[str]]:
+def regrade(folder: Path, found: list[dict[str, Any]] | None = None) -> tuple[int, list[str]]:
     """Computes every verdict again from the archive. Returns how many, and each difference from the records."""
-    count, differences = 0, []
-    for each in results(folder, read_manifest(folder)):
-        if not each["evidence"]:
-            if not each["cause"]:
-                differences.append(f"{each['name']}: scored, and nothing is archived")
-            continue
+    def read_archive(each):
         try:
             packed = evidence_path(folder, each).read_bytes()
         except FileNotFoundError:
             packed = b""
-        if hashlib.sha256(packed).hexdigest() != each["evidence"]:
-            differences.append(f"{each['name']}: the archive is missing or is not the one that was graded")
+        return packed, hashlib.sha256(packed).hexdigest()
+
+    return regrade_records(results(folder, read_manifest(folder)) if found is None else found, read_archive)
+
+
+def json_equal(left, right):
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, dict):
+        return isinstance(right, dict) and left.keys() == right.keys() and all(
+            json_equal(value, right[key]) for key, value in left.items())
+    if isinstance(left, list):
+        return isinstance(right, list) and len(left) == len(right) and all(
+            json_equal(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def regrade_records(records, read_archive, *, show_values=True, grade_archive=None) -> tuple[int, list[str]]:
+    count, differences = 0, []
+    for each in records:
+        name = each["name"]
+        if not each["evidence"]:
+            if not each["cause"]:
+                differences.append(f"{name}: scored, and nothing is archived")
             continue
-        evidence = json.loads(gzip.decompress(packed))
+        packed, digest = read_archive(each)
+        if digest != each["evidence"]:
+            differences.append(f"{name}: the archive is missing or is not the one that was graded")
+            continue
+        try:
+            evidence = json.loads(gzip.decompress(packed))
+        except (EOFError, OSError, RecursionError, ValueError, zlib.error):
+            evidence = None
+        if not isinstance(evidence, dict):
+            differences.append(f"{name}: the archive could not be decoded")
+            continue
         if evidence.get("policy") != each.get("policy") or ("policy" in each and "request" not in evidence):
-            differences.append(f"{each['name']}: policy or request evidence does not match the schedule")
+            differences.append(f"{name}: policy or request evidence does not match the schedule")
             continue
+        grading = _grade_again(evidence, each["fixture"]) if grade_archive is None else grade_archive(evidence, each)
+        with closing(grading) as replay:
+            try:
+                replay.send(None)
+            except StopIteration as done:
+                graded = done.value
+            else:
+                raise ReportError("archived grading unexpectedly suspended")
         count += 1
-        found = asyncio.run(_grade_again(evidence, each["fixture"]))
         # The evidence cannot show that the model provider failed.
         keys = ("conditions", "reports", "failedHandlers") + (() if each["cause"] == PROVIDER_ERROR else ("outcome",))
-        differences += [f"{each['name']}: {key} is {json.dumps(found[key])}, recorded {json.dumps(each[key])}" for key in keys if found[key] != each[key]]
+        for key in keys:
+            if not json_equal(graded[key], each[key]):
+                detail = f" is {json.dumps(graded[key])}, recorded {json.dumps(each[key])}" if show_values else ""
+                differences.append(f"{name}: {key}{detail}")
     return count, differences
 
 
@@ -348,6 +389,19 @@ def _contradicts_itself(record: dict[str, Any], policy: str | None = None) -> bo
 
 
 
+def check_start(begun, digest, name):
+    if begun["manifestSha256"] != digest:
+        raise ReportError(f"the manifest was changed after {name} started")
+
+
+def check_end(record, attempt, digest):
+    name = attempt_name(attempt)
+    if (record.get("manifestSha256"), record.get("attempt")) != (digest, name):
+        raise ReportError(f"{name}.end.json is the record of another sample or run")
+    if _contradicts_itself(record, attempt.get("policy")):
+        raise ReportError(f"{name}.end.json contradicts itself: outcome {record['outcome']}, cause {record['cause']}")
+
+
 def results(folder: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     """One result for each scheduled sample, in the order of the manifest. Raises when a record belongs to no sample, to another manifest or contradicts itself."""
     # Read once, because a runner may go on meanwhile. It takes one sample after the other, so only the last one that started can be running.
@@ -372,17 +426,13 @@ def results(folder: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
             except ValueError:
                 # The runner died while it wrote the start.
                 begun = {"manifestSha256": digest}
-            if begun["manifestSha256"] != digest:
-                raise ReportError(f"the manifest was changed after {attempt_name(attempt)} started")
+            check_start(begun, digest, attempt_name(attempt))
             if end.exists():
                 try:
                     record = json.loads(end.read_text("utf-8"))
                 except ValueError:
                     raise ReportError(f"{end.name} is not whole") from None
-                if (record.get("manifestSha256"), record.get("attempt")) != (digest, attempt_name(attempt)):
-                    raise ReportError(f"{end.name} is the record of another sample or run")
-                if _contradicts_itself(record, attempt.get("policy")):
-                    raise ReportError(f"{end.name} contradicts itself: outcome {record['outcome']}, cause {record['cause']}")
+                check_end(record, attempt, digest)
             else:
                 record = _unscored(RUNNING, "the sample is running") if attempt_name(attempt) == running else _unscored(RUNNER_DEATH, "the runner ended during the sample")
                 project = project_path(folder, attempt)
@@ -408,7 +458,7 @@ def _control_problems(folder: Path, manifest: dict[str, Any], found: list[dict[s
 def _record_problems(folder: Path, manifest: dict[str, Any], found: list[dict[str, Any]]) -> list[str]:
     """What the containers and the archive say against the records."""
     images = [each["name"] for each in found if (each["images"] or not each["cause"]) and each["images"] != manifest["frozen"]["images"]]
-    return ([f"the containers did not run the images of the manifest: {', '.join(images)}"] if images else []) + regrade(folder)[1]
+    return ([f"the containers did not run the images of the manifest: {', '.join(images)}"] if images else []) + regrade(folder, found)[1]
 
 
 def _flagged(record: dict[str, Any]) -> bool:

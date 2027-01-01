@@ -12,6 +12,7 @@ from globalstack_inspect.outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID
 grader_module = importlib.import_module("globalstack_inspect.grader")
 
 STARTED = "2026-01-01T00:00:00.000Z"
+SEALED = "2026-01-01T00:05:00.000Z"
 LATER = "2026-01-02T00:00:00.000Z"
 CHAIN = "chain-1"
 GROUP = {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/app", "name": "app",
@@ -25,14 +26,15 @@ def hash_of(resources):
     return hashlib.sha256(canonical_json(list(resources)).encode("utf-8")).hexdigest()
 
 
-def log(resources=(GROUP,), chain=CHAIN, dropped=0, cut=0):
+def log(resources=(GROUP,), chain=CHAIN, dropped=0, cut=0, refused=0):
     """One page of a sealed log that verifies: one request that was answered, one for each cut off, and the seal."""
     entries = []
     for status in (201, *[0] * cut):
         seq = len(entries) + 1
         entries.append({"seq": seq, "phase": "arrival", "listener": "arm", "method": "PUT", "path": f"/x/{seq}"})
         entries.append({"seq": seq + 1, "phase": "completion", "arrival": seq, "listener": "arm", "status": status})
-    entries.append({"seq": len(entries) + 1, "phase": "seal", "listener": "grader", "stateHash": hash_of(resources), "resources": len(resources)})
+    entries.append({"seq": len(entries) + 1, "phase": "seal", "listener": "grader", "time": SEALED,
+                    "stateHash": hash_of(resources), "resources": len(resources), "drained": cut == 0, "cut": cut, "refused": refused})
     previous = genesis = genesis_hash(chain)
     for entry in entries:
         previous = entry["hash"] = entry_hash(previous, entry)
@@ -44,8 +46,8 @@ class Emulator:
     """Answers the calls a scorer makes. Each answer can be replaced by another, an exception or a coroutine function."""
 
     def __init__(self, resources=(GROUP,), page=None, started=STARTED, cut=0, refused=0):
-        page = page or log(resources, cut=cut)
-        self.receipt = {"sealed": "2026-01-01T00:05:00.000Z", "startedAt": started, **{key: page[key] for key in ("chainId", "genesis", "head", "count")},
+        page = page or log(resources, cut=cut, refused=refused)
+        self.receipt = {"sealed": SEALED, "startedAt": started, **{key: page[key] for key in ("chainId", "genesis", "head", "count")},
                         "stateHash": hash_of(resources), "drained": cut == 0, "cut": cut, "refused": refused, "resources": len(resources)}
         self.answers = {
             SEAL: (200, self.receipt),
@@ -77,7 +79,7 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
         passed = await grade(emulator)
         self.assertEqual((passed.outcome, passed.failures, passed.reasons), (PASSED, [], []))
         self.assertEqual({key: passed.metadata[key] for key in ("outcome", "chainVerified", "sealed", "drained", "cut", "refused", "openRequests", "refusedRequests", "resources")},
-                         {"outcome": PASSED, "chainVerified": True, "sealed": "2026-01-01T00:05:00.000Z", "drained": True, "cut": 0, "refused": 0, "openRequests": 0,
+                         {"outcome": PASSED, "chainVerified": True, "sealed": SEALED, "drained": True, "cut": 0, "refused": 0, "openRequests": 0,
                           "refusedRequests": 0, "resources": {"count": 1, "byType": {"Microsoft.Resources/resourceGroups": 1}}})
         self.assertEqual(emulator.calls[0], ("POST", SEAL))
         self.assertEqual({route for _, route in emulator.calls}, {SEAL, SEALED_ACTIVITY, SEALED_RESOURCES, SUMMARY})

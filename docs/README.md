@@ -33,7 +33,7 @@ These pages are also published at [docs.haawklabs.com/globalstack](https://docs.
 | Run Terraform azurerm without network access, from a provider mirror | [Terraform without network access](iac/terraform-offline.md) |
 | Use the emulator as the cloud of an Inspect task, with a scorer that reads the grader | [Inspect](evaluation/inspect.md) |
 | Run a promptfoo or Azure AI evaluation SDK suite in CI, with local or scripted answers | [Inference evaluation](evaluation/inference-evaluation.md) |
-| See the recorded results of the private storage task and what they do not show | [Results](evaluation/private-storage-results.md) |
+| See the recorded results of the private storage task, check the published evidence and read what they do not show | [Results](evaluation/private-storage-results.md) |
 | Understand what "cloud validated" means | [Conformance model](CONFORMANCE-MODEL.md), [Service scope](SERVICE-SCOPE.md) |
 
 Per-tool pages: [ARM templates](iac/arm-templates.md), [Bicep](iac/bicep.md), [Azure CLI](iac/azure-cli.md), [Azure PowerShell](iac/azure-powershell.md), [azd](iac/azd.md), [Terraform](iac/terraform.md), [OpenTofu](iac/opentofu.md), [Pulumi](iac/pulumi.md), [Ansible](iac/ansible.md).
