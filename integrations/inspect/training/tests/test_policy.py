@@ -1,4 +1,4 @@
-"""The model process on a tiny model made here. Needs the packages of requirements-cpu.lock.
+"""The model process on a tiny model made here. Needs the packages of requirements-cpu.txt.
 
     python -B -m unittest discover -s training/tests
 """

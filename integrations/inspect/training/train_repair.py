@@ -23,7 +23,7 @@ from globalstack_inspect.episodes import rollout  # noqa: E402
 from globalstack_inspect.repair_episode import RepairWorker, make_repair_episode  # noqa: E402
 from globalstack_inspect.repair_variants import HELD_OUT_NETWORKS, VERSION, repair_task  # noqa: E402
 from protocol import PROTOCOL, SMOKE, SUCCESS_RULE, record_file, validate  # noqa: E402
-LOCK = HERE / "requirements-cpu.lock"
+LOCK = HERE / "requirements-cpu.txt"
 
 class PolicyError(RuntimeError):
     """The model process failed or gave no answer in time. Its episode has no reward and the run ends."""

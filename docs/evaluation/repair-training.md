@@ -112,7 +112,7 @@ Use Linux x86-64 with git, Python 3.12 with `venv`, and the Node version of [.nv
 ```bash
 npm ci
 python3.12 -m venv "$HOME/repair-trainer"
-"$HOME/repair-trainer/bin/pip" install --require-hashes --only-binary=:all: -r integrations/inspect/training/requirements-cpu.lock
+"$HOME/repair-trainer/bin/pip" install --require-hashes --only-binary=:all: -r integrations/inspect/training/requirements-cpu.txt
 ```
 
 `npm ci` installs what the emulator needs. Put the model and its manifest in place as [The model](#the-model) says. Nothing is downloaded during a run, no code of the model repository runs, no pickled weights are read, and the emulator refuses outbound requests and listens on loopback. This is not a network sandbox. For one, see the [operating boundaries](training-roadmap.md#operating-boundaries).

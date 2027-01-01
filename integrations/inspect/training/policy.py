@@ -1,7 +1,7 @@
 """The model process: a frozen local model, a small adapter on it and a choice of four names.
 
 train_repair.py and evaluate_repair.py start it. It reads one JSON object per line and answers each with one. It gets
-observations and advantages, never an exercise, its seed or a token. Needs the packages of requirements-cpu.lock.
+observations and advantages, never an exercise, its seed or a token. Needs the packages of requirements-cpu.txt.
 """
 
 from __future__ import annotations

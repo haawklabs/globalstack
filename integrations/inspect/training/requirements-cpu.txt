@@ -1,5 +1,5 @@
 # The CPU trainer, for Linux x86-64 and Python 3.12. The controller needs none of this.
-# pip install --require-hashes --only-binary=:all: -r requirements-cpu.lock
+# pip install --require-hashes --only-binary=:all: -r requirements-cpu.txt
 --extra-index-url https://download.pytorch.org/whl/cpu
 
 accelerate==1.16.0 --hash=sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e
