@@ -26,7 +26,8 @@ async function fixture(t, extra = {}) {
   assert.equal(ready?.type, 'ready');
   const host = '127.0.0.1:' + ready.ports.arm;
   const group = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/registry';
-  const id = group + '/providers/Microsoft.ContainerRegistry/registries/gsregistry01';
+  const registryId = name => group + '/providers/Microsoft.ContainerRegistry/registries/' + name;
+  const id = registryId('gsregistry01');
   const call = (method, path, body, headers) => fetch('http://' + host + path, {
     method, headers, body, redirect: 'error', signal: AbortSignal.timeout(10000),
   });
@@ -37,14 +38,38 @@ async function fixture(t, extra = {}) {
     return result;
   }
   await arm('PUT', group, { location: 'eastus' });
-  const create = () => arm('PUT', id, { location: 'eastus', sku: { name: 'Basic' }, properties: { adminUserEnabled: true } });
+  const createRegistry = (name, adminUserEnabled) => arm('PUT', registryId(name),
+    { location: 'eastus', sku: { name: 'Basic' }, properties: { adminUserEnabled } });
+  const create = () => createRegistry('gsregistry01', true);
   await create();
-  const { username, passwords } = await (await arm('POST', id + '/listCredentials', {})).json();
+  const credentials = async name => (await arm('POST', registryId(name) + '/listCredentials', {})).json();
+  const { username, passwords } = await credentials('gsregistry01');
   const password = passwords[0].value;
-  const authorization = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+  const authorization = basic(username, password);
   const send = (method, path, body, headers) => call(method, path, body, { authorization, ...headers });
-  return { send, ports: ready.ports, host, username, password, recreate: async () => { await arm('DELETE', id); await create(); } };
+  return { send, createRegistry, credentials, ports: ready.ports, host, username, password,
+    recreate: async () => { await arm('DELETE', id); await create(); } };
 }
+
+function basic(username, password) {
+  return 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+}
+
+test('registry login requires an enabled admin and credentials are scoped to one registry', { timeout: 30000 }, async t => {
+  const { send, createRegistry, credentials, password } = await fixture(t);
+  const other = 'gsregistry02';
+  const tags = '/v2/' + other + '/smoke/tags/list';
+  await createRegistry(other, true);
+  const { username, passwords } = await credentials(other);
+  const asOther = { authorization: basic(username, passwords[0].value) };
+  assert.equal((await send('GET', '/v2/')).status, 200);
+  assert.equal((await send('GET', '/v2/', undefined, asOther)).status, 200);
+  assert.equal((await send('GET', tags, undefined, asOther)).status, 200);
+  assert.equal((await send('GET', tags)).status, 401);
+  assert.equal((await send('GET', '/v2/', undefined, { authorization: basic(username, password) })).status, 401);
+  await createRegistry(other, false);
+  assert.equal((await send('GET', '/v2/', undefined, asOther)).status, 401);
+});
 
 test('registry uploads are byte-exact, scoped to the repository and discarded on recreation', async t => {
   const { send, recreate } = await fixture(t);
@@ -103,9 +128,14 @@ test('Docker pushes and pulls a generated scratch image', {
   const image = host + '/' + username + '/smoke:' + randomUUID();
   const docker = (...args) => promisify(execFile)('docker', ['--config', dir, ...args], { timeout: 45000 });
   t.after(async () => {
-    await docker('image', 'rm', image).catch(() => {});
-    await rm(dir, { recursive: true, force: true });
+    try {
+      const { stdout } = await docker('image', 'ls', '--quiet', '--filter', 'reference=' + image);
+      if (stdout.trim()) await docker('image', 'rm', image);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
+  await writeFile(join(dir, 'config.json'), JSON.stringify({ auths: { [host]: {} } }), { mode: 0o600 });
   await writeFile(join(dir, 'Dockerfile'), 'FROM scratch\nCOPY marker /marker\n');
   await writeFile(join(dir, 'marker'), randomUUID());
   await docker('build', '--network=none', '--provenance=false', '--sbom=false', '-t', image, dir);

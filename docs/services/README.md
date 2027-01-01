@@ -54,8 +54,42 @@ Blob Storage stores block blobs only. Page blobs, append blobs and copies from a
 | Container Apps | `Microsoft.App` | Port 10018, only with Docker workloads, see [app workloads](#app-workloads). Without them apps are records only. Environment storage, AzureFile volumes and volume mounts are saved. Local containers do not mount the files. |
 | Azure Kubernetes Service | `Microsoft.ContainerService` | Port 10005. Real clusters need Docker workloads. |
 | Virtual machines, scale sets, managed disks | `Microsoft.Compute` | Needs Docker workloads. Linux VMs from Canonical Ubuntu 22.04 or 24.04 images only. Instance metadata on port 10016. |
-| Container Registry | `Microsoft.ContainerRegistry` | Not yet verified |
+| Container Registry | `Microsoft.ContainerRegistry` | Yes, port 4770 (Management API). See [Push and pull with Docker](#push-and-pull-with-docker). |
 | Container Instances | `Microsoft.ContainerInstance` | Needs Docker workloads. One Linux container per group; state and logs are read through the management API. No port is published on the host. |
+
+### Push and pull with Docker
+
+These commands need `curl`, `jq`, a Linux host with Docker Engine, and an emulator on its default port 4770 with role checks off. Docker and the emulator must share the host's loopback address. Docker Desktop on macOS and Windows runs Docker in a virtual machine with a loopback address of its own, so this does not work there as written.
+
+Create a registry with the admin user enabled:
+
+```bash
+group=http://127.0.0.1:4770/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/registry-demo
+registry=$group/providers/Microsoft.ContainerRegistry/registries/demoregistry
+arm() { curl -fsS -H 'Authorization: Bearer globalstack-local-token' -H 'Content-Type: application/json' "$@"; }
+arm -X PUT "$group?api-version=2023-07-01" -d '{"location":"eastus"}'
+arm -X PUT "$registry?api-version=2023-07-01" -d '{"location":"eastus","sku":{"name":"Basic"},"properties":{"adminUserEnabled":true}}'
+```
+
+Sign in with its admin credentials, then push and pull an image you have, here `my-app:latest`. The registry name is the first part of the image path:
+
+```bash
+arm -X POST "$registry/listCredentials?api-version=2023-07-01" -d '{}' | jq -r '.passwords[0].value' |
+  docker login 127.0.0.1:4770 --username demoregistry --password-stdin
+docker tag my-app:latest 127.0.0.1:4770/demoregistry/my-app:v1
+docker push 127.0.0.1:4770/demoregistry/my-app:v1
+docker pull 127.0.0.1:4770/demoregistry/my-app:v1
+```
+
+Clean up:
+
+```bash
+docker logout 127.0.0.1:4770
+docker image rm 127.0.0.1:4770/demoregistry/my-app:v1
+arm -X DELETE "$group?api-version=2023-07-01"
+```
+
+All registries of an emulator share a budget of 64 MiB and 4,096 entries, so use small images. The registry serves only what was pushed to it and never pulls from elsewhere. Only the admin credentials work, tokens do not. See the [registry parity pack](../coverage/container-registry-parity-pack.md#default-emulator-image-transfers) for the other limits.
 
 ## Databases
 
