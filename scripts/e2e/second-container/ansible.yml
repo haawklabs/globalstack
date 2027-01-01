@@ -1,0 +1,86 @@
+- name: Verify the Azure collection against GlobalStack
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    group: rg-gs-ansible
+    location: eastus
+    group_id: /subscriptions/{{ lookup('env', 'AZURE_SUBSCRIPTION_ID') }}/resourceGroups/{{ group }}
+    in_group: {resource_group: "{{ group }}", auth_source: env}
+  tasks:
+    - name: Require the isolated client configuration
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'HTTPS_PROXY') == 'http://globalstack:4770'
+          - lookup('env', 'AZURE_SUBSCRIPTION_ID') == '00000000-0000-0000-0000-000000000000'
+
+    # The resource group's own lifecycle holds the other three.
+    - vars:
+        lc_id: "{{ group_id }}"
+        lc_api: '2022-09-01'
+        lc_module: azure.azcollection.azure_rm_resourcegroup
+        lc_info: azure.azcollection.azure_rm_resourcegroup_info
+        lc_result: resourcegroups
+        lc_key: {name: "{{ group }}", auth_source: env}
+        lc_present: {location: "{{ location }}"}
+        lc_expect: {location: "{{ location }}"}
+        lc_refusal: "Error delete resource group {{ group }} - "
+        lc_stored: {location: "{{ location }}"}
+      block:
+        - name: Create, repeat, update and read the resource group
+          ansible.builtin.include_tasks: ansible-create.yml
+        - name: Run the storage account lifecycle
+          ansible.builtin.include_tasks: ansible-lifecycle.yml
+          vars:
+            lc_id: "{{ group_id }}/providers/Microsoft.Storage/storageAccounts/gsansstore01"
+            lc_api: '2023-05-01'
+            lc_module: azure.azcollection.azure_rm_storageaccount
+            lc_info: azure.azcollection.azure_rm_storageaccount_info
+            lc_result: storageaccounts
+            lc_key: "{{ in_group | combine({'name': 'gsansstore01'}) }}"
+            lc_list: "{{ in_group }}"
+            lc_present: {location: "{{ location }}", account_type: Standard_LRS, kind: StorageV2}
+            lc_expect: {account_type: Standard_LRS, kind: StorageV2}
+            lc_refusal: "Failed to delete the account: "
+            lc_stored: {location: "{{ location }}", kind: StorageV2, sku: {name: Standard_LRS}}
+        - name: Run the Key Vault lifecycle
+          ansible.builtin.include_tasks: ansible-lifecycle.yml
+          vars:
+            lc_id: "{{ group_id }}/providers/Microsoft.KeyVault/vaults/gs-ans-vault01"
+            lc_api: '2023-07-01'
+            lc_module: azure.azcollection.azure_rm_keyvault
+            lc_info: azure.azcollection.azure_rm_keyvault_info
+            lc_result: keyvaults
+            lc_key: "{{ in_group | combine({'vault_name': 'gs-ans-vault01'}) }}"
+            lc_read: "{{ in_group | combine({'name': 'gs-ans-vault01'}) }}"
+            lc_list: "{{ in_group }}"
+            lc_present:
+              location: "{{ location }}"
+              vault_tenant: "{{ lookup('env', 'AZURE_TENANT_ID') }}"
+              sku: {name: standard, family: A}
+              access_policies: []
+            lc_absent: {is_purge_deleted: false}
+            lc_expect: {name: gs-ans-vault01, location: "{{ location }}", sku: {name: standard, family: A}}
+            lc_refusal: "Error deleting the Key Vault instance: "
+            lc_stored: {location: "{{ location }}", properties: {sku: {name: standard, family: A}, accessPolicies: []}}
+
+        # Deletion keeps the vault recoverable. The purge is test cleanup, not a check of the module.
+        - name: Purge the deleted vault
+          ansible.builtin.command: python /fixtures/arm.py purge {{ location }} gs-ans-vault01
+
+        - name: Run the virtual network lifecycle
+          ansible.builtin.include_tasks: ansible-lifecycle.yml
+          vars:
+            lc_id: "{{ group_id }}/providers/Microsoft.Network/virtualNetworks/gs-ans-vnet01"
+            lc_api: '2023-09-01'
+            lc_module: azure.azcollection.azure_rm_virtualnetwork
+            lc_info: azure.azcollection.azure_rm_virtualnetwork_info
+            lc_result: virtualnetworks
+            lc_key: "{{ in_group | combine({'name': 'gs-ans-vnet01'}) }}"
+            lc_list: "{{ in_group }}"
+            lc_present: {location: "{{ location }}", address_prefixes_cidr: [10.42.0.0/16]}
+            lc_expect: {address_prefixes: [10.42.0.0/16]}
+            lc_refusal: "Error deleting virtual network gs-ans-vnet01 - "
+            lc_stored: {location: "{{ location }}", properties: {addressSpace: {addressPrefixes: [10.42.0.0/16]}, subnets: []}}
+        - name: Refuse, delete and list the resource group
+          ansible.builtin.include_tasks: ansible-delete.yml

@@ -17,7 +17,7 @@ GlobalStack accepts infrastructure deployments in two ways:
 | Terraform | [terraform.md](terraform.md) | `azure-terraform-hcl` | AzAPI in the runner and `azurerm` outside it | Yes (AzAPI) |
 | OpenTofu | [opentofu.md](opentofu.md) | `azure-opentofu-hcl` | AzAPI tested. `azurerm` untested. | Yes (AzAPI) |
 | Pulumi | [pulumi.md](pulumi.md) | `azure-pulumi-ts`, `azure-pulumi-py`, `azure-pulumi-yaml` | Azure Native provider | TypeScript: yes. Python and YAML: not yet verified |
-| Ansible | [ansible.md](ansible.md) | `azure-ansible-yaml` | `azure.azcollection` modules | Not yet verified |
+| Ansible | [ansible.md](ansible.md) | `azure-ansible-yaml` | `azure.azcollection` modules | Runner: not yet verified. CI exercises management and information modules for four resource types without the runner. |
 
 "Checked in the beta run" means an outside tester ran the runner with a project of their own on 2026-12-07 and every stage passed. CI runs direct ARM template deployments and the Azure CLI, Azure PowerShell and azd smoke scripts, not the runners. A passing run shows that the listed resources deploy; it does not show that every resource type or provider feature works. What each service supports is in [Services](../services/README.md).
 

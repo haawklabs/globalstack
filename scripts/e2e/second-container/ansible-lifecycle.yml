@@ -1,0 +1,2 @@
+- ansible.builtin.include_tasks: ansible-create.yml
+- ansible.builtin.include_tasks: ansible-delete.yml
