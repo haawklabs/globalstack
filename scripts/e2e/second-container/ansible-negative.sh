@@ -45,7 +45,7 @@ changed_pin() {
   [ ! -e "$work/$1-kit/ans/lib" ]
 }
 changed_pin collection clients.lock.json 's/"sha256": "[0-9a-f]\{8\}/"sha256": "00000000/' "computed checksum did NOT match"
-changed_pin package ansible-requirements.lock '/^ansible-core==/,+1 s/sha256:[0-9a-f]\{8\}/sha256:00000000/' "DO NOT MATCH THE HASHES"
+changed_pin package ansible-requirements.txt '/^ansible-core==/,+1 s/sha256:[0-9a-f]\{8\}/sha256:00000000/' "DO NOT MATCH THE HASHES"
 
 client() {
   bash "$e2e/second-container-clients.sh" --client -v "$kit/ans:/setup:ro" -v "$1:/fixtures:ro" "${@:2}"

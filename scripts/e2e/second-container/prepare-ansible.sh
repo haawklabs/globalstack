@@ -15,10 +15,10 @@ echo "$(lock .collection.sha256)  $kit/dist/$archive" | sha256sum -c -
 
 docker pull --quiet "$image"
 stage() {
-  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$kit:/setup" -v "$here/ansible-requirements.lock:/requirements.lock:ro" "$@"
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$kit:/setup" -v "$here/ansible-requirements.txt:/requirements.txt:ro" "$@"
 }
-stage "$image" pip download --quiet --require-hashes --only-binary=:all: -r /requirements.lock -d /setup/dist/wheels
+stage "$image" pip download --quiet --require-hashes --only-binary=:all: -r /requirements.txt -d /setup/dist/wheels
 stage --network none "$image" sh -ec '
-  pip install --quiet --no-index --find-links /setup/dist/wheels --require-hashes --only-binary=:all: --target /setup/lib -r /requirements.lock
+  pip install --quiet --no-index --find-links /setup/dist/wheels --require-hashes --only-binary=:all: --target /setup/lib -r /requirements.txt
   PYTHONPATH=/setup/lib python -m pip check
   PYTHONPATH=/setup/lib python /setup/lib/bin/ansible-galaxy collection install --offline "/setup/dist/$0" -p /setup/collections' "$archive"

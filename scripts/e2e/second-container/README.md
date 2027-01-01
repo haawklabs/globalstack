@@ -62,7 +62,7 @@ export PULUMI_HOME="$k/pulumi"
 ## Prepare Ansible
 
 The script needs Docker, curl and jq. It takes the image, the collection archive and
-every Python package from `clients.lock.json` and `ansible-requirements.lock`, checks
+every Python package from `clients.lock.json` and `ansible-requirements.txt`, checks
 their SHA-256 hashes and installs without network access. `$k/ans` must not exist yet.
 
 ```bash
