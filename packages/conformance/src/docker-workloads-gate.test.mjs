@@ -193,7 +193,7 @@ test('deleting an unused deferred AKS cluster cleans up previous Docker resource
   const [call] = cleanup.mock.calls;
   await call.result;
   assert.ok(manager.docker);
-  assert.deepEqual(containers.mock.calls[0].arguments, [clusterPath]);
+  assert.deepEqual(containers.mock.calls[0].arguments, [clusterPath, { volumes: true }]);
   assert.deepEqual(network.mock.calls[0].arguments, [call.arguments[0].networkName, { owned: true }]);
 });
 

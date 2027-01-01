@@ -11,8 +11,8 @@ export class KubernetesRouter {
     this.clusterManager.registerCluster(resource);
   }
 
-  unregisterCluster(resource) {
-    this.clusterManager.unregisterCluster(resource);
+  unregisterCluster(resource, options) {
+    this.clusterManager.unregisterCluster(resource, options);
   }
 
   cluster(host) {

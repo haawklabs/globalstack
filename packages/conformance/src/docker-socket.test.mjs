@@ -8,6 +8,11 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAksClusterManager } from '../../azure-data-plane/src/aks-cluster-manager.mjs';
 import { DockerClient } from '../../azure-data-plane/src/docker-socket.mjs';
+import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
+import { replaceState } from '../../azure-control-plane/src/state-endpoint.mjs';
+import { capabilityForResourceType } from '../../core/src/azure-tier1-capabilities.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { serializeState } from '../../core/src/state-format.mjs';
 
 const newId = () => randomBytes(32).toString('hex');
 
@@ -163,7 +168,7 @@ test('the AKS runtime pulls a missing image, creates a missing network and ignor
   await clusters.ensureNetwork({ id: '/clusters/one' });
   await clusters.removeContainer('gone');
   await clusters.removeNetwork('gone');
-  assert.equal(requests.find(({ method }) => method === 'DELETE').url, '/containers/gone?force=true&v=true', 'its volumes go with it');
+  assert.equal(requests.find(({ method }) => method === 'DELETE').url, '/containers/gone?force=true');
   assert.deepEqual(requests.filter(({ method }) => method === 'POST').map(({ url }) => url),
     ['/images/create?fromImage=rancher%2Fk3s&tag=v1', '/networks/create']);
 });
@@ -193,7 +198,7 @@ test('a failed agent node removes only the container that the attempt created', 
   assert.deepEqual(removed(), []);
   taken = false;
   await assert.rejects(manager(docker).createAgentNode(agentEntry(), { name: 'user' }, 0), { statusCode: 500 });
-  assert.deepEqual(removed(), [`/containers/${id}?force=true&v=true`]);
+  assert.deepEqual(removed(), [`/containers/${id}?force=true`]);
 });
 
 test('containers are removed by ID, and by name only when the cluster owns them', async t => {
@@ -215,7 +220,7 @@ test('containers are removed by ID, and by name only when the cluster owns them'
   await remove();
   await clusters.removeContainersForResource('/clusters/one');
   await clusters.removeContainersForResource(undefined);
-  assert.deepEqual(removed(), ['/containers/found?force=true&v=true', '/containers/listed?force=true&v=true']);
+  assert.deepEqual(removed(), ['/containers/found?force=true', '/containers/listed?force=true']);
 });
 
 test('a creation answered without a valid ID gives no handle', async t => {
@@ -261,7 +266,7 @@ test('an agent whose creation answer is lost is found by its attempt and removed
   assert.notEqual(attempts[0], attempts[1]);
   const listed = requests.filter(({ url }) => url.startsWith('/containers/json'));
   assert.ok(listed.every(({ url }, run) => decodeURIComponent(url).includes(`io.globalstack.aks.attempt=${attempts[run]}`)));
-  assert.deepEqual(requests.filter(({ method }) => method === 'DELETE').map(({ url }) => url), Array(2).fill(`/containers/${ours}?force=true&v=true`));
+  assert.deepEqual(requests.filter(({ method }) => method === 'DELETE').map(({ url }) => url), Array(2).fill(`/containers/${ours}?force=true`));
 });
 
 test('a network is removed only when its labels say it is the cluster network of that name', async t => {
@@ -282,6 +287,100 @@ test('an unreadable answer is not quoted in the error', async t => {
   const secret = newId();
   const { docker } = await engine(t, (_request, response) => response.end(`{"Env":["K3S_TOKEN=${secret}" oops`));
   await assert.rejects(docker.getContainer('one').inspect(), error => !error.message.includes(secret.slice(0, 8)) && !error.message.includes('K3S') && /not valid JSON/.test(error.message));
+});
+
+test('only the status says that something is missing, not a number inside an ID', async t => {
+  const id = `404${newId().slice(3)}`;
+  let status = 500;
+  const { docker, requests } = await engine(t, (_request, response) => reply(response, status, { message: `cannot handle ${id}: 404 already in progress` }));
+  const clusters = manager(docker);
+  await assert.rejects(clusters.removeContainer(id), { statusCode: 500 });
+  await assert.rejects(clusters.ensureImage('k3s'), { statusCode: 500 });
+  await assert.rejects(clusters.removeNetwork('net'), { statusCode: 500 });
+  assert.equal(requests.length, 3);
+  const untyped = message => manager({ getContainer: () => ({ remove: async () => { throw new Error(message); } }) }).removeContainer('one');
+  await untyped('HTTP 404');
+  await assert.rejects(untyped(`transport failed for ${id}`), /transport failed/);
+});
+
+const clusterResource = extra => ({ id: '/subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/one', name: 'one', location: 'eastus',
+  properties: { fqdn: 'one.local', ...extra } });
+const deferred = () => clusterResource({ aadProfile: { managed: true }, disableLocalAccounts: true });
+const queries = requests => requests.filter(({ method }) => method === 'DELETE').map(({ url }) => url.split('?')[1]);
+
+// A Docker Engine that holds one container of the cluster and refuses to create another.
+const refusingEngine = t => engine(t, ({ method, url }, response) => {
+  if (url === '/_ping' || url.startsWith('/images/')) return reply(response, 200, {});
+  if (url.startsWith('/containers/json')) {
+    const [label] = JSON.parse(new URL(url, 'http://engine').searchParams.get('filters')).label;
+    const [name, ...value] = label.split('=');
+    return reply(response, 200, [{ Id: 'old', Labels: { [name]: value.join('=') } }]);
+  }
+  if (url.startsWith('/containers/create')) return reply(response, 500, { message: 'no room' });
+  if (method === 'DELETE') return reply(response, 204);
+  if (url === '/networks/create') return reply(response, 201, { Id: 'net' });
+  return reply(response, 404, { message: 'missing' });
+});
+
+test('volumes go with a failed first provisioning and stay when a replacement fails', async t => {
+  t.mock.method(console, 'error', () => {});
+  const { docker, requests } = await refusingEngine(t);
+  const clusters = manager(docker);
+  const cleanup = t.mock.method(clusters, 'cleanupEntry');
+  const provision = async resource => {
+    requests.length = 0;
+    const before = cleanup.mock.callCount();
+    clusters.registerCluster(resource);
+    await clusters.clustersById.get(resource.id.toLowerCase()).readyPromise;
+    await Promise.all(cleanup.mock.calls.slice(before).map(call => call.result));
+    return queries(requests);
+  };
+  // The leftover of an earlier run keeps its volumes. What this attempt made does not.
+  assert.deepEqual(await provision(clusterResource()), ['force=true', 'force=true&v=true']);
+  assert.deepEqual(await provision(clusterResource({ kubernetesVersion: '1.30.10' })), ['force=true', 'force=true', 'force=true']);
+});
+
+test('volumes go with a deleted cluster and stay through a replacement, a state change and a shutdown', async t => {
+  const { docker, requests } = await refusingEngine(t);
+  const clusters = manager(docker);
+  const cleanup = t.mock.method(clusters, 'cleanupEntry');
+  const after = async act => {
+    requests.length = 0;
+    const before = cleanup.mock.callCount();
+    await act();
+    await Promise.all(cleanup.mock.calls.slice(before).map(call => call.result));
+    return queries(requests);
+  };
+  clusters.registerCluster(deferred());
+  const replaced = clusterResource({ aadProfile: { managed: true }, disableLocalAccounts: true, kubernetesVersion: '1.30.10' });
+  assert.deepEqual(await after(async () => {
+    clusters.registerCluster(replaced);
+    await clusters.clustersById.get(replaced.id.toLowerCase()).readyPromise;
+  }), ['force=true']);
+  assert.deepEqual(await after(() => clusters.unregisterCluster(replaced)), ['force=true&v=true']);
+  clusters.registerCluster(deferred());
+  assert.deepEqual(await after(() => clusters.unregisterCluster(deferred(), { replaced: true })), ['force=true']);
+  clusters.registerCluster(deferred());
+  assert.deepEqual(await after(() => clusters.dispose()), ['force=true']);
+});
+
+test('a reset or import of the state is not a delete of the cluster', async t => {
+  const { docker, requests } = await refusingEngine(t);
+  const store = new ResourceStore();
+  const runtime = createEmulatorRuntime({ store });
+  t.after(() => runtime.dispose());
+  const clusters = runtime.kubernetesRouter.clusterManager;
+  clusters.docker = docker;
+  clusters.dockerWorkloads = true;
+  const cleanup = t.mock.method(clusters, 'cleanupEntry');
+  const route = { subscriptionId: store.subscriptionId, resourceGroupName: 'g', providerNamespace: 'Microsoft.ContainerService', typePath: 'managedClusters/one' };
+  store.putResourceGroup(route.subscriptionId, 'g', { location: 'eastus' });
+  store.putResource({ ...route, body: deferred(), capability: capabilityForResourceType('Microsoft.ContainerService/managedClusters') });
+  const resource = store.getResource(route);
+  clusters.registerCluster(resource);
+  await replaceState({ store, document: serializeState(new ResourceStore({ subscriptionId: store.subscriptionId })), onResourceDelete: runtime.unsyncResource });
+  await Promise.all(cleanup.mock.calls.map(call => call.result));
+  assert.deepEqual(queries(requests), ['force=true']);
 });
 
 test('a pull does not scan an unfinished progress line again with every piece', async t => {

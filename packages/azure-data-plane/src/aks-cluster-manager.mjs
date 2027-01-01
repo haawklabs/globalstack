@@ -231,8 +231,10 @@ function totalAgentPoolCount(agentPools = []) {
   return agentPools.reduce((sum, pool) => sum + Math.max(0, Number(pool?.count ?? 0)), 0);
 }
 
+// A status answers alone: a message can hold an ID, and an ID can hold 404.
 function isNotFoundError(error) {
-  return error?.statusCode === 404 || /404|No such container/i.test(String(error?.message ?? error));
+  if (error?.statusCode !== undefined) return error.statusCode === 404;
+  return /\b404\b|No such (container|image)/i.test(String(error?.message ?? error));
 }
 
 function delay(ms) {
@@ -515,10 +517,7 @@ export class AksClusterManager {
       await this.docker.getImage(image).inspect();
       return;
     } catch (error) {
-      if (!isNotFoundError(error)) {
-        const message = String(error?.message ?? error);
-        if (!/No such image|404/i.test(message)) throw error;
-      }
+      if (!isNotFoundError(error)) throw error;
     }
     await this.docker.pull(image);
   }
@@ -539,7 +538,8 @@ export class AksClusterManager {
   }
 
   // A name can belong to a container that is not this cluster's, so a removal by name says which cluster owns it.
-  async removeContainer(reference, owner) {
+  // volumes removes the anonymous volumes of the image too, only for what nobody can want back.
+  async removeContainer(reference, { owner, volumes = false } = {}) {
     let id = reference;
     try {
       if (owner !== undefined) {
@@ -548,10 +548,9 @@ export class AksClusterManager {
         id = found.Id;
       }
       const container = this.docker.getContainer(id);
-      // v removes the anonymous volumes that the image declares.
-      await container.remove({ force: true, v: true });
+      await container.remove({ force: true, ...(volumes ? { v: true } : {}) });
     } catch (error) {
-      if (/already in progress/i.test(String(error?.message ?? error))) {
+      if ((error?.statusCode ?? 409) === 409 && /already in progress/i.test(String(error?.message ?? error))) {
         await this.waitForContainerGone(id);
         return;
       }
@@ -577,7 +576,7 @@ export class AksClusterManager {
     return containers.filter(container => container.Labels?.[label] === value);
   }
 
-  async removeContainersForResource(resourceId) {
+  async removeContainersForResource(resourceId, { volumes = false } = {}) {
     if (!resourceId) return;
     const containers = await this.listContainersLabelled('io.globalstack.resource-id', resourceId);
     containers.sort((left, right) => {
@@ -586,7 +585,7 @@ export class AksClusterManager {
       return leftRole - rightRole;
     });
     for (const container of containers) {
-      await this.removeContainer(container.Id);
+      await this.removeContainer(container.Id, { volumes });
     }
   }
 
@@ -648,7 +647,7 @@ export class AksClusterManager {
       await Promise.resolve(entry.readyPromise).catch(() => {});
     }
     try { this.getDockerClient(); } catch { return; }
-    await this.removeContainersForResource(entry.id).catch(() => {});
+    await this.removeContainersForResource(entry.id, { volumes: entry.removeVolumes === true }).catch(() => {});
     await this.removeNetwork(entry.networkName, { owned: entry.ownedNetwork }).catch(() => {});
   }
 
@@ -922,7 +921,7 @@ export class AksClusterManager {
       '--ignore-not-found=true',
     ]);
     if (deletion.exitCode !== 0) throw new Error(`AKS node deletion failed: exit ${deletion.exitCode}`);
-    await this.removeContainer(assignment.containerName, entry.id);
+    await this.removeContainer(assignment.containerName, { owner: entry.id });
     await this.waitForNodeAbsent(entry, assignment.nodeName);
     entry.agentContainerNames = entry.agentContainerNames.filter(name => name !== assignment.containerName);
     delete entry.nodeAssignments[assignment.nodeName];
@@ -1891,13 +1890,15 @@ export class AksClusterManager {
     await applyObjects(snapshot.ingresses ?? [], object => `/apis/networking.k8s.io/v1/namespaces/${object.metadata?.namespace ?? 'default'}/ingresses`);
   }
 
-  async createBackend(resource) {
+  async createBackend(resource, progress = {}) {
     await this.initialize();
     const image = clusterImageFor(resource);
     const serverContainerName = clusterContainerName(resource);
     const joinToken = clusterJoinToken(resource);
     const { networkName, owned: ownedNetwork } = await this.ensureNetwork(resource);
     await this.removeContainersForResource(resource.id);
+    // A container of this cluster that exists from here on was made by this attempt.
+    progress.cleared = true;
     await this.ensureImage(image);
     const agentPools = Array.isArray(resource.properties?.agentPoolProfiles) ? resource.properties.agentPoolProfiles : [];
     const systemPool = agentPools[0] ?? {
@@ -2201,7 +2202,7 @@ export class AksClusterManager {
       : Promise.resolve(null);
     const existingCleanup = existing
       ? existingSnapshot.then(async (snapshot) => {
-          await this.cleanupEntry({ ...existing, disposed: true });
+          await this.cleanupEntry({ ...existing, disposed: true, removeVolumes: false });
           return snapshot;
         })
       : Promise.resolve(null);
@@ -2236,6 +2237,7 @@ export class AksClusterManager {
       disposed: false,
       commandResults: new Map(),
     };
+    const progress = {};
     const deferBackend = entry.aadProfile?.managed === true && entry.disableLocalAccounts === true;
     entry.deferredBackend = deferBackend;
     if (!this.dockerWorkloads) {
@@ -2245,7 +2247,7 @@ export class AksClusterManager {
       entry.readyPromise = deferBackend
         ? existingCleanup.then(() => {})
         : existingCleanup
-          .then(snapshot => this.createBackend(resource).then(async (backend) => {
+          .then(snapshot => this.createBackend(resource, progress).then(async (backend) => {
             if (entry.disposed) {
               return this.cleanupEntry({
                 ...entry,
@@ -2264,6 +2266,8 @@ export class AksClusterManager {
           .catch((error) => {
             entry.error = error;
             entry.disposed = true;
+            // A failed first provisioning holds nothing to keep. A failed replacement keeps the volumes.
+            entry.removeVolumes ||= !existing && progress.cleared === true;
             console.error('[globalstack:aks-runtime] backend initialization failed', {
               cluster: entry.name,
               resourceId: entry.id,
@@ -2280,12 +2284,14 @@ export class AksClusterManager {
     this.clustersById.set(String(resource.id ?? '').toLowerCase(), entry);
   }
 
-  unregisterCluster(resource) {
+  // replaced: the state is being reset or imported, which is not a delete of the cluster.
+  unregisterCluster(resource, { replaced = false } = {}) {
     const resourceId = String(resource?.id ?? '').toLowerCase();
     const fqdn = String(resource?.properties?.fqdn ?? resource ?? '').toLowerCase();
     const entry = (resourceId ? this.clustersById.get(resourceId) : null) ?? this.clustersByHost.get(fqdn);
     if (!entry) return;
     entry.disposed = true;
+    entry.removeVolumes = !replaced;
     for (const hostName of entry.hostAliases ?? [entry.fqdn]) {
       this.clustersByHost.delete(String(hostName ?? '').toLowerCase());
     }
