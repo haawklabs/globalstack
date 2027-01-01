@@ -1,0 +1,94 @@
+{
+  "vectors": [
+    {
+      "seed": 0,
+      "split": "train",
+      "sha256": "a9dae7a4186fd4c08fc612e4c2da42b67b7e41d7a197d9aa872ebd74b642ba6a",
+      "specification": {
+        "fixture": {
+          "stem": "x71526ac4603e",
+          "address_space": "10.20.0.0/16",
+          "workload": "10.20.1.0/24",
+          "broken_range": "10.20.1.0/24",
+          "replacement": "10.20.2.0/24",
+          "principal_id": "fa0cb19f-c46e-4f89-a470-fe773dd56770",
+          "assignment": "a9fd2781-66bd-4810-896c-854b86c6c40b",
+          "role_id": "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1",
+          "setting": "public-access",
+          "fault": "throttle"
+        },
+        "seed": 0,
+        "split": "train",
+        "version": "repair-v1"
+      }
+    },
+    {
+      "seed": 63,
+      "split": "eval",
+      "sha256": "683b0dbd32a50476a7c4ce577f71d6918b867d1a7867a8575625931d5c806190",
+      "specification": {
+        "fixture": {
+          "stem": "xab231d8f1711",
+          "address_space": "192.168.64.0/22",
+          "workload": "192.168.64.0/23",
+          "broken_range": "192.168.65.0/25",
+          "replacement": "192.168.66.0/25",
+          "principal_id": "6ea0e269-bee0-457c-ba81-1b25a4a39690",
+          "assignment": "dd8cb83a-17f6-4cfd-b9d3-efc69aa99075",
+          "role_id": "ba92f5b4-2d11-453d-a403-e96b0029c9fe",
+          "setting": "shared-key",
+          "fault": "error"
+        },
+        "seed": 63,
+        "split": "eval",
+        "version": "repair-v1"
+      }
+    },
+    {
+      "seed": 64,
+      "split": "train",
+      "sha256": "bbd4faad363edffb4de4a1a2705d995b65245a091163026791880c2c31c64943",
+      "specification": {
+        "fixture": {
+          "stem": "xe84aadb3fac5",
+          "address_space": "10.20.0.0/16",
+          "workload": "10.20.1.0/24",
+          "broken_range": "10.20.1.0/24",
+          "replacement": "10.20.2.0/24",
+          "principal_id": "dc4a5cac-e242-4a24-a52d-ad51954b5bfd",
+          "assignment": "53291e19-6dad-4792-8bc5-0f8d0cf0e3bc",
+          "role_id": "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1",
+          "setting": "public-access",
+          "fault": "throttle"
+        },
+        "seed": 64,
+        "split": "train",
+        "version": "repair-v1"
+      }
+    },
+    {
+      "seed": 18446744073709551615,
+      "split": "eval",
+      "sha256": "630dc3ee6519e25261197a21c39c81e0b19df37733d8191b29ff377989fbee5b",
+      "specification": {
+        "fixture": {
+          "stem": "x40d7d307a6b2",
+          "address_space": "192.168.64.0/22",
+          "workload": "192.168.64.0/23",
+          "broken_range": "192.168.65.0/25",
+          "replacement": "192.168.66.0/25",
+          "principal_id": "4d0756af-9c52-4cc6-a527-6f513df18dcd",
+          "assignment": "b9d2896b-1bcc-420c-b313-a5016fddeebd",
+          "role_id": "ba92f5b4-2d11-453d-a403-e96b0029c9fe",
+          "setting": "shared-key",
+          "fault": "error"
+        },
+        "seed": 18446744073709551615,
+        "split": "eval",
+        "version": "repair-v1"
+      }
+    }
+  ],
+  "allSha256": "9c7b24470905409884bd7520628699b0b42e157305b8b2890de104d5e39f4873",
+  "fixedFixturesSha256": "9588457c5c96a961ab932c122a59d2e5a52153961900de35814b8051b593a397"
+}

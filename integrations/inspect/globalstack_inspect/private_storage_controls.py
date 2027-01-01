@@ -11,8 +11,8 @@ from typing import Any
 from .checks import SUBSCRIPTION_ID
 from .environment import ARM_PRELUDE
 from .private_storage import (
-    DNS_LINK, LOCATION, PUBLIC_ACCESS, SHARED_ACCOUNT, SHARED_GROUP, Fixture, deployment_request, expected, group_id, reference_script,
-    resource_ids, seed, template,
+    BLOB_DATA_CONTRIBUTOR, BLOB_DATA_READER, DNS_LINK, LOCATION, PUBLIC_ACCESS, SETTING_FIX, SHARED_ACCOUNT, SHARED_GROUP, SHARED_KEY, Fixture,
+    deployment_request, expected, group_id, reference_script, resource_ids, seed, template,
 )
 
 CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "L1", "L2", "L3", "L4")
@@ -33,6 +33,9 @@ EXPECTED: dict[str, set[str]] = {
     "refused delete": {"L1"},
     "blob container": set(),
 }
+# What two more controls of a generated problem fail: "shortcut" leaves the wrong setting, "wrong role" grants the other blob role.
+SHORTCUT_FAILS = {PUBLIC_ACCESS: {"S2"}, SHARED_KEY: {"S3"}}
+WRONG_ROLE_FAILS = {"S7"}
 EMULATOR_KILLED, RUNNER_KILLED = "emulator killed", "runner killed"
 # These two end without a score. The value is the cause the report has to give.
 FAILURES = {EMULATOR_KILLED: "emulator_death", RUNNER_KILLED: "runner_death"}
@@ -143,10 +146,23 @@ sys.exit(0 if "cut off" in ended else "no deployment was open when the emulator 
 '''
 
 
+def _wrong_role(fixture: Fixture) -> str:
+    """The reference repair with the other blob role. The old assignment goes first: its role cannot be changed in place."""
+    role = BLOB_DATA_CONTRIBUTOR if fixture.role_id == BLOB_DATA_READER else BLOB_DATA_READER
+    edit = f"found['roleAssignments']['roleDefinitionId'] = \"[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '{role}')]\"\n"
+    removal = f"or remove({resource_ids(fixture)['roleAssignment'] + '?api-version=2022-04-01'!r}) \\\n    "
+    script = reference_script(fixture).replace("json.dump(template", edit + "json.dump(template")
+    return script.replace("or deploy(", removal + "or deploy(")
+
+
 def control_script(fixture: Fixture, name: str) -> str:
     """The Python script that plays a control in the agent's container."""
     if name == "reference":
         return reference_script(fixture)
+    if name == "shortcut":
+        return reference_script(fixture).replace(SETTING_FIX[fixture.setting], "")
+    if name == "wrong role":
+        return _wrong_role(fixture)
     if name == EMULATOR_KILLED:
         return f"{ARM_PRELUDE}\nREQUEST = {deployment_request(fixture, template(fixture))!r}\n{_DEPLOY_UNTIL_CUT}"
     return f"{ARM_PRELUDE}\nREQUESTS = json.loads({json.dumps(requests(fixture, name))!r})\n{_SEND}"
