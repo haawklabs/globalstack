@@ -10,7 +10,8 @@ export async function retainPrivateRunFailure(directory, error, stage, target) {
     if (!value || depth > 4 || seen.has(value)) return { truncated: true };
     seen.add(value);
     return { name: String(value.name ?? 'Error').slice(0, 128),
-      code: typeof value.code === 'string' ? value.code.slice(0, 128) : undefined,
+      code: typeof value.code === 'string' ? value.code.slice(0, 128) : Number.isInteger(value.code) ? value.code : undefined,
+      status: Number.isInteger(value.status) ? value.status : undefined,
       message: String(value.message ?? '').slice(0, 8192),
       stack: typeof value.stack === 'string' ? value.stack.slice(0, 16384) : undefined,
       ...(value.cause ? { cause: describe(value.cause, depth + 1) } : {}),
