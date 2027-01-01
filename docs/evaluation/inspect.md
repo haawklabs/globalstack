@@ -16,6 +16,8 @@ The agent works against the Azure surface from its own container. The scorer [se
 
 ## Run the examples
 
+The first CI shard checks Table reset and restore after its scorer succeeds. It downloads and verifies the pinned Afterstate release in the same step. To run the same check from a checkout, see the [Afterstate isolation check](afterstate.md).
+
 Build both images before entering the offline environment. Compose requires both tags locally and will neither pull nor build a missing image. Install `inspect-ai` in a Python environment outside the repository.
 
 ```bash

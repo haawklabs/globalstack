@@ -3,6 +3,17 @@ import { createHmac } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 
+export function tableAuthorization(account, key, url, date, method, headers = {}, scheme = 'SharedKeyLite') {
+  const comp = url.searchParams.has('comp') ? `?comp=${url.searchParams.get('comp')}` : '';
+  const canonical = `/${account}${url.pathname}${comp}`;
+  const fields = scheme === 'SharedKeyLite' ? [date, canonical]
+    : [method, headers['content-md5'] ?? '', headers['content-type'] ?? '', date, canonical];
+  return authorization(scheme, account, key, fields);
+}
+
+const authorization = (scheme, account, key, fields) =>
+  `${scheme} ${account}:${createHmac('sha256', Buffer.from(key, 'base64')).update(fields.join('\n')).digest('base64')}`;
+
 // Diagnostic Shared Key transport. Credentials stay in memory and response
 // headers are allowlisted before any caller records the exchange.
 export function storageExchange({ account, key, surface, origin, method, path, headers = {}, body = '', scheme = 'SharedKey' }) {
@@ -19,11 +30,8 @@ export function storageExchange({ account, key, surface, origin, method, path, h
   const sent = { 'x-ms-date': new Date().toUTCString(), 'x-ms-version': '2023-11-03',
     host: `${account}.${surface}.core.windows.net`, ...headers, 'content-length': String(payload.length) };
   let canonical = `/${account}${url.pathname}`;
-  let signed;
   if (surface === 'table') {
-    if (url.searchParams.has('comp')) canonical += `?comp=${url.searchParams.get('comp')}`;
-    signed = scheme === 'SharedKeyLite' ? [sent['x-ms-date'], canonical]
-      : [method, sent['content-md5'] ?? '', sent['content-type'] ?? '', sent['x-ms-date'], canonical];
+    sent.authorization = tableAuthorization(account, key, url, sent['x-ms-date'], method, sent, scheme);
   } else {
     assert.equal(scheme, 'SharedKey');
     const params = new Map();
@@ -31,11 +39,11 @@ export function storageExchange({ account, key, surface, origin, method, path, h
     for (const [name, values] of [...params].sort(([a], [b]) => a.localeCompare(b))) canonical += `\n${name}:${values.sort().join(',')}`;
     const custom = Object.entries(sent).filter(([name]) => name.startsWith('x-ms-')).sort(([a], [b]) => a.localeCompare(b))
       .map(([name, value]) => `${name}:${String(value).trim()}\n`).join('');
-    signed = [method, sent['content-encoding'] ?? '', sent['content-language'] ?? '', payload.length ? String(payload.length) : '',
+    const signed = [method, sent['content-encoding'] ?? '', sent['content-language'] ?? '', payload.length ? String(payload.length) : '',
       sent['content-md5'] ?? '', sent['content-type'] ?? '', '', sent['if-modified-since'] ?? '', sent['if-match'] ?? '',
       sent['if-none-match'] ?? '', sent['if-unmodified-since'] ?? '', sent.range ?? '', custom + canonical];
+    sent.authorization = authorization(scheme, account, key, signed);
   }
-  sent.authorization = `${scheme} ${account}:${createHmac('sha256', Buffer.from(key, 'base64')).update(signed.join('\n')).digest('base64')}`;
   return new Promise((resolve, reject) => {
     const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
       method, headers: sent, signal: AbortSignal.timeout(30000),
