@@ -50,11 +50,10 @@ const requestedFreeGiB = numberArg('min-free-gib', 40, value => value >= 0, 'a n
 const documents = selected.filter(item => item.images === 'document')
   .map(item => ({ name: item.name, env: { ...process.env, ...item.env(''), GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' } }));
 // Matches the floors of the native worker and the queue broker; the host must never drop below it.
-const scenarioFloorGiB = scenario => {
+const requiredGiB = scenario => {
   const document = documents.find(item => item.name === scenario.name);
-  return document ? documentMinFreeGiB(document.env) : scenarioMinFreeGiB(process.env);
+  return Math.max(requestedFreeGiB, document ? documentMinFreeGiB(document.env) : scenarioMinFreeGiB(process.env));
 };
-const minFreeGiB = Math.max(40, requestedFreeGiB, ...selected.map(scenarioFloorGiB));
 
 // The scenarios run their Functions and Container Apps workloads as local containers.
 function dockerPreflight() {
@@ -68,11 +67,12 @@ function dockerPreflight() {
 // Rounded down, so that a refused amount never reads as the floor.
 const shownGiB = free => Math.floor(free * 10) / 10;
 
-async function diskPreflight(path, required = minFreeGiB, scenarios = selected, stage = 'preflight-disk') {
+async function diskPreflight(path, scenarios = selected, stage = 'preflight-disk') {
   const free = await freeGiB(path);
-  if (free >= required) return null;
-  return { failure: { stage, name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: required, freeGiB: shownGiB(free),
-    scenarios: scenarios.map(item => item.name) } };
+  const short = scenarios.filter(item => free < requiredGiB(item));
+  if (!short.length) return null;
+  return { failure: { stage, name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: Math.max(...short.map(requiredGiB)), freeGiB: shownGiB(free),
+    scenarios: short.map(item => item.name) } };
 }
 
 // With the fixed text of the code, for the output, the summary and the report.
@@ -172,7 +172,7 @@ async function main() {
   let failed = false;
   try {
     for (const scenario of selected) {
-      const full = await diskPreflight(outRoot, Math.max(scenarioFloorGiB(scenario), requestedFreeGiB), [scenario], 'scenario-disk');
+      const full = await diskPreflight(outRoot, [scenario], 'scenario-disk');
       if (full) {
         report.stopped = explained(full.failure);
         console.log(`\nStopping before ${scenario.name}: ${report.stopped.message}`);

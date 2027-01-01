@@ -304,6 +304,14 @@ test('every failure keeps its own private details, in the runner and in the gate
   assert.equal((await kept(join(missing.root, 'out')))[0].failure.code, 'ENOENT');
 });
 
+test('java is checked with the environment in which the queue client runs it', async () => {
+  const seen = {};
+  await checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults, PATH: '/jdk', JAVA_HOME: '/other' }, checkBridge: async () => {},
+    execute: async (command, args, { env }) => { seen[command] = env; return jdk(command); } });
+  assert.deepEqual(seen.java, { PATH: '/jdk', LANG: 'C.UTF-8' });
+  assert.equal(seen.javac.JAVA_HOME, '/other', 'the compiler runs with the full environment');
+});
+
 test('every check runs in the folder of the scenario, for a PATH with relative entries', async () => {
   const folders = [];
   await checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, cwd: '/scenario',
@@ -389,11 +397,22 @@ test('an option text that Java echoes is not read as its version', async () => {
   }
 });
 
+const hostWithFree = bytes => preparedHost.replace('fs.statfs = async () => ({ bsize: 1, bavail: 2 ** 50 });',
+  `let calls = 0;\nfs.statfs = async () => ({ bsize: 1, bavail: ${bytes} });`)
+  .replace('execFile[promisify.custom] = async (file, args) => (', `execFile[promisify.custom] = async (file, args) => file === 'java' ? { stderr: 'openjdk version "21"' } : file === 'javac' ? { stdout: 'javac 21' } : (`);
+
+test('a refusal for disk space names only the scenarios that need more', linux, async t => {
+  for (const [args, scenarios, requiredGiB] of [[[], ['document-faults'], 41], [['--min-free-gib=42'], ['document-faults', 'financial'], 42]]) {
+    const run = await entryPoint(t, './regression/run.mjs', ['--only=document-faults,financial', '--out=ROOT/out', ...args], { GLOBALSTACK_WORKLOAD_GATEWAY: 'verify' },
+      { preload: hostWithFree('40.5 * 2 ** 30') });
+    const { preflightFailure } = await run.json('out/regression-report.json');
+    assert.deepEqual([preflightFailure.code, preflightFailure.scenarios, preflightFailure.requiredGiB], ['SCENARIO_DISK_SPACE', scenarios, requiredGiB], run.result.stderr);
+  }
+});
+
 test('each scenario needs only its own disk floor, and a requested floor still wins', linux, async t => {
   // 45 GiB up to the first scenario, then 40.5 GiB. Scenario processes are replaced by empty ones.
-  const preload = `${preparedHost.replace('fs.statfs = async () => ({ bsize: 1, bavail: 2 ** 50 });',
-    'let calls = 0;\nfs.statfs = async () => ({ bsize: 1, bavail: (++calls <= 3 ? 45 : 40.5) * 2 ** 30 });')
-    .replace('execFile[promisify.custom] = async (file, args) => (', `execFile[promisify.custom] = async (file, args) => file === 'java' ? { stderr: 'openjdk version "21"' } : file === 'javac' ? { stdout: 'javac 21' } : (`)}
+  const preload = `${hostWithFree('(++calls <= 3 ? 45 : 40.5) * 2 ** 30')}
 const spawn = child.spawn;
 child.spawn = () => spawn(process.execPath, ['-e', ''], { stdio: ['ignore', 'pipe', 'pipe'] });
 syncBuiltinESMExports();

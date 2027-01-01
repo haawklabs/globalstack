@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { checkBridgePolicy, HostPolicyError, hostPolicyMessages } from '../../packages/azure-data-plane/src/bridge-policy.mjs';
 import { containerAppFailures } from '../../packages/azure-data-plane/src/docker-container-app-provisioner.mjs';
 import { dockerWorkloadsDisabledMessage, dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
+import { clientEnvironment } from './service-bus-core-lock-client.mjs';
 import { durableServiceBusImage, durableServiceBusJdk, durableServiceBusMinFreeGiB, withoutJavaOptions } from './service-bus-durable-native-backend.mjs';
 
 const settingNeeds = {
@@ -77,7 +78,7 @@ export async function checkDocumentPrerequisites({ env = process.env, cwd, enter
   for (const [command, args, code] of [['java', ['-version'], 'DOCUMENT_JDK_REQUIRED'], ['javac', ['-version'], 'DOCUMENT_JDK_REQUIRED'],
     ['docker', ['image', 'inspect', durableServiceBusImage, '--format', '{{.Id}}'], 'DOCUMENT_BROKER_IMAGE_REQUIRED']]) {
     let output;
-    try { output = await run(command, args, { env: withoutJavaOptions(env), timeout: 15000, maxBuffer: 16384 }); }
+    try { output = await run(command, args, { env: command === 'java' ? clientEnvironment(env) : withoutJavaOptions(env), timeout: 15000, maxBuffer: 16384 }); }
     catch (error) {
       // Any other failure does not show that the program or the image is absent.
       if (command === 'docker') throw refusal(/no such image/i.test(error.stderr) ? code : 'WORKLOAD_DOCKER_UNAVAILABLE', error);
