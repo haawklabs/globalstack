@@ -96,12 +96,13 @@ export async function handleSiteSettingsArm({ store, providerRoute, method, read
 
   const name = canonical[rest[1]], path = `config/${name}`;
   const body = properties => ({ id: `${site.id}/config/${name}`, name, type: `${siteType}/config`, location: site.location, properties });
-  const current = () => structuredClone(stored(path) ?? defaults[name]);
+  // The site itself holds the mounts. An earlier version kept what this document was given apart from them.
+  const current = () => structuredClone((name === 'azurestorageaccounts' ? site.properties?.siteConfig?.azureStorageAccounts : stored(path)) ?? defaults[name]);
   const readWith = configNames.get(rest[1]);
   if (rest.length === 3 && rest[2] === 'list' && method === 'POST' && readWith === 'list') return ok(body(current()));
   if (rest.length !== 2) return null;
   if (method === 'GET' && readWith === 'get') return ok(body(current()));
-  if (method !== 'PUT') return null;
+  if (method !== 'PUT' || name === 'azurestorageaccounts') return null;
   const requested = (await readBody())?.properties;
   if (!object(requested)) return appServiceError(400, 'BadRequest', "Missing 'properties'");
   // Dictionaries are replaced whole; the structured documents keep defaults for what the request leaves out.

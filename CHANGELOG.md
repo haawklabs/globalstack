@@ -19,6 +19,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - A template, a Bicep module with `scope: subscription()` or a direct request can assign a role at the subscription. With role checks, the deployer needs the right to assign roles at the subscription, and to deploy where each nested deployment goes. See [Role assignments at the subscription](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#role-assignments-at-the-subscription).
 - `globalstack mcp` gives a coding agent tools for a local emulator over the Model Context Protocol: deploy and check templates, read resources, calls and changes, explain errors, and use snapshots. It reaches only this machine, and `--read-only` leaves out the tools that change something. See [Tools for a coding agent](https://github.com/haawklabs/globalstack/blob/main/docs/mcp.md).
 - A seed gives one of 64 repair problems of the private storage task, with another network, wrong storage setting, blob role and transient failure, and CI checks that the grader accepts the repair of each and refuses a shortcut and a wrong role. See [Generated repair problems](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/inspect.md#generated-repair-problems).
+- `getFullUrl` returns the full webhook address of an event subscription, as on Azure.
 
 ### Changed
 
@@ -37,6 +38,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - The administrator's token, client secrets, and the keys, passwords and signatures of services are compared in constant time, as the grader token was.
 - Every data service limits the size of a request body. Event Grid, App Configuration, Event Hubs, Digital Twins, Key Vault, AI Search, Functions, Front Door, AKS, queues and tables kept a body of any size in memory. They now answer 413 above 8 MiB, Functions with a worker above 12 MiB as before, AI Search above 64 MiB, Front Door above 256 MiB, tables above 4 MiB and queues above 512 KiB.
 - A log or Cosmos DB query nested too deeply, and a log query with an invalid date, get a clear error. Arithmetic with a missing value gives no value in a log query.
+- ARM responses, `reference()` and the portal hide the credential fields covered by the resource read rules. This includes the Synapse SQL administrator password. A write can keep a masked credential when its binding stays the same. A write that cannot resolve a mask returns 400. Workflow definition changes require resubmitting stored secure parameters. A content version change keeps them. Ordinary site configuration responses hide storage mount keys. IoT Hub includes port 5671 in Service Bus endpoint addresses.
 
 ### Fixed
 

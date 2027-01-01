@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -15,6 +16,8 @@ const roles = { owner: '8e3af657-a8ff-443c-a75c-2fe8c4bcb635', contributor: 'b24
 const vm = provider('Microsoft.Compute/virtualMachines/worker'), account = provider('Microsoft.Storage/storageAccounts/rolechecks');
 const accountBody = { location: 'eastus', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: {} };
 const identities = provider('Microsoft.ManagedIdentity/userAssignedIdentities');
+const compareFullAddress = (actual, endpointUrl) =>
+  assert.ok(isDeepStrictEqual(actual, { endpointUrl }), 'The Event Grid full address response differs.');
 
 async function start(t, extra = {}) {
   const env = await emulator(t, { ...settings, ...extra });
@@ -40,6 +43,16 @@ async function start(t, extra = {}) {
   env.grant = (principalId, guid, scope = group) => env.ok('PUT', `${scope}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}`, '2022-04-01',
     { properties: { roleDefinitionId: role(guid), principalId, principalType: 'ServicePrincipal' } });
   return env;
+}
+
+async function createReadyAccount(env, version) {
+  await env.ok('PUT', account, version, accountBody);
+  for (let read = 0; read < 10; read += 1) {
+    const { json } = await env.ok('GET', account, version);
+    if (json.properties.provisioningState === 'Succeeded') return;
+    if (read < 9) await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.fail('The storage account did not finish provisioning.');
 }
 
 test('role checks refuse to start without an administrator secret of their own', () => {
@@ -344,8 +357,7 @@ test('a managed identity reads blobs, secrets, an index and a workspace with a r
     storageProfile: { imageReference: { publisher: 'Canonical', offer: '0001-com-ubuntu-server-jammy', sku: '22_04-lts', version: 'latest' }, osDisk: { createOption: 'FromImage' } } } });
   const { principalId } = (await env.arm('GET', vm, '2023-09-01')).json.identity;
   const vault = provider('Microsoft.KeyVault/vaults/rolevault'), search = provider('Microsoft.Search/searchServices/rolesearch');
-  await env.ok('PUT', account, '2023-05-01', accountBody);
-  while ((await env.arm('GET', account, '2023-05-01')).json.properties.provisioningState !== 'Succeeded') await new Promise(resolve => setTimeout(resolve, 50));
+  await createReadyAccount(env, '2023-05-01');
   await env.ok('PUT', `${account}/blobServices/default/containers/data`, '2023-05-01', {});
   await env.ok('PUT', vault, '2023-07-01', { location: 'eastus', properties: { tenantId: tenant, sku: { family: 'A', name: 'standard' }, enableRbacAuthorization: true } });
   await env.ok('PUT', search, '2023-11-01', { location: 'eastus', sku: { name: 'basic' }, properties: { authOptions: { aadOrApiKey: { aadAuthFailureMode: 'http403' } } } });
@@ -460,4 +472,79 @@ test('without the setting the local token stays the administrator', async t => {
   await env.ok('PUT', account, '2023-05-01', accountBody);
   assert.equal((await env.arm('POST', `${account}/listKeys`, '2023-05-01')).json.keys[0].value, createHash('sha256').update(`globalstack:storage:key1:${account.toLowerCase()}`).digest('base64'));
   assert.equal((await send(env.ports.portal, 'GET', '/')).status, 200);
+});
+
+test('the full address of a webhook needs its own action, which a reader does not have', async t => {
+  const env = await start(t), agent = await env.identity(), bearer = await env.token(agent);
+  const subscription = `/subscriptions/${subscriptionId}`;
+  const topic = provider('Microsoft.EventGrid/topics/addresses'), systemTopic = provider('Microsoft.EventGrid/systemTopics/addresses');
+  const key = randomBytes(24).toString('hex'), endpointUrl = `https://hooks.example.com/api?code=${key}`, version = '2022-06-15';
+  const header = randomBytes(24).toString('hex');
+  await env.ok('PUT', topic, version, { location: 'eastus', properties: {} });
+  await createReadyAccount(env, '2023-01-01');
+  await env.ok('PUT', account + '/queueServices/default/queues/events', '2023-01-01', {});
+  await env.ok('PUT', systemTopic, version, { location: 'eastus', identity: { type: 'SystemAssigned' },
+    properties: { source: account, topicType: 'Microsoft.Storage.StorageAccounts' } });
+  const principal = (await env.arm('GET', systemTopic, version)).json.identity.principalId;
+  await env.grant(principal, 'c6a89b2d-59bc-44d0-9896-0f6e12d7b80a', account);
+  const system = systemTopic + '/eventSubscriptions/queue';
+  await env.ok('PUT', system, version, { properties: { deliveryWithResourceIdentity: { identity: { type: 'SystemAssigned' },
+    destination: { endpointType: 'StorageQueue', properties: { resourceId: account, queueName: 'events' } } } } });
+  const otherScope = provider('Microsoft.EventGrid/topics/other-addresses');
+  await env.ok('PUT', otherScope, version, { location: 'eastus', properties: {} });
+  const scopes = [topic, group, account, subscription];
+  const hooks = [];
+  for (const scope of scopes) {
+    const hook = scope + '/providers/Microsoft.EventGrid/eventSubscriptions/hook';
+    const created = await env.arm('PUT', hook, version, { properties: { destination: { endpointType: 'WebHook', properties: {
+      endpointUrl, deliveryAttributeMappings: [{ name: 'secret', type: 'Static', properties: { value: header, isSecret: true } }],
+    } } } });
+    assert.equal(created.status, 201);
+    hooks.push(hook);
+  }
+  const action = (id, apiVersion = version) => env.as(bearer, 'POST', id + '/getFullUrl', apiVersion);
+  const wrongScope = (await env.grant(agent.principal, roles.contributor, otherScope)).json.id;
+  for (const id of [...hooks, system]) assert.equal((await action(id)).status, 403);
+  await env.ok('DELETE', wrongScope, '2022-04-01');
+  const reader = (await env.grant(agent.principal, roles.reader, subscription)).json.id;
+  for (const id of [...hooks, system]) {
+    assert.equal((await env.as(bearer, 'GET', id, version)).status, 200);
+    const refused = await action(id);
+    assert.equal(refused.status, 403);
+    const operation = id === system ? 'systemTopics/eventSubscriptions' : 'eventSubscriptions';
+    assert.ok(refused.json.error.message.includes(`'Microsoft.EventGrid/${operation}/getFullUrl/action'`));
+    assert.ok(!refused.text.includes(key) && !refused.text.includes(header), 'The denial contains a credential.');
+  }
+  await env.ok('DELETE', reader, '2022-04-01');
+  await env.grant(agent.principal, roles.contributor, subscription);
+  for (const id of hooks) {
+    const answer = await action(id);
+    assert.equal(answer.status, 200);
+    compareFullAddress(answer.json, endpointUrl);
+    assert.equal((await action(id, 'invalid-version')).status, 400);
+    const lock = id + '/providers/Microsoft.Authorization/locks/held';
+    await env.ok('PUT', lock, '2016-09-01', { properties: { level: 'ReadOnly' } });
+    const locked = await action(id);
+    assert.equal(locked.status, 409);
+    assert.ok(!locked.text.includes(key) && !locked.text.includes(header), 'The lock refusal contains a credential.');
+    await env.ok('DELETE', lock, '2016-09-01');
+    assert.equal((await action(id.replace(/hook$/, 'missing'))).status, 404);
+  }
+  const unsupported = await action(system);
+  assert.equal(unsupported.status, 400);
+  assert.equal(unsupported.json.error.code, 'InvalidRequest');
+  const filter = encodeURIComponent(`eventTimestamp ge '${new Date(Date.now() - 300_000).toISOString()}'`);
+  const log = await send(env.ports.arm, 'GET', `${subscription}/providers/Microsoft.Insights/eventtypes/management/values?api-version=2015-04-01&$filter=${filter}`,
+    { headers: { authorization: `Bearer ${await env.token(administrator)}` } });
+  assert.ok(log.text.includes('getFullUrl') && !log.text.includes(key) && !log.text.includes(header), 'The activity log lacks the action or contains a credential.');
+});
+
+
+test('full address comparisons reject extra fields without displaying values', () => {
+  const marker = 'synthetic-credential-marker';
+  assert.throws(() => compareFullAddress({ endpointUrl: marker, extra: marker }, marker), error => {
+    assert.equal(error.message, 'The Event Grid full address response differs.');
+    assert.ok(!String(error.stack).includes(marker), 'The comparison printed a credential.');
+    return true;
+  });
 });

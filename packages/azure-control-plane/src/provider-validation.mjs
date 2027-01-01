@@ -3270,8 +3270,13 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
     return invalidRequestContent('properties.isVersioningEnabled must be a boolean');
   }
 
-  if (resourceType === 'Microsoft.EventGrid/eventSubscriptions') {
-    const destination = body.properties?.destination ?? body.destination;
+  if (/^Microsoft\.EventGrid\/(systemTopics\/)?eventSubscriptions$/i.test(resourceType)) {
+    const destinations = [body.properties?.destination, body.destination, body.properties?.deliveryWithResourceIdentity?.destination];
+    if (destinations.some(destination => Object.keys(destination ?? {}).some(key => key.toLowerCase() === 'endpointurl'))) {
+      return envelopedError(400, 'InvalidRequest', 'Place the webhook address inside destination.properties.');
+    }
+    if (resourceType === 'Microsoft.EventGrid/systemTopics/eventSubscriptions') return null;
+    const destination = destinations.find(item => item != null);
     if (!destination || typeof destination !== 'object') {
       return envelopedError(400, 'InvalidRequest', body.properties == null
         ? 'Invalid event subscription request: The properties filed is invalid as it should be specified and cannot be null or one of its sub-fields is missing.'
@@ -3280,9 +3285,9 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
     if (!isNonEmptyString(destination.endpointType)) {
       return envelopedError(400, 'InvalidRequest', 'Event Grid event subscriptions require destination.endpointType.');
     }
-    const endpointUrl = destination.endpointUrl ?? destination.properties?.endpointUrl ?? destination.properties?.endpointBaseUrl;
+    const endpointUrl = destination.properties?.endpointUrl ?? destination.properties?.endpointBaseUrl;
     if (String(destination.endpointType) === 'WebHook' && !isNonEmptyString(endpointUrl)) {
-      return envelopedError(400, 'InvalidRequest', 'Webhook event subscriptions require destination.endpointUrl.');
+      return envelopedError(400, 'InvalidRequest', 'Webhook event subscriptions require destination.properties.endpointUrl.');
     }
     return null;
   }

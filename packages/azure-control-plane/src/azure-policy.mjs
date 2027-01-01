@@ -1,4 +1,4 @@
-import { withoutStoredSecrets } from './arm-response.mjs';
+import { withoutStorageAndClusterSecrets } from './arm-response.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { localIdentity, readBody, segments, sendJson } from './server-support.mjs';
@@ -6,7 +6,7 @@ import { copied, isTemplateLimit, remembered, step, withPolicyMeter, withRequest
 import { parsePath, propertyOf, readPath, writePath } from './policy-aliases.mjs';
 import {
   PolicyRequestError, canonicalEffect, checkParameterValue, decidingConditions, evaluateCondition, explainCondition, isApplicable, parameterReferences, policyResourceView,
-  policyTagName, policyValue, sameValue, validateParameterDefinitions, validatePolicyRule, writableFieldPath,
+  policyTagName, policyValue, resolvePolicyPath, sameValue, unknownPolicyValue, validateParameterDefinitions, validatePolicyRule, writableFieldPath,
 } from './policy-rules.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
@@ -213,7 +213,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
    * with `only`, those of one effect. One that could not be evaluated has a `failure` instead. Policies that are not
    * enforced, or exempt, are left out unless the caller asks for them: a write must not depend on them.
    */
-  function evaluate(view, { trace = false, apiVersion = null, only = null, unenforced = false } = {}) {
+  function evaluate(view, { trace = false, apiVersion = null, only = null, unenforced = false, unknownMountKeys, deferredField } = {}) {
     prune();
     const results = [], place = placeOf(view);
     for (const { body: assignment } of state.assignments.values()) {
@@ -226,9 +226,10 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
         if (exemption && !unenforced) continue;
         const result = { assignment, policy, enforced, exemption, evaluatedExpressions: trace ? [] : null };
         try {
-          if (withPolicyMeter(() => applies(view, result, { place, apiVersion, only }), enforced && !exemption ? 'policy' : 'unenforced')) results.push(result);
+          if (withPolicyMeter(() => applies(view, result, { place, apiVersion, only, unknownMountKeys, deferredField }), enforced && !exemption ? 'policy' : 'unenforced')) results.push(result);
         } catch (error) {
-          if (isTemplateLimit(error) || String(error.code ?? '').startsWith('GlobalStack')) results.push({ ...result, failure: limitFailure(error, result) });
+          if (error === unknownPolicyValue) results.push(result);
+          else if (isTemplateLimit(error) || String(error.code ?? '').startsWith('GlobalStack')) results.push({ ...result, failure: limitFailure(error, result) });
         }
       }
     }
@@ -236,15 +237,16 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
   }
 
   // Adds the effect, the context and whether the condition matched to a result, and returns whether the policy applies.
-  function applies(view, result, { place, apiVersion, only }) {
+  function applies(view, result, { place, apiVersion, only, unknownMountKeys, deferredField }) {
     const { assignment, policy } = result, { definition } = policy, rule = definition.properties.policyRule, condition = propertyOf(rule, 'if');
     step(1 + state.exemptions.size);
     const parameters = remembered(assignment, `${revision} ${policy.referenceId ?? ''}`, () => policyParameters(assignment, policy));
-    const context = { ...place, resource: view, functionResource: view, parameters, counts: [], apiVersion, policyInfo: { assignmentId: assignment.id,
+    const context = { ...place, resource: view, functionResource: view, parameters, counts: [], apiVersion, unknownMountKeys, deferredField, policyInfo: { assignmentId: assignment.id,
       definitionId: definition.id, setDefinitionId: policy.set?.id ?? '', definitionReferenceId: policy.referenceId ?? '' } };
+    result.context = context;
     const effect = canonicalEffect(policyValue(propertyOf(rule.then, 'effect'), context));
-    Object.assign(result, { effect, context });
-    if (!effect || effect === 'disabled' || (only && effect !== only) || !isApplicable(condition, context)) return false;
+    result.effect = effect;
+    if (!effect || effect === 'disabled' || (only && effect !== only) || isApplicable(condition, context) === false) return false;
     // An exempt resource is Exempt whatever the condition says, but these effects apply only where it holds.
     result.matched = result.exemption && !existenceEffects.includes(effect) ? false : evaluateCondition(condition, { ...context, trace: result.evaluatedExpressions });
     return true;
@@ -324,6 +326,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
         continue;
       }
       if (path === null) continue;
+      if (kind === 'add' && context.unknownMountKeys) resolvePolicyPath(path, context);
       changed = writePath(view, parsePath(path), (container, key) => {
         if (kind === 'remove') { if (container[key] === undefined) return false; delete container[key]; return true; }
         if (kind === 'add' && container[key] !== undefined && container[key] !== null) return false;
@@ -360,7 +363,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
         }) || changed;
         continue;
       }
-      const current = readPath(view, segmentsOfPath);
+      const current = context.unknownMountKeys ? resolvePolicyPath(path, context) : readPath(view, segmentsOfPath);
       if (current.fanned || (current.values[0] !== undefined && current.values[0] !== null)) {
         if (!current.values.every(existing => sameValue(existing, value))) conflict = true;
         continue;
@@ -408,9 +411,9 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
    * result. Returns the (possibly changed) view and a RequestDisallowedByPolicy error when the write is denied. Throws when
    * a policy passes a limit. A denial prints the values of the view that `hide` makes, if given.
    */
-  function evaluateWrite(view, { apiVersion = null, dryRun = false, hide } = {}) {
+  function evaluateWrite(view, { apiVersion = null, dryRun = false, hide, unknownMountKeys } = {}) {
     if (!state.assignments.size) return { view, changed: false, denial: null };
-    try { return forResource(() => applyPolicies(view, { apiVersion, dryRun, hide })); }
+    try { return forResource(() => applyPolicies(view, { apiVersion, dryRun, hide, unknownMountKeys })); }
     catch (error) {
       if (!(error instanceof PolicyLimitError)) throw error;
       if (!dryRun) record('evaluationLimit', error.result, view, { error: { code: error.code, message: error.message } });
@@ -419,37 +422,66 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
     }
   }
 
-  function applyPolicies(view, { apiVersion, dryRun, hide }) {
+  function applyPolicies(view, { apiVersion, dryRun, hide, unknownMountKeys }) {
+    const deferredTargets = unknownMountKeys ? new Set() : null;
+    const deferredField = path => {
+      const field = lower(path).split('[')[0];
+      step(deferredTargets.size);
+      for (const target of deferredTargets) {
+        if (!target || field === target || field.startsWith(target + '.') || target.startsWith(field + '.')) return true;
+      }
+      return false;
+    };
+    // A decision can also depend on a field that an unresolved policy would change.
+    const defer = result => {
+      const details = propertyOf(result.policy.definition.properties.policyRule.then, 'details');
+      for (const operation of Array.isArray(details) ? details : propertyOf(details, 'operations') ?? []) {
+        const field = propertyOf(operation, 'field');
+        const tag = policyTagName(field);
+        const path = tag === null ? writableFieldPath(field, view.type) : `tags.${tag}`;
+        if (path !== null || String(field).startsWith('[')) deferredTargets.add(lower(path).split('[')[0]);
+      }
+    };
     const change = (apply, result) => {
       changes.push([apply, result]);
       try { return withPolicyMeter(() => apply(working, result)); }
-      catch (error) { throw limitFailure(error, result); }
+      catch (error) {
+        if (error !== unknownPolicyValue) throw limitFailure(error, result);
+        defer(result);
+        return {};
+      }
     };
-    const matching = only => {
-      const results = evaluate(working, { trace: true, apiVersion, only });
+    const checked = only => {
+      const results = evaluate(working, { trace: !unknownMountKeys, apiVersion, only, unknownMountKeys,
+        deferredField: deferredTargets && deferredField });
       const failed = results.find(result => result.failure);
       if (failed) throw failed.failure;
-      return results.filter(result => result.matched);
+      return results;
     };
     const working = structuredClone(view), changes = [];
     const conflicts = [];
     let changed = false;
-    const results = matching();
+    const results = checked();
     for (const result of results) {
-      if (result.effect === 'modify' && change(applyModify, result)) { changed = true; if (!dryRun) record('modify', result, working); }
+      if (!result.matched) {
+        if (deferredTargets && result.matched === undefined && (!result.effect || ['modify', 'append'].includes(result.effect))) defer(result);
+        continue;
+      }
+      if (result.effect === 'modify' && change(applyModify, result) === true) { changed = true; if (!dryRun) record('modify', result, working); }
       if (result.effect === 'append') {
         const outcome = change(applyAppend, result);
         if (outcome.conflict) conflicts.push(result);
         else if (outcome.changed) { changed = true; if (!dryRun) record('append', result, working); }
       }
     }
-    const denials = [...conflicts, ...(changed ? matching('deny') : results.filter(result => result.effect === 'deny'))];
+    const denials = [...conflicts, ...(changed || deferredTargets?.size ? checked('deny') : results)
+      .filter(result => result.effect === 'deny' && result.matched)];
     if (denials.length) {
       const printed = hide?.(view), shown = structuredClone(printed);
       if (shown) for (const [apply, result] of changes) {
         try { withPolicyMeter(() => apply(shown, { ...result, context: { ...result.context, hidden: true } }), 'shown'); } catch { /* Past the limits of its own budget. */ }
       }
-      if (shown) for (const [index, result] of denials.entries()) {
+      if (shown && !unknownMountKeys) for (const [index, result] of denials.entries()) {
         result.evaluatedExpressions = withPolicyMeter(() => explainCondition(propertyOf(result.policy.definition.properties.policyRule, 'if'),
           { ...result.context, resource: index < conflicts.length ? printed : shown }, result.evaluatedExpressions), 'shown');
       }
@@ -472,7 +504,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
       charged.set(lower(view.id), store.charge());
       return;
     }
-    remediate(withoutStoredSecrets(view));
+    remediate(withoutStorageAndClusterSecrets(view));
   }
 
   /** Remediates queued resources that have finished provisioning. */
@@ -546,7 +578,7 @@ export function createPolicyEngine({ store, deploy, evaluationMode = false }) {
 
   function viewOf(resource, linked = store.linked()) {
     const type = lower(resource.type) === 'microsoft.resources/resourcegroups' ? resourceGroupType : resource.type;
-    const { globalstack: _diagnostics, ...rest } = linked(withoutStoredSecrets({ ...resource }));
+    const { globalstack: _diagnostics, ...rest } = linked(withoutStorageAndClusterSecrets({ ...resource }));
     return policyResourceView({ ...rest, type, properties: rest.properties ?? {} });
   }
 
