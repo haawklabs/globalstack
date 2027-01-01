@@ -64,9 +64,7 @@
       "versions": [
         "azure-cli 2.92.0"
       ],
-      "images": [
-        "az"
-      ],
+      "images": ["az"],
       "files": []
     },
     "bicep": {
@@ -76,13 +74,8 @@
         "bicep 0.48.1",
         "azure-cli 2.92.0"
       ],
-      "images": [
-        "az",
-        "bicep"
-      ],
-      "files": [
-        "bicep"
-      ]
+      "images": ["az", "bicep"],
+      "files": ["bicep"]
     },
     "azurerm": {
       "name": "Terraform AzureRM",
@@ -91,13 +84,8 @@
         "Terraform v1.17.1",
         "registry.terraform.io/hashicorp/azurerm v5.16.0"
       ],
-      "images": [
-        "python"
-      ],
-      "files": [
-        "terraform",
-        "azurerm"
-      ]
+      "images": ["python"],
+      "files": ["terraform", "azurerm"]
     },
     "terraform": {
       "name": "Terraform AzAPI",
@@ -106,13 +94,8 @@
         "terraform 1.17.1",
         "azapi 2.14.0"
       ],
-      "images": [
-        "python"
-      ],
-      "files": [
-        "terraform",
-        "azapi"
-      ]
+      "images": ["python"],
+      "files": ["terraform", "azapi"]
     },
     "tofu": {
       "name": "OpenTofu",
@@ -121,13 +104,8 @@
         "tofu 1.11.5",
         "azapi 2.14.0"
       ],
-      "images": [
-        "python"
-      ],
-      "files": [
-        "tofu",
-        "azapi"
-      ]
+      "images": ["python"],
+      "files": ["tofu", "azapi"]
     },
     "pulumi": {
       "name": "Pulumi",
@@ -137,14 +115,8 @@
         "azure-native 3.18.0",
         "yaml 1.39.2"
       ],
-      "images": [
-        "python"
-      ],
-      "files": [
-        "pulumi",
-        "azure-native",
-        "yaml"
-      ]
+      "images": ["python"],
+      "files": ["pulumi", "azure-native", "yaml"]
     },
     "ans": {
       "name": "Ansible",
@@ -153,9 +125,7 @@
         "ansible-core 2.21.6",
         "azure.azcollection 4.3.0"
       ],
-      "images": [
-        "ansible"
-      ],
+      "images": ["ansible"],
       "files": []
     },
     "ps": {
@@ -167,9 +137,7 @@
         "Az.Storage 9.8.0",
         "Az.KeyVault 6.6.2"
       ],
-      "images": [
-        "ps"
-      ],
+      "images": ["ps"],
       "files": []
     },
     "az": {
@@ -178,9 +146,7 @@
       "versions": [
         "azure-cli 2.92.0"
       ],
-      "images": [
-        "az"
-      ],
+      "images": ["az"],
       "files": []
     },
     "azd": {
@@ -190,12 +156,8 @@
         "azd 1.11.0",
         "bicep 0.29.47"
       ],
-      "images": [
-        "azd"
-      ],
-      "files": [
-        "azd-bicep"
-      ]
+      "images": ["azd"],
+      "files": ["azd-bicep"]
     },
     "python": {
       "name": "Azure SDK for Python",
@@ -206,9 +168,7 @@
         "azure-storage-blob 12.31.1",
         "azure-core 1.41.0"
       ],
-      "images": [
-        "python"
-      ],
+      "images": ["python"],
       "files": [],
       "lock": "python/requirements.txt"
     },
@@ -234,9 +194,7 @@
         "Azure.ResourceManager.Storage 1.9.0",
         "Azure.Storage.Blobs 12.30.2"
       ],
-      "images": [
-        "net"
-      ],
+      "images": ["net"],
       "files": [],
       "lock": "dotnet/packages.lock.json"
     },
@@ -249,9 +207,7 @@
         "azure-identity-1.19.1.jar",
         "azure-storage-blob-12.37.3.jar"
       ],
-      "images": [
-        "java"
-      ],
+      "images": ["java"],
       "files": [],
       "lock": "java/dependencies.txt"
     },
@@ -265,10 +221,7 @@
         "armstorage v1.8.1",
         "azblob v1.8.4"
       ],
-      "images": [
-        "python",
-        "go"
-      ],
+      "images": ["python", "go"],
       "files": [],
       "lock": "go/go.sum"
     }

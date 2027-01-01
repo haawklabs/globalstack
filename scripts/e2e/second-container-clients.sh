@@ -119,6 +119,8 @@ compile_bicep() {
   timeout 60 docker run --rm --pull never --name "$run-bicep-build" --network none \
     -v "$fixtures:/w:ro" "${compiler[@]}" build /w/main.bicep --stdout >"$work/compiled/main.json" || return
   version=$(timeout 60 docker run --rm --pull never --name "$run-bicep-version" --network none "${compiler[@]}" --version) || return
+  version=$(sed -nE 's/^Bicep CLI version ([0-9]+\.[0-9]+\.[0-9]+)( \([[:alnum:]]+\))?\r?$/\1/p' <<<"$version") || return
+  [[ -n $version && $version != *$'\n'* ]] || return 1
   bicep_args=(-e "GSC_BICEP_VERSION=$version" -v "$fixtures:/fixtures:ro" -v "$work/compiled:/compiled:ro" "$az_image")
 }
 if [ "${1:-}" = --bicep ]; then

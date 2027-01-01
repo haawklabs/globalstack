@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the Azure CLI container: deploys the template that the standalone Bicep CLI compiled from main.bicep.
 set -eu
-printf "%s\n" "$GSC_BICEP_VERSION" | sed -n 's/^Bicep CLI version \([^ ]*\).*/version: bicep \1/p'
+printf 'version: bicep %s\n' "${GSC_BICEP_VERSION:?Missing Bicep version}"
 
 expect() {
   wanted="$1"; shift

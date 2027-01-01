@@ -26,8 +26,7 @@ download() {
   curl --proto '=https' --proto-redir '=https' -fsSL --max-time 300 "$(jq -er --arg key "$key" '.files[$key].url' "$lock")" -o "$dest"
   printf '%s  %s\n' "$(jq -er --arg key "$key" '.files[$key].sha256' "$lock")" "$dest" | sha256sum -c -
 }
-# .NET keeps its locks in /tmp/.dotnet. It refuses the one that the image brings and one that its settings in HOME have made.
-stage() { docker run --rm --pull never --tmpfs /tmp:exec -u "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$kit:/kit" -v "$PWD:/fixtures:ro" "$@"; }
+stage() { docker run --rm --pull never -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$kit:/kit" -v "$PWD:/fixtures:ro" "$@"; }
 case "$client" in
 azurerm|terraform|tofu)
   tool=terraform provider=azapi registry=registry.terraform.io/azure
@@ -68,8 +67,9 @@ net)
   mkdir "$kit/net"
   cp dotnet/{Client.csproj,Program.cs,packages.lock.json} "$kit/net/"
   jq -e '.dependencies | .[] | (length > 0 and all(.[]; .contentHash | test("^[A-Za-z0-9+/=]+$")))' "$manifest" >/dev/null
-  stage -e NUGET_PACKAGES=/kit/net/packages -e NuGetAudit=false "$(image net)" dotnet restore /kit/net/Client.csproj --locked-mode
-  stage --network none -e NUGET_PACKAGES=/kit/net/packages "$(image net)" dotnet publish /kit/net/Client.csproj --no-restore -o /kit/net/out ;;
+  # As root: .NET cannot create its locks for a user that the image does not know.
+  stage -u 0:0 -e NUGET_PACKAGES=/kit/net/packages -e NuGetAudit=false "$(image net)" dotnet restore /kit/net/Client.csproj --locked-mode
+  stage -u 0:0 --network none -e NUGET_PACKAGES=/kit/net/packages "$(image net)" dotnet publish /kit/net/Client.csproj --no-restore -o /kit/net/out ;;
 java)
   mkdir -p "$kit/java/lib"
   while read -r hash jar; do
