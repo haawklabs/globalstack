@@ -12,7 +12,11 @@ refused() {
     printf '%s\n' "$output" | tail -40
     echo "REFUSED FOR ANOTHER REASON: $what" >&2; exit 1
   fi
-  echo "refused as expected: $what: $(grep -F -m1 -- "$expected" <<<"$output" | cut -c1-300)"
+  local line
+  line=$(grep -F -m1 -- "$expected" <<<"$output")
+  # A long line is cut to start at the expected text, so the log always shows it.
+  [[ ${line:0:300} == *"$expected"* ]] || line="...$expected${line#*"$expected"}"
+  echo "refused as expected: $what: ${line:0:300}"
 }
 
 # Breaks the isolation one setting at a time. The containers and networks start with $run, for the caller to remove.

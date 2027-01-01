@@ -36,13 +36,5 @@ jobs:
           bash scripts/e2e/second-container/prepare-ansible.sh "$RUNNER_TEMP/client-kit"
       - name: Run the Ansible rehearsal
         run: bash scripts/e2e/client-rehearsal.sh ans
-      - name: Temporary, run the documented pin regeneration
-        run: |
-          f=scripts/e2e/second-container; k=$RUNNER_TEMP/client-kit
-          sed -n '/^image=\$(jq -r .images.ansible/,/^```$/p' "$f/README.md" | sed '$d' > "$RUNNER_TEMP/regen.sh"
-          cat "$RUNNER_TEMP/regen.sh"
-          f=$f k=$k bash -eo pipefail "$RUNNER_TEMP/regen.sh" > "$RUNNER_TEMP/pins.txt"
-          echo "pins: $(grep -c '==' "$RUNNER_TEMP/pins.txt")"
-          diff <(grep -v '^#' "$f/ansible-requirements.txt") "$RUNNER_TEMP/pins.txt" && echo 'pins: identical'
       - name: Require each broken safeguard to fail the check
         run: bash scripts/e2e/second-container/ansible-negative.sh
