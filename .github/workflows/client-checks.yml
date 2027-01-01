@@ -20,11 +20,17 @@ permissions:
   contents: read
 jobs:
   ansible:
-    name: Ansible
+    name: Ansible (${{ matrix.shard }} of 2)
+    # The checks are split between two runners. Each one builds the emulator and the kit for itself.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       GSC_EMULATOR_IMAGE: globalstack-rehearsal:local
+      GSC_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

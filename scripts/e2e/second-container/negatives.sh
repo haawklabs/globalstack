@@ -26,15 +26,22 @@ refused() {
   echo "refused as expected: $what: ${line:0:300}"
 }
 
-# together <command> <name> <argument...>: runs the command with the name and arguments beside the others, six at a time.
+# together <command> <name> <argument...>: runs the command with the name and arguments beside the others, four at a time.
 # The command makes its own folder, containers and networks. Its output is printed in one piece when it ends.
-# settle waits for all of them and fails unless every one passed.
-checks=()
+# settle waits for all of them and fails unless every one passed. GSC_SHARD=<k>/<n> runs only every nth check, starting
+# with the kth, so that n jobs can split them. Without it every check runs.
+checks=() listed=0
 together() {
-  local n=${#checks[@]}
+  local n=${#checks[@]} shard=${GSC_SHARD:-1/1}
+  if [[ ! $shard =~ ^([1-9])/([1-9])$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
+    echo "GSC_SHARD must be <k>/<n>, not $shard" >&2
+    exit 1
+  fi
+  listed=$((listed + 1))
+  [ $(((listed - 1) % BASH_REMATCH[2] + 1)) -eq "${BASH_REMATCH[1]}" ] || return 0
   checks+=("$2")
   mkdir -p "$work/results"
-  while [ "$(jobs -rp | wc -l)" -ge 6 ]; do wait -n || true; done
+  while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n || true; done
   {
     trap - EXIT
     set +e
@@ -53,7 +60,7 @@ settle() {
     cat "$work/results/$n.log"
     failed=1
   done
-  echo "${#checks[@]} checks ran side by side."
+  echo "${#checks[@]} of $listed checks ran side by side, shard ${GSC_SHARD:-1/1}."
   [ "${#checks[@]}" -gt 0 ] || failed=1
   return "$failed"
 }

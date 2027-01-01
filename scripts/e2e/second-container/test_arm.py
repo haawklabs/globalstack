@@ -148,5 +148,24 @@ class Verdict(unittest.TestCase):
                 self.assertFalse(self.refused(output))
 
 
+class Shards(unittest.TestCase):
+    """Split between jobs, every check has to run in exactly one of them."""
+
+    def run_shard(self, shard):
+        script = ('source "$0/negatives.sh"; work=$(mktemp -d); say() { echo "ran $1"; }; '
+                  'for c in a b c d e; do together say "$c"; done; settle; s=$?; rm -r "$work"; exit $s')
+        return subprocess.run(['bash', '-c', script, os.path.dirname(os.path.abspath(__file__))], capture_output=True,
+                              text=True, env={**os.environ, 'GSC_SHARD': shard})
+
+    def test_every_check_runs_once(self):
+        ran = [line for shard in ('1/2', '2/2') for line in self.run_shard(shard).stdout.splitlines() if line.startswith('ran ')]
+        self.assertEqual(sorted(ran), [f'ran {c}' for c in 'abcde'])
+
+    def test_a_wrong_shard_fails(self):
+        for shard in ('3/2', '0/2', '1', '1/0'):
+            with self.subTest(shard=shard):
+                self.assertNotEqual(self.run_shard(shard).returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

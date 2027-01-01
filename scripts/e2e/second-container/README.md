@@ -111,5 +111,5 @@ management request that succeeds with the emulator certificate.
   the broken isolation cases and failed provisioning. `together` and `settle` run checks side by side. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
 
 The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs the Ansible
-preparation, then the rehearsal and negative checks side by side: weekly, before each release, on pull requests
+preparation, then the rehearsal and negative checks side by side, split between two jobs: weekly, before each release, on pull requests
 that change these files, and by hand with `gh workflow run client-checks.yml`.
