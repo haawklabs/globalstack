@@ -64,6 +64,7 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
     const controller = entry.controller, snapshot = structuredClone(resource);
     entry.wanted = wanted;
     entry.state = wanted ? 'pending' : 'stopping';
+    entry.failure = null;
     // Stop forwarding immediately, including during replacement or cancellation.
     router.nativeWorkers.delete(id);
     stopProbe(entry);
@@ -95,6 +96,7 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
         entry.state = 'running';
         startProbe(id, entry, snapshot, worker.origin);
       } catch (error) {
+        if (!controller.signal.aborted) entry.failure = error;
         if (typeof error.cleanup === 'function') { entry.worker = { dispose: error.cleanup }; entry.state = 'cleanup-failed'; return; }
         if (worker?.dispose) {
           try { await worker.dispose(); }
@@ -110,6 +112,8 @@ export function createNativeWorkloadLifecycle({ router, provision, accepts, conf
     status: id => entries.get(lower(id))?.state ?? 'unmanaged',
     // Last start failure message, for operator diagnostics only.
     error: id => entries.get(lower(id))?.error ?? null,
+    // The thrown start failure of the current attempt, with its code and private cause.
+    failure: id => entries.get(lower(id))?.failure ?? null,
     // Health check state for a workload with a health check path, or null.
     health: id => { const health = entries.get(lower(id))?.health; return health ? { ...health, unhealthySince: health.unhealthySince ? new Date(health.unhealthySince).toISOString() : null } : null; },
     // Resolves once no start or stop of this workload is in progress, or done() is true.

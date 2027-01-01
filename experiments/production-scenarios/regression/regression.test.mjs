@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { chatReply, createModelStub, embed, fromPattern, guardReply, isAttack, stubEmbeddingDimensions, valueFor } from './model-stub.mjs';
@@ -155,4 +158,22 @@ test('a passing report cannot clear an abnormal exit or a handled timeout', () =
   assert.match(runnerFailure({ code: 1 }), /exit code 1/);
   assert.match(runnerFailure({ code: null, signal: 'SIGTERM' }), /SIGTERM/);
   assert.match(runnerFailure({ code: 0, timedOut: true }), /timed out/);
+});
+
+test('a failed settlement after a good deployment reports its stage and remedy without private text', async t => {
+  const out = await mkdtemp(join(tmpdir(), 'gs-evidence-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const faults = scenarios.find(item => item.name === 'document-faults');
+  const read = async failure => {
+    await writeFile(join(out, 'result.json'), JSON.stringify({ stages: [{ stage: 'scannerApp', succeeded: true }], nativeCleanup: failure.stage.startsWith('native-'), failure }));
+    return faults.read(out);
+  };
+  const run = await read({ stage: 'native-settlement-scanner-app', name: 'Error', code: 'CONTAINER_APP_NOT_READY' });
+  assert.deepEqual(run.results, [{ id: 'DOC.faults.deploy:scannerApp', ok: true }]);
+  assert.match(run.crashed, /^stage native-settlement-scanner-app \(CONTAINER_APP_NOT_READY\): .*readiness probe/);
+  assert.equal(run.cleanupVerified, true);
+  const early = await read({ stage: 'preflight-host-policy', name: 'HostPolicyError', code: 'WORKLOAD_CGROUP_REQUIRED' });
+  assert.equal(early.cleanupVerified, undefined, 'nothing was started, so there is nothing to verify');
+  assert.match(early.crashed, /cgroup/);
+  for (const stage of ['run-metadata', 'signing-keys']) assert.equal((await read({ stage, name: 'Error' })).cleanupVerified, undefined, stage);
 });

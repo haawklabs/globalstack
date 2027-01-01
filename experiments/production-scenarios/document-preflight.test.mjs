@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { HostPolicyError } from '../../packages/azure-data-plane/src/bridge-policy.mjs';
+import { assertWorkloadRunning, checkDocumentPrerequisites, documentMinFreeGiB, failureText } from './document-preflight.mjs';
+import { documentProfiles } from './regression/scenarios.mjs';
+import { safeRunFailure } from './run-failure.mjs';
+
+const enabled = { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' };
+
+async function check(env, { fail, bridge } = {}) {
+  const commands = [], stages = [], bridges = [];
+  let code;
+  try {
+    await checkDocumentPrerequisites({ env, enter: stage => stages.push(stage),
+      checkBridge: async input => { bridges.push(input.platform); if (bridge) throw bridge; },
+      execute: async (command, args) => {
+        commands.push(command);
+        if (command === fail) throw Object.assign(new Error('private-output'), { code: command === 'docker' ? 1 : 'ENOENT', stderr: 'Error response from daemon: No such image: x' });
+        return { stdout: args.join(' ') };
+      } });
+  } catch (error) { code = error.code; }
+  return { code, commands, stages, bridges };
+}
+
+test('only the profiles with a durable queue need Java and the broker image', async () => {
+  for (const [profile, queued] of [['core', true], ['faults', true], ['recovery', false]]) {
+    const result = await check({ ...enabled, ...documentProfiles[profile] });
+    assert.deepEqual(result.bridges, [true], profile);
+    assert.deepEqual(result.commands, queued ? ['java', 'javac', 'docker'] : [], profile);
+    assert.equal(result.code, undefined, profile);
+  }
+  assert.deepEqual((await check({ ...enabled, LOCAL_DOCUMENT_DLQ_REPLAY: 'true' })).commands, ['java', 'javac', 'docker']);
+});
+
+test('each missing prerequisite has its own code and stops the later checks', async () => {
+  const env = { ...enabled, ...documentProfiles.faults };
+  for (const [fail, code] of [['java', 'DOCUMENT_JDK_REQUIRED'], ['javac', 'DOCUMENT_JDK_REQUIRED'], ['docker', 'DOCUMENT_BROKER_IMAGE_REQUIRED']]) {
+    const result = await check(env, { fail });
+    assert.equal(result.code, code);
+    assert.equal(result.stages.at(-1), 'preflight-durable-queue');
+  }
+  for (const [bridge, code] of [[new HostPolicyError('WORKLOAD_POLICY_UNREADABLE'), 'WORKLOAD_POLICY_UNREADABLE'],
+    [new Error('private-output'), 'WORKLOAD_DOCKER_UNAVAILABLE']]) {
+    assert.deepEqual(await check(env, { bridge }), { code, commands: [], stages: ['preflight-host-policy'], bridges: [true] });
+  }
+  assert.deepEqual(await check(documentProfiles.faults), { code: 'DOCUMENT_DOCKER_WORKLOADS_DISABLED', commands: [],
+    stages: ['preflight-host-policy'], bridges: [] });
+});
+
+test('failure texts are fixed and an unknown code adds nothing', () => {
+  assert.match(failureText({ stage: 'preflight-host-policy', code: 'WORKLOAD_CGROUP_REQUIRED' }), /^stage preflight-host-policy \(WORKLOAD_CGROUP_REQUIRED\): .*\/sys\/fs\/cgroup\/globalstack/);
+  for (const code of ['ERR_ASSERTION', 'toString', undefined]) assert.equal(failureText({ stage: 'open-ingress', code }), 'stage open-ingress');
+});
+
+test('a workload that failed to start keeps its recognized code and private cause', () => {
+  const secret = randomBytes(12).toString('hex');
+  const lifecycle = cause => ({ status: () => 'failed', error: () => secret, failure: () => cause });
+  const run = cause => {
+    try { assertWorkloadRunning(lifecycle(cause), '/sites/scanner'); }
+    catch (error) { return { error, report: safeRunFailure(error, 'native-settlement-scanner-app') }; }
+    assert.fail('expected a failure');
+  };
+  const cause = Object.assign(new Error(secret), { code: 'CONTAINER_APP_NOT_READY' });
+  const known = run(cause);
+  assert.equal(known.report.code, 'CONTAINER_APP_NOT_READY');
+  assert.equal(known.error.cause, cause);
+  assert.match(known.error.message, /scanner/);
+  assert.ok(!JSON.stringify(known.report).includes(secret));
+  assert.equal(run(Object.assign(new Error(secret), { code: 'UNLISTED' })).report.code, 'ERR_ASSERTION');
+  assert.equal(run(null).report.code, 'ERR_ASSERTION');
+  assert.doesNotThrow(() => assertWorkloadRunning({ status: () => 'running' }, '/sites/scanner'));
+});
+
+// The real entry points, with a docker command that only records its calls.
+async function entryPoint(t, script, args = [], env = {}, { preload, tools = {} } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'gs-preflight-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const calls = join(root, 'docker.log');
+  await writeFile(calls, '');
+  for (const [name, body] of Object.entries({ docker: `echo "$1" >> "${calls}"`, ...tools })) {
+    if (body === null) continue;
+    await writeFile(join(root, name), `#!/bin/sh\n${body}\n`);
+    await chmod(join(root, name), 0o755);
+  }
+  if (preload) await writeFile(join(root, 'preload.mjs'), preload);
+  const result = spawnSync(process.execPath, [...(preload ? ['--import', join(root, 'preload.mjs')] : []), fileURLToPath(new URL(script, import.meta.url)), ...args.map(value => value.replace('ROOT', root))], {
+    encoding: 'utf8', timeout: 60000,
+    env: { PATH: root, GLOBALSTACK_WORKLOAD_GATEWAY: 'invalid', GITHUB_STEP_SUMMARY: join(root, 'summary.md'),
+      LOCAL_COMBINED_RUN_DIR: join(root, 'run'), ...env },
+  });
+  const json = async path => JSON.parse(await readFile(join(root, path), 'utf8'));
+  return { root, result, json, docker: async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean) };
+}
+
+const linux = { skip: process.platform !== 'linux' && 'the gate runs on Linux' };
+
+test('the gate refuses an unprepared host before it builds or starts anything', linux, async t => {
+  const baseline = new URL('./regression/baseline.json', import.meta.url);
+  const before = await readFile(baseline, 'utf8');
+  const run = await entryPoint(t, './regression/run.mjs', ['--only=document-faults,financial', '--out=ROOT/out', '--update-baseline']);
+  assert.equal(run.result.status, 1, run.result.stderr);
+  const report = await run.json('out/regression-report.json');
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.scenarios, {});
+  assert.deepEqual(report.preflightFailure, { stage: 'preflight-host-policy', name: 'HostPolicyError', code: 'WORKLOAD_HOST_INVALID', scenarios: ['document-faults'] });
+  assert.match(await readFile(join(run.root, 'summary.md'), 'utf8'), /No scenario was started[\s\S]*document-faults failed at stage preflight-host-policy \(WORKLOAD_HOST_INVALID\)/);
+  assert.match(run.result.stderr, /WORKLOAD_HOST_INVALID/);
+  assert.deepEqual(await run.docker(), ['info']);
+  await assert.rejects(stat(join(run.root, 'out/document-faults')), { code: 'ENOENT' });
+  assert.equal(await readFile(baseline, 'utf8'), before);
+});
+
+test('the direct runner records a refused host before any Docker or image work', linux, async t => {
+  const run = await entryPoint(t, './document-combined-local.mjs', [], enabled);
+  assert.equal(run.result.status, 1, run.result.stderr);
+  const evidence = await run.json('run/result.json');
+  assert.equal(evidence.failure.stage, 'preflight-host-policy');
+  assert.equal(evidence.failure.code, 'WORKLOAD_HOST_INVALID');
+  assert.equal(evidence.cleanupError, undefined);
+  assert.equal(evidence.nativeCleanupError, undefined);
+  assert.match(run.result.stderr, /failed at stage preflight-host-policy \(WORKLOAD_HOST_INVALID\)/);
+  assert.deepEqual(await run.docker(), []);
+});
+
+test('only an answer that the broker image is absent asks for a pull', async () => {
+  const inspect = async stderr => checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, checkBridge: async () => {},
+    execute: async command => { if (command === 'docker') throw Object.assign(new Error('failed'), { stderr }); } }).then(() => null, error => error.code);
+  assert.equal(await inspect('Error: No such image: apache/artemis'), 'DOCUMENT_BROKER_IMAGE_REQUIRED');
+  assert.equal(await inspect('Cannot connect to the Docker daemon. Is it running?'), 'WORKLOAD_DOCKER_UNAVAILABLE');
+  assert.equal(await inspect(''), 'WORKLOAD_DOCKER_UNAVAILABLE', 'a timeout has no answer');
+});
+
+test('profiles with the queue broker need its larger disk floor', () => {
+  assert.deepEqual(['core', 'faults', 'recovery'].map(name => documentMinFreeGiB(documentProfiles[name])), [41, 41, 40]);
+});
+
+// Replaces the free space that statfs reports: plenty for the first calls, then none.
+const diskPreload = roomy => `import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+let calls = 0;
+fs.statfs = async () => ({ bsize: 1, bavail: ++calls <= ${roomy} ? 2 ** 50 : 0 });
+syncBuiltinESMExports();
+`;
+
+test('the gate writes its report when Docker is missing or the disk is full', linux, async t => {
+  for (const [options, stage, code] of [[{ tools: { docker: null } }, 'preflight-docker', 'WORKLOAD_DOCKER_UNAVAILABLE'],
+    [{ preload: diskPreload(0) }, 'preflight-disk', 'SCENARIO_DISK_SPACE'], [{ preload: diskPreload(1) }, 'preflight-disk', 'SCENARIO_DISK_SPACE']]) {
+    const run = await entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out'], {}, options);
+    assert.equal(run.result.status, 1, run.result.stderr);
+    const { preflightFailure, ok } = await run.json('out/regression-report.json');
+    assert.deepEqual([ok, preflightFailure.stage, preflightFailure.code, preflightFailure.scenarios], [false, stage, code, ['financial']]);
+  }
+});
+
+test('a disk stop between scenarios fails the run and leaves the baseline alone', linux, async t => {
+  const baseline = new URL('./regression/baseline.json', import.meta.url);
+  const before = await stat(baseline);
+  const run = await entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out', '--update-baseline'], {}, { preload: diskPreload(2) });
+  assert.match(run.result.stdout, /Stopping before financial/);
+  assert.equal(run.result.status, 1, run.result.stdout);
+  assert.equal((await stat(baseline)).mtimeMs, before.mtimeMs);
+});
+
+// Lets the real host check pass without a host policy, so that the later steps run.
+const preparedHost = `import child from 'node:child_process';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { hostname } from 'node:os';
+import { promisify } from 'node:util';
+const table = \`table inet globalstack_workloads { chain input { type filter hook input priority filter - 10; policy accept;
+  iifname "gsw-a-*" jump platform iifname "gsw-s-*" jump backend } chain platform { meta nfproto ipv4 meta l4proto tcp ct state established counter accept
+  meta nfproto ipv4 ct state new tcp flags syn / syn,ack socket wildcard 0 socket cgroupv2 level 1 "globalstack" counter accept jump backend }
+  chain backend { ct direction reply ct state established counter accept counter drop } }\`;
+const execFile = () => { throw new Error('unexpected'); };
+execFile[promisify.custom] = async (file, args) => ({ stdout: file !== 'docker' ? table : args[0] === 'context' ? 'unix:///var/run/docker.sock' : hostname() });
+child.execFile = execFile;
+const readFile = fs.readFile;
+fs.readFile = async (path, ...rest) => path === '/proc/self/cgroup' ? '0::/globalstack' : readFile(path, ...rest);
+fs.statfs = async () => ({ bsize: 1, bavail: 2 ** 50 });
+crypto.subtle.generateKey = async () => { throw new Error('no keys'); };
+syncBuiltinESMExports();
+`;
+
+test('the direct runner names the metadata and the key step', linux, async t => {
+  for (const [git, stage] of [[null, 'run-metadata'], ['echo 0', 'signing-keys']]) {
+    const run = await entryPoint(t, './document-combined-local.mjs', [], { ...enabled, GLOBALSTACK_WORKLOAD_GATEWAY: 'verify' },
+      { preload: preparedHost, tools: { git } });
+    assert.equal((await run.json('run/result.json')).failure.stage, stage, run.result.stderr);
+  }
+});
+
+test('the workflow takes the policy as absent only from a successful table listing', linux, async t => {
+  const workflow = await readFile(new URL('../../.github/workflows/scenario-regression.yml', import.meta.url), 'utf8');
+  const step = workflow.slice(workflow.indexOf('name: Require the gate to refuse'));
+  const proof = step.slice(step.indexOf('run: |') + 'run: |'.length, step.indexOf('sudo mkdir'));
+  const root = await mkdtemp(join(tmpdir(), 'gs-workflow-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const run = sudo => spawnSync('/bin/bash', ['-ec', `sudo() { ${sudo}; }\nnft() { :; }\n${proof}`], { encoding: 'utf8' }).status;
+  assert.equal(run('echo "table ip filter"'), 0);
+  assert.notEqual(run('return 1'), 0, 'a failed listing is not absence');
+  assert.notEqual(run('echo "table inet globalstack_workloads"'), 0);
+});
+
+test('only a missing program asks for a JDK', async () => {
+  for (const program of ['java', 'javac']) {
+    const probe = async failure => checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, checkBridge: async () => {},
+      execute: async command => { if (command === program) throw Object.assign(new Error('failed'), failure); } }).then(() => null, error => error.code);
+    assert.equal(await probe({ code: 'ENOENT' }), 'DOCUMENT_JDK_REQUIRED');
+    assert.equal(await probe({ killed: true, signal: 'SIGTERM' }), 'DOCUMENT_JAVA_CHECK_FAILED', 'a timeout');
+    assert.equal(await probe({ code: 1 }), 'DOCUMENT_JAVA_CHECK_FAILED');
+  }
+});
+
+test('the refusals that several causes share name none of them as the only one', () => {
+  assert.match(failureText({ code: 'WORKLOAD_DOCKER_UNAVAILABLE' }), /command is installed.*daemon runs.*user can reach/);
+  assert.match(failureText({ code: 'WORKLOAD_POLICY_UNREADABLE' }), /nft is installed.*is loaded.*read access/);
+});
+
+test('free space just below the floor never reads as the floor', linux, async t => {
+  const preload = roomy => diskPreload(roomy).replace(': 0 });', ': 41 * 2 ** 30 - 1 });');
+  const refused = await entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out', '--min-free-gib=41'], {}, { preload: preload(0) });
+  assert.equal((await refused.json('out/regression-report.json')).preflightFailure.freeGiB, 40.9);
+  assert.match(refused.result.stderr, /40\.9 GiB free, 41 GiB needed/);
+  const stopped = await entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out', '--min-free-gib=41'], {}, { preload: preload(2) });
+  assert.match(stopped.result.stdout, /40\.9 GiB free, below the 41 GiB floor/);
+});
+
+test('a stopped run says at the top of its summary which scenarios did not run', linux, async t => {
+  const run = await entryPoint(t, './regression/run.mjs', ['--only=financial,insights', '--out=ROOT/out'], {}, { preload: diskPreload(2) });
+  assert.deepEqual((await run.json('out/regression-report.json')).notRun, ['financial', 'insights']);
+  assert.match(await readFile(join(run.root, 'summary.md'), 'utf8'), /^## Scenario regression gate\n\n\*\*Incomplete run\.\*\* Not run: financial, insights\.\n/);
+});
+
+test('the documents give the floor of a full run', async () => {
+  const floor = Math.max(...Object.values(documentProfiles).map(documentMinFreeGiB));
+  for (const [path, sentence] of [['../../CONTRIBUTING.md', /The full container scenarios[^.]*\./], ['./README.md', /Keep at least[^.]*\./]]) {
+    const [text] = sentence.exec(await readFile(new URL(path, import.meta.url), 'utf8'));
+    assert.ok(text.includes(`${floor} GiB`), `${path}: ${text}`);
+  }
+});

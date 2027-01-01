@@ -76,7 +76,8 @@ Requirements:
 - The support scenario requires the SQL Server container image. Only after accepting its
   licence terms, set `GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y` in the runner environment.
   The gate checks acceptance before starting a selection that includes support.
-- Keep at least 40 GiB free after building images and before each scenario.
+- Keep at least 40 GiB free after building images and before each scenario, and 41 GiB when
+  `document-core` or `document-faults` is chosen.
 - Application dependencies, installed once:
 
   ```sh
@@ -120,6 +121,26 @@ From the repository root, `npm run e2e:scenarios` runs seven profiles across fiv
 Document processing has separate `core`, `faults` and `recovery` profiles because its fault probes
 depend on each other. The gate requires previously passing checks in the
 [committed baseline](regression/baseline.json). It reports results outside the baseline separately.
+
+### Host prerequisites for document processing
+
+The `document-*` profiles need a local Linux Docker host prepared with the
+[workload input policy](../../docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads),
+and the run must start inside `/sys/fs/cgroup/globalstack`. The `core` and `faults` profiles also
+need `java` and `javac` on PATH and the queue broker image:
+
+```sh
+broker=$(node --input-type=module -e "import { durableServiceBusImage } from './experiments/production-scenarios/service-bus-durable-native-backend.mjs'; console.log(durableServiceBusImage)")
+docker pull "$broker"
+```
+
+The gate needs 40 GiB of free disk, and 41 GiB when `core` or `faults` is chosen. It checks Docker,
+the host, Java, the broker image and the disk before it starts a scenario. When one is not ready it writes the reason and a code under `preflightFailure`
+in `regression-report.json` and exits with an error. A later failure names its stage and, where
+known, a code. Raw errors stay in `runner.log` and `failure.private.json` in the output directory.
+Do not share those files. The
+[launch example](../../docs/security/network-behaviour.md#run-the-document-scenario) shows how to
+start `document-faults`.
 
 The gate fails when:
 

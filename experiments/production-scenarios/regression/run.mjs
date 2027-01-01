@@ -17,6 +17,8 @@ import { createModelStub } from './model-stub.mjs';
 import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { scenarios } from './scenarios.mjs';
 import { buildScenarioImages } from './images.mjs';
+import { checkDocumentPrerequisites, describeDocumentFailure, documentMinFreeGiB, needsDurableQueue } from '../document-preflight.mjs';
+import { safeRunFailure } from '../run-failure.mjs';
 import { requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -38,12 +40,28 @@ if (only && !portalOnly) {
   if (unknown.length) throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${scenarios.map(item => item.name).join(', ')}`);
 }
 const timeoutMs = Number(args['timeout-minutes'] ?? 60) * 60000;
-// Matches the native worker's own 40 GiB floor; the host must never drop below it.
-const minFreeGiB = Math.max(40, Number(args['min-free-gib'] ?? 40));
+const documents = selected.filter(item => item.images === 'document')
+  .map(item => ({ name: item.name, env: { ...process.env, ...item.env(''), GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' } }));
+// Matches the floors of the native worker and the queue broker; the host must never drop below it.
+const minFreeGiB = Math.max(40, ...documents.map(item => documentMinFreeGiB(item.env)), Number(args['min-free-gib'] ?? 40));
 
-function preflight() {
-  try { execFileSync('docker', ['info', '--format', '{{.ServerVersion}}'], { stdio: 'pipe' }); }
-  catch { throw new Error('Docker is required: the scenarios run their Functions and Container Apps workloads as local containers.'); }
+// The scenarios run their Functions and Container Apps workloads as local containers.
+function dockerPreflight() {
+  try { execFileSync('docker', ['info', '--format', '{{.ServerVersion}}'], { stdio: 'pipe', timeout: 15000 }); }
+  catch (error) {
+    return { ...safeRunFailure(Object.assign(error, { code: 'WORKLOAD_DOCKER_UNAVAILABLE' }), 'preflight-docker'), scenarios: selected.map(item => item.name) };
+  }
+  return null;
+}
+
+// Rounded down, so that a refused amount never reads as the floor.
+const shownGiB = free => Math.floor(free * 10) / 10;
+
+async function diskPreflight(path) {
+  const free = await freeGiB(path);
+  if (free >= minFreeGiB) return null;
+  return { stage: 'preflight-disk', name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: minFreeGiB, freeGiB: shownGiB(free),
+    scenarios: selected.map(item => item.name) };
 }
 
 async function freeGiB(path) {
@@ -56,6 +74,34 @@ async function freeGiB(path) {
 function workloadContainers() {
   return new Set(execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}'], { encoding: 'utf8' })
     .split('\n').filter(name => /^gs-(container-app|functions|native|document)-/.test(name)));
+}
+
+// Refuses the whole run before anything is built or started.
+async function documentPreflight() {
+  if (!documents.length) return null;
+  const queued = documents.filter(item => needsDurableQueue(item.env));
+  let stage;
+  try { await checkDocumentPrerequisites({ env: (queued[0] ?? documents[0]).env, enter: value => { stage = value; } }); }
+  catch (error) {
+    const affected = stage === 'preflight-durable-queue' ? queued : documents;
+    return { ...safeRunFailure(error, stage), scenarios: affected.map(item => item.name) };
+  }
+  return null;
+}
+
+async function writeReport(outRoot, report) {
+  report.completedAt = new Date().toISOString();
+  await writeFile(join(outRoot, 'regression-report.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+  console.log(`\nReport: ${join(outRoot, 'regression-report.json')}`);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(report));
+}
+
+async function refuse(outRoot, preflightFailure) {
+  const { requiredGiB, freeGiB: free } = preflightFailure;
+  console.error(describeDocumentFailure(preflightFailure.scenarios.join(', '), preflightFailure)
+    + (requiredGiB ? ` ${free} GiB free, ${requiredGiB} GiB needed.` : ''));
+  await writeReport(outRoot, { startedAt: new Date().toISOString(), scenarios: {}, preflightFailure, ok: false });
+  process.exitCode = 1;
 }
 
 function runScenario(scenario, out, modelsUrl) {
@@ -80,25 +126,25 @@ function runScenario(scenario, out, modelsUrl) {
       clearTimeout(timer);
       await writeFile(join(out, 'runner.log'), Buffer.concat(log), { mode: 0o600 }).catch(() => {});
       const text = Buffer.concat(log).toString('utf8');
-      const reason = text.match(/^(?:\w*Error(?: \[\w+\])?): .+$/m)?.[0]?.slice(0, 300);
+      // Document runners report bounded evidence; their raw output lines stay in runner.log.
+      const reason = scenario.images === 'document' ? undefined : text.match(/^(?:\w*Error(?: \[\w+\])?): .+$/m)?.[0]?.slice(0, 300);
       done({ code, signal, reason, ms: Date.now() - started, timedOut });
     });
   });
 }
 
 async function main() {
-  preflight();
   const eulas = [...new Set(selected.flatMap(item => item.microsoftEulas ?? []))];
   if (eulas.length) requireMicrosoftEula(eulas);
   const outRoot = resolve(args.out ?? await mkdtemp(join(tmpdir(), 'globalstack-scenarios-')));
   await mkdir(outRoot, { recursive: true, mode: 0o700 });
-  const available = await freeGiB(outRoot);
-  if (available < minFreeGiB) throw new Error(`Only ${available.toFixed(1)} GiB free; the scenarios need at least ${minFreeGiB} GiB for images and volumes.`);
+  const unready = dockerPreflight() ?? await documentPreflight() ?? await diskPreflight(outRoot);
+  if (unready) return refuse(outRoot, unready);
   const preexisting = workloadContainers();
 
   await buildScenarioImages(selected.map(item => item.images), { rebuild: args['rebuild-images'] === 'true' });
-  const afterBuild = await freeGiB(outRoot);
-  if (afterBuild < minFreeGiB) throw new Error(`Only ${afterBuild.toFixed(1)} GiB free after building images; the floor is ${minFreeGiB} GiB.`);
+  const filled = await diskPreflight(outRoot);
+  if (filled) return refuse(outRoot, filled);
   const baseline = JSON.parse(await readFile(baselinePath, 'utf8').catch(() => '{"schemaVersion":1,"scenarios":{}}'));
   const stub = createModelStub();
   const modelsUrl = await stub.start();
@@ -108,7 +154,7 @@ async function main() {
     for (const scenario of selected) {
       const free = await freeGiB(outRoot);
       if (free < minFreeGiB) {
-        console.log(`\nStopping before ${scenario.name}: ${free.toFixed(1)} GiB free, below the ${minFreeGiB} GiB floor.`);
+        console.log(`\nStopping before ${scenario.name}: ${shownGiB(free)} GiB free, below the ${minFreeGiB} GiB floor.`);
         failed = true;
         break;
       }
@@ -118,7 +164,10 @@ async function main() {
       const exit = await runScenario(scenario, out, modelsUrl);
       let run;
       try { run = await scenario.read(out); }
-      catch (error) { run = { results: [], crashed: exit.reason ?? `no results (${error.code ?? error.message})` }; }
+      catch (error) {
+        run = { results: [], crashed: scenario.images === 'document' ? 'no readable result.json; see runner.log'
+          : exit.reason ?? `no results (${error.code ?? error.message})` };
+      }
       run.crashed = runnerFailure(exit, run.crashed);
       const leftovers = [...workloadContainers()].filter(name => !preexisting.has(name));
       if (leftovers.length) run.cleanupVerified = false;
@@ -139,13 +188,17 @@ async function main() {
   } finally {
     await stub.stop();
   }
-  report.completedAt = new Date().toISOString();
-  report.ok = !failed && Object.keys(report.scenarios).length === selected.length;
-  await writeFile(join(outRoot, 'regression-report.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
-  console.log(`\nReport: ${join(outRoot, 'regression-report.json')}`);
-  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(report));
+  const notRun = selected.map(item => item.name).filter(name => !(name in report.scenarios));
+  if (notRun.length) report.notRun = notRun;
+  report.ok = !failed && !notRun.length;
+  await writeReport(outRoot, report);
 
   if (args['update-baseline']) {
+    if (report.notRun) {
+      console.error('Not updating the baseline: not every selected scenario ran.');
+      process.exitCode = 1;
+      return;
+    }
     const next = { schemaVersion: 1, scenarios: { ...(baseline.scenarios ?? {}) } };
     for (const [name, entry] of Object.entries(report.scenarios)) {
       if (entry.failures.length) throw new Error(`Not updating the baseline: ${name} did not run cleanly (${entry.failures.join('; ')})`);
@@ -159,11 +212,15 @@ async function main() {
 }
 
 function summaryMarkdown(report) {
+  if (report.preflightFailure) {
+    return `## Scenario regression gate\n\nNo scenario was started.\n\n${describeDocumentFailure(report.preflightFailure.scenarios.join(', '), report.preflightFailure)}\n`;
+  }
   const rows = Object.entries(report.scenarios).map(([name, entry]) =>
     `| ${entry.ok ? 'pass' : 'FAIL'} | ${entry.title} | ${entry.counts.pass} | ${entry.counts.fail} | ${entry.counts.blocked} | ${entry.baselineSize} | ${entry.regressions.length} |`);
   const details = Object.entries(report.scenarios).flatMap(([name, entry]) =>
     [...entry.regressions.map(item => `- ${name}: \`${item.id}\` is ${item.state}`), ...entry.failures.map(item => `- ${name}: ${item}`)]);
-  return ['## Scenario regression gate', '', '| Result | Scenario | Pass | Fail | Blocked | Baseline | Regressions |', '| --- | --- | --- | --- | --- | --- | --- |',
+  const incomplete = report.notRun ? [`**Incomplete run.** Not run: ${report.notRun.join(', ')}.`, ''] : [];
+  return ['## Scenario regression gate', '', ...incomplete, '| Result | Scenario | Pass | Fail | Blocked | Baseline | Regressions |', '| --- | --- | --- | --- | --- | --- | --- |',
     ...rows, '', ...(details.length ? ['### Regressions', '', ...details, ''] : [])].join('\n') + '\n';
 }
 

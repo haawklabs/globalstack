@@ -3,6 +3,7 @@ import { createDurableNativeServiceBusBackend } from './service-bus-durable-nati
 import { verifyDurableInstanceResponse } from './document-durable-response.mjs';
 import { readDocumentDurableHistory } from './document-durable-history.mjs';
 import { createNativeRuntimeLogCapture } from './document-native-log-capture.mjs';
+import { assertWorkloadRunning } from './document-preflight.mjs';
 import { readDocumentFailureState } from './document-failure-inputs.mjs';
 import { waitForNativePostgres } from './native-postgres-readiness.mjs';
 import assert from 'node:assert/strict';
@@ -494,8 +495,7 @@ export async function createDocumentNativeEnvironment({ manifest, config, direct
         await runtime.nativeFunctionsLifecycle.settle();
         for (const [id, lifecycle] of [[scope.w.app, runtime.nativeFunctionsLifecycle],
           [scope.c.app, runtime.containerAppRouter.lifecycle], [scope.i.app, runtime.containerAppRouter.lifecycle]]) {
-          if (store.resources.has(id.toLowerCase())) assert.equal(lifecycle.status(id), 'running',
-            `Native workload did not become ready: ${id.split('/').at(-1)}: ${lifecycle.error?.(id) ?? 'no error recorded'}`);
+          if (store.resources.has(id.toLowerCase())) assertWorkloadRunning(lifecycle, id);
         }
       },
     };

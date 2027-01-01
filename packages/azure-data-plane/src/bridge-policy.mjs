@@ -27,32 +27,51 @@ export function verifyBridgeRules(text) {
   if (compact(text) !== expected) throw new Error('The active GlobalStack workload input policy differs from the expected policy.');
 }
 
+const networkGuide = 'See docs/security/network-behaviour.md.';
+export const hostPolicyMessages = {
+  WORKLOAD_HOST_INVALID: `Managed workloads require a local Linux Docker host with a verifiable input policy. Use the local Docker socket, unset DOCKER_HOST and DOCKER_CONTEXT and check GLOBALSTACK_WORKLOAD_GATEWAY. ${networkGuide}`,
+  WORKLOAD_CGROUP_REQUIRED: `Platform callbacks require the dedicated globalstack cgroup. Create /sys/fs/cgroup/globalstack, install the workload input policy and start the command inside the group. ${networkGuide}`,
+  WORKLOAD_CGROUP_UNREADABLE: `/proc/self/cgroup could not be read, so membership of the globalstack cgroup is unknown. Let this process read it; a sandbox or a restricted /proc can block it. ${networkGuide}`,
+  WORKLOAD_POLICY_UNREADABLE: `Managed bridge refused. The host policy could not be read. Check that nft is installed, that docs/security/workload-input.nft is loaded and that nft read access works (verify-sudo when delegated). ${networkGuide}`,
+  WORKLOAD_POLICY_MISMATCH: `Managed bridge refused. The active host policy differs from docs/security/workload-input.nft. Review and install the current policy. ${networkGuide}`,
+};
+
 // A refusal with a fixed text, which may be shown to the user. Docker command errors are not of this class.
-export class HostPolicyError extends Error {}
+export class HostPolicyError extends Error {
+  name = 'HostPolicyError';
+  constructor(code, options) {
+    super(hostPolicyMessages[code], options);
+    this.code = code;
+  }
+}
 
 // Inspect only. A dedicated host administrator owns the rules and their lifetime.
-export async function checkBridgePolicy({ env = process.env, execute = run, platform = false } = {}) {
+export async function checkBridgePolicy({ env = process.env, execute = run, platform = false,
+  readCgroup = () => readFile('/proc/self/cgroup', 'utf8') } = {}) {
   const mode = env.GLOBALSTACK_WORKLOAD_GATEWAY ?? 'verify';
   if (mode === 'trusted') return;
   if (!['verify', 'verify-sudo'].includes(mode) || process.platform !== 'linux' || env.DOCKER_HOST || env.DOCKER_CONTEXT) {
-    throw new HostPolicyError('Managed workloads require a local Linux Docker host with a verifiable input policy.');
+    throw new HostPolicyError('WORKLOAD_HOST_INVALID');
   }
-  if (platform && !/^0::\/globalstack(?:\/|$)/m.test(await readFile('/proc/self/cgroup', 'utf8'))) {
-    throw new HostPolicyError('Platform callbacks require the dedicated globalstack cgroup. See docs/security/network-behaviour.md.');
+  if (platform) {
+    let cgroup;
+    try { cgroup = await readCgroup(); }
+    catch (cause) { throw new HostPolicyError('WORKLOAD_CGROUP_UNREADABLE', { cause }); }
+    if (!/^0::\/globalstack(?:\/|$)/m.test(cgroup)) throw new HostPolicyError('WORKLOAD_CGROUP_REQUIRED');
   }
   const options = { timeout: 5000, maxBuffer: 16384 };
   const endpoint = await execute('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], options);
   const daemon = await execute('docker', ['info', '--format', '{{.Name}}'], options);
   if (endpoint.stdout.trim() !== 'unix:///var/run/docker.sock' || daemon.stdout.trim() !== hostname()) {
-    throw new HostPolicyError('Cannot verify a different Docker host.');
+    throw new HostPolicyError('WORKLOAD_HOST_INVALID');
   }
+  const args = ['-s', 'list', 'table', 'inet', 'globalstack_workloads'];
+  let result;
   try {
-    const args = ['-s', 'list', 'table', 'inet', 'globalstack_workloads'];
-    const result = mode === 'verify-sudo'
+    result = mode === 'verify-sudo'
       ? await execute('/usr/bin/sudo', ['-n', '/usr/sbin/nft', ...args], options)
       : await execute('/usr/sbin/nft', args, options);
-    verifyBridgeRules(result.stdout);
-  } catch (cause) {
-    throw new HostPolicyError('Managed bridge refused. Check the host policy and nft read access in docs/security/network-behaviour.md.', { cause });
-  }
+  } catch (cause) { throw new HostPolicyError('WORKLOAD_POLICY_UNREADABLE', { cause }); }
+  try { verifyBridgeRules(result.stdout); }
+  catch (cause) { throw new HostPolicyError('WORKLOAD_POLICY_MISMATCH', { cause }); }
 }

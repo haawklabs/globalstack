@@ -10,6 +10,7 @@ import { createCorePeekLockClient } from './service-bus-core-lock-client.mjs';
 
 const exec = promisify(execFile);
 export const durableServiceBusImage = 'apache/artemis@sha256:69feac4bc8f736f2fefeb58312858f97cd8eb6b483aa69952529cb20b78da9d3';
+export const durableServiceBusMinFreeGiB = 41;
 
 // Operator-owned adaptation uses a persistent broker outside worker lifetimes.
 // Application settings keep the Azure hostname and managed-identity flow.
@@ -23,7 +24,7 @@ export async function createDurableNativeServiceBusBackend({ directory, namespac
   const lifetimeCurrent = () => resourceStore.resources.get(namespaceId.toLowerCase()) === namespaceResource
     && resourceStore.resources.get(`${namespaceId}/queues/${queueName}`.toLowerCase()) === queueResource;
   const root = resolve(directory); await mkdir(root, { recursive: true, mode: 0o700 });
-  const disk = await statfs(root); assert.ok(disk.bavail * disk.bsize >= 41 * 1024 ** 3, 'Preserve the 40 GiB disk reserve');
+  const disk = await statfs(root); assert.ok(disk.bavail * disk.bsize >= durableServiceBusMinFreeGiB * 1024 ** 3, `At least ${durableServiceBusMinFreeGiB} GiB free disk is required`);
   const ownership = randomBytes(24).toString('hex');
   const suffix = randomBytes(6).toString('hex'), name = `gs-document-bus-${suffix}`, network = `${name}-net`, volume = `${name}-data`;
   const credentials = { ARTEMIS_USER: 'pilot', ARTEMIS_PASSWORD: randomBytes(32).toString('base64url') };

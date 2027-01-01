@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { regressionScannerImage } from './images.mjs';
 import { microsoftEulas } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
+import { failureText } from '../document-preflight.mjs';
 
 const on = names => Object.fromEntries(names.map(name => [`LOCAL_DOCUMENT_${name}`, 'true']));
 
@@ -43,10 +44,13 @@ function documentScenario(profile) {
     env: out => ({ ...documentProfiles[profile], LOCAL_COMBINED_RUN_DIR: out, LOCAL_SCANNER_IMAGE: regressionScannerImage }),
     async read(out) {
       const evidence = JSON.parse(await readFile(resolve(out, 'result.json'), 'utf8'));
+      // These stages fail before any workload exists, so there is nothing to clean up.
+      const notStarted = /^(?:preflight-|(?:image-inspection|run-metadata|signing-keys)$)/.test(evidence.failure?.stage);
       return {
         results: documentChecks(profile, evidence),
-        crashed: evidence.failure ? `stage ${evidence.failure.stage ?? 'unknown'}` : undefined,
-        cleanupVerified: !evidence.cleanupError && !evidence.nativeCleanupError && evidence.nativeCleanup === true,
+        crashed: evidence.failure ? failureText(evidence.failure) : undefined,
+        cleanupVerified: notStarted ? undefined
+          : !evidence.cleanupError && !evidence.nativeCleanupError && evidence.nativeCleanup === true,
       };
     },
   };

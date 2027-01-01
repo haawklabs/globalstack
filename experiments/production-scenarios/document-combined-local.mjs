@@ -31,7 +31,8 @@ import { documentAtomicityFault, readDocumentAtomicityState } from './document-a
 import { verifyDocumentAtomicity } from './document-atomicity-probe.mjs';
 import { documentIdentity } from './document-app/repository.mjs';
 import { loadDocumentFailureFixtures, verifyDocumentFailureInputs } from './document-failure-inputs.mjs';
-import { safeRunFailure } from './run-failure.mjs';
+import { documentRunStage, safeRunFailure } from './run-failure.mjs';
+import { checkDocumentPrerequisites, describeDocumentFailure, documentMinFreeGiB } from './document-preflight.mjs';
 import { verifyDocumentRawSearch } from './document-raw-search.mjs';
 import { verifyDocumentUploadLimits } from './document-upload-limits.mjs';
 import { verifyDocumentUploadAuthentication } from './document-upload-auth.mjs';
@@ -80,36 +81,46 @@ const config = { tenantId: process.env.GLOBALSTACK_AZURE_TENANT_ID ?? process.en
   allowedClientId: randomUUID(), allowedPrincipalId: randomUUID(), location: 'westus2', administratorName: 'pilot' };
 const directory = resolve(process.env.LOCAL_COMBINED_RUN_DIR ?? `reports/production-scenarios/combined-native-${manifest.runId}`);
 await mkdir(directory, { recursive: true, mode: 0o700 });
-const disk = await statfs(directory);
-assert.ok(disk.bavail * disk.bsize >= 40 * 1024 ** 3, 'At least 40 GiB free space is required');
-const images = new Map(), references = {}, pendingImages = [];
-for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-functions:local',
-  scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-scanner:regression', ingress: 'ghcr.io/haawklabs/globalstack/document-ingress:local',
-  ...(process.env.LOCAL_DOCUMENT_ROLLBACK === 'true' ? { 'worker-bad': 'ghcr.io/haawklabs/globalstack/document-functions:rollback-bad-v1' } : {}) })) {
-  const id = execFileSync('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
-  references[kind] = `gs${manifest.runId}images.azurecr.io/${kind}@${id}`;
-  pendingImages.push([references[kind], id]);
-}
+const images = new Map();
 const evidence = {
-  revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  sourceDirty: Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim()),
   scope: 'Local combined deployment and native readiness only. Local image config hashes are mapping identifiers, not registry manifest digests. Includes SQL and Search setup plus a public API clean-document lifecycle using a signed local test identity. Includes harmless detection-signature API probes. No Azure parity, real Entra sign-in, independent scanner artifact verification, failure-queue or full-scenario claim.',
   startedAt: new Date().toISOString(), stages: [], cleanup: false, nativeCleanup: false,
-  imageSources: Object.fromEntries(Object.entries(references).map(([kind, reference]) => [kind, pendingImages.find(([key]) => key === reference)[1]])),
 };
-const publisherKeys = await generateKeyPair('RS256');
-const publisherIssuer = 'https://publisher.local.example/';
-const publisherTrust = { issuer: publisherIssuer, tenantId: config.tenantId, subscriptionIds: [manifest.subscription],
-  jwks: { keys: [{ ...await exportJWK(publisherKeys.publicKey), kid: 'local-publisher', alg: 'RS256', use: 'sig' }] } };
-const ingressKeys = await generateKeyPair('RS256');
-const ingressIssuer = `https://login.microsoftonline.com/${config.tenantId}/v2.0`;
-const ingressTrust = { issuer: ingressIssuer, configurationIssuer: ingressIssuer, tenantId: config.tenantId,
-  subscriptionIds: [manifest.subscription],
-  jwks: { keys: [{ ...await exportJWK(ingressKeys.publicKey), kid: 'local-ingress', alg: 'RS256', use: 'sig' }] } };
 const queueTiming = [];
 let queueTimingOverflow = false;
 let environment, setupStage = 'native-initialization', recording = null, recordedData = null;
 try {
+  await checkDocumentPrerequisites({ enter: stage => { setupStage = stage; } });
+  setupStage = 'preflight-disk';
+  const disk = await statfs(directory);
+  const floor = documentMinFreeGiB(process.env);
+  assert.ok(disk.bavail * disk.bsize >= floor * 1024 ** 3, `At least ${floor} GiB free space is required`);
+  const references = {}, pendingImages = [];
+  setupStage = 'image-inspection';
+  for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-functions:local',
+    scanner: process.env.LOCAL_SCANNER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-scanner:regression', ingress: 'ghcr.io/haawklabs/globalstack/document-ingress:local',
+    ...(process.env.LOCAL_DOCUMENT_ROLLBACK === 'true' ? { 'worker-bad': 'ghcr.io/haawklabs/globalstack/document-functions:rollback-bad-v1' } : {}) })) {
+    const id = execFileSync('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
+    references[kind] = `gs${manifest.runId}images.azurecr.io/${kind}@${id}`;
+    pendingImages.push([references[kind], id]);
+  }
+  setupStage = 'run-metadata';
+  Object.assign(evidence, {
+    revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    sourceDirty: Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim()),
+    imageSources: Object.fromEntries(Object.entries(references).map(([kind, reference]) => [kind, pendingImages.find(([key]) => key === reference)[1]])),
+  });
+  setupStage = 'signing-keys';
+  const publisherKeys = await generateKeyPair('RS256');
+  const publisherIssuer = 'https://publisher.local.example/';
+  const publisherTrust = { issuer: publisherIssuer, tenantId: config.tenantId, subscriptionIds: [manifest.subscription],
+    jwks: { keys: [{ ...await exportJWK(publisherKeys.publicKey), kid: 'local-publisher', alg: 'RS256', use: 'sig' }] } };
+  const ingressKeys = await generateKeyPair('RS256');
+  const ingressIssuer = `https://login.microsoftonline.com/${config.tenantId}/v2.0`;
+  const ingressTrust = { issuer: ingressIssuer, configurationIssuer: ingressIssuer, tenantId: config.tenantId,
+    subscriptionIds: [manifest.subscription],
+    jwks: { keys: [{ ...await exportJWK(ingressKeys.publicKey), kid: 'local-ingress', alg: 'RS256', use: 'sig' }] } };
+  setupStage = 'native-initialization';
   environment = await createDocumentNativeEnvironment({ manifest, config, directory, images, publisherTrust, ingressTrust,
     captureRuntimeLogs: process.env.LOCAL_DOCUMENT_CAPTURE_LOGS === 'true',
     enableDurableServiceBus: process.env.LOCAL_DOCUMENT_FAILURE_QUEUE === 'true' || process.env.LOCAL_DOCUMENT_DLQ_REPLAY === 'true',
@@ -124,7 +135,7 @@ try {
   const deploy = createDocumentDeploymentAdapter({ manifest, requests: { globalstack: environment.request } });
   const results = {};
   for (const step of documentDeploymentPlan(manifest, config)) {
-    setupStage = `deployment-${step.stage}`;
+    setupStage = documentRunStage('deployment', step.stage);
     const template = JSON.parse(await readFile(new URL(`./document-infra/compiled/${step.file}.json`, import.meta.url)));
     const result = await deploy({ target: 'globalstack', step,
       body: { properties: { mode: 'Incremental', template, parameters: step.parameters(results, references) } } });
@@ -142,7 +153,7 @@ try {
       evidence.searchProvision = await environment.provisionSearch({ endpoint: results.search.searchEndpoint.value,
         storageResourceId: results.data.accountId.value, token });
     }
-    setupStage = `native-settlement-${step.stage}`;
+    setupStage = documentRunStage('native-settlement', step.stage);
     await environment.settle();
   }
   setupStage = 'workload-network';
@@ -885,6 +896,7 @@ try {
 } catch (error) {
   evidence.error = 'Combined local run failed; inspect the retained stage classification';
   evidence.failure = safeRunFailure(error, setupStage); process.exitCode = 1;
+  console.error(describeDocumentFailure('Document scenario', evidence.failure));
   const detail = (value, depth = 0) => value && depth < 4 ? {
     name: String(value.name ?? 'Error').slice(0, 128), code: String(value.code ?? '').slice(0, 128),
     message: String(value.message ?? '').slice(0, 8192), stack: String(value.stack ?? '').slice(0, 32768),

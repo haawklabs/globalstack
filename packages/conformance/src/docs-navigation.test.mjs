@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { startEnvironment } from '../../../apps/emulator/cli.mjs';
 import { endpointDefinition } from '../../../apps/emulator/endpoints.mjs';
-import { scenarios } from '../../../experiments/production-scenarios/regression/scenarios.mjs';
+import { documentProfiles, scenarios } from '../../../experiments/production-scenarios/regression/scenarios.mjs';
+import { documentMinFreeGiB } from '../../../experiments/production-scenarios/document-preflight.mjs';
 import { workspaceRoot } from '../../workspace-utils/src/index.mjs';
 import { test } from 'node:test';
 import { collectSyntaxFiles, runPackageCheck } from '../../workspace-utils/src/package-check.mjs';
@@ -119,7 +120,8 @@ test('scenario summary matches the profiles and disk floor', async () => {
   const runner = await read('experiments/production-scenarios/regression/run.mjs');
   const applications = new Set(scenarios.map(item => item.script));
   assert.ok(readme.includes(`${scenarios.length} profiles across ${applications.size} applications`));
-  const floor = scenarioDiskFloor(runner);
+  // A full run includes the profiles whose queue broker needs more than the base floor.
+  const floor = Math.max(Number(scenarioDiskFloor(runner)), ...Object.values(documentProfiles).map(documentMinFreeGiB));
   assert.ok(readme.includes(`at least ${floor} GiB free`));
 });
 
