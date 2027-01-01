@@ -52,7 +52,7 @@ function pathsOf(input) {
 }
 
 /** The known codes a text is about, each once, and the innermost codes the catalog does not have. */
-function codesOf(input) {
+export function codesOf(input) {
   const codes = Object.keys(errorCatalog()), word = input.trim().replace(/:$/, '').toLowerCase();
   const exact = codes.find(code => code.toLowerCase() === word);
   if (exact) return { found: [exact], unknown: [] };

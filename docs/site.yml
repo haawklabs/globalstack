@@ -24,6 +24,9 @@ sections:
   - title: Services
     pages:
       - { path: services/README.md, slug: services }
+  - title: Coding agents
+    pages:
+      - { path: mcp.md, slug: mcp }
   - title: Agent evaluation
     pages:
       - { path: evaluation/grader-interface.md, slug: evaluation/grader-interface }

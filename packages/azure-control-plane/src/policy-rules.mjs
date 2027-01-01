@@ -337,7 +337,8 @@ const fieldsOfType = byText(type => byText(name => {
   return { tag, path: tag === null ? fieldPath(name, { type }) : `tags['${tag}']` };
 }, 512, 200), 512, 20);
 
-function sensitiveField(path, type) {
+/** Whether the name of a property, or its path, says that it holds a secret. */
+export function sensitiveField(path, type) {
   const field = writeOnlyProperties.get(lower(type));
   if (field && lower(path) === 'properties.' + lower(field)) return true;
   if (/^tags\b/i.test(path) || /name$/i.test(path)) return false;

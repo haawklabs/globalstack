@@ -52,6 +52,14 @@ function resolve(schema, root) {
   return ref.slice(2).split('/').reduce((node, key) => node?.[key.replace(/~1/g, '/').replace(/~0/g, '~')], root) ?? {};
 }
 
+/** Whether `text` has at least `count` characters as JSON Schema counts them, which is not in UTF-16 units. */
+function hasCharacters(text, count) {
+  if (text.length < count || text.length >= 2 * count) return text.length >= count;
+  let found = 0;
+  for (const _ of text) if ((found += 1) >= count) return true;
+  return false;
+}
+
 /** Validates a value against the JSON Schema subset structured outputs support; returns error strings. */
 export function schemaErrors(schema, value, root = schema, path = '$') {
   schema = resolve(schema, root);
@@ -80,8 +88,8 @@ export function schemaErrors(schema, value, root = schema, path = '$') {
     if (isObject(schema.items)) value.forEach((item, index) => errors.push(...schemaErrors(schema.items, item, root, `${path}[${index}]`)));
   }
   if (typeof value === 'string') {
-    if (schema.minLength !== undefined && value.length < schema.minLength) errors.push(`${path} is shorter than ${schema.minLength}`);
-    if (schema.maxLength !== undefined && value.length > schema.maxLength) errors.push(`${path} is longer than ${schema.maxLength}`);
+    if (schema.minLength !== undefined && !hasCharacters(value, schema.minLength)) errors.push(`${path} is shorter than ${schema.minLength}`);
+    if (schema.maxLength !== undefined && hasCharacters(value, schema.maxLength + 1)) errors.push(`${path} is longer than ${schema.maxLength}`);
     if (typeof schema.pattern === 'string' && boundedRegexTest(schema.pattern, 'u', value) !== true) errors.push(`${path} does not match ${schema.pattern}`);
   }
   if (typeof value === 'number') {
