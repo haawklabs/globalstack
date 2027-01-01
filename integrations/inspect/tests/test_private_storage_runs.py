@@ -472,7 +472,7 @@ class ArchiveTest(unittest.TestCase):
             "seed": seed(fixture), "repair": deployment_request(fixture, template(fixture)),
             "link": expected(fixture)["resources"]["link"], "target": access_target(fixture),
         }))
-        node = ["--max-old-space-size=256", "--test-name-pattern=the prepared seal keeps", str(probe)]
+        node = ["--max-old-space-size=256", "--test-reporter=tap", "--test-name-pattern=the prepared seal keeps", str(probe)]
         env = dict(os.environ, GLOBALSTACK_BOUNDARY_DIR=str(folder))
         if os.getenv("GLOBALSTACK_BOUNDARY_CONTAINER") == "1":
             node = ["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
