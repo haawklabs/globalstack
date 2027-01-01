@@ -5814,13 +5814,13 @@ function resourceGroupNameError(name) {
     `The resource group name '${name}' is invalid. It must have 1 to 90 letters, digits, underscores, parentheses, hyphens or periods, and must not end with a period.`);
 }
 
-export function createArmServer({ registryHostHandler = null, storageHostHandler = null, keyVaultHostHandler = null, ...options } = {}) {
+export function createArmServer({ registryHostHandler = null, storageHostHandler = null, keyVaultHostHandler = null, digitalTwinsHostHandler = null, ...options } = {}) {
   const arm = createArmRequestHandler(options);
   // Storage and Key Vault hostnames under a local suffix share this port, so one TLS proxy in front of it covers them all.
   // Key Vault is asked first: `<vault>.vault.localhost` also has the `<account>.<service>.localhost` shape of a storage host.
-  const handler = registryHostHandler || storageHostHandler || keyVaultHostHandler
+  const handler = registryHostHandler || storageHostHandler || keyVaultHostHandler || digitalTwinsHostHandler
     ? (req, res) => {
-      const hosted = registryHostHandler?.(req) ?? keyVaultHostHandler?.(req) ?? storageHostHandler?.(req);
+      const hosted = registryHostHandler?.(req) ?? keyVaultHostHandler?.(req) ?? storageHostHandler?.(req) ?? digitalTwinsHostHandler?.(req);
       // Whoever records the request must not read its path as a management operation: another service answers it.
       if (hosted) req.answeredByHostedService = true;
       return (hosted ?? arm)(req, res);

@@ -830,6 +830,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         id: resource.id,
         instanceName: resource.name,
         hostName: resource.properties?.hostName,
+        publicNetworkAccess: resource.properties?.publicNetworkAccess,
       });
       return;
     }
@@ -1313,7 +1314,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.DigitalTwins/digitalTwinsInstances') {
-      digitalTwinsRouter.unregisterInstance(resource?.name ?? providerRoute.typePath.split('/')[1]);
+      digitalTwinsRouter.unregisterInstance(resource.id);
       return;
     }
 

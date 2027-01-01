@@ -296,7 +296,20 @@ assert_called({"source": source, "target": f"{queue}/orders", "operation": "POST
 | Azure AI Search | `Microsoft.Search` | Yes, port 10006. Bounded query support; semantic ranking needs `GLOBALSTACK_LOCAL_MODELS_URL`. |
 | Azure OpenAI and AI Content Safety | `Microsoft.CognitiveServices` | Yes, port 10008. Needs a backend for generated text: a local model server, a proxy to real Azure OpenAI, or recorded responses. See [Configuration](../configuration.md#azure-openai). |
 | Azure Databricks | `Microsoft.Databricks` | Yes, port 10017. Job runs start a Spark container and need Docker workloads. |
-| Azure Digital Twins | `Microsoft.DigitalTwins` | Not yet verified |
+| Azure Digital Twins | `Microsoft.DigitalTwins` | [Models, twins, relationships and queries on port 4770](#digital-twins). |
+
+## Digital Twins
+
+Deploy a `Microsoft.DigitalTwins/digitalTwinsInstances` resource. Set `TWIN_HOST` to `properties.hostName` from its management response. Set `TOKEN` to your local access token. With role checks enabled, use a signed token for `https://digitaltwins.azure.net`. Assign the Data Reader role for reads or the Data Owner role for writes at the instance or a parent scope.
+
+```bash
+curl --fail-with-body -H "Host: $TWIN_HOST" -H "Authorization: Bearer $TOKEN" \
+  'http://127.0.0.1:4770/models?api-version=2023-10-31'
+```
+
+With the emulator HTTPS proxy configured, send requests to `https://$TWIN_HOST` through it. The instance must allow public network access.
+
+Create, list, read and delete models. Create or replace, read, patch and delete twins, with a limit of 32,768 UTF-8 bytes for PUT and PATCH bodies and for the twin after a patch. Create or replace, list, read and delete relationships. Model uploads require an ID and reject an ID already stored. Twin creation checks that a supplied model exists. The router does not compile DTDL or check twin properties against it. Queries support only `SELECT * FROM DIGITALTWINS` with optional surrounding whitespace and case differences. Event routes are outside this surface.
 
 ## Static Web Apps
 

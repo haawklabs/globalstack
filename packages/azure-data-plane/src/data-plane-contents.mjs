@@ -57,6 +57,7 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
             const data = plane.section === 'digitalTwins' ? mapGraph(record, JSON.stringify)
               : Object.fromEntries(plane.fields.map(field => [field, record[field]]));
             result[plane.section].push({ name: record[plane.name],
+              ...(plane.section === 'digitalTwins' && record.id?.startsWith('/') ? { id: record.id } : {}),
               contents: encodeContents(data, `${plane.section}.${record[plane.name]}`) });
           } catch (error) { onWarning(`${plane.section} ${record[plane.name]} was not saved: ${error.message}`); }
         }
@@ -75,7 +76,13 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
         const entries = saved?.[plane.section] ?? [];
         if (!Array.isArray(entries)) { onWarning(`${plane.section} contents are not a list; the section was skipped.`); continue; }
         for (const entry of entries) {
-          const record = routers[plane.router]?.[plane.records]?.get(String(entry?.name).toLowerCase());
+          const records = routers[plane.router]?.[plane.records];
+          const name = String(entry?.name).toLowerCase();
+          let record = records?.get(plane.section === 'digitalTwins' && typeof entry?.id === 'string' ? entry.id.toLowerCase() : name);
+          if (!record && plane.section === 'digitalTwins' && entry?.id == null && records) {
+            const matches = [...records.values()].filter(instance => instance.instanceName.toLowerCase() === name);
+            if (matches.length === 1) [record] = matches;
+          }
           if (!record) { onWarning(`${plane.section} ${entry?.name} has saved contents but no resource; the contents were skipped.`); continue; }
           try {
             const decoded = decodeContents(entry.contents);

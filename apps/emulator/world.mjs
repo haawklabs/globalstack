@@ -42,6 +42,9 @@ import { createIotHubRouterServer } from '../../packages/azure-data-plane/src/io
 import { createIotHubMqttServer } from '../../packages/azure-data-plane/src/iot-hub-mqtt.mjs';
 import { join } from 'node:path';
 import { databricksResourceAppId, createDatabricksWorkspaceServer, createDatabricksWorkspaceService } from '../../packages/azure-data-plane/src/databricks-workspace.mjs';
+import { isDigitalTwinsHost } from '../../packages/azure-data-plane/src/digital-twins-router.mjs';
+import { createWorkloadTokenVerifier } from '../../packages/azure-data-plane/src/workload-token-auth.mjs';
+import { mayOperate } from '../../packages/azure-data-plane/src/role-access.mjs';
 import { createDatabricksRunExecutor } from '../../packages/azure-data-plane/src/databricks-run-executor.mjs';
 import { createDefaultWorkloads } from '../../packages/azure-data-plane/src/default-workloads.mjs';
 import { dockerWorkloadsEnabled } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
@@ -55,6 +58,8 @@ const imdsAudiences = ['https://management.azure.com', 'https://management.azure
   'https://servicebus.azure.net', 'https://servicebus.azure.net/', 'https://eventhubs.azure.net', 'https://cognitiveservices.azure.com',
   'https://cognitiveservices.azure.com/', 'https://search.azure.com', 'https://ossrdbms-aad.database.windows.net', 'https://graph.microsoft.com/'];
 
+const digitalTwinsAudience = 'https://digitaltwins.azure.net';
+const digitalTwinsResource = { appId: '5ce79edd-b138-46d3-96c2-59243a64d622', displayName: 'Digital Twins', uris: [digitalTwinsAudience] };
 // Tokens for the data planes that check them only with role checks on.
 const queryResources = [
   { appId: 'f5c26e74-f226-4ae8-85f0-b4af0080ac9e', displayName: 'Application Insights API', uris: ['https://api.applicationinsights.io'] },
@@ -98,11 +103,11 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     publicUrl: env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,
     localUser: { userPrincipalName: env.GLOBALSTACK_ENTRA_LOCAL_USER ?? `localdev@${entraDomain}` },
     clients: [{ appId: localIdentity.clientId, objectId: localIdentity.objectId, clientSecret: localIdentity.clientSecret, displayName: 'GlobalStack local identity', graphRoles: graphApplicationPermissions }],
-    externalIssuers, interactive: !checksRoles, resources: checksRoles ? queryResources : [],
+    externalIssuers, interactive: !checksRoles, resources: checksRoles ? queryResources : [], tokenResources: [digitalTwinsResource],
   }));
   const entra = deferIdentity ? null : await directory.get();
   const broker = episodeIdentity(() => createManagedIdentityService({ store, tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId],
-    audiences: checksRoles ? [...imdsAudiences, ...queryResources.flatMap(({ uris }) => uris).filter(uri => uri !== databricksResourceAppId)] : imdsAudiences,
+    audiences: checksRoles ? [...imdsAudiences, digitalTwinsAudience, ...queryResources.flatMap(({ uris }) => uris).filter(uri => uri !== databricksResourceAppId)] : imdsAudiences,
     applicationAudiences: checksRoles ? [databricksResourceAppId] : [], tokenLifetimeSeconds: 3600 }));
   const imdsIdentity = deferIdentity ? null : await broker.get();
   // Data planes accept tokens from the local authority only when one of these is set. Role checks add those of managed identities.
@@ -201,6 +206,17 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const compute = createComputeControlPlane({ store, runtime: runtime.computeRuntime });
   const authorization = checksRoles ? { trusts: [entra.trust, imdsIdentity.trust], publicToken: null, signIn: entra.handler(),
     administrator: { objectId: localIdentity.objectId, clientId: localIdentity.clientId } } : null;
+  const verifyTwinToken = createWorkloadTokenVerifier({ trusts: entraTrust([]), audiences: [digitalTwinsAudience, digitalTwinsAudience + '/'] });
+  const digitalTwins = runtime.digitalTwinsRouter.handler({ async authorize(req, instance, parts, localAuth) {
+    if (!checksRoles && !localAuth(req)) return null;
+    const principal = await verifyTwinToken({ authorization: req.headers.authorization, subscription: instance.id?.split('/')[2] });
+    if (!principal) return { status: 401, code: 'Unauthorized', message: 'The access token is invalid or missing.' };
+    const collection = parts[0] === 'digitaltwins' && parts[2] === 'relationships' ? 'digitaltwins/relationships' : parts[0];
+    const verb = req.method === 'GET' ? 'read' : req.method === 'DELETE' ? 'delete' : 'write';
+    const operation = collection === 'query' ? 'twins.query' : `twins.${collection}.${verb}`;
+    if (!checksRoles || mayOperate({ store, principal, scope: instance.id, operations: [operation] })) return null;
+    return { status: 403, code: 'Forbidden', message: 'The caller lacks permission for this Digital Twins operation.' };
+  } });
   servers.arm = createArmServer({
     store,
     evaluationMode: Boolean(grader),
@@ -231,6 +247,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     registryHostHandler: req => (profile ? profile.refusedHost(req, runtime.storageRouter.endpointSuffix) : runtime.registry.handler(req)),
     storageHostHandler: req => runtime.storageRouter.suffixHostHandler(req),
     keyVaultHostHandler: req => runtime.keyVaultRouter.loopbackHostHandler(req),
+    digitalTwinsHostHandler: req => isDigitalTwinsHost(req.headers.host) ? digitalTwins : null,
     recordDeploymentBodies: Boolean(grader),
     authorization,
     activityLog: runtime.managementEvents,
@@ -285,7 +302,8 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const hostedListener = req => {
     if (runtime.registry.handler(req)) return null;
     const service = runtime.keyVaultRouter.loopbackHostHandler(req) ? 'keyVault' : storageServiceFromHost(req.headers.host, runtime.storageRouter.endpointSuffix);
-    return ['keyVault', 'blob', 'queue', 'table', 'file', 'dfs'].includes(service) ? service : null;
+    if (['keyVault', 'blob', 'queue', 'table', 'file', 'dfs'].includes(service)) return service;
+    return !profile && isDigitalTwinsHost(req.headers.host) ? 'digitalTwins' : null;
   };
   // These answer without checking who asks.
   if (checksRoles) for (const name of ['portal', 'appConfiguration', 'iotHub']) if (servers[name]) administratorOnly(servers[name], isAdministrator);

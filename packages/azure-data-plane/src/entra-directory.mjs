@@ -145,7 +145,7 @@ function parseKeyCredential(input, existing) {
 }
 
 /** In-memory tenant directory backing the local Entra authority and Microsoft Graph. */
-export function createDirectory({ tenantId, domains, resources = [] }) {
+export function createDirectory({ tenantId, domains, resources = [], tokenResources = [] }) {
   const applications = new Map(), servicePrincipals = new Map(), users = new Map(), groups = new Map(), assignments = new Map();
   const members = new Map();
   const verifiedDomains = domains.map(lower);
@@ -153,14 +153,18 @@ export function createDirectory({ tenantId, domains, resources = [] }) {
   const kindOf = id => users.has(id) ? 'user' : groups.has(id) ? 'group' : servicePrincipals.has(id) ? 'servicePrincipal' : applications.has(id) ? 'application' : null;
   const objectById = id => users.get(lower(id)) ?? groups.get(lower(id)) ?? servicePrincipals.get(lower(id)) ?? applications.get(lower(id)) ?? null;
 
-  for (const resource of [...firstPartyResources, ...resources]) {
-    const id = randomUUID();
-    servicePrincipals.set(id, { id, appId: resource.appId, displayName: resource.displayName, accountEnabled: true, appRoleAssignmentRequired: false,
+  function resourcePrincipal(resource) {
+    return { id: randomUUID(), appId: resource.appId, displayName: resource.displayName, accountEnabled: true, appRoleAssignmentRequired: false,
       appOwnerOrganizationId: 'f8cdef31-a31e-4b4a-93e4-5f571e91255a', servicePrincipalType: 'Application', servicePrincipalNames: [...resource.uris],
       appRoles: resource.appRoles ?? [], oauth2PermissionScopes: resource.scopes ?? [{ id: randomUUID(), value: 'user_impersonation', type: 'User', isEnabled: true,
         adminConsentDisplayName: `Access ${resource.displayName}`, adminConsentDescription: `Access ${resource.displayName}`, userConsentDisplayName: null, userConsentDescription: null }],
-      tags: [], createdDateTime: now(), _firstParty: true, _uris: resource.uris });
+      tags: [], createdDateTime: now(), _firstParty: true, _uris: resource.uris };
   }
+  for (const resource of [...firstPartyResources, ...resources]) {
+    const principal = resourcePrincipal(resource);
+    servicePrincipals.set(principal.id, principal);
+  }
+  const tokenPrincipals = tokenResources.map(resourcePrincipal);
 
   function application(key) {
     const found = typeof key === 'object' ? [...applications.values()].find(app => lower(app.appId) === lower(key.appId)) : applications.get(lower(key));
@@ -176,7 +180,7 @@ export function createDirectory({ tenantId, domains, resources = [] }) {
       try { parsed = new URL(uri); } catch { throw badRequest("Invalid value specified for property 'identifierUris'."); }
       if (!['api:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash) throw badRequest("Invalid value specified for property 'identifierUris'.");
       const clash = [...applications.values()].some(app => app.id !== selfId && app.identifierUris.some(other => trimSlash(other) === trimSlash(uri)))
-        || [...servicePrincipals.values()].some(sp => sp._firstParty && sp.servicePrincipalNames.some(other => trimSlash(other) === trimSlash(uri)));
+        || [...servicePrincipals.values(), ...tokenPrincipals].some(sp => sp._firstParty && sp.servicePrincipalNames.some(other => trimSlash(other) === trimSlash(uri)));
       if (clash) throw badRequest('Another object with the same value for property identifierUris already exists.');
     }
     return uris;
@@ -518,6 +522,8 @@ export function createDirectory({ tenantId, domains, resources = [] }) {
   function resourceFor(identifier) {
     const wanted = trimSlash(identifier);
     if (!wanted) return null;
+    const tokenPrincipal = tokenPrincipals.find(sp => [sp.appId, ...sp._uris].some(name => trimSlash(name) === wanted));
+    if (tokenPrincipal) return tokenPrincipal;
     for (const sp of servicePrincipals.values()) {
       const names = sp._firstParty ? [sp.appId, ...sp._uris] : [sp.appId, ...(applicationByAppId(sp.appId)?.identifierUris ?? [])];
       if (names.some(name => trimSlash(name) === wanted)) return sp;

@@ -58,7 +58,7 @@ const decode = value => { try { return decodeURIComponent(value); } catch { thro
  * and a trust ({ issuer, tenantId, subscriptionIds, jwks }) that workload token verifiers accept.
  */
 export async function createEntraAuthority({ tenantId, subscriptionIds, tenantDomain = 'globalstack.onmicrosoft.com', issuer = `https://login.microsoftonline.com/${tenantId}/v2.0`,
-  publicUrl = null, tokenLifetimeSeconds = 3600, refreshTokenLifetimeSeconds = 90 * 24 * 3600, localUser = null, clients = [], externalIssuers = [], resources = [], interactive = true } = {}) {
+  publicUrl = null, tokenLifetimeSeconds = 3600, refreshTokenLifetimeSeconds = 90 * 24 * 3600, localUser = null, clients = [], externalIssuers = [], resources = [], tokenResources = [], interactive = true } = {}) {
   assert.ok(uuid.test(tenantId ?? ''), 'A tenant UUID is required');
   assert.ok(Array.isArray(subscriptionIds) && subscriptionIds.length && subscriptionIds.every(id => uuid.test(id)), 'Subscription UUIDs are required for the token trust');
   assert.ok(typeof tenantDomain === 'string' && /^[a-z0-9.-]+\.[a-z]+$/i.test(tenantDomain), 'A tenant domain is required');
@@ -67,7 +67,7 @@ export async function createEntraAuthority({ tenantId, subscriptionIds, tenantDo
     'External issuers need an HTTPS issuer and a JWKS');
   assert.ok(publicUrl === null || /^https?:\/\/[^/?#]+$/.test(publicUrl), 'publicUrl must be an origin');
   const tenant = lower(tenantId);
-  const directory = createDirectory({ tenantId: tenant, domains: [tenantDomain], resources });
+  const directory = createDirectory({ tenantId: tenant, domains: [tenantDomain], resources, tokenResources });
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const kid = randomBytes(20).toString('base64url');
   const jwk = { ...await exportJWK(publicKey), kid, alg: 'RS256', use: 'sig' };

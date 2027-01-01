@@ -562,7 +562,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     }
     return waiting;
   }
-  const listenerNames = endpointDefinitions.map(definition => definition.name).concat('file', 'dfs');
+  const listenerNames = endpointDefinitions.map(definition => definition.name).concat('file', 'dfs', 'digitalTwins');
   const startedAt = new Date().toISOString();
   const digest = secret => createHash('sha256').update(secret).digest();
   const expected = digest(settings.token);
