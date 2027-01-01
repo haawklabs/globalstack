@@ -8,8 +8,35 @@ concurrency:
   group: azure-parity
   cancel-in-progress: false
 jobs:
-  check:
+  recorded:
+    name: Recorded Azure answers
     if: github.repository == 'haawklabs/globalstack' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Compare GlobalStack with recorded Azure answers
+        run: npm run --silent verify:rechecks > "$RUNNER_TEMP/rechecks.json"
+      - name: Publish check summary
+        env:
+          LIVE: ${{ vars.AZURE_PARITY_LIVE == 'true' }}
+        run: |
+          jq -r '"GlobalStack gave the recorded Azure answer in all \([.rows, .versions, .finalRows] | map(length) | add) comparisons."' "$RUNNER_TEMP/rechecks.json" >> "$GITHUB_STEP_SUMMARY"
+          if test "$LIVE" != 'true'; then
+            echo 'The live check is turned off and did not run. This run does not show whether Azure has changed since the recordings.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+  live:
+    name: Live Azure
+    if: github.repository == 'haawklabs/globalstack' && github.ref == 'refs/heads/main' && vars.AZURE_PARITY_LIVE == 'true'
     environment: azure-parity
     runs-on: ubuntu-24.04
     timeout-minutes: 30

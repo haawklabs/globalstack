@@ -805,6 +805,11 @@ export class StorageDataPlaneRouter {
           ...versionHeaders(existingBlob, true),
           'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
       }
+      if (req.method === 'PUT' && req.headers['x-ms-copy-source']) {
+        const copyError = leaseGuard(existingBlob, req.headers, 'Blob', true)
+          ?? { status: 501, code: 'NotImplemented', message: 'Copying from a URL is not implemented. Download the blob and upload its content.' };
+        return sendXmlError(res, copyError.status, copyError.code, copyError.message, requestId);
+      }
       if (req.method === 'PUT' && (comp === 'block' || comp === 'blocklist')) {
         if (['x-ms-encryption-scope', 'x-ms-encryption-key', 'x-ms-encryption-key-sha256'].some(name => req.headers[name])) return sendXmlError(res, 501, 'NotImplemented', 'Customer-provided blob encryption is not implemented.', requestId);
         const blockId = url.searchParams.get('blockid') ?? '';
@@ -876,6 +881,7 @@ export class StorageDataPlaneRouter {
         if (!req.headers['x-ms-blob-type']) {
           return sendXmlError(res, 400, 'MissingRequiredHeader', "An HTTP header that's mandatory for this request is not specified.", requestId);
         }
+        if (/^(?:page|append)blob$/i.test(req.headers['x-ms-blob-type'])) return sendXmlError(res, 501, 'NotImplemented', 'Only block blobs are implemented.', requestId);
         const body = await readLimitedBody(req, this.limits.blobBytes);
         if (!body) return sendXmlError(res, 413, 'RequestBodyTooLarge', `The blob would exceed the emulator limit of ${this.limits.blobBytes} bytes.`, requestId);
         // The body may arrive slowly while another writer or lease holder acts.
