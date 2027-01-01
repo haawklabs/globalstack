@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createAksClusterManager } from '../../azure-data-plane/src/aks-cluster-manager.mjs';
+import { DockerClient } from '../../azure-data-plane/src/docker-socket.mjs';
+
+async function directory(t) {
+  const path = await mkdtemp(join(tmpdir(), 'gs-docker-'));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  return path;
+}
+
+// A Docker Engine that answers each request with the given handler and records what it was asked.
+async function engine(t, handle) {
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const seen = { method: request.method, url: request.url, type: request.headers['content-type'], body: String(Buffer.concat(chunks)) };
+    requests.push(seen);
+    await handle(seen, response);
+  });
+  const socketPath = join(await directory(t), 'engine.sock');
+  await new Promise(resolve => server.listen(socketPath, resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { docker: new DockerClient({ socketPath }), socketPath, requests };
+}
+
+function reply(response, status, body) {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(body === undefined ? undefined : JSON.stringify(body));
+}
+
+// The Engine answers an exec start on the bare connection and ends the output by closing it.
+async function rawStream(response, chunks) {
+  const { socket } = response;
+  socket.write('HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n');
+  for (const chunk of chunks) {
+    await delay(5);
+    socket.write(chunk);
+  }
+  socket.end();
+}
+
+const pieces = (data, size) => Array.from({ length: Math.ceil(data.length / size) }, (_, index) => data.subarray(index * size, (index + 1) * size));
+
+function manager(docker) {
+  const clusters = createAksClusterManager({ dockerWorkloads: true });
+  clusters.docker = docker;
+  return clusters;
+}
+
+test('each call sends the method, path, query and body that the Engine expects', async t => {
+  const { docker, requests } = await engine(t, ({ url }, response) => reply(response, 200, url.startsWith('/containers/json') ? [] : { Id: 'abc' }));
+  await docker.ping();
+  await docker.getImage('registry.local:5000/rancher/k3s:v1@sha256:00').inspect();
+  await docker.getImage('a b?c#d').inspect();
+  await docker.listContainers({ all: true, filters: { label: ['io.globalstack.resource-id=/a b&c'] } });
+  const container = await docker.createContainer({ name: 'gs one&two', Image: 'k3s', Env: ['K3S_TOKEN=t'] });
+  assert.equal(container.id, 'abc');
+  await container.start();
+  await container.inspect();
+  await docker.getContainer('a/b?c').remove({ force: true });
+  await (await container.exec({ Cmd: ['true'] })).inspect();
+  await docker.createNetwork({ Name: 'net', Driver: 'bridge' });
+  await docker.getNetwork('a#b').inspect();
+  await docker.getNetwork('net').remove();
+
+  const json = 'application/json';
+  assert.deepEqual(requests.map(({ method, url, type, body }) => [method, url, type, body && JSON.parse(body)]), [
+    ['GET', '/_ping', undefined, ''],
+    ['GET', '/images/registry.local:5000/rancher/k3s:v1@sha256:00/json', undefined, ''],
+    ['GET', '/images/a%20b%3Fc%23d/json', undefined, ''],
+    ['GET', `/containers/json?all=true&filters=${encodeURIComponent('{"label":["io.globalstack.resource-id=/a b&c"]}')}`, undefined, ''],
+    ['POST', '/containers/create?name=gs%20one%26two', json, { name: 'gs one&two', Image: 'k3s', Env: ['K3S_TOKEN=t'] }],
+    ['POST', '/containers/abc/start', undefined, ''],
+    ['GET', '/containers/abc/json', undefined, ''],
+    ['DELETE', '/containers/a%2Fb%3Fc?force=true', undefined, ''],
+    ['POST', '/containers/abc/exec', json, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd: ['true'] }],
+    ['GET', '/exec/abc/json', undefined, ''],
+    ['POST', '/networks/create', json, { Name: 'net', Driver: 'bridge' }],
+    ['GET', '/networks/a%23b', undefined, ''],
+    ['DELETE', '/networks/net', undefined, ''],
+  ]);
+});
+
+test('a refused call carries the status code and the message of the Engine', async t => {
+  const { docker } = await engine(t, ({ url }, response) => {
+    const [, status] = /status-(\d+)/.exec(url);
+    if (status === '304') return reply(response, 304);
+    if (status === '500') return response.writeHead(500).end('plain failure\n');
+    return reply(response, Number(status), { message: `Docker says ${status}` });
+  });
+  for (const status of [404, 409]) {
+    await assert.rejects(docker.getContainer(`status-${status}`).inspect(), { statusCode: status, message: `(HTTP code ${status}) Docker says ${status}` });
+  }
+  await assert.rejects(docker.getContainer('status-304').start(), { statusCode: 304 });
+  await assert.rejects(docker.getContainer('status-500').start(), { statusCode: 500, message: '(HTTP code 500) plain failure' });
+  await assert.rejects(docker.getExec('status-409').start(), { statusCode: 409 });
+});
+
+test('the AKS runtime pulls a missing image, creates a missing network and ignores a missing container', async t => {
+  const { docker, requests } = await engine(t, ({ method, url }, response) => {
+    if (method === 'GET' || method === 'DELETE') return reply(response, 404, { message: 'No such object' });
+    return reply(response, 201, { Id: 'new' });
+  });
+  const clusters = manager(docker);
+  await clusters.ensureImage('rancher/k3s:v1');
+  await clusters.ensureNetwork({ id: '/clusters/one' });
+  await clusters.removeContainer('gone');
+  await clusters.removeNetwork('gone');
+  assert.deepEqual(requests.filter(({ method }) => method === 'POST').map(({ url }) => url),
+    ['/images/create?fromImage=rancher%2Fk3s&tag=v1', '/networks/create']);
+});
+
+test('the AKS runtime waits for a removal that is already in progress', async t => {
+  const { docker, requests } = await engine(t, ({ method }, response) => (method === 'DELETE'
+    ? reply(response, 409, { message: 'removal of container one is already in progress' })
+    : reply(response, 404, { message: 'No such container: one' })));
+  await manager(docker).removeContainer('one');
+  assert.deepEqual(requests.map(({ method }) => method), ['DELETE', 'GET']);
+});
+
+test('a pull does not scan an unfinished progress line again with every piece', async t => {
+  const { docker } = await engine(t, async (_request, response) => {
+    response.write('{"status":"');
+    for (let piece = 0; piece < 100; piece += 1) {
+      response.write('~'.repeat(1024));
+      await delay(2);
+    }
+    response.end('"}\n');
+  });
+  const { split } = String.prototype;
+  let longest = 0;
+  t.mock.method(String.prototype, 'split', function (...args) {
+    if (this.includes('~~~')) longest = Math.max(longest, this.length);
+    return split.apply(this, args);
+  });
+  await docker.pull('k3s');
+  assert.ok(longest > 0 && longest < 50 * 1024, `scanned ${longest} characters at once`);
+});
+
+test('a pull names the repository and tag apart', async t => {
+  const { docker, requests } = await engine(t, (_request, response) => response.end());
+  for (const image of ['k3s', 'registry.local:5000/k3s', 'registry.local:5000/k3s:v1', 'k3s@sha256:00']) await docker.pull(image);
+  assert.deepEqual(requests.map(({ url }) => Object.fromEntries(new URL(url, 'http://engine').searchParams)), [
+    { fromImage: 'k3s', tag: 'latest' },
+    { fromImage: 'registry.local:5000/k3s', tag: 'latest' },
+    { fromImage: 'registry.local:5000/k3s', tag: 'v1' },
+    { fromImage: 'k3s', tag: 'sha256:00' },
+  ]);
+});
+
+test('a pull ends when its progress ends and fails on an error inside it', async t => {
+  let lines;
+  let finished = false;
+  const { docker } = await engine(t, async (_request, response) => {
+    for (const chunk of pieces(Buffer.from(lines), 3)) {
+      response.write(chunk);
+      await delay(1);
+    }
+    finished = true;
+    response.end();
+  });
+  lines = '{"status":"Téléchargement"}\r\n{"status":"done"}\r\n';
+  await docker.pull('k3s');
+  assert.equal(finished, true);
+  const failure = { error: 'toomanyrequests', errorDetail: { message: 'too many requests: é' } };
+  for (const end of ['\r\n{"status":"after"}\r\n', '']) {
+    lines = `{"status":"Pulling"}\r\n${JSON.stringify(failure)}${end}`;
+    await assert.rejects(docker.pull('k3s'), { message: 'too many requests: é' });
+  }
+  lines = '{"error":"no space left"}\n';
+  await assert.rejects(docker.pull('k3s'), { message: 'no space left' });
+});
+
+function execEngine(t, chunks, result = { ExitCode: 0 }) {
+  return engine(t, async ({ url }, response) => {
+    if (url === '/containers/one/exec') return reply(response, 201, { Id: 'run' });
+    if (url === '/exec/run/json') return reply(response, 200, result);
+    return rawStream(response, chunks);
+  });
+}
+
+test('exec creates and starts with a terminal and keeps the output as it is', async t => {
+  // The last one starts like the header of a multiplexed stream.
+  for (const text of ['', 'ok', 'apiVersion: v1\r\nclusters: é €\r\n', '\u0001\0\0\0\0\0\0\u0002ABCD', '\u0001\0\0']) {
+    const { docker, requests } = await execEngine(t, pieces(Buffer.from(text), 3), { ExitCode: 3 });
+    assert.deepEqual(await manager(docker).execCommand(docker.getContainer('one'), ['run']), { output: text, exitCode: 3 });
+    assert.deepEqual([JSON.parse(requests[0].body).Tty, JSON.parse(requests[1].body)], [true, { Detach: false, Tty: true }]);
+  }
+});
+
+test('exec output that ends while the command still runs is a failure', async t => {
+  const { docker } = await execEngine(t, [Buffer.from('part')], { Running: true, ExitCode: null });
+  assert.equal((await manager(docker).execCommand(docker.getContainer('one'), ['run'])).exitCode, 1);
+});
+
+test('a remote DOCKER_HOST is refused unless a local socket is named', async t => {
+  const before = { ...process.env };
+  t.after(() => { process.env = before; });
+  delete process.env.GLOBALSTACK_DOCKER_SOCKET;
+  const clusters = () => createAksClusterManager({ dockerWorkloads: true });
+  for (const host of ['tcp://10.0.0.1:2375', 'ssh://user@remote', 'http://remote:2375', 'https://remote:2376', 'remote:2375']) {
+    process.env.DOCKER_HOST = host;
+    assert.throws(() => clusters().getDockerClient(), /Set GLOBALSTACK_DOCKER_SOCKET/, host);
+    await assert.rejects(clusters().initialize(), /DOCKER_HOST names a remote Docker/);
+    await clusters().cleanupEntry({ id: 'one', networkName: 'net', ownedNetwork: true });
+  }
+  for (const host of ['', 'unix:///run/user/1000/docker.sock', 'npipe:////./pipe/docker_engine']) {
+    process.env.DOCKER_HOST = host;
+    assert.equal(clusters().getDockerClient().socketPath, clusters().dockerSocketPath, host);
+  }
+  process.env.DOCKER_HOST = 'tcp://10.0.0.1:2375';
+  process.env.GLOBALSTACK_DOCKER_SOCKET = '/run/docker.sock';
+  assert.ok(clusters().getDockerClient());
+});
+
+test('a connection that closes halfway fails the call', { timeout: 10_000 }, async t => {
+  const { docker } = await engine(t, async ({ url }, response) => {
+    if (url === '/_ping') return response.socket.destroy();
+    response.writeHead(url.includes('refused') ? 500 : 200);
+    response.write('{"status":"Pulling"}\n');
+    await delay(5);
+    return response.socket.destroy();
+  });
+  await assert.rejects(docker.ping(), { code: 'ECONNRESET' });
+  await assert.rejects(docker.pull('k3s'), { code: 'ECONNRESET' });
+  await assert.rejects(docker.getContainer('one').inspect(), { code: 'ECONNRESET' });
+  await assert.rejects(docker.getContainer('refused').inspect(), { code: 'ECONNRESET' });
+  await assert.rejects(docker.getExec('run').start(), { code: 'ECONNRESET' });
+});
+
+test('a missing or refusing socket fails with its system error', async t => {
+  const path = await directory(t);
+  await assert.rejects(new DockerClient({ socketPath: join(path, 'missing.sock') }).ping(), { code: 'ENOENT' });
+  await writeFile(join(path, 'dead.sock'), '');
+  await assert.rejects(new DockerClient({ socketPath: join(path, 'dead.sock') }).ping(), { code: 'ECONNREFUSED' });
+});
+
+test('a command that stays quiet is not cut off by a client timeout', { timeout: 20_000 }, async t => {
+  // Longer than the 5 s socket timeout of the default Node agent.
+  const { docker } = await engine(t, async (_request, response) => {
+    await delay(5_500);
+    await rawStream(response, ['late']);
+  });
+  assert.equal(String(await docker.getExec('run').start()), 'late');
+});

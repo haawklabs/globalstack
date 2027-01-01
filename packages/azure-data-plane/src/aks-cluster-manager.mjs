@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { forwardedHost } from '../../core/src/host-allowlist.mjs';
 import { aksKubeToken } from '../../core/src/resource-store.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled } from './docker-workloads.mjs';
+import { DockerClient } from './docker-socket.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { relayHead } from '../../core/src/relay-head.mjs';
 import { readRequestBody, refuseComplexJson } from '../../core/src/json-limits.mjs';
@@ -61,14 +62,6 @@ async function streamToBuffer(stream) {
   stream.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
   await once(stream, 'end');
   return Buffer.concat(chunks);
-}
-
-function stripDockerExecHeader(text) {
-  const value = String(text ?? '');
-  if (value.length >= 8 && value.charCodeAt(0) <= 2 && value.charCodeAt(1) === 0 && value.charCodeAt(2) === 0 && value.charCodeAt(3) === 0) {
-    return value.slice(8);
-  }
-  return value;
 }
 
 function safeClusterName(name) {
@@ -240,7 +233,7 @@ function totalAgentPoolCount(agentPools = []) {
 }
 
 function isNotFoundError(error) {
-  return error?.statusCode === 404 || error?.reason === 'no such container' || /404|No such container/i.test(String(error?.message ?? error));
+  return error?.statusCode === 404 || /404|No such container/i.test(String(error?.message ?? error));
 }
 
 function delay(ms) {
@@ -431,8 +424,6 @@ function overlayNode(entry, node) {
   };
 }
 
-let dockerModule;
-
 export class AksClusterManager {
   constructor({
     dockerSocketPath = DEFAULT_DOCKER_SOCKET,
@@ -452,10 +443,14 @@ export class AksClusterManager {
     this.clustersById = new Map();
   }
 
-  async getDockerClient() {
+  getDockerClient() {
     if (!this.docker) {
-      const { default: Docker } = await (dockerModule ??= import('dockerode'));
-      this.docker ??= new Docker({ socketPath: this.dockerSocketPath });
+      const { DOCKER_HOST: host, GLOBALSTACK_DOCKER_SOCKET: socket } = process.env;
+      // A remote Docker must not be swapped for the local one without a word. A unix or npipe value never chose the socket.
+      if (host && !socket && !/^(unix|npipe):\/\//.test(host)) {
+        throw new Error('DOCKER_HOST names a remote Docker, which AKS clusters do not support. Set GLOBALSTACK_DOCKER_SOCKET to the path of a local Docker socket.');
+      }
+      this.docker = new DockerClient({ socketPath: this.dockerSocketPath });
     }
     return this.docker;
   }
@@ -463,7 +458,7 @@ export class AksClusterManager {
   async initialize() {
     if (!this.dockerWorkloads) throw new DockerWorkloadsDisabledError('The local AKS cluster runtime');
     if (this.ready) return;
-    const docker = await this.getDockerClient();
+    const docker = this.getDockerClient();
     await docker.ping();
     const selfName = localHostname();
     try {
@@ -515,21 +510,6 @@ export class AksClusterManager {
     };
   }
 
-  async pullImage(image) {
-    return new Promise((resolve, reject) => {
-      this.docker.pull(image, (error, stream) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        this.docker.modem.followProgress(stream, (progressError) => {
-          if (progressError) reject(progressError);
-          else resolve();
-        });
-      });
-    });
-  }
-
   async ensureImage(image) {
     try {
       await this.docker.getImage(image).inspect();
@@ -540,7 +520,7 @@ export class AksClusterManager {
         if (!/No such image|404/i.test(message)) throw error;
       }
     }
-    await this.pullImage(image);
+    await this.docker.pull(image);
   }
 
   async execText(container, cmd) {
@@ -549,22 +529,11 @@ export class AksClusterManager {
   }
 
   async execCommand(container, cmd) {
-    const exec = await container.exec({
-      AttachStdout: true,
-      AttachStderr: true,
-      Tty: true,
-      Cmd: cmd,
-    });
-    const stream = await new Promise((resolve, reject) => {
-      exec.start({ hijack: false, stdin: false }, (error, startedStream) => {
-        if (error) reject(error);
-        else resolve(startedStream);
-      });
-    });
-    const output = await streamToBuffer(stream);
+    const exec = await container.exec({ Cmd: cmd });
+    const output = await exec.start();
     const inspect = await exec.inspect();
     return {
-      output: stripDockerExecHeader(output.toString('utf8')),
+      output: output.toString('utf8'),
       exitCode: Number(inspect?.ExitCode ?? 1),
     };
   }
@@ -662,7 +631,7 @@ export class AksClusterManager {
     if (entry.disposed !== true) {
       await Promise.resolve(entry.readyPromise).catch(() => {});
     }
-    try { await this.getDockerClient(); } catch { return; }
+    try { this.getDockerClient(); } catch { return; }
     await this.removeContainersForResource(entry.id).catch(() => {});
     await this.removeNetwork(entry.networkName, { owned: entry.ownedNetwork }).catch(() => {});
   }
@@ -1775,7 +1744,7 @@ export class AksClusterManager {
     const commandResult = entry.commandResults.get(commandId);
     if (!commandResult) return;
     try {
-      const docker = await this.getDockerClient();
+      const docker = this.getDockerClient();
       const container = docker.getContainer(entry.serverContainerName);
       const execution = await this.execCommand(container, [
         'sh',
