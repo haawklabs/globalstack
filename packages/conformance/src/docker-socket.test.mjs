@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -320,6 +321,7 @@ async function clusterEngine(t) {
     return id;
   };
   engineState.volumes = new Set();
+  engineState.commands = [];
   const stopAt = async kind => {
     const hold = held[kind];
     if (!hold) return false;
@@ -327,7 +329,7 @@ async function clusterEngine(t) {
     hold.arrived();
     return hold.failed;
   };
-  const { docker } = await engine(t, async ({ method, url, body }, response) => {
+  const { socketPath } = await engine(t, async ({ method, url, body }, response) => {
     const { pathname, searchParams } = new URL(url, 'http://engine');
     const [, kind, reference] = pathname.split('/');
     if (kind === '_ping' || pathname === '/images/create') {
@@ -335,6 +337,15 @@ async function clusterEngine(t) {
       return reply(response, failed ? 500 : 200, {});
     }
     if (kind === 'images') return reply(response, held.pull ? 404 : 200, {});
+    if (kind === 'exec') {
+      if (!pathname.endsWith('/start')) return reply(response, 200, { ExitCode: 0 });
+      await stopAt('exec');
+      return reply(response, 200, {});
+    }
+    if (pathname.endsWith('/exec')) {
+      engineState.commands.push(JSON.parse(body).Cmd.join(' '));
+      return reply(response, 201, { Id: newId() });
+    }
     if (kind === 'networks') {
       if (method === 'POST') {
         const { Name, Labels } = JSON.parse(body);
@@ -342,6 +353,7 @@ async function clusterEngine(t) {
         return reply(response, 201, {});
       }
       const [name, network] = [...networks].find(([key, value]) => key === reference || value.Id === reference) ?? [];
+      if (method === 'GET') await stopAt('network');
       if (!network) return reply(response, 404, { message: 'no network' });
       if (method === 'DELETE') networks.delete(name);
       return reply(response, method === 'DELETE' ? 204 : 200, method === 'DELETE' ? undefined : network);
@@ -354,11 +366,13 @@ async function clusterEngine(t) {
     if (reference === 'create') {
       const name = searchParams.get('name');
       const { Labels } = JSON.parse(body);
+      await stopAt('create');
       if (engineState.refuse(Labels)) return reply(response, 500, { message: 'no room' });
       if ([...containers.values()].some(item => item.name === name)) return reply(response, 409, { message: 'name in use' });
       const Id = add(name, Labels);
       return engineState.lose(Labels) ? reply(response, 500, { message: 'the answer was lost' }) : reply(response, 201, { Id });
     }
+    if (reference === hostname()) await stopAt('self');
     if (method === 'DELETE') {
       await stopAt('delete');
       containers.delete(reference);
@@ -367,7 +381,7 @@ async function clusterEngine(t) {
     }
     if (pathname.endsWith('/start')) return reply(response, 204);
     const [Id, found] = [...containers].find(([key, item]) => key === reference || item.name === reference) ?? [];
-    return found ? reply(response, 200, { Id, Config: { Labels: found.labels } }) : reply(response, 404, { message: 'missing' });
+    return found ? reply(response, 200, { Id, Config: { Labels: found.labels }, State: { Running: true } }) : reply(response, 404, { message: 'missing' });
   });
   const hold = kind => {
     const reached = Promise.withResolvers();
@@ -376,22 +390,23 @@ async function clusterEngine(t) {
     return { reached: reached.promise, release: ({ fail = false } = {}) => result.resolve(fail) };
   };
 
-  const clusters = manager(docker);
+  // The manager makes its own client, as in production, so that its calls end with the work that makes them.
+  const clusters = createAksClusterManager({ dockerWorkloads: true, dockerSocketPath: socketPath });
   t.mock.method(console, 'error', () => {});
   t.mock.method(clusters, 'waitForBackend', async () => ({ endpointHost: 'server', endpointPort: 6443 }));
   for (const step of ['waitForNodeCount', 'bootstrapRbacBindings', 'syncServiceExposureEndpoints', 'syncIngressEndpoints', 'startAutoscaler']) {
     t.mock.method(clusters, step, async () => {});
   }
-  const cleanup = t.mock.method(clusters, 'cleanupEntry');
+  const writes = [];
+  clusters.store = { updateAksRuntimePoolState: (...write) => writes.push(write) };
   const register = resource => {
     clusters.registerCluster(resource);
     return clusters.clustersById.get(resource.id.toLowerCase());
   };
-  const settle = async (...entries) => {
-    await Promise.all(entries.map(entry => entry.readyPromise));
-    await Promise.all(cleanup.mock.calls.map(call => call.result));
+  const settle = async () => {
+    while (clusters.turns.size) await Promise.all(clusters.turns.values());
   };
-  return { clusters, containers, networks, add, hold, register, settle, state: engineState };
+  return { clusters, containers, networks, add, hold, register, settle, writes, state: engineState };
 }
 
 const pools = { agentPoolProfiles: [{ name: 'system', count: 2 }] };
@@ -399,128 +414,186 @@ const newer = { ...pools, kubernetesVersion: '1.30.10' };
 const ids = docker => [...docker.containers.keys()].sort();
 const volumes = docker => [...docker.state.volumes].sort();
 
-test('a failed attempt does not reach what an import or a new create of the same cluster made', async t => {
-  for (const replaced of [true, false]) {
+// The work that replaces a hanging call ends it. Nothing is released, and the test limit would fail a wait.
+test('an import, a delete or an update ends a hanging Docker call and starts at once', async t => {
+  for (const [point, act] of [
+    ['pull', 'import'], ['pull', 'delete'], ['pull', 'update'], ['ping', 'import'], ['exec', 'delete'],
+  ]) {
     const docker = await clusterEngine(t);
-    const pull = docker.hold('pull');
-    const older = docker.register(clusterResource(pools));
-    await pull.reached;
-    docker.clusters.unregisterCluster(clusterResource(pools), { replaced });
-    const current = docker.register(clusterResource(newer));
-    await docker.settle(current);
-    const made = ids(docker);
-    assert.equal(made.length, 2);
-    pull.release({ fail: true });
-    await docker.settle(older);
-    assert.ok(older.error);
-    assert.deepEqual([ids(docker), volumes(docker), docker.networks.size], [made, made, 1]);
-    t.mock.restoreAll();
-  }
-});
-
-test('an overtaken attempt that goes on removes nothing of the newer one', async t => {
-  for (const point of ['ping', 'pull']) {
-    const docker = await clusterEngine(t);
+    if (point === 'exec') docker.clusters.waitForBackend.mock.restore();
     const stop = docker.hold(point);
     const older = docker.register(clusterResource(pools));
     await stop.reached;
-    docker.clusters.unregisterCluster(clusterResource(pools), { replaced: true });
+    const started = performance.now();
+    if (act !== 'update') docker.clusters.unregisterCluster(clusterResource(pools), { replaced: act === 'import' });
     const current = docker.register(clusterResource(newer));
-    await docker.settle(current);
-    const made = ids(docker);
+    // The held command is the older server's. The newer one is not asked for readiness by a command.
+    if (point === 'exec') t.mock.method(docker.clusters, 'waitForBackend', async () => ({ endpointHost: 'server', endpointPort: 6443 }));
+    await docker.settle();
+    assert.ok(performance.now() - started < 5_000, point);
+    assert.deepEqual([older.error, current.error, current.ready, ids(docker).length, docker.networks.size], [null, null, true, 2, 1], `${point} ${act}`);
     stop.release();
-    await docker.settle(older);
-    assert.deepEqual([ids(docker), volumes(docker), docker.networks.size], [made, made, 1], point);
     t.mock.restoreAll();
   }
 });
 
-test('an overtaken attempt does not take the container names of the newer one', async t => {
+test('an attempt that waits for its server creates no agent after it was replaced', async t => {
   const docker = await clusterEngine(t);
-  const first = docker.hold('pull');
-  const older = docker.register(clusterResource(pools));
-  await first.reached;
-  docker.clusters.unregisterCluster(clusterResource(pools), { replaced: true });
-  const second = docker.hold('pull');
-  const current = docker.register(clusterResource(newer));
-  await second.reached;
-  let creations = 0;
-  docker.state.refuse = () => { creations += 1; return false; };
-  first.release();
-  await docker.settle(older);
-  assert.equal(creations, 0);
-  second.release();
-  await docker.settle(current);
-  assert.deepEqual([current.ready, current.error, ids(docker).length], [true, null, 2]);
-});
-
-test('an attempt that ends after its cluster was deleted removes what it made', async t => {
-  const docker = await clusterEngine(t);
-  const pull = docker.hold('pull');
-  const entry = docker.register(clusterResource(pools));
-  await pull.reached;
+  const reached = Promise.withResolvers();
+  const ready = Promise.withResolvers();
+  t.mock.method(docker.clusters, 'waitForBackend', async () => {
+    reached.resolve();
+    await ready.promise;
+    return { endpointHost: 'server', endpointPort: 6443 };
+  });
+  docker.register(clusterResource(pools));
+  await reached.promise;
+  const creations = [];
+  docker.state.refuse = labels => { creations.push(labels); return false; };
   docker.clusters.unregisterCluster(clusterResource(pools));
-  pull.release();
-  await docker.settle(entry);
-  assert.deepEqual([ids(docker), volumes(docker), docker.networks.size], [[], [], 0]);
-});
-
-test('an update that was overtaken while it waited removes nothing of the newest cluster', async t => {
-  const docker = await clusterEngine(t);
-  const pull = docker.hold('pull');
-  const first = docker.register(clusterResource(pools));
-  await pull.reached;
-  const update = docker.register(clusterResource(newer));
-  docker.clusters.unregisterCluster(clusterResource(newer), { replaced: true });
-  const current = docker.register(clusterResource(pools));
-  await docker.settle(current);
-  const made = ids(docker);
-  pull.release();
-  await docker.settle(first, update);
-  assert.deepEqual([ids(docker), volumes(docker), docker.networks.size], [made, made, 1]);
-});
-
-test('a scale down of a replaced cluster leaves the nodes of the new one', async t => {
-  for (const replacedFirst of [true, false]) {
-    const docker = await clusterEngine(t);
-    const entry = docker.register(clusterResource(pools));
-    await docker.settle(entry);
-    const assignment = Object.values(entry.nodeAssignments).find(({ role }) => role === 'agent');
-    let made;
-    const replace = async () => {
-      docker.clusters.unregisterCluster(clusterResource(pools), { replaced: true });
-      await docker.settle(docker.register(clusterResource(newer)));
-      made = ids(docker);
-    };
-    // The import comes before the scale down, or while the node is being drained.
-    const exec = t.mock.method(docker.clusters, 'execCommand', async () => {
-      if (!made) await replace();
-      return { exitCode: 0, output: '' };
-    });
-    t.mock.method(docker.clusters, 'waitForNodeAbsent', async () => {});
-    if (replacedFirst) await replace();
-    await docker.clusters.removeAgentNode(entry, assignment);
-    assert.equal(exec.mock.callCount(), replacedFirst ? 0 : 2);
-    assert.deepEqual([ids(docker), made.length], [made, 2]);
-    t.mock.restoreAll();
-  }
-});
-
-test('the late end of a delete leaves the network of the cluster created again', async t => {
-  const docker = await clusterEngine(t);
-  await docker.settle(docker.register(clusterResource(pools)));
-  const removal = docker.hold('delete');
-  docker.clusters.unregisterCluster(clusterResource(pools));
-  await removal.reached;
-  const pull = docker.hold('pull');
-  const current = docker.register(clusterResource(newer));
-  await pull.reached;
-  removal.release();
+  ready.resolve();
   await docker.settle();
-  assert.equal(docker.networks.size, 1);
+  assert.deepEqual([creations, ids(docker), volumes(docker), docker.networks.size], [[], [], [], 0]);
+});
+
+test('delete during provisioning leaves nothing, also when a creation is not yet answered', async t => {
+  for (const point of ['pull', 'create']) {
+    const docker = await clusterEngine(t);
+    const stop = docker.hold(point);
+    const entry = docker.register(clusterResource(pools));
+    await stop.reached;
+    docker.clusters.unregisterCluster(clusterResource(pools));
+    await delay(50);
+    stop.release();
+    await delay(50);
+    await docker.settle();
+    assert.deepEqual([entry.error, ids(docker), volumes(docker), docker.networks.size], [null, [], [], 0], point);
+    t.mock.restoreAll();
+  }
+});
+
+test('the cleanup of a deleted cluster does not take the network of the one created meanwhile', async t => {
+  const docker = await clusterEngine(t);
+  docker.register(clusterResource(pools));
+  await docker.settle();
+  const inspection = docker.hold('network');
+  docker.clusters.unregisterCluster(clusterResource(pools));
+  await inspection.reached;
+  const current = docker.register(clusterResource(newer));
+  await delay(200);
+  inspection.release();
+  await docker.settle();
+  assert.deepEqual([current.ready, ids(docker).length, docker.networks.size], [true, 2, 1]);
+});
+
+test('a scale down that was overtaken does not count as done and leaves the new cluster alone', async t => {
+  const docker = await clusterEngine(t);
+  docker.register(clusterResource(pools));
+  await docker.settle();
+  const drain = docker.hold('exec');
+  docker.register(clusterResource({ agentPoolProfiles: [{ name: 'system', count: 1 }] }));
+  await drain.reached;
+  docker.clusters.unregisterCluster(clusterResource(pools), { replaced: true });
+  const before = docker.writes.length;
+  const current = docker.register(clusterResource({ agentPoolProfiles: [{ name: 'system', count: 4 }] }));
+  await delay(200);
+  drain.release();
+  await docker.settle();
+  assert.deepEqual(docker.writes.slice(before), []);
+  assert.deepEqual(docker.state.commands.filter(command => command.includes('delete node')), []);
+  assert.deepEqual([current.ready, ids(docker).length], [true, 4]);
+});
+
+test('a delete ends a request to the cluster that gets no answer', async t => {
+  const docker = await clusterEngine(t);
+  const reached = Promise.withResolvers();
+  const silent = createServer(() => reached.resolve()).listen(0, '127.0.0.1');
+  await once(silent, 'listening');
+  t.after(() => { silent.closeAllConnections(); silent.close(); });
+  docker.clusters.waitForNodeCount.mock.restore();
+  t.mock.method(docker.clusters, 'waitForBackend', async () => ({ endpointHost: '127.0.0.1', endpointPort: silent.address().port, endpointTls: false }));
+  docker.register(clusterResource(pools));
+  await reached.promise;
+  docker.clusters.unregisterCluster(clusterResource(pools));
+  await docker.settle();
+  assert.deepEqual([ids(docker), docker.networks.size], [[], 0]);
+});
+
+test('a delete during the first look at Docker does not settle how Docker is reached', async t => {
+  const docker = await clusterEngine(t);
+  const look = docker.hold('self');
+  docker.register(clusterResource(pools));
+  await look.reached;
+  docker.clusters.unregisterCluster(clusterResource(pools));
+  await docker.settle();
+  assert.deepEqual([docker.clusters.ready, docker.clusters.mode], [false, null]);
+  look.release();
+});
+
+test('an update of a cluster that is about to be ready keeps it until its workloads are read', async t => {
+  const docker = await clusterEngine(t);
+  const reached = Promise.withResolvers();
+  const sync = Promise.withResolvers();
+  t.mock.method(docker.clusters, 'syncServiceExposureEndpoints', async () => {
+    reached.resolve();
+    await sync.promise;
+  });
+  const older = docker.register(clusterResource(pools));
+  await reached.promise;
+  const read = t.mock.method(docker.clusters, 'captureWorkloadState', async () => ids(docker).length);
+  t.mock.method(docker.clusters, 'restoreWorkloadState', async () => {});
+  docker.register(clusterResource(newer));
+  sync.reject(new Error('the request was aborted'));
+  await docker.settle();
+  assert.equal(older.error, null);
+  assert.equal(await read.mock.calls[0].result, 2);
+});
+
+test('work on one cluster waits its turn', async t => {
+  const docker = await clusterEngine(t);
+  const entry = docker.register(clusterResource(pools));
+  await docker.settle();
+  t.mock.method(docker.clusters, 'waitForNodeAbsent', async () => {});
+  const label = docker.hold('exec');
+  const upgrade = docker.clusters.upgradeNodeImageVersion(clusterResource(), 'system');
+  await label.reached;
+  docker.register(clusterResource({ agentPoolProfiles: [{ name: 'system', count: 1 }] }));
+  await delay(100);
+  assert.deepEqual(docker.state.commands.filter(command => command.includes('drain')), []);
+  label.release();
+  assert.equal((await upgrade).count, 2);
+  await docker.settle();
+  assert.deepEqual([entry.error, ids(docker).length], [null, 1]);
+});
+
+test('an autoscaler tick is left out while other work runs on the cluster', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const clusters = createAksClusterManager({ dockerWorkloads: true });
+  const run = t.mock.method(clusters, 'reconcileAutoscaler', async () => {});
+  t.mock.method(clusters, 'syncServiceExposureEndpoints', async () => {});
+  clusters.startAutoscaler({ id: '/one', agentPools: [{ name: 'user', enableAutoScaling: true }] });
+  const busy = Promise.withResolvers();
+  const work = clusters.inTurn('/one', undefined, () => busy.promise);
+  t.mock.timers.tick(5000);
+  busy.resolve();
+  await work;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run.mock.callCount(), 0);
+  t.mock.timers.tick(5000);
+  await Promise.all(clusters.turns.values());
+  assert.equal(run.mock.callCount(), 1);
+});
+
+test('a cluster does not wait for another one', async t => {
+  const docker = await clusterEngine(t);
+  const pull = docker.hold('pull');
+  const slow = docker.register(clusterResource(pools));
+  await pull.reached;
+  const other = docker.register({ ...clusterResource(pools), id: `${clusterResource().id}2`, name: 'two', properties: { ...clusterResource(pools).properties, fqdn: 'two.example' } });
+  await other.readyPromise;
+  assert.deepEqual([other.ready, slow.ready], [true, false]);
   pull.release();
-  await docker.settle(current);
-  assert.deepEqual([ids(docker).length, docker.networks.size], [2, 1]);
+  await docker.settle();
 });
 
 test('a failed provisioning removes what it made with its volumes and keeps older volumes', async t => {
@@ -528,22 +601,26 @@ test('a failed provisioning removes what it made with its volumes and keeps olde
   const first = await clusterEngine(t);
   const leftover = first.add('leftover', { 'io.globalstack.resource-id': clusterResource().id });
   first.state.refuse = refuseAgents;
-  await first.settle(first.register(clusterResource(pools)));
+  first.register(clusterResource(pools));
+  await first.settle();
   assert.deepEqual([ids(first), volumes(first), first.networks.size], [[], [leftover], 0]);
   t.mock.restoreAll();
 
   // The server was created but its ID never arrived.
   const lost = await clusterEngine(t);
   lost.state.lose = labels => labels['io.globalstack.aks.role'] === 'server';
-  await lost.settle(lost.register(clusterResource(pools)));
+  lost.register(clusterResource(pools));
+  await lost.settle();
   assert.deepEqual([ids(lost), volumes(lost)], [[], []]);
   t.mock.restoreAll();
 
   const docker = await clusterEngine(t);
-  await docker.settle(docker.register(clusterResource(pools)));
+  docker.register(clusterResource(pools));
+  await docker.settle();
   const kept = volumes(docker);
   docker.state.refuse = refuseAgents;
-  await docker.settle(docker.register(clusterResource(newer)));
+  docker.register(clusterResource(newer));
+  await docker.settle();
   assert.deepEqual([ids(docker), volumes(docker)], [[], kept]);
 });
 
@@ -555,10 +632,10 @@ test('volumes go with a deleted cluster and stay through a replacement, a state 
     [clusters => clusters.registerCluster(clusterResource({ ...newer, aadProfile: { managed: true }, disableLocalAccounts: true })), 2],
   ]) {
     const docker = await clusterEngine(t);
-    const entry = docker.register(clusterResource(pools));
-    await docker.settle(entry);
+    docker.register(clusterResource(pools));
+    await docker.settle();
     await act(docker.clusters);
-    await docker.settle(...docker.clusters.clustersById.values());
+    await docker.settle();
     assert.deepEqual([ids(docker).length, volumes(docker).length], [0, kept]);
     t.mock.restoreAll();
   }
@@ -570,9 +647,8 @@ test('a reset or import of the state is not a delete of the cluster', async t =>
   const runtime = createEmulatorRuntime({ store });
   t.after(() => runtime.dispose());
   const clusters = runtime.kubernetesRouter.clusterManager;
-  clusters.docker = docker.clusters.docker;
+  clusters.dockerSocketPath = docker.clusters.dockerSocketPath;
   clusters.dockerWorkloads = true;
-  const cleanup = t.mock.method(clusters, 'cleanupEntry');
   const route = { subscriptionId: store.subscriptionId, resourceGroupName: 'g', providerNamespace: 'Microsoft.ContainerService', typePath: 'managedClusters/one' };
   store.putResourceGroup(route.subscriptionId, 'g', { location: 'eastus' });
   store.putResource({ ...route, body: deferred(), capability: capabilityForResourceType('Microsoft.ContainerService/managedClusters') });
@@ -580,7 +656,7 @@ test('a reset or import of the state is not a delete of the cluster', async t =>
   clusters.registerCluster(resource);
   const id = docker.add('held', { 'io.globalstack.resource-id': resource.id });
   await replaceState({ store, document: serializeState(new ResourceStore({ subscriptionId: store.subscriptionId })), onResourceDelete: runtime.unsyncResource });
-  await Promise.all(cleanup.mock.calls.map(call => call.result));
+  await Promise.all(clusters.turns.values());
   assert.deepEqual([ids(docker), volumes(docker)], [[], [id]]);
 });
 

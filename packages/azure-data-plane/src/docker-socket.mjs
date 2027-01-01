@@ -5,6 +5,7 @@ import { stringify } from 'node:querystring';
 const OK = [200];
 const CREATED = [200, 201];
 const DONE = [200, 204];
+const CREATE_LIMIT_MS = 30_000;
 
 // An empty or dot segment would address something else than the caller named.
 function segment(value) {
@@ -44,17 +45,21 @@ function checkProgress(line) {
 
 // The calls of the Docker Engine API that the AKS runtime makes, over the local socket.
 export class DockerClient {
-  constructor({ socketPath }) {
+  // signal() is the abort signal of the work that makes a call. A call under it ends when it aborts.
+  constructor({ socketPath, signal = () => undefined }) {
     this.socketPath = socketPath;
+    this.signal = signal;
   }
 
-  async open(expected, method, path, body) {
+  async open(expected, method, path, body, signal = this.signal()) {
+    signal?.throwIfAborted();
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const response = await new Promise((resolve, reject) => {
       const request = httpRequest({
         socketPath: this.socketPath,
         method,
         path,
+        signal,
         headers: payload === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) },
       }, resolve);
       request.on('error', reject);
@@ -67,14 +72,20 @@ export class DockerClient {
   }
 
   // For a call whose answer nothing reads: the status alone says that it succeeded.
-  async send(expected, method, path, body) {
-    for await (const _ of await this.open(expected, method, path, body)); // Nothing is kept.
+  async send(expected, method, path, body, signal) {
+    for await (const _ of await this.open(expected, method, path, body, signal)); // Nothing is kept.
   }
 
-  async call(expected, method, path, body) {
-    const text = String(await read(await this.open(expected, method, path, body)));
+  async call(expected, method, path, body, signal) {
+    const text = String(await read(await this.open(expected, method, path, body, signal)));
     // The parser's own message would quote the answer, which can hold the join token.
     try { return text ? JSON.parse(text) : null; } catch { throw new Error('The answer of Docker is not valid JSON.'); }
+  }
+
+  // An abort does not end a creation that was sent: it can still succeed, and what follows must find it.
+  create(answer, path, body) {
+    this.signal()?.throwIfAborted();
+    return this[answer](CREATED, 'POST', path, body, AbortSignal.timeout(CREATE_LIMIT_MS));
   }
 
   async ping() {
@@ -106,7 +117,7 @@ export class DockerClient {
   }
 
   async createContainer(options) {
-    return this.getContainer(createdId(await this.call(CREATED, 'POST', `/containers/create?name=${segment(options.name)}`, options)));
+    return this.getContainer(createdId(await this.create('call', `/containers/create?name=${segment(options.name)}`, options)));
   }
 
   getContainer(id) {
@@ -131,7 +142,7 @@ export class DockerClient {
   }
 
   createNetwork(options) {
-    return this.send(CREATED, 'POST', '/networks/create', options);
+    return this.create('send', '/networks/create', options);
   }
 
   getNetwork(name) {

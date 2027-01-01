@@ -42,7 +42,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 ### Fixed
 
 - Deleting an AKS cluster, or a provisioning that failed, left the anonymous volumes of its containers in Docker. They are now removed.
-- A provisioning that failed or was overtaken by a delete, an import or an update could remove or block the containers or the network of a newer one of the same cluster. It now removes only what it created.
+- Work on an AKS cluster that a delete, an import or an update had overtaken could go on and remove or block the containers or the network of the new one, or record its scaling there. Docker work for one cluster now runs one step after the other, and a delete, an import or a replacing update first ends the running one.
 - An AKS agent node that failed to start could remove a container of the same name that it had not created.
 - An AKS agent node whose creation answer was lost stayed in Docker and blocked the next scale up. It is now removed.
 - `globalstack check` reports a secret that stands inside an invalid `@Microsoft.KeyVault(...)` or `@Microsoft.AppConfiguration(...)` text. It took every such text for a reference.
