@@ -1,5 +1,6 @@
 """Reads, locks and cleans up through the management API, independently of the client under test, and proves from the
 server's record of requests that each lifecycle step was the client's own."""
+import hashlib
 import json
 import os
 import re
@@ -194,25 +195,24 @@ def step(name, resource, version, properties, refusal=''):
 def unproven(step, resource, window):
     """Why the client's requests before this step do not show that it did the step, or None."""
     own = resource.lower()
-    covering = {own, own.rsplit('/', 1)[0]}  # The resource and its collection, in the group or in the whole subscription.
+    collections = {own.rsplit('/', 1)[0]}  # In the group, and in the whole subscription.
     if '/providers/' in own:
-        covering.add(f'{own.split("/resourcegroups/")[0]}/providers/{own.split("/providers/")[1].rsplit("/", 1)[0]}')
-    if not all(answer for _, _, answer in window):
-        return 'the record has no answer for one of the requests before it'
+        collections.add(f'{own.split("/resourcegroups/")[0]}/providers/{own.split("/providers/")[1].rsplit("/", 1)[0]}')
     # What the server says was changed counts, whatever the method.
-    changes = [f'{method} {path}' for method, path, answer in window if answer.get('written') or answer.get('removed')]
-    sent = [f'{method} {path}' for method, path, _ in window if method in ('PUT', 'PATCH', 'DELETE')]
-    deleted = [answer.get('status', 0) for method, path, answer in window if method == 'DELETE' and path == own]
+    changes = [f'{method} {path}' for method, path, _, answer in window if answer.get('written') or answer.get('removed')]
+    sent = [f'{method} {path}' for method, path, _, _ in window if method in ('PUT', 'PATCH', 'DELETE')]
+    deleted = [answer['status'] for method, path, _, answer in window if method == 'DELETE' and path == own]
 
-    def recorded(kind):
-        return {one.lower() for _, _, answer in window for one in answer.get(kind, [])}
+    def lowered(answer, kind):
+        return [one.lower() for one in answer.get(kind, [])]
 
     if step in ('create', 'update'):
-        accepted = any(method in ('PUT', 'PATCH') and 200 <= answer.get('status', 0) < 300
-                       and own in [one.lower() for one in answer.get('written', [])] for method, _, answer in window)
+        accepted = any(method in ('PUT', 'PATCH') and 200 <= answer['status'] < 300 and own in lowered(answer, 'written')
+                       for method, _, _, answer in window)
         return None if accepted else 'no write of the client to this resource was accepted'
     if step == 'delete':
-        accepted = any(200 <= status < 300 for status in deleted) and own in recorded('removed')
+        accepted = any(method == 'DELETE' and path == own and 200 <= answer['status'] < 300 and own in lowered(answer, 'removed')
+                       for method, path, _, answer in window)
         return None if accepted else f'no delete of this resource by the client was accepted and removed it: {deleted}'
     if step == 'refused':
         if changes:
@@ -220,46 +220,74 @@ def unproven(step, resource, window):
         return None if deleted and set(deleted) == {409} else f'the client\'s delete of this resource was answered {deleted}, not 409'
     if changes or sent:
         return f'the client changed or tried to change something: {(changes or sent)[0]}'
-    # Only one resource can be missing. A list, empty or not, is an answer of 200.
+    # Only the resource itself can be missing. A list step may also take the plain collection, which no filter narrows.
     gone = (200, 404) if step in ('start', 'list') else (200,)
-    read_it = any(method == 'GET' and path in covering and answer.get('status') in (gone if path == own else (200,))
-                  for method, path, answer in window)
+    read_it = any(method == 'GET' and (path == own and answer['status'] in gone or step in ('start', 'listed', 'list')
+                                       and path in collections and query <= {'api-version'} and answer['status'] == 200)
+                  for method, path, query, answer in window)
     return None if read_it else 'the client read nothing of this resource'
+
+
+def requests(log):
+    """The requests of a sealed record, oldest first, as (method, path, query names, answer). The whole record is
+    refused, for every step alike, when any part of it is in doubt."""
+    def refuse(why):
+        sys.exit(f'arm: the record of requests {why}')
+
+    receipt, entries = log['receipt'], log['entries']
+    if (receipt['drained'] is not True or receipt['cut'] or receipt['refused'] or receipt.get('unfinished')
+            or receipt.get('unrecordedWrites') or log['refused']):
+        refuse('is incomplete: something was cut off, turned away or not recorded')
+    head = receipt['genesis']
+    for seq, entry in enumerate(entries, 1):
+        text = json.dumps({key: value for key, value in entry.items() if key != 'hash'}, separators=(',', ':'), ensure_ascii=False)
+        head = hashlib.sha256((head + text).encode()).hexdigest()
+        if entry['seq'] != seq or entry['hash'] != head:
+            refuse(f'does not follow its chain at entry {seq}')
+    seal = entries[-1] if entries else {}
+    if (log['chainId'] != receipt['chainId'] or len(entries) != receipt['count'] or head != receipt['head']
+            or seal.get('phase') != 'seal' or seal.get('stateHash') != receipt['stateHash']):
+        refuse('is not the one the seal received')
+    arrivals, answers = {}, {}
+    for entry in entries[:-1]:
+        if any(entry.get(field) for field in ('truncated', 'truncatedFields', 'handlerFailed', 'unfinished')):
+            refuse(f'has a cut, failed or unfinished request at entry {entry["seq"]}')
+        if entry['phase'] == 'arrival':
+            arrivals[entry['seq']] = entry
+        elif (entry['phase'] == 'completion' and entry['status'] and entry['arrival'] in arrivals
+              and entry['arrival'] not in answers):
+            answers[entry['arrival']] = dict(entry)
+        elif entry.get('operation') == 'GlobalStack/grader/lateWrite' and entry.get('arrival') in answers:
+            answer = answers[entry['arrival']]  # A late write belongs to its request.
+            for kind in ('written', 'removed'):
+                answer[kind] = answer.get(kind, []) + entry.get(kind, [])
+        else:
+            refuse(f'has an entry at {entry["seq"]} that is not an answered request or a write of one')
+    if len(answers) != len(arrivals):
+        refuse('has a request without an answer')
+    for seq, arrival in arrivals.items():
+        url = urllib.parse.urlsplit(arrival['path'])
+        path = url.path.rstrip('/').lower()
+        if arrival['listener'] != 'arm':  # Only the management API shows what a lifecycle did.
+            path = f'{arrival["listener"]}:{path}'
+        yield arrival['method'], path, dict(urllib.parse.parse_qsl(url.query, keep_blank_values=True)), answers[seq]
 
 
 def proven(file, *names):
     """Fails unless every named resource went through every step, each with requests of the client itself, as the
-    server recorded them. The file holds the whole activity log of the grader interface and what it counted."""
+    server recorded them. The file holds the sealed activity log of the grader interface and the receipt of the seal."""
     if not names:
         sys.exit('arm: no resources were named')
-    log = json.loads(Path(file).read_text())
-    entries = log['entries']
-    if (log['dropped'] or log['refused'] or log['unrecorded'] or [entry['seq'] for entry in entries] != list(range(1, log['count'] + 1))
-            or any(entry.get('truncated') or entry.get('truncatedFields') for entry in entries)):
-        sys.exit('arm: the record of requests is cut or incomplete')
-    answers = {entry['arrival']: dict(entry) for entry in entries if entry['phase'] == 'completion'}
-    # A late write belongs to its request, whose answer came before it.
-    late = [entry for entry in entries if entry.get('operation') == 'GlobalStack/grader/lateWrite']
-    for write in late:
-        if write.get('arrival') in answers:
-            for kind in ('written', 'removed'):
-                answers[write['arrival']][kind] = answers[write['arrival']].get(kind, []) + write.get(kind, [])
     done, window = {}, []
-    for entry in entries:
-        if entry in late and entry.get('arrival') not in answers:
-            window.append(('a write', 'of no recorded request', entry))
-        if entry['phase'] != 'arrival':
+    for method, path, query, answer in list(requests(json.loads(Path(file).read_text()))):
+        if path != '/_globalstack/health' or 'mark' not in query:
+            window.append((method, path, set(query), answer))
             continue
-        url = urllib.parse.urlsplit(entry['path'])
-        marked = dict(urllib.parse.parse_qsl(url.query)) if url.path == '/_globalstack/health' else {}
-        if 'mark' not in marked:
-            window.append((entry['method'], url.path.rstrip('/').lower(), answers.get(entry['seq'], {})))
-            continue
-        step, resource = marked['step'], marked['of']
+        step, resource = query['step'], query['of']
         label = resource.rsplit('/', 1)[-1]  # A purge is marked with a bare name.
-        if step in STEPS and marked['mark'] == 'begin' and (why := unproven(step, resource, window)):
+        if step in STEPS and query['mark'] == 'begin' and (why := unproven(step, resource, window)):
             sys.exit(f'arm: {label}: the {step} step: {why}')
-        if step in STEPS and marked['mark'] == 'end':
+        if step in STEPS and query['mark'] == 'end':
             done.setdefault(label, []).append(step)
         window = []
     for name in names:

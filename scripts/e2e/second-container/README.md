@@ -112,11 +112,13 @@ management request that succeeds with the emulator certificate.
   the broken isolation cases and failed provisioning. `together` and `settle` run checks side by side. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
 
 What each claim rests on. The record is the activity log of the [grader interface](../../../docs/evaluation/grader-interface.md),
-which listens only inside the emulator's container. `arm.py` marks in it where its own requests begin and end.
+which listens only inside the emulator's container. `arm.py` marks in it where its own requests begin and end. The runner
+seals the run before it reads the log. `arm.py` refuses the whole log when it does not match the seal receipt, when a
+request is unanswered, failed, unfinished, refused or cut, or when a write belongs to no request.
 
 | Claim | From the server | From the client only |
 |---|---|---|
-| The client did the step | Its requests in the record: a read for unchanged steps and lists, an accepted write, a refused or accepted delete | The marks that separate the steps |
+| The client did the step | One request of its own: a direct read (a list step may use the unfiltered collection), an accepted write, a refused delete, or a delete that removed the resource | The marks that separate the steps |
 | Nothing was written by an unchanged step | No change recorded for the client's requests, late writes included, no write sent, and the resource read back is the same | |
 | The resource is stored as documented, or gone | `arm.py`'s own read after the step | |
 | The lock refused the delete | The delete answered 409, and `ScopeLocked` in the activity log | That the module's whole error is that refusal |

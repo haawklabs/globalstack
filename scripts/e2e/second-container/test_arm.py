@@ -1,4 +1,5 @@
 """Wrong inputs for the rules of arm.py and for the verdict of negatives.sh. No containers: python3 test_arm.py"""
+import hashlib
 import io
 import json
 import os
@@ -180,98 +181,151 @@ CLIENT = {'start': [('GET', OWN, 404, [])], 'create': WRITE, 'repeat': READ, 'up
           'list': [('GET', GROUPS, 200, [])]}
 
 
-def recorded(client, **changes):
-    """The activity log of a run: the marks of every step around the script's own requests, the client's between them."""
+def sealed(entries, **changes):
+    """A log as the grader seals it: the entries chained by their hashes, the seal entry last, and the receipt of it."""
+    entries = [*entries, {'phase': 'seal', 'listener': 'grader', 'stateHash': 'state'}]
+    head = 'genesis'
+    for seq, entry in enumerate(entries, 1):
+        entry = entries[seq - 1] = {'seq': seq, **{key: value for key, value in entry.items() if key not in ('seq', 'hash')}}
+        head = hashlib.sha256((head + json.dumps(entry, separators=(',', ':'), ensure_ascii=False)).encode()).hexdigest()
+        entry['hash'] = head
+    receipt = {'chainId': 'c', 'genesis': 'genesis', 'head': head, 'count': len(entries), 'stateHash': 'state',
+               'drained': True, 'cut': 0, 'refused': 0}
+    return {'chainId': 'c', 'receipt': receipt, 'refused': 0, 'entries': entries, **changes}
+
+
+def recorded(client):
+    """The entries of a run: the marks of every step around the script's own requests, the client's between them."""
     entries = []
 
-    def request(method, path=None, status=None, written=(), removed=()):
+    def request(method, path=None, status=None, written=(), removed=(), listener='arm'):
         if method in ('late', 'orphan'):  # A write recorded after its request's answer, or by no recorded request.
-            entries.append({'seq': len(entries) + 1, 'phase': 'marker', 'operation': 'GlobalStack/grader/lateWrite',
+            entries.append({'phase': 'marker', 'operation': 'GlobalStack/grader/lateWrite',
                             'arrival': len(entries) - 1 if method == 'late' else None, 'written': [GROUP], 'removed': []})
             return
-        seq = len(entries) + 1
-        entries.append({'seq': seq, 'phase': 'arrival', 'method': method, 'path': path + '?api-version=v'})
-        if '_globalstack' in path:
-            entries[-1]['path'] = path
+        entries.append({'phase': 'arrival', 'listener': listener, 'method': method,
+                        'path': path if '?' in path else f'{path}?api-version=v'})
         if status is not None:
-            entries.append({'seq': seq + 1, 'phase': 'completion', 'arrival': seq, 'status': status,
+            entries.append({'phase': 'completion', 'arrival': len(entries), 'listener': listener, 'status': status,
                             'written': list(written), 'removed': list(removed)})
 
+    def mark(edge, step, of):
+        request('GET', f'/_globalstack/health?mark={edge}&step={step}&of={of}', 200)
+
     for edge in ('begin', 'end'):  # The test's cleanup, marked with a bare name.
-        request('GET', f'/_globalstack/health?mark={edge}&step=purge&of=gs-vault', 200)
+        mark(edge, 'purge', 'gs-vault')
     for step in arm.STEPS:
         for one in client.get(step, []):
             request(*one)
-        request('GET', f'/_globalstack/health?mark=begin&step={step}&of={GROUP}', 200)
+        mark('begin', step, GROUP)
         request('PUT', OWN, 200, [GROUP])  # The script's own requests prove nothing about the client.
-        request('GET', f'/_globalstack/health?mark=end&step={step}&of={GROUP}', 200)
-    return {'count': len(entries), 'dropped': 0, 'refused': 0, 'unrecorded': 0, 'entries': entries, **changes}
+        mark('end', step, GROUP)
+    return entries
 
 
 class Proof(unittest.TestCase):
-    def prove(self, record, *names):
+    def prove(self, log, *names):
         with tempfile.NamedTemporaryFile('w') as file, mock.patch('sys.stdout', io.StringIO()):
-            json.dump(record, file)
+            json.dump(log, file)
             file.flush()
             arm.proven(file.name, *(names or ['g']))
 
-    def refuses(self, expected, record, *names):
+    def refuses(self, expected, log, *names):
         with self.assertRaises(SystemExit) as failure:
-            self.prove(record, *names)
+            self.prove(log, *names)
         self.assertIn(expected, str(failure.exception))
 
+    def run_with(self, **steps):
+        return sealed(recorded({**CLIENT, **steps}))
+
     def test_the_clients_own_requests_prove_the_lifecycle(self):
-        self.prove(recorded(CLIENT))
+        self.prove(self.run_with())
+        self.prove(self.run_with(start=[('GET', GROUPS, 200, [])], list=[('GET', OWN, 404, [])]))
+
+    def test_a_late_write_belongs_to_its_delete(self):
+        entries = recorded({**CLIENT, 'delete': [('DELETE', OWN, 202, []), ('late',)]})
+        late = next(entry for entry in entries if entry.get('operation'))
+        late.update(written=[], removed=[GROUP])
+        self.prove(sealed(entries))
 
     def test_a_step_that_only_reports(self):
         for step in arm.STEPS:
             with self.subTest(step=step):
-                self.refuses(f'g: the {step} step:', recorded({**CLIENT, step: []}))
+                self.refuses(f'g: the {step} step:', self.run_with(**{step: []}))
 
     def test_requests_that_do_not_count(self):
         for step, requests, expected in (
                 ('repeat', [('GET', f'{GROUPS}/other', 200, [])], 'read nothing'),
                 ('repeat', [('GET', OWN, 404, [])], 'read nothing'),
+                ('repeat', [('GET', GROUPS, 200, [])], 'read nothing'),
+                ('read', [('GET', GROUPS, 200, [])], 'read nothing'),
                 ('read', [('GET', OWN, 500, [])], 'read nothing'),
+                ('read', [('GET', OWN, 200, [], [], 'blob')], 'read nothing'),
+                ('listed', [('GET', f'{GROUPS}?$filter=x&api-version=v', 200, [])], 'read nothing'),
+                ('listed', [('GET', f'{GROUPS}?$top=1&api-version=v', 200, [])], 'read nothing'),
+                ('list', [('GET', f'{GROUPS}?$skiptoken=t&api-version=v', 200, [])], 'read nothing'),
+                ('listed', [('GET', GROUPS, 404, [])], 'read nothing'),
+                ('start', [('GET', GROUPS, 404, [])], 'read nothing'),
+                ('list', [('GET', GROUPS, 404, [])], 'read nothing'),
                 ('repeat', READ + WRITE, 'change something: PUT'),
                 ('repeat', [('GET', OWN, 200, [GROUP])], 'change something: GET'),
                 ('read', [('GET', OWN, 200, [], [GROUP])], 'change something: GET'),
                 ('read', READ + [('HEAD', OWN, 200, [GROUP])], 'change something: HEAD'),
                 ('repeat', READ + [('late',)], 'change something: GET'),
-                ('repeat', READ + [('orphan',)], 'change something: a write of no recorded request'),
-                ('listed', [('GET', GROUPS, 404, [])], 'read nothing'),
-                ('start', [('GET', GROUPS, 404, [])], 'read nothing'),
-                ('list', [('GET', GROUPS, 404, [])], 'read nothing'),
                 ('list', READ + [('DELETE', f'{GROUPS}/other', 200, [])], 'change something: DELETE'),
                 ('read', READ + [('POST', f'{OWN}/x', 200, [GROUP])], 'change something: POST'),
-                ('read', READ + [('GET', OWN)], 'no answer'),
-                ('refused', [('DELETE', OWN, 409, [], [GROUP])], 'change during the refused delete'),
-                ('refused', [('GET', OWN, 200, [GROUP]), ('DELETE', OWN, 409, [])], 'change during the refused delete'),
-                ('refused', [('DELETE', OWN, 409, []), ('late',)], 'change during the refused delete'),
-                ('delete', [('DELETE', OWN, 202, [])], 'no delete'),
                 ('create', READ, 'no write'),
                 ('create', [('PUT', OWN, 400, [])], 'no write'),
                 ('update', [('PUT', OWN, 200, [])], 'no write'),
                 ('update', [('PUT', f'{GROUPS}/other', 200, [f'{GROUPS}/other'])], 'no write'),
                 ('refused', [('DELETE', OWN, 202, [])], 'not 409'),
                 ('refused', [('DELETE', OWN, 409, []), ('DELETE', OWN, 202, [])], 'not 409'),
-                ('delete', [('DELETE', OWN, 409, [])], 'no delete')):
+                ('refused', [('DELETE', OWN, 409, [], [GROUP])], 'change during the refused delete'),
+                ('refused', [('GET', OWN, 200, [GROUP]), ('DELETE', OWN, 409, [])], 'change during the refused delete'),
+                ('refused', [('DELETE', OWN, 409, []), ('late',)], 'change during the refused delete'),
+                ('delete', [('DELETE', OWN, 409, [])], 'no delete'),
+                ('delete', [('DELETE', OWN, 202, [])], 'no delete'),
+                ('delete', [('DELETE', OWN, 202, []), ('POST', f'{OWN}/x', 200, [], [GROUP])], 'no delete')):
             with self.subTest(step=step, requests=requests):
-                self.refuses(expected, recorded({**CLIENT, step: requests}))
+                self.refuses(expected, self.run_with(**{step: requests}))
 
-    def test_a_cut_or_dropped_record(self):
-        whole = recorded(CLIENT)
-        cut_path = [{**whole['entries'][0], 'truncated': True}, *whole['entries'][1:]]
-        for changes in ({'dropped': 1}, {'refused': 1}, {'unrecorded': 1}, {'count': whole['count'] + 1},
-                        {'entries': whole['entries'][1:]}, {'entries': cut_path}):
-            with self.subTest(changes=list(changes)):
-                self.refuses('cut or incomplete', {**whole, **changes})
+    def test_a_record_in_doubt_is_refused_whole(self):
+        # Each is added to a run that passes, where no step would look at it.
+        for name, extra in (('unanswered', [('GET', OWN)]), ('status 0', [('GET', OWN, 0, [])]), ('orphan', [('orphan',)])):
+            with self.subTest(name):
+                entries = recorded(CLIENT)
+                for one in extra:
+                    if one[0] == 'orphan':
+                        entries.append({'phase': 'marker', 'operation': 'GlobalStack/grader/lateWrite', 'arrival': None, 'written': [GROUP]})
+                        continue
+                    entries.append({'phase': 'arrival', 'listener': 'arm', 'method': one[0], 'path': one[1]})
+                    if len(one) > 2:
+                        entries.append({'phase': 'completion', 'arrival': len(entries), 'listener': 'arm', 'status': one[2]})
+                self.refuses('record of requests', sealed(entries))
+        for field in ('truncated', 'truncatedFields', 'handlerFailed', 'unfinished'):
+            with self.subTest(field):
+                entries = recorded(CLIENT)
+                entries[1][field] = True
+                self.refuses('cut, failed or unfinished', sealed(entries))
+        marker = {'phase': 'marker', 'operation': 'GlobalStack/grader/handlerFailed', 'arrival': 1}
+        self.refuses('not an answered request', sealed(recorded(CLIENT) + [marker]))
+
+    def test_the_seal(self):
+        whole = self.run_with()
+        receipt, entries = whole['receipt'], whole['entries']
+        for change in ({'drained': False}, {'cut': 1}, {'refused': 1}, {'unfinished': 1}, {'unrecordedWrites': 1},
+                       {'genesis': 'x'}, {'head': 'x'}, {'count': receipt['count'] + 1}, {'chainId': 'x'}, {'stateHash': 'x'}):
+            with self.subTest(change=change):
+                self.refuses('record of requests', {**whole, 'receipt': {**receipt, **change}})
+        for name, change in (('log full', {'refused': 1}), ('another chain', {'chainId': 'x'}), ('cut short', {'entries': entries[:-1]}),
+                             ('one missing', {'entries': entries[1:]}), ('empty', {'entries': []}),
+                             ('edited', {'entries': [{**entries[0], 'method': 'PUT'}, *entries[1:]]})):
+            with self.subTest(name):
+                self.refuses('record of requests', {**whole, **change})
 
     def test_completion(self):
-        self.refuses('absent did not complete the lifecycle, steps done: none', recorded(CLIENT), 'g', 'absent')
-        half = recorded(CLIENT)
-        half['entries'] = half['entries'][:10]  # The read, the marks and the script's request of the first step.
-        self.refuses('steps done: none', {**half, 'count': 10})
+        self.refuses('absent did not complete the lifecycle, steps done: none', self.run_with(), 'g', 'absent')
+        self.refuses('steps done: none', sealed(recorded(CLIENT)[:10]))
         with self.assertRaisesRegex(SystemExit, 'no resources were named'):
             arm.proven('unused')
 

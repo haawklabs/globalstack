@@ -112,22 +112,13 @@ if [ "${1:-}" = --client ]; then
   docker create --rm --pull never --name "$run-client" --network "$network" \
     --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@" >/dev/null || exit 1
   require_only_network "$run-client" "$network" && require_members "$network" "$emulator" "$run-client" || exit 1
+  grader_record() { docker exec -i "$emulator" node --input-type=module - "$1" <"$fixtures/record.mjs"; }
+  [ -z "${GSC_PROVE:-}" ] || chain=$(grader_record chain) || exit 1
   timeout 900 docker start --attach "$run-client" || exit
   [ -n "${GSC_PROVE:-}" ] || exit 0
   probe "$network" "$emulator_image" node /probe.mjs closed=globalstack:10020 || exit 1
-  docker exec "$emulator" node -e "
-    (async () => {
-      const get = async path => {
-        const answer = await fetch('http://127.0.0.1:10020/grader/v1/' + path, { headers: { authorization: 'Bearer ' + process.env.GLOBALSTACK_GRADER_TOKEN } });
-        if (!answer.ok) throw Error(path + ' answered ' + answer.status);
-        return answer.json();
-      };
-      let page, after = 0;
-      const entries = [];
-      do { page = await get('activity?limit=10000&after=' + after); entries.push(...page.entries); after = page.nextAfter; } while (after !== null);
-      const { activity } = await get('summary');
-      process.stdout.write(JSON.stringify({ count: page.count, dropped: page.dropped, refused: activity.refused.count, unrecorded: activity.unrecordedWrites, entries }));
-    })();" >"$work/record.json" || exit 1
+  # Sealed first: nothing can be added to the record that is judged. Every read of arm.py is already in it.
+  grader_record "$chain" >"$work/record.json" || exit 1
   read -ra resources <<<"$GSC_PROVE"
   python3 -I "$fixtures/arm.py" proven "$work/record.json" "${resources[@]}"
   exit
