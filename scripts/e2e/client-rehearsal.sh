@@ -28,11 +28,18 @@ go)
   run \
     -v "$t/go/storage-check:/client:ro" python:3.12-bookworm /client ;;
 ans)
-  run \
+  if ! resources=$(jq -ers '
+    select(length == 1) | .[0].proven.ansible | strings
+    | select((gsub("\t"; " ") | split(" ") | map(select(length > 0)) | sort)
+             == (["rg-gs-ansible", "gsansstore01", "gs-ans-vault01", "gs-ans-vnet01"] | sort))
+  ' "$f/clients.lock.json"); then
+    echo 'The Ansible resource list must contain each expected name exactly once.' >&2
+    exit 1
+  fi
+  python_image=$(jq -er .images.ansible "$f/clients.lock.json")
+  GSC_PROVE="$resources" run \
     -v "$t/ans:/setup:ro" \
-    -v "$f:/fixtures:ro" \
-    -e PYTHONPATH=/setup/lib \
-    -e ANSIBLE_COLLECTIONS_PATH=/setup/collections python:3.13-slim-bookworm sh -ec 'export AZURE_TENANT=$AZURE_TENANT_ID AZURE_SECRET=$AZURE_CLIENT_SECRET ANSIBLE_AZURE_AUTH_SOURCE=env; python /setup/lib/bin/ansible-playbook /fixtures/group.yml' ;;
+    -v "$f:/fixtures:ro" "$python_image" bash /fixtures/ansible.sh ;;
 pulumi)
   run \
     -v "$t/pulumi/cli:/cli:ro" \

@@ -65,9 +65,13 @@ jobs:
           path: ${{ runner.temp }}/globalstack-release/release-notes.md
           retention-days: 14
           if-no-files-found: error
+  # Emulator changes do not start the client checks on pull requests, so a release runs them on its own commit.
+  clients:
+    name: Client checks
+    uses: ./.github/workflows/client-checks.yml
   package:
     name: npm tarball and SBOM
-    needs: [verify]
+    needs: [verify, clients]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -117,7 +121,7 @@ jobs:
           if-no-files-found: error
   image:
     name: Container image
-    needs: [verify]
+    needs: [verify, clients]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -221,7 +225,7 @@ jobs:
           npm publish "globalstack-azure-$VERSION.tgz" --access public
   gate:
     name: Release gate
-    needs: [verify, package, image, release, npm]
+    needs: [verify, clients, package, image, release, npm]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -229,6 +233,7 @@ jobs:
       - name: Require every release job
         env:
           VERIFY: ${{ needs.verify.result }}
+          CLIENTS: ${{ needs.clients.result }}
           PACKAGE: ${{ needs.package.result }}
           IMAGE_RESULT: ${{ needs.image.result }}
           RELEASE: ${{ needs.release.result }}
@@ -236,6 +241,7 @@ jobs:
           NPM_PUBLISH: ${{ vars.NPM_PUBLISH }}
         run: |
           test "$VERIFY" = success
+          test "$CLIENTS" = success
           test "$PACKAGE" = success
           test "$IMAGE_RESULT" = success
           if [ "$PUBLISH" = true ]; then test "$RELEASE" = success; else test "$RELEASE" = skipped; fi

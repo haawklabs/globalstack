@@ -1,0 +1,48 @@
+name: Client checks
+# Runs real Azure tools against the emulator in containers without egress. Pull requests start it only when they change
+# these files. The weekly run and the release workflow check changes in the emulator.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/client-checks.yml
+      - scripts/e2e/client-rehearsal.sh
+      - scripts/e2e/second-container*
+      - scripts/e2e/second-container/**
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 3'
+concurrency:
+  group: client-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  ansible:
+    name: Ansible (${{ matrix.shard }} of 2)
+    # The checks are split between two runners. Each one builds the emulator and the kit for itself.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GSC_EMULATOR_IMAGE: globalstack-rehearsal:local
+      GSC_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the shared rules to refuse wrong inputs
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/e2e/second-container/test_arm.py
+      - name: Build the emulator and prepare the pinned Ansible kit
+        run: |
+          echo "GSC_CLIENT_KIT=$RUNNER_TEMP/client-kit" >> "$GITHUB_ENV"
+          docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile . > "$RUNNER_TEMP/build.log" 2>&1 &
+          build=$!
+          bash scripts/e2e/second-container/prepare-ansible.sh "$RUNNER_TEMP/client-kit"
+          wait "$build" || { cat "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: Run the rehearsal, and require each broken safeguard to fail it
+        run: bash scripts/e2e/second-container/ansible-negative.sh

@@ -5,7 +5,8 @@
 # The emulator image is built from this checkout unless GSC_EMULATOR_IMAGE names one, and that build may fetch its base image and packages.
 #   GSC_TF_MIRROR   directory with bin/terraform and providers/ (see docs/iac/terraform-offline.md)
 #   GSC_PY_WHEELS   directory with wheels of azure-identity, azure-mgmt-resource and azure-storage-blob
-# Pass --client followed by docker run arguments to run just one prepared client image.
+# Pass --client followed by docker run arguments to run just one prepared client image. With GSC_PROVE set to resource
+# names, such a run also has to prove their lifecycles from the emulator's record of requests, which the client cannot reach.
 # The harness supplies a private network, synthetic credentials and the public CA.
 set -uo pipefail
 if [ "$#" -gt 0 ] && { [ "$1" != --client ] || [ "$#" -lt 2 ]; }; then
@@ -15,6 +16,7 @@ fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fixtures="$root/scripts/e2e/second-container"
+source "$fixtures/isolation.sh"
 run="gsc-$$"
 network="$run-net"
 emulator="$run-emulator"
@@ -61,11 +63,18 @@ if [ -z "$emulator_image" ]; then
 fi
 
 docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated "$network" >/dev/null || exit 1
-docker run --detach --pull never --name "$emulator" --network "$network" --network-alias globalstack \
+# The record is the grader interface's. It listens on the emulator's own loopback, and the token never enters a client.
+grader=()
+if [ -n "${GSC_PROVE:-}" ]; then
+  GLOBALSTACK_GRADER_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  export GLOBALSTACK_GRADER_TOKEN
+  grader=(--env GLOBALSTACK_GRADER_TOKEN --env GLOBALSTACK_GRADER_PORT=10020)
+fi
+docker run --detach --pull never --name "$emulator" --network "$network" --network-alias globalstack "${grader[@]}" \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --memory-swap 512m --cpus 1 --pids-limit 256 \
   --env GLOBALSTACK_ALLOWED_HOSTS=globalstack --env GLOBALSTACK_TLS_PORT=4771 --env GLOBALSTACK_TLS_DIR=/tmp/globalstack-tls \
-  --env GLOBALSTACK_AZURE_PROXY=strict "$emulator_image" >/dev/null || exit 1
+  --env GLOBALSTACK_AZURE_PROXY=strict --env GLOBALSTACK_OUTBOUND=deny "$emulator_image" >/dev/null || exit 1
 healthy=""
 for _ in $(seq 1 60); do
   if docker exec "$emulator" node -e "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then healthy=1; break; fi
@@ -79,26 +88,46 @@ docker exec "$emulator" node --input-type=module -e \
   | sed -n "s/^export \([A-Z_]*\)='\(.*\)'$/\1=\2/p" >"$work/client.env"
 grep -q '^HTTPS_PROXY=http://globalstack:4770$' "$work/client.env" || { echo "globalstack env --for-container printed no proxy setting." >&2; exit 1; }
 
+docker exec "$emulator" node -e "
+  fetch('http://127.0.0.1:4770/_globalstack/tls/certificate').then(async response => {
+    if (!response.ok) throw Error('Certificate unavailable');
+    process.stdout.write(await response.text());
+  })" >"$work/ca.crt" || exit 1
+grep -q 'BEGIN CERTIFICATE' "$work/ca.crt" || exit 1
+chmod 644 "$work/ca.crt"
+
+# No client runs unless the isolation holds.
+require_isolated_network "$network" && require_only_network "$emulator" "$network" && require_members "$network" "$emulator" || exit 1
+# probe <network> <probe.mjs and docker run arguments>
+probe() {
+  docker run --rm --pull never --name "$run-probe" --network "$1" --env-file "$work/client.env" \
+    -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" -v "$fixtures/probe.mjs:/probe.mjs:ro" "${@:2}"
+}
+probe "$network" "$emulator_image" node /probe.mjs || exit 1
+# A remote caller is refused in every proxy mode; only a loopback caller shows that the mode is strict.
+probe "container:$emulator" -e HTTPS_PROXY=http://127.0.0.1:4770 "$emulator_image" node /probe.mjs proxy || exit 1
+
 if [ "${1:-}" = --client ]; then
   shift
-  docker exec "$emulator" node -e "
-    fetch('http://127.0.0.1:4770/_globalstack/tls/certificate').then(async response => {
-      if (!response.ok) throw Error('Certificate unavailable');
-      process.stdout.write(await response.text());
-    })" >"$work/ca.crt" || exit 1
-  grep -q 'BEGIN CERTIFICATE' "$work/ca.crt" || exit 1
-  chmod 644 "$work/ca.crt"
-  timeout 900 docker run --rm --pull never --name "$run-client" --network "$network" \
-    --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@"
-  exit $?
+  docker create --rm --pull never --name "$run-client" --network "$network" \
+    --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@" >/dev/null || exit 1
+  require_only_network "$run-client" "$network" && require_members "$network" "$emulator" "$run-client" || exit 1
+  grader_record() { docker exec -i "$emulator" node --input-type=module - "$1" <"$fixtures/record.mjs"; }
+  [ -z "${GSC_PROVE:-}" ] || chain=$(grader_record chain) || exit 1
+  timeout 900 docker start --attach "$run-client" || exit
+  [ -n "${GSC_PROVE:-}" ] || exit 0
+  probe "$network" "$emulator_image" node /probe.mjs closed=globalstack:10020 || exit 1
+  # Sealed first: nothing can be added to the record that is judged. Every read of arm.py is already in it.
+  grader_record "$chain" >"$work/record.json" || exit 1
+  read -ra resources <<<"$GSC_PROVE"
+  python3 -I "$fixtures/arm.py" proven "$work/record.json" "${resources[@]}"
+  exit
 fi
+record "No egress: an outside host is refused" PASS 0 ""
 
 if have_image "$az_image"; then
-  client "No egress: an outside host is refused" egress "$az_image" sh -c \
-    "$fetch_certificate"' && ! curl -sS --max-time 10 -o /dev/null https://releases.hashicorp.com/ 2>/dev/null && ! curl -sS --max-time 5 --noproxy "*" -o /dev/null https://1.1.1.1/ 2>/dev/null'
   client "Azure CLI" az -v "$fixtures:/fixtures:ro" "$az_image" sh -c "$fetch_certificate && sh /fixtures/azure-cli.sh"
 else
-  record "No egress: an outside host is refused" SKIP 0 "image $az_image is not local"
   record "Azure CLI" SKIP 0 "image $az_image is not local"
 fi
 
