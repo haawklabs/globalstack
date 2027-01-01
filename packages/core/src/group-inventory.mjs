@@ -37,7 +37,14 @@ export function* heldOver(resources, principal, scope) {
 }
 
 // Lower-case IDs with what is found under each: a scoped resource under its scope and target, what extends a scoped resource, and the connections of a Monitor scope. A role assignment is under its assignmentKey.
+const nsgAssociation = id => JSON.stringify(['subnetNsg', lower(id)]);
+export const subnetsUsingNsg = (resources, id) => resources.linkedTo(nsgAssociation(id), false);
+
 function indexEntries(key, type, record) {
+  if (type === 'microsoft.network/virtualnetworks/subnets') {
+    const id = record.properties?.networkSecurityGroup?.id;
+    if (id) return [[nsgAssociation(id), record]];
+  }
   if (type === 'microsoft.insights/privatelinkscopes/scopedresources') {
     return [[key.slice(0, key.lastIndexOf('/')), record], [String(record.properties?.linkedResourceId).toLowerCase(), record]];
   }

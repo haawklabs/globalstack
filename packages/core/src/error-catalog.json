@@ -843,7 +843,7 @@
   "GlobalStackWhatIfNotImplemented": {
     "emulatorOnly": true,
     "cause": "GlobalStack cannot preview this change with what-if.",
-    "fix": "Deploy to a fresh local instance to see the result, or run what-if in Azure.",
+    "fix": "Use Incremental mode and inline inputs. For a large result use ResourceIdOnly. For a target that needs a live runtime, deploy to a separate local instance.",
     "docs": "https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md"
   },
   "GlobalStackPolicyEffectNotSupported": {

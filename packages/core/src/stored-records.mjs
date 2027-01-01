@@ -83,6 +83,8 @@ export class RecordMeter {
   #after = null;
   used = 0;
 
+  get maxBytes() { return this.#maxBytes; }
+
   constructor(maps, maxBytes) {
     this.#maxBytes = maxBytes;
     for (const map of maps) this.watch(map, true);

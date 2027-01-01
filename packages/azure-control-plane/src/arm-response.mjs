@@ -123,7 +123,7 @@ const destinationOf = name => {
 function* webhookSecrets(destination) {
   yield* fieldsAt(destination, ['properties', 'endpointUrl']);
   for (const [path, value] of fieldsAt(destination, ['properties', 'deliveryAttributeMappings', 'properties', 'value'],
-    [], holder => propertyValue(holder, 'isSecret') === true)) {
+    { only: holder => propertyValue(holder, 'isSecret') === true })) {
     yield [path.map(step => typeof step === 'object' ? { ...step, header: true } : step), value];
   }
 }
@@ -254,13 +254,18 @@ function changed(value, path, show, only, name) {
     ]);
     return entries.some(([name, item]) => item !== value[name]) ? Object.fromEntries(entries) : value;
   }
-  const key = propertyName(value, path[0]);
-  if (key === undefined || path.length === 1 && only && !only(value, name)) return value;
-  const next = path.length > 1 ? changed(value[key], path.slice(1), show, only, name) : show(value[key], value);
-  if (next === value[key]) return value;
-  if (next !== undefined) return { ...value, [key]: next };
-  const { [key]: _hidden, ...rest } = value;
-  return rest;
+  if (!plain(value) || path.length === 1 && only && !only(value, name)) return value;
+  const wanted = path[0].toLowerCase();
+  let result = value;
+  for (const key of Object.keys(value)) {
+    if (key.toLowerCase() !== wanted) continue;
+    const next = path.length > 1 ? changed(value[key], path.slice(1), show, only, name) : show(value[key], value);
+    if (next === value[key]) continue;
+    if (result === value) result = { ...value };
+    if (next === undefined) delete result[key];
+    else result[key] = next;
+  }
+  return result;
 }
 
 // Azure returns a child resource's own segment in name (the full path stays in id); the store keys children by full path.
@@ -444,22 +449,59 @@ export function readableResource(value) {
   return withoutHiddenValues(auditingType.test(value.type) ? stored : withoutWriteOnly(stored), true);
 }
 
-function* fieldsAt(value, parts, path = [], only, offset = 0, name) {
+const siteLogSecrets = ['applicationLogs.azureBlobStorage.sasUrl', 'applicationLogs.azureTableStorage.sasUrl',
+  'httpLogs.azureBlobStorage.sasUrl'].flatMap(path => [path, 'siteConfig.' + path]).map(path => path.split('.'));
+const siteOrSlot = /^Microsoft\.Web\/sites(?:\/slots)?$/i;
+
+export function withoutPreviewSiteLogSecrets(resource) {
+  if (!resource || !/^Microsoft\.Web\/sites(?:\/slots)?(?:\/config)?$/i.test(resource.type)) return resource;
+  let { properties } = resource;
+  for (const path of siteLogSecrets) properties = changed(properties, path, omitted);
+  return properties === resource.properties ? resource : { ...resource, properties };
+}
+
+export function changedPreviewSiteLogSecrets(before, after) {
+  if (!siteOrSlot.test(after.type)) return false;
+  const credentials = resource => {
+    const values = new Map();
+    for (const parts of siteLogSecrets) {
+      for (const [path, value] of fieldsAt(resource.properties, parts, { allMatches: true })) {
+        const key = path.map(part => typeof part === 'string' ? part.toLowerCase() : part.index).join('.');
+        if (!values.has(key)) values.set(key, []);
+        values.get(key).push(value);
+      }
+    }
+    return values;
+  };
+  return !isDeepStrictEqual(credentials(before), credentials(after));
+}
+
+export function readablePreviewResource(resource) {
+  const visible = withoutPreviewSiteLogSecrets(readableResource(resource));
+  if (resource.type !== 'Microsoft.Insights/components') return visible;
+  const hide = object => Object.fromEntries(Object.entries(object)
+    .filter(([key]) => !/^(instrumentationKey|connectionString)$/i.test(key)));
+  return { ...hide(visible), properties: visible.properties == null ? visible.properties : hide(visible.properties) };
+}
+
+function* fieldsAt(value, parts, options, path = [], offset = 0, name) {
   if (offset === parts.length) {
     yield [[...path], value];
   } else if (Array.isArray(value)) {
     for (const [index, item] of value.entries()) {
       path.push({ name: item?.name, index });
-      yield* fieldsAt(item, parts, path, only, offset, name);
+      yield* fieldsAt(item, parts, options, path, offset, name);
       path.pop();
     }
   } else if (plain(value)) {
     const part = parts[offset];
-    const keys = part === '*' ? Object.keys(value) : [propertyName(value, part)];
+    const wanted = part.toLowerCase(), { allMatches, only } = options ?? {};
+    const keys = part === '*' ? Object.keys(value) : allMatches
+      ? Object.keys(value).filter(key => key.toLowerCase() === wanted) : [propertyName(value, part)];
     for (const key of keys) {
       if (key === undefined || part !== '*' && offset + 1 === parts.length && only && !only(value, name)) continue;
       path.push(key);
-      yield* fieldsAt(value[key], parts, path, only, offset + 1, part === '*' ? key : name);
+      yield* fieldsAt(value[key], parts, options, path, offset + 1, part === '*' ? key : name);
       path.pop();
     }
   }
@@ -696,15 +738,32 @@ function withVaultUri(value, keyVault) {
  * JSON replacer for ARM bodies. `storage` and `keyVault` are { origin, suffix } when those endpoints are served
  * under a local suffix.
  */
-export function createArmResponseReplacer({ storage = null, keyVault = null, diagnostics = false, preview = false } = {}) {
+export function createArmResponseReplacer({ storage = null, keyVault = null, diagnostics = false } = {}) {
   return (key, input) => {
     // Emulator diagnostics stay out of Azure bodies unless a caller asks for them. /_globalstack/capabilities has them per capability.
     if ((key === 'globalstack' || key === 'globalstackDeploymentSteps') && !diagnostics && process.env.GLOBALSTACK_ARM_DIAGNOSTICS !== 'include') return undefined;
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || typeof input.id !== 'string' || !input.id.startsWith('/subscriptions/')) return input;
     input = withoutClusterCredentials(withoutBillingFeatures(input));
-    return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(preview && key === 'after' ? input : withoutStoreFields(input))), storage), keyVault);
+    return withVaultUri(withStorageEndpoints(withoutWriteOnly(leafName(withoutStoreFields(input))), storage), keyVault);
   };
 }
 
 export const armResponseReplacer = createArmResponseReplacer();
+
+const generatedProperties = new Map([
+  ['Microsoft.Insights/privateLinkScopes', ['scopeId']],
+  ['Microsoft.ManagedIdentity/userAssignedIdentities', ['principalId', 'clientId']],
+  ['Microsoft.Sql/servers/databases', ['databaseId']],
+  ['Microsoft.Compute/disks', ['uniqueId', 'timeCreated']],
+]);
+
+export function withoutGeneratedValues(resource, existing) {
+  const omit = (fields, names, stable) => Object.fromEntries(Object.entries(fields)
+    .filter(([name, value]) => !names.includes(name) || stable?.[name] === value));
+  return { ...resource,
+    ...(resource.properties && { properties: omit(resource.properties,
+      ['resourceGuid', ...(generatedProperties.get(resource.type) ?? [])], existing?.properties) }),
+    ...(resource.identity && { identity: omit(resource.identity, ['principalId'], existing?.identity) }),
+  };
+}
