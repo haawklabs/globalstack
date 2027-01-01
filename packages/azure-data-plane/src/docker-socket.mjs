@@ -1,6 +1,11 @@
 import { request as httpRequest } from 'node:http';
 import { stringify } from 'node:querystring';
 
+// The statuses the Engine answers when a call succeeded. Any other one, also another 2xx, is a failure.
+const OK = [200];
+const CREATED = [200, 201];
+const DONE = [200, 204];
+
 const segment = encodeURIComponent;
 // The Engine takes the separators of an image name literally in the path.
 const imageSegment = name => segment(name).replace(/%2F|%3A|%40/g, decodeURIComponent);
@@ -33,7 +38,7 @@ export class DockerClient {
     this.socketPath = socketPath;
   }
 
-  async open(method, path, body) {
+  async open(expected, method, path, body) {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const response = await new Promise((resolve, reject) => {
       const request = httpRequest({
@@ -45,23 +50,23 @@ export class DockerClient {
       request.on('error', reject);
       request.end(payload);
     });
-    if (response.statusCode >= 200 && response.statusCode < 300) return response;
+    if (expected.includes(response.statusCode)) return response;
     let message = String(await read(response)).trim();
     try { message = JSON.parse(message).message ?? message; } catch { /* not JSON */ }
     throw Object.assign(new Error(`(HTTP code ${response.statusCode}) ${message}`), { statusCode: response.statusCode });
   }
 
-  async call(method, path, body) {
-    const text = String(await read(await this.open(method, path, body)));
+  async call(expected, method, path, body) {
+    const text = String(await read(await this.open(expected, method, path, body)));
     return text ? JSON.parse(text) : null;
   }
 
   async ping() {
-    await read(await this.open('GET', '/_ping'));
+    await read(await this.open(OK, 'GET', '/_ping'));
   }
 
   async pull(image) {
-    const response = await this.open('POST', `/images/create?${stringify(repositoryTag(image))}`);
+    const response = await this.open(OK, 'POST', `/images/create?${stringify(repositoryTag(image))}`);
     response.setEncoding('utf8');
     // The pieces of a line are joined once, when it ends.
     let pieces = [];
@@ -77,15 +82,15 @@ export class DockerClient {
   }
 
   getImage(name) {
-    return { inspect: () => this.call('GET', `/images/${imageSegment(name)}/json`) };
+    return { inspect: () => this.call(OK, 'GET', `/images/${imageSegment(name)}/json`) };
   }
 
   listContainers({ all, filters }) {
-    return this.call('GET', `/containers/json?${stringify({ all, filters: JSON.stringify(filters) })}`);
+    return this.call(OK, 'GET', `/containers/json?${stringify({ all, filters: JSON.stringify(filters) })}`);
   }
 
   async createContainer(options) {
-    const { Id } = await this.call('POST', `/containers/create?${stringify({ name: options.name })}`, options);
+    const { Id } = await this.call(CREATED, 'POST', `/containers/create?${stringify({ name: options.name })}`, options);
     return this.getContainer(Id);
   }
 
@@ -93,11 +98,11 @@ export class DockerClient {
     const path = `/containers/${segment(id)}`;
     return {
       id,
-      inspect: () => this.call('GET', `${path}/json`),
-      start: () => this.call('POST', `${path}/start`),
-      remove: ({ force, v }) => this.call('DELETE', `${path}?${stringify({ force, v })}`),
+      inspect: () => this.call(OK, 'GET', `${path}/json`),
+      start: () => this.call(DONE, 'POST', `${path}/start`),
+      remove: ({ force, v }) => this.call(DONE, 'DELETE', `${path}?${stringify({ force, v })}`),
       // Always with a terminal, so that the output is one unframed stream with stderr in it.
-      exec: async ({ Cmd }) => this.getExec((await this.call('POST', `${path}/exec`, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd })).Id),
+      exec: async ({ Cmd }) => this.getExec((await this.call(CREATED, 'POST', `${path}/exec`, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd })).Id),
     };
   }
 
@@ -105,20 +110,20 @@ export class DockerClient {
     const path = `/exec/${segment(id)}`;
     return {
       // Resolves with the whole output when the command ends.
-      start: async () => read(await this.open('POST', `${path}/start`, { Detach: false, Tty: true })),
-      inspect: () => this.call('GET', `${path}/json`),
+      start: async () => read(await this.open(DONE, 'POST', `${path}/start`, { Detach: false, Tty: true })),
+      inspect: () => this.call(OK, 'GET', `${path}/json`),
     };
   }
 
   createNetwork(options) {
-    return this.call('POST', '/networks/create', options);
+    return this.call(CREATED, 'POST', '/networks/create', options);
   }
 
   getNetwork(name) {
     const path = `/networks/${segment(name)}`;
     return {
-      inspect: () => this.call('GET', path),
-      remove: () => this.call('DELETE', path),
+      inspect: () => this.call(OK, 'GET', path),
+      remove: () => this.call(DONE, 'DELETE', path),
     };
   }
 }

@@ -106,6 +106,36 @@ test('a refused call carries the status code and the message of the Engine', asy
   await assert.rejects(docker.getExec('status-409').start(), { statusCode: 409 });
 });
 
+test('each call succeeds only on the statuses the Engine answers it with', async t => {
+  let status;
+  const { docker } = await engine(t, (_request, response) => reply(response, status, status === 204 ? undefined : { Id: 'abc' }));
+  const container = docker.getContainer('one');
+  const table = [
+    ['ping', [200], () => docker.ping()],
+    ['pull', [200], () => docker.pull('k3s')],
+    ['image inspect', [200], () => docker.getImage('k3s').inspect()],
+    ['container list', [200], () => docker.listContainers({ all: true, filters: {} })],
+    ['container create', [200, 201], () => docker.createContainer({ name: 'one' })],
+    ['container inspect', [200], () => container.inspect()],
+    ['container start', [200, 204], () => container.start()],
+    ['container remove', [200, 204], () => container.remove({ force: true, v: true })],
+    ['exec create', [200, 201], () => container.exec({ Cmd: ['true'] })],
+    ['exec start', [200, 204], () => docker.getExec('run').start()],
+    ['exec inspect', [200], () => docker.getExec('run').inspect()],
+    ['network create', [200, 201], () => docker.createNetwork({ Name: 'net' })],
+    ['network inspect', [200], () => docker.getNetwork('net').inspect()],
+    ['network remove', [200, 204], () => docker.getNetwork('net').remove()],
+  ];
+  for (const [name, succeeds, operation] of table) {
+    for (status of [200, 201, 202, 204]) {
+      if (succeeds.includes(status)) await assert.doesNotReject(operation(), `${name} ${status}`);
+      else await assert.rejects(operation(), { statusCode: status }, `${name} ${status}`);
+    }
+  }
+  status = 204;
+  await assert.rejects(manager(docker).ensureImage('k3s'), { statusCode: 204 });
+});
+
 test('the AKS runtime pulls a missing image, creates a missing network and ignores a missing container', async t => {
   const { docker, requests } = await engine(t, ({ method, url }, response) => {
     if (method === 'GET' || method === 'DELETE') return reply(response, 404, { message: 'No such object' });

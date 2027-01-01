@@ -73,8 +73,7 @@ test('the Docker calls of the AKS runtime work against a real Docker Engine', { 
   });
 
   await manager.removeContainersForResource(id);
-  await manager.removeContainer(name);
-  assert.deepEqual(await containersOf(id), []);
+  assert.deepEqual([await containersOf(id), await networksOf(id)], [[], []]);
 });
 
 test('a managed cluster is created, runs a command and leaves nothing behind when deleted', { skip, timeout: 600_000 }, async t => {
