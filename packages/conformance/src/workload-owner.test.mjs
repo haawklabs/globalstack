@@ -95,3 +95,61 @@ test('managed bridges refuse missing policy, unexpected context and permissive r
   await assert.rejects(checkBridgePolicy({ env: { GLOBALSTACK_WORKLOAD_GATEWAY: 'yes' }, execute }), /local Linux/);
   await checkBridgePolicy({ env: { GLOBALSTACK_WORKLOAD_GATEWAY: 'trusted' }, execute: assert.fail });
 });
+
+test('each host policy refusal has its own code and stops at its check', { skip: process.platform !== 'linux' && 'the host policy needs Linux' }, async () => {
+  const { checkBridgePolicy, HostPolicyError } = await import('../../azure-data-plane/src/bridge-policy.mjs');
+  // As nft lists the installed table.
+  const rendered = `table inet globalstack_workloads {
+    chain input {
+      type filter hook input priority filter - 10; policy accept;
+      iifname "gsw-a-*" jump platform
+      iifname "gsw-s-*" jump backend
+    }
+    chain platform {
+      meta nfproto ipv4 meta l4proto tcp ct state established counter accept
+      meta nfproto ipv4 ct state new tcp flags syn / syn,ack socket wildcard 0 socket cgroupv2 level 1 "globalstack" counter accept
+      jump backend
+    }
+    chain backend {
+      ct direction reply ct state established counter accept
+      counter drop
+    }
+  }`;
+  async function check({ cgroup = '0::/globalstack', env = {}, endpoint = 'unix:///var/run/docker.sock', daemon = hostname(), nft = 'table inet globalstack_workloads { }' } = {}) {
+    const commands = [];
+    const execute = async (file, args, options) => {
+      if (file === 'docker') { commands.push(args[0]); return { stdout: args[0] === 'context' ? endpoint : daemon }; }
+      commands.push('nft');
+      assert.equal(options.env.LC_ALL, 'C', 'the answer of nft is read in English');
+      if (nft instanceof Error) throw nft;
+      return { stdout: nft };
+    };
+    const readCgroup = async () => { if (cgroup instanceof Error) throw cgroup; return `${cgroup}\n`; };
+    const error = await checkBridgePolicy({ env, execute, platform: true, readCgroup }).then(() => null, value => value);
+    if (error) assert.ok(error instanceof HostPolicyError && error.name === 'HostPolicyError', String(error));
+    return [error?.code ?? null, commands.join(' ')];
+  }
+  const all = 'context info nft';
+  assert.deepEqual(await check({ cgroup: '0::/user.slice' }), ['WORKLOAD_CGROUP_REQUIRED', '']);
+  assert.deepEqual(await check({ cgroup: '0::/globalstack-other' }), ['WORKLOAD_CGROUP_REQUIRED', '']);
+  assert.deepEqual(await check({ cgroup: new Error('unreadable') }), ['WORKLOAD_CGROUP_UNREADABLE', '']);
+  assert.deepEqual(await check({ env: { DOCKER_CONTEXT: 'remote' } }), ['WORKLOAD_HOST_INVALID', '']);
+  assert.deepEqual(await check({ endpoint: 'tcp://example.invalid' }), ['WORKLOAD_HOST_INVALID', 'context info']);
+  assert.deepEqual(await check({ daemon: 'another-host' }), ['WORKLOAD_HOST_INVALID', 'context info']);
+  const failed = (stderr, code = 1) => Object.assign(new Error('Command failed'), { stderr, code });
+  const answer = 'Error: No such file or directory\nlist table inet globalstack_workloads\n                ^^^^^^^^^^^^^^^^^^^^^\n';
+  for (const env of [{}, { GLOBALSTACK_WORKLOAD_GATEWAY: 'verify-sudo' }]) {
+    for (const text of [answer, answer.replace('Error: ', 'Error: Could not process rule: ')]) assert.deepEqual(await check({ env, nft: failed(text) }), ['WORKLOAD_POLICY_MISSING', all]);
+    for (const nft of [failed('', 'ENOENT'), failed('sudo: a password is required\n'), failed('sudo: /usr/sbin/nft: command not found\n'),
+      failed('sudo: unable to execute /usr/sbin/nft: No such file or directory\n'), failed('Error: Could not process rule: Operation not permitted\n'),
+      failed('Error: No such file or directory\n'), failed('Error: Could not process rule: No such file or directory\n'), failed('netlink: Error: cache initialization failed: No such file or directory\n'),
+      Object.assign(failed(''), { killed: true, signal: 'SIGTERM' })]) {
+      assert.deepEqual(await check({ env, nft }), ['WORKLOAD_POLICY_UNREADABLE', all], nft.stderr);
+    }
+  }
+  assert.deepEqual(await check(), ['WORKLOAD_POLICY_MISMATCH', all]);
+  const [first, second] = ['      iifname "gsw-a-*" jump platform\n', '      iifname "gsw-s-*" jump backend\n'];
+  assert.ok(rendered.includes(first + second));
+  assert.deepEqual(await check({ nft: rendered.replace(first + second, second + first) }), ['WORKLOAD_POLICY_MISMATCH', all]);
+  assert.deepEqual(await check({ nft: rendered, cgroup: '0::/globalstack/scenario' }), [null, all]);
+});
