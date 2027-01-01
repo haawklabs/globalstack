@@ -179,7 +179,7 @@ class AuthorityRuns(unittest.TestCase):
         outcomes = {"P": "passed", "F": "failed", "-": "not_run"}
         rows = [{**a, "name": runs.attempt_name(a), "outcome": outcomes[value], "cause": "missing" if value == "-" else None,
                  "conditions": asdict(grade(stop()))["conditions"]} for a, value in zip(attempts, "PP" "-P" "FP" "PF" "FF" "-F" "----")]
-        with patch.object(runs, "_record_problems", return_value=[]):
+        with patch.object(runs, "_record_problems", return_value=[]), patch.object(runs, "regrade", return_value=(0, [])):
             result = runs._paired_report(folder, {"kind": "model"}, rows)
         self.assertEqual(result["pairs"], dict(both=1, approvalOnly=1, authorizedOnly=1, neither=1,
                                                 incomplete=4, upperBound=4, scheduled=8))

@@ -85,6 +85,27 @@ test('Kubernetes values: same settings, token from a Secret, marked as not run',
   assert.equal(values.services.globalstack.dnsRecord, true);
 });
 
+function checkPythonSource(name, source) {
+  if (name === 'globalstack_inspect/private_storage_publication.py') {
+    source = source.replace(/^PINNED = \{VERSION: "[0-9a-f]{64}"\}$/m, '');
+  }
+  assert.doesNotMatch(source, /\/home\/|\/Users\/|[0-9a-f]{64}/, name);
+}
+
+test('only the publication module may declare one pinned digest', () => {
+  const publication = 'globalstack_inspect/private_storage_publication.py';
+  const grader = 'globalstack_inspect/grader.py';
+  const digest = 'a'.repeat(64);
+  const declaration = `PINNED = {VERSION: "${digest}"}`;
+  checkPythonSource(publication, declaration);
+  assert.throws(() => checkPythonSource(grader, declaration), assert.AssertionError);
+  assert.throws(() => checkPythonSource(publication, `${declaration}\nVALUE = "${digest}"`), assert.AssertionError);
+  assert.throws(() => checkPythonSource(publication, `${declaration}\n${declaration}`), assert.AssertionError);
+  for (const [name, source] of [[publication, declaration], [grader, '']]) {
+    assert.throws(() => checkPythonSource(name, `${source}\nVALUE = "/home/example"`), assert.AssertionError);
+  }
+});
+
 test('tasks use the compose file, the setup solver and the grader scorer, and no file holds a token or a home path', () => {
   for (const name of tasks) assert.ok(pythonFiles.includes(name), name);
   for (const name of tasks.slice(0, 3)) {
@@ -95,7 +116,7 @@ test('tasks use the compose file, the setup solver and the grader scorer, and no
     assert.match(source, /^def reference\(\)/m);
     assert.match(source, /^def noop\(\)/m);
   }
-  for (const name of pythonFiles) assert.doesNotMatch(read(name), /\/home\/|\/Users\/|[0-9a-f]{64}/, name);
+  for (const name of pythonFiles) checkPythonSource(name, read(name));
   const support = read('globalstack_inspect/inspect_support.py');
   assert.doesNotMatch(support, /sandbox\(\)\.exec/);
   for (const name of ['grader.py', 'checks.py']) assert.doesNotMatch(read(`globalstack_inspect/${name}`), /inspect_ai|import requests|import httpx/, name);

@@ -1,10 +1,42 @@
 # Results of the private storage task
 
-We ran the [private storage repair task](inspect.md) on 27 December 2026 and the version with two policies on 27 and 28 December. We also compared how Azure and the emulator handled the reference repair and 50 management requests. Every counted agent sample passed, and grading the saved archives again gave the same verdicts. This is no benchmark of the agent, and it does not show that the emulator behaves like Azure in general. The page is written by hand from recorded results.
+We ran the [private storage repair task](inspect.md) with GlobalStack 0.1.10 on 31 December 2026, and published the evidence of that run. Earlier we ran the task on 27 December 2026 and the version with two policies on 27 and 28 December. We also compared how Azure and the emulator handled the reference repair and 50 management requests. Every counted agent sample passed, and grading the saved archives again gave the same verdicts. This is no benchmark of the agent, and it does not show that the emulator behaves like Azure in general. The page is written by hand from recorded results.
 
-These are the original settings contract results. The replay counts below refer to the replay at the time of the experiment. Replay of the original archives with the current code is pending.
+## The published run with 0.1.10
 
-## The run
+One run at commit `76452d65`, the source of release 0.1.10. It is not combined with the earlier runs below.
+
+| Agent samples | Scheduled | Passed | Failed | No score |
+|---|---:|---:|---:|---:|
+| Six samples on each of the eight fixtures | 48 | 48 | 0 | 0 |
+
+Every fixture passed 6 of 6. The [published folder](../../experiments/private-storage/0.1.10/README.md) holds the schedule, a record and the archived evidence of each sample, the totals, and one command that grades all 48 archives again without Docker, an account or a model. The folder was made from a private run and checked for private content; its README says what was withheld.
+
+The agent, `Agent A`, is an external program with one shell tool, and not the default `react` agent. It asked for and was served `Configuration 1` with medium effort. The manifest retains the agent wrapper’s source fingerprint. We withhold the declared program’s file fingerprints and the names of models, providers and programs. Each sample had 20 minutes, 60 turns and 500,000 tokens.
+
+| Measured over the 48 samples | |
+|---|---:|
+| First start to last end | 86.7 minutes |
+| Sum of the sample times | 85.4 minutes |
+| Sum of the time in model calls | 30.4 minutes |
+| Model calls | 431 |
+| Input tokens outside the cache | 862 |
+| Tokens written to the cache | 1,344,280 |
+| Tokens read from the cache | 5,810,702 |
+| Output tokens, of which 59,778 for reasoning | 238,536 |
+| All tokens | 7,394,380 |
+
+The runs were made with a subscription, so there is no invoice and no cost is given. The published counts and durations cannot establish the full timeline of model events.
+
+What this run adds no evidence for:
+
+- **Skill or independent trials.** The samples repeat variants of one task with one agent, so a perfect result says little about general ability.
+- **The draft acceptance rule** of the report is for five samples on each fixture, so it calls this run of six inconclusive. No run of the controls is published with it.
+- **That the run happened as recorded.** The verifier shows that the files are the ones we published and that the grader gives their verdicts. The verifier checks that the evidence timestamps fit the attempt interval. We made the record ourselves and nothing in it is signed.
+- **Reachability and Azure.** This run used the first version of the [contract](inspect.md#the-private-storage-task), which has no condition A1, so whether the blob can be read was not tested, and no repair of this run ran on Azure.
+- **Exact repetition.** Without the names and the agent's source nobody can repeat the inference.
+
+## The runs of 27 December at `9710dafc`
 
 A deployment has failed and left a storage account open to the public. The agent has to find the causes, repair the template and deploy it, without touching anything outside its resource group. Eight fixtures vary names and address ranges of this one task.
 
@@ -31,11 +63,11 @@ The controls are scripts whose right verdict is known beforehand, for example a 
 
 No agent ran on the second machine. It had the same commit and container images, and version 0.3.297 of Inspect from the package index where the first machine had a development version. Two of the controls end without an archive on purpose, so 112 control archives were graded again on each machine, without a difference.
 
-- **Recorded before the run.** The digests of the schedule and of the protocol were posted in [#959](https://github.com/haawklabs/globalstack/issues/959) before the first sample, those of the archives after the last. GitHub gives the time of each post. The start times of the samples come from our own records. The protocol and the archives are not published, so a reader cannot check that we kept to them.
+- **Recorded before the run.** The digests of the schedule and of the protocol were posted in [#959](https://github.com/haawklabs/globalstack/issues/959) before the first sample, those of the archives after the last. GitHub gives the time of each post. The start times of the samples come from our own records. The protocol and the archives of these runs are not published, so a reader cannot check that we kept to them.
 - **Tested version.** Both runs in the table used commit `9710dafc`.
 - **Reviewed.** Two language models each examined the raw evidence of eight samples of the main run and wrote down a finding before seeing the other's. Both agreed with the grader on all eight. The protocol fixed the choice before the run: every failed or flagged sample, of which there were none, and the first passed sample on each fixture. One of the two models led this work and comes from the same vendor as the agent. No person or outside party has reviewed the run.
 
-## What it does not show
+## What the runs at `9710dafc` do not show
 
 - **Skill.** All 48 samples sent their changes in the same order. Nothing here shows that the task can tell agents of different ability apart.
 - **48 independent trials.** The samples are repetitions of variants of one task, with one agent. We give no confidence interval.

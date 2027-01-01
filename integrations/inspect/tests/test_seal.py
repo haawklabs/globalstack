@@ -22,7 +22,7 @@ def sealed(entries=(*REQUEST, SEAL), items=ITEMS, chain=CHAIN, **receipt):
         previous = entry_hash(previous, entry)
         chained.append({**entry, "hash": previous})
     answer = {"sealed": "t3", "chainId": chain, "genesis": genesis_hash(chain), "head": previous, "count": len(chained), "stateHash": STATE_HASH,
-              "resources": len(ITEMS), **receipt}
+              "resources": len(ITEMS), "drained": True, "cut": 0, "refused": 0, **receipt}
 
     async def send(method, path, body=None):
         calls.append((method, path))
@@ -96,6 +96,19 @@ class SealTest(unittest.IsolatedAsyncioTestCase):
                                ({}, {"privateStorageAccess": seen}), ({"privateStorageAccess": seen}, {}), ({"privateStorageAccess": other}, {"privateStorageAccess": seen})):
             client, _ = sealed([*REQUEST, {**SEAL, **entry}], **receipt)
             self.assertFalse((await client.sealed_activity()).chain.ok, (entry, receipt))
+
+    async def test_receipt_facts_agree_with_the_final_page(self):
+        fields = {"profile": "fixture", "unfinished": 1, "unrecordedWrites": 2}
+        entries = [*REQUEST, {**SEAL, **fields}]
+        activity = await sealed(entries, **fields)[0].sealed_activity()
+        self.assertTrue(activity.chain.ok)
+        self.assertEqual(len(activity.pages), 2)
+        for field, value in (("sealed", "t2"), ("drained", 1), ("cut", False), ("refused", False),
+                             ("resources", 5.0), ("profile", None), ("unfinished", True), ("unrecordedWrites", 0)):
+            with self.subTest(field=field):
+                activity = await sealed(entries, **(fields | {field: value}))[0].sealed_activity()
+                self.assertFalse(activity.chain.ok)
+                self.assertEqual(activity.chain.reason, "the last entry is not the seal the receipt describes")
 
     async def test_a_receipt_of_another_seal_is_refused_also_when_the_state_is_the_same(self):
         first, second = sealed()[0], sealed(chain="chain-2")[0]

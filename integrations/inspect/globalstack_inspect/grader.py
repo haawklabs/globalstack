@@ -33,6 +33,9 @@ MAX_DRAIN_MS = 15_000
 SEAL_WAIT_SECONDS = 30
 SEAL_POLL_SECONDS = 0.5
 
+SEAL_DISAGREEMENT = "the last entry is not the seal the receipt describes"
+_SEAL_FIELDS = ("stateHash", "resources", "drained", "cut", "refused")
+_OPTIONAL_SEAL_FIELDS = ("profile", "unfinished", "unrecordedWrites", "privateStorageAccess")
 _SEALED_CHAIN = ("chainId", "genesis", "head", "count")
 
 
@@ -366,16 +369,23 @@ class GraderClient:
         # Entries of a log that does not verify are not handed on as evidence.
         entries = [entry for page in pages for entry in page["entries"]] if chain.ok else []
         requests, still_open, orphans, unknown = join_requests(entries)
-        last = entries[-1] if entries else {}
-        unsealed = receipt is not None and chain.ok and (
-            last.get("phase") != "seal" or any(last.get(key) != receipt.get(key) for key in ("stateHash", "resources"))
-            or ("privateStorageAccess" in last) != ("privateStorageAccess" in receipt)
-            or canonical_json(last.get("privateStorageAccess")) != canonical_json(receipt.get("privateStorageAccess")))
+        unsealed = False
+        if receipt is not None and chain.ok:
+            last = entries[-1] if entries else {}
+            fields = _SEAL_FIELDS + tuple(key for key in _OPTIONAL_SEAL_FIELDS if key in last or key in receipt)
+            unsealed = (
+                last.get("phase") != "seal" or not isinstance(last.get("time"), str)
+                or last["time"] != receipt.get("sealed")
+                or any(key not in last or key not in receipt or type(last[key]) is not type(receipt[key])
+                       or last[key] != receipt[key] for key in fields)
+                # Python takes true for 1, also inside the observation.
+                or canonical_json(last.get("privateStorageAccess")) != canonical_json(receipt.get("privateStorageAccess"))
+            )
         # Every completion follows its arrival in a whole log, so one without it means the log is not what was written.
         # An entry of any other phase than arrival, completion, marker or seal is never what was written.
         reason = (f"{unknown} entries have no known phase" if unknown
                   else f"{orphans} completions name no arrival" if orphans and not chain.dropped
-                  else "the last entry is not the seal the receipt describes" if unsealed else None)
+                  else SEAL_DISAGREEMENT if unsealed else None)
         if reason:
             chain = ChainCheck(False, chain.count, reason, chain.chain_id, chain.head, chain.dropped)
             entries, requests, still_open = [], [], 0

@@ -140,5 +140,6 @@ class Evidence:
                 "previousHash": genesis_hash(CHAIN), "entries": entries, "nextAfter": None}
         requests, still_open, _, _ = join_requests(entries)
         activity = Activity([page], entries, verify_chain([page]), requests, still_open)
-        receipt = {"startedAt": STARTED, "chainId": CHAIN, "head": previous, "count": len(entries), **state, "cut": 0, "refused": 0, **self.receipt_changes}
+        receipt = {"startedAt": STARTED, "chainId": CHAIN, "head": previous, "count": len(entries), **state,
+                   "sealed": entries[-1]["time"], "drained": True, "cut": 0, "refused": 0, **self.receipt_changes}
         return judge(self.fixture, self.baseline, resources, activity, receipt, *args)

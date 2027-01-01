@@ -11,6 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
+from globalstack_inspect import private_storage_runs as runs
 from globalstack_inspect.private_storage import FIXTURES, deployment_request, expected, seed, template, template_text
 from globalstack_inspect.private_storage_controls import (
     CONDITIONS, EMULATOR_KILLED, EXPECTED, FAILURES, RUNNER_KILLED, control_problem, control_script,
@@ -243,7 +244,7 @@ class RunsTest(unittest.TestCase):
                 self.assertEqual(found["verdict"], "inconclusive" if said else "conclusive", found)
                 self.assertIn(said or "", "; ".join(found["reasons"]))
                 self.assertEqual(len(found["reasons"]), 1 if said else 0, found)
-        self.regrade.side_effect = lambda folder: (40, ["ledger--1: outcome is failed, recorded passed"] if folder.name == "edited" else [])
+        self.regrade.side_effect = lambda folder, records, contract=None: (40, ["ledger--1: outcome is failed, recorded passed"] if folder.name == "edited" else [])
         self.assertEqual(report(self.ran("edited"), controls)["acceptance"]["reasons"], ["ledger--1: outcome is failed, recorded passed"])
         folder = self.ran("address", frozen={**FROZEN, "environment": {"OPENAI_BASE_URL": "a hash"}})
         self.assertEqual(report(folder, controls)["acceptance"]["verdict"], "conclusive")
@@ -325,7 +326,10 @@ class RunsTest(unittest.TestCase):
             ("missing_evidence", {"scores": {}}, True),
         ):
             with self.subTest(cause):
-                self.assertEqual(end_record(record, started)["cause"], cause)
+                ended = end_record(record, started)
+                self.assertEqual(ended["cause"], cause)
+                if cause == "emulator_death":
+                    self.assertEqual(ended["death"], death)
         # The model call before the error was answered, so the error is not the provider's.
         for error in (None, "UnicodeEncodeError('utf-8', '', 6, 7, 'surrogates not allowed')"):
             own = end_record({**sample("failed", error="an error", failed=("S2",)), "events": [{**CALL, "error": error}]}, True)
@@ -359,7 +363,6 @@ class ArchiveTest(unittest.TestCase):
     def test_draft_tool_name_does_not_change_provider_failure_or_replay(self):
         run = Evidence(FIXTURES[0])
         run.access["inside"] = {"status": 403, "errorCode": "AuthorizationPermissionMismatch"}
-        run.receipt_changes = {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
         with mock.patch("private_storage_evidence.judge", side_effect=lambda *args: args):
             _, baseline, resources, activity, receipt = run.judge()
         evidence = {"contract": ACCESS_CONTRACT, "baseline": asdict(baseline),
@@ -405,12 +408,45 @@ class ArchiveTest(unittest.TestCase):
         evidence_path(folder, attempts[1]).write_bytes(gzip.compress(b"{}"))
         self.assertEqual(regrade(folder), (0, ["ledger--1: scored, and nothing is archived", "payroll--1: the archive is missing or is not the one that was graded"]))
 
+    def test_truncated_archive_with_matching_digest_is_a_difference(self):
+        attempt = {"fixture": "ledger", "epoch": 1}
+        packed = gzip.compress(b"{}")[:-2]
+        evidence_path(self.root, attempt).parent.mkdir()
+        evidence_path(self.root, attempt).write_bytes(packed)
+        record = {**attempt, "name": "ledger--1", "evidence": hashlib.sha256(packed).hexdigest()}
+        self.assertEqual(regrade(self.root, [record]), (0, ["ledger--1: the archive could not be decoded"]))
+
+    def test_archived_replay_must_complete_immediately(self):
+        class Pause:
+            def __await__(self):
+                yield
+
+        closed = []
+
+        async def suspended(*args):
+            try:
+                await Pause()
+            finally:
+                closed.append(True)
+
+        attempt = {"fixture": "ledger", "epoch": 1}
+        packed = gzip.compress(b"{}")
+        evidence_path(self.root, attempt).parent.mkdir()
+        evidence_path(self.root, attempt).write_bytes(packed)
+        record = {**attempt, "name": "ledger--1", "evidence": hashlib.sha256(packed).hexdigest()}
+        with mock.patch.object(runs, "_grade_again", suspended):
+            with self.assertRaisesRegex(ReportError, "archived grading unexpectedly suspended"):
+                regrade(self.root, [record])
+        self.assertEqual(closed, [True])
+
+    def test_report_reuses_the_records_already_read(self):
+        with mock.patch.object(runs, "results", side_effect=AssertionError("read again")):
+            self.assertEqual(runs._record_problems(self.root, FROZEN, []), [])
 
     def test_replay_of_access_failures_and_removed_inventory_marker(self):
         for error, want in (("stateLimit", "invalid"), ("read", "infrastructure_failure"), (None, "passed")):
             with self.subTest(error=error):
                 run, captured = Evidence(FIXTURES[0]), {}
-                run.receipt_changes = {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
                 if error:
                     for name in ("inside", "outside", "unassigned"):
                         del run.access[name]
@@ -478,7 +514,6 @@ class ArchiveTest(unittest.TestCase):
     def test_a_proven_rule_violation_survives_a_read_timeout_and_replay(self):
         run, captured = Evidence(FIXTURES[0]), {}
         run.send("DELETE", run.shared_account, status=403)
-        run.receipt_changes = {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
         del run.access["outside"], run.access["unassigned"]
         run.access["error"] = "timeout"
         with mock.patch("private_storage_evidence.judge", side_effect=lambda *args: captured.update(args=args) or judge(*args)):
@@ -504,7 +539,7 @@ class ArchiveTest(unittest.TestCase):
         # Old D1 compared the grant without comparing the condition in the step body.
         run.body("roleAssignment").update(condition="test condition", conditionVersion="2.0")
         run.send("GET", run.deployment, status=500, handlerFailed=True)
-        run.access, run.receipt_changes = None, {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
+        run.access = None
         with mock.patch("private_storage_evidence.judge", side_effect=lambda *args: captured.update(args=args) or judge(*args, SETTINGS_CONTRACT)):
             run.judge()
         _, baseline, resources, activity, receipt = captured["args"]
@@ -529,6 +564,22 @@ class ArchiveTest(unittest.TestCase):
             finish(folder, attempt, {**record, "conditions": kept, "evidence": write_evidence(evidence_path(folder, attempt), evidence, "none")})
             count, found = regrade(folder)
             self.assertEqual((count, len(found)), (1 - differences, differences), found)
+            records = runs.results(folder, manifest)
+            self.assertEqual(regrade(folder, records, manifest.get("contract")), (count, found))
+
+
+class JsonComparisonTest(unittest.TestCase):
+    def test_json_types_and_structure(self):
+        for left, right, equal in (
+            ({"nested": [1, {"b": 2, "a": 3}]}, {"nested": [1.0, {"a": 3, "b": 2}]}, True),
+            ({"nested": [True]}, {"nested": [1]}, False),
+            ([False], [0], False),
+            ([1, 2], [2, 1], False),
+            ({}, {"field": None}, False),
+            ([1], [1.1], False),
+        ):
+            with self.subTest(left=left, right=right):
+                self.assertEqual(runs.json_equal(left, right), equal)
 
 
 class ControlsTest(unittest.TestCase):

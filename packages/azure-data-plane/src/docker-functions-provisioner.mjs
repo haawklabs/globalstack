@@ -1,5 +1,6 @@
 import { workloadOwnerArgs } from './workload-owner.mjs';
 import { retainBeforeContainerRemoval } from './native-log-retention.mjs';
+import { HostPolicyError } from './bridge-policy.mjs';
 import { DockerWorkloadsDisabledError, dockerWorkloadsEnabled, requireFreeDisk } from './docker-workloads.mjs';
 import { nativeTriggerProblems } from './native-functions-triggers.mjs';
 import assert from 'node:assert/strict';
@@ -198,8 +199,12 @@ export function createDockerFunctionsProvisioner({ images, directory, preparePla
     } catch (error) {
       if (typeof error.cleanup === 'function') partialCleanup = error.cleanup;
       // Never publish Docker arguments, application settings or native keys.
+      // A host refusal has a fixed text and a code, also when the platform step wrapped it.
+      const refusal = [error, error?.cause].find(item => item instanceof HostPolicyError);
+      const details = refusal ? { code: refusal.code } : {};
       try { await dispose(); }
-      catch { throw Object.assign(new Error('Native worker provisioning and cleanup failed'), { cleanup: dispose }); }
+      catch { throw Object.assign(new Error('Native worker provisioning and cleanup failed', { cause: error }), details, { cleanup: dispose }); }
+      if (refusal) throw Object.assign(new Error(`Native worker provisioning failed: ${refusal.message}`, { cause: error }), details);
       // Platform and readiness assertions are safe to surface; Docker command failures may echo arguments, so they are not.
       const reason = String(error?.message ?? '');
       throw new Error(process.env.GLOBALSTACK_NATIVE_DIAGNOSTICS === '1' || /^(Native platform preparation failed|Native Functions host|Native function discovery|The declared image)/.test(reason)
