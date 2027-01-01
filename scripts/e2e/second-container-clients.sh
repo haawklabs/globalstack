@@ -119,6 +119,7 @@ if [ "${1:-}" = --client ]; then
   probe "$network" "$emulator_image" node /probe.mjs closed=globalstack:10020 || exit 1
   # Sealed first: nothing can be added to the record that is judged. Every read of arm.py is already in it.
   grader_record "$chain" >"$work/record.json" || exit 1
+  echo "RECORD-SAMPLE $(gzip -9c "$work/record.json" | base64 -w0)"
   read -ra resources <<<"$GSC_PROVE"
   python3 -I "$fixtures/arm.py" proven "$work/record.json" "${resources[@]}"
   exit
