@@ -247,7 +247,9 @@ test('every wrong setting has its own reason in both entry points', linux, async
     [{ LOCAL_DOCUMENT_RESTART_REPLAY: 'true' }, 'DOCUMENT_RESTART_REPLAY_INCOMPLETE', /LOCAL_PUBLICATION_RECOVERY=true/],
     [{ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: '7' }, 'DOCUMENT_ROLE_ATTEMPT_INVALID', /0, 1 or 2/],
     [{ ARM_TENANT_ID: 'contoso' }, 'DOCUMENT_TENANT_INVALID', /GUID/],
-    [{ GLOBALSTACK_AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /Unset/]]) {
+    [{ GLOBALSTACK_AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /Unset/],
+    [{ ARM_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /ARM_SUBSCRIPTION_ID/],
+    [{ AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /AZURE_SUBSCRIPTION_ID/]]) {
     const run = await entryPoint(t, './document-combined-local.mjs', [], { ...enabled, ...env });
     const { failure } = await run.json('run/result.json');
     assert.deepEqual([failure.stage, failure.code], ['preflight-settings', code], run.result.stderr);
@@ -315,13 +317,14 @@ test('a newer javac still writes broker client classes for the oldest accepted j
 });
 
 test('an option text that Java echoes is not read as its version', async () => {
-  const picked = option => `Picked up JAVA_TOOL_OPTIONS: -Dlabel='${option}'\n`;
-  const check = async (version, option) => checkDocumentPrerequisites({ env: { ...enabled, ...documentProfiles.faults }, checkBridge: async () => {},
-    execute: async command => { const output = jdk(command, version);
-      return command === 'java' ? { stderr: picked(option) + output.stderr } : { ...output, stderr: picked(option) }; } }).then(() => null, error => error.code);
-  assert.equal(await check('21.0.2', 'version "11"'), null);
-  assert.equal(await check('21.0.2', 'javac 11'), null);
-  assert.equal(await check('11.0.2', 'version "21"'), 'DOCUMENT_JDK_TOO_OLD');
+  for (const name of ['JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS', 'JDK_JAVAC_OPTIONS']) for (const [version, echoed, code] of [['21.0.2', '11', null], ['11.0.2', '21', 'DOCUMENT_JDK_TOO_OLD']]) {
+    const env = { ...enabled, ...documentProfiles.faults, [name]: `-Dlabel='\njava version "${echoed}"\njavac ${echoed}\n'` };
+    const result = await checkDocumentPrerequisites({ env, checkBridge: async () => {}, execute: async (command, args, options) => {
+      const output = jdk(command, version);
+      return options.env[name] ? { ...output, stderr: `Picked up ${name}: ${options.env[name]}\n${output.stderr ?? ''}` } : output;
+    } }).then(() => null, error => error.code);
+    assert.equal(result, code, `${name} ${version}`);
+  }
 });
 
 test('each scenario needs only its own disk floor, and a requested floor still wins', linux, async t => {

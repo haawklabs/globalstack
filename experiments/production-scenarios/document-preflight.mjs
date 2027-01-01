@@ -22,7 +22,7 @@ const prerequisiteMessages = {
     `LOCAL_DOCUMENT_${name}=true needs ${needed.map(item => `${item}=true`).join(' and ')}.`])),
   DOCUMENT_ROLE_ATTEMPT_INVALID: 'LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT must be 0, 1 or 2.',
   DOCUMENT_TENANT_INVALID: 'GLOBALSTACK_AZURE_TENANT_ID or ARM_TENANT_ID must be a tenant ID (a GUID). Correct or unset it.',
-  DOCUMENT_SUBSCRIPTION_INVALID: `The document scenario uses the local subscription. Unset GLOBALSTACK_AZURE_SUBSCRIPTION_ID or set it to ${localSubscription}.`,
+  DOCUMENT_SUBSCRIPTION_INVALID: `The document scenario uses the local subscription. Unset GLOBALSTACK_AZURE_SUBSCRIPTION_ID, ARM_SUBSCRIPTION_ID and AZURE_SUBSCRIPTION_ID, or set the first to ${localSubscription}.`,
   DOCUMENT_LATENCY_FIXTURES_INVALID: 'The latency fixtures could not be read or did not verify. Restore fixtures/document-formats from the checkout.',
   DOCUMENT_DOCKER_WORKLOADS_DISABLED: dockerWorkloadsDisabledMessage('The document scenario'),
   WORKLOAD_DOCKER_UNAVAILABLE: 'Docker did not answer. Check that the docker command is installed, that the local daemon runs and that this user can reach it.',
@@ -47,10 +47,12 @@ export function checkDocumentSettings(env) {
   if (!/^[0-2]$/.test(env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT ?? '0')) throw refusal('DOCUMENT_ROLE_ATTEMPT_INVALID');
   const tenant = env.GLOBALSTACK_AZURE_TENANT_ID ?? env.ARM_TENANT_ID ?? localSubscription;
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(tenant)) throw refusal('DOCUMENT_TENANT_INVALID');
-  if ((env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? localSubscription) !== localSubscription) throw refusal('DOCUMENT_SUBSCRIPTION_INVALID');
+  if ((env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? env.ARM_SUBSCRIPTION_ID ?? env.AZURE_SUBSCRIPTION_ID ?? localSubscription) !== localSubscription) throw refusal('DOCUMENT_SUBSCRIPTION_INVALID');
 }
 
-// Only a program's own version line counts: Java echoes option variables before it. Releases before 9 are "1.x".
+// Java echoes these before its version, and their text could look like one.
+const javaOptions = { JAVA_TOOL_OPTIONS: undefined, _JAVA_OPTIONS: undefined, JDK_JAVA_OPTIONS: undefined, JDK_JAVAC_OPTIONS: undefined };
+// Releases before 9 are "1.x".
 const versionLines = { java: /^(?:openjdk|java) version "(\d+)(?:\.(\d+))?/m, javac: /^javac (\d+)(?:\.(\d+))?/m };
 function checkJdkVersion(command, { stdout = '', stderr = '' }) {
   const [, first, second] = versionLines[command].exec(`${stdout}\n${stderr}`) ?? [];
@@ -69,7 +71,7 @@ export async function checkDocumentPrerequisites({ env = process.env, enter = ()
   for (const [command, args, code] of [['java', ['-version'], 'DOCUMENT_JDK_REQUIRED'], ['javac', ['-version'], 'DOCUMENT_JDK_REQUIRED'],
     ['docker', ['image', 'inspect', durableServiceBusImage, '--format', '{{.Id}}'], 'DOCUMENT_BROKER_IMAGE_REQUIRED']]) {
     let output;
-    try { output = await execute(command, args, { env, timeout: 15000, maxBuffer: 16384 }); }
+    try { output = await execute(command, args, { env: { ...env, ...javaOptions }, timeout: 15000, maxBuffer: 16384 }); }
     catch (error) {
       // Any other failure does not show that the program or the image is absent.
       if (command === 'docker') throw refusal(/no such image/i.test(error.stderr) ? code : 'WORKLOAD_DOCKER_UNAVAILABLE', error);
