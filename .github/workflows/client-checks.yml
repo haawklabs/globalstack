@@ -63,6 +63,7 @@ jobs:
           trap 'exit 143' TERM
           trap 'exit 130' INT
           timeout --kill-after=40s 420s bash scripts/e2e/second-container/prepare-ansible.sh "$RUNNER_TEMP/client-kit" >"$RUNNER_TEMP/prepare.log" 2>&1 || { status=$?; kill "$build" 2>/dev/null || true; wait "$build" || true; tail -40 "$RUNNER_TEMP/prepare.log" >&2; echo "Pinned preparation failed with $status." >&2; exit 1; }
+          tail -1 "$RUNNER_TEMP/prepare.log"
           wait "$build" || { tail -40 "$RUNNER_TEMP/build.log" >&2; echo "Emulator build failed." >&2; exit 1; }
           trap - EXIT
           image=$(cat "$RUNNER_TEMP/emulator-id")

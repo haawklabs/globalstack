@@ -95,11 +95,15 @@ stage "${download_network[@]}" "$image" pip download --quiet "${pin_options[@]}"
 # The lock must hold everything the collection asks for. This is found out before the long installation.
 stage --network none "$image" pip install --quiet --dry-run --no-index --find-links /setup/dist/wheels -r /setup/dist/requirements.txt
 stage --network none "$image" sh -ec '
-  pip install --quiet --no-compile --no-index --find-links /setup/dist/wheels --require-hashes --only-binary=:all: --target /setup/lib -r /requirements.txt
+  # pip builds the whole target in its temporary folder first. On the same filesystem it then moves it.
+  mkdir /setup/tmp
+  TMPDIR=/setup/tmp pip install --quiet --no-compile --no-index --find-links /setup/dist/wheels --require-hashes --only-binary=:all: --target /setup/lib -r /requirements.txt
+  rm -r /setup/tmp
   PYTHONPATH=/setup/lib python -c "from cryptography.hazmat.bindings import _rust"
   PYTHONPATH=/setup/lib python -m pip check
   PYTHONPATH=/setup/lib python /setup/lib/bin/ansible-galaxy collection install --offline "/setup/dist/$0" -p /setup/collections' "$archive"
 cleanup_owned "$owner" || exit 70
 rmdir "$operations"
 mv -T "$kit" "$target"
+echo "Prepared kit: $(du -sm "$target" | cut -f1) MiB of $((block * capacity / 1048576)) MiB."
 trap - EXIT
