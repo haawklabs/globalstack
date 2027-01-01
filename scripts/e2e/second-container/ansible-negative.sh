@@ -154,11 +154,14 @@ together broken_step "a list that still shows something after the delete" "resou
 ${group_key}lc_list: {auth_source: env}"
 
 # The two versions the run reports, and the two settings the playbook requires.
-together broken_step "another collection version than the pinned one" "AssertionError: 4.3.0" clients.lock.json 's/"version": "4.3.0"/"version": "4.2.0"/'
-together broken_step "another Ansible version than the pinned one" "AssertionError: 2.21.6" ansible-requirements.txt 's/^ansible-core==2\.21\.6/ansible-core==2.21.5/'
+collection=$(jq -er .collection.version "$here/clients.lock.json")
+core=$(sed -n 's/^ansible-core==\([^ ]*\).*/\1/p' "$here/ansible-requirements.txt")
+together broken_step "another collection version than the pinned one" "AssertionError: $collection" clients.lock.json "s/\"version\": \"$collection\"/\"version\": \"0.0.0\"/"
+together broken_step "another Ansible version than the pinned one" "AssertionError: $core" ansible-requirements.txt "s/^ansible-core==$core/ansible-core==0.0.0/"
 for setting in HTTPS_PROXY AZURE_SUBSCRIPTION_ID; do
   together refused "another $setting" "\"assertion\": \"lookup('env', '$setting') == " client "$here" -e "$setting=other" "$image" bash /fixtures/ansible.sh
 done
 
 settle
-refuse_broken_isolation
+# The same for every shard, so the first one runs them.
+[[ ${GSC_SHARD:-1/1} != 1/* ]] || refuse_broken_isolation

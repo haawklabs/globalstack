@@ -108,6 +108,8 @@ def stored_as(url, what):
         status, body, _ = fetch(url)
         if status != 200:
             sys.exit(f'arm: {what} the resource answered {status}, not 200')
+        if str(body.get('id')).lower() != url.split('?')[0].lower():
+            sys.exit(f'arm: {what} the answer is about {body.get("id")}')
         state = (body.get('properties') or {}).get('provisioningState')
         if state == 'Succeeded':
             return body
@@ -195,21 +197,33 @@ def unproven(step, resource, window):
     covering = {own, own.rsplit('/', 1)[0]}  # The resource and its collection, in the group or in the whole subscription.
     if '/providers/' in own:
         covering.add(f'{own.split("/resourcegroups/")[0]}/providers/{own.split("/providers/")[1].rsplit("/", 1)[0]}')
-    writes = [(method, path) for method, path, answer in window
-              if method in ('PUT', 'PATCH', 'DELETE') or method not in ('GET', 'HEAD') and (answer.get('written') or answer.get('removed'))]
+    if not all(answer for _, _, answer in window):
+        return 'the record has no answer for one of the requests before it'
+    # What the server says was changed counts, whatever the method.
+    changes = [f'{method} {path}' for method, path, answer in window if answer.get('written') or answer.get('removed')]
+    sent = [f'{method} {path}' for method, path, _ in window if method in ('PUT', 'PATCH', 'DELETE')]
     deleted = [answer.get('status', 0) for method, path, answer in window if method == 'DELETE' and path == own]
+
+    def recorded(kind):
+        return {one.lower() for _, _, answer in window for one in answer.get(kind, [])}
+
     if step in ('create', 'update'):
         accepted = any(method in ('PUT', 'PATCH') and 200 <= answer.get('status', 0) < 300
-                       and own in [written.lower() for written in answer.get('written', [])] for method, path, answer in window)
+                       and own in [one.lower() for one in answer.get('written', [])] for method, _, answer in window)
         return None if accepted else 'no write of the client to this resource was accepted'
-    if step == 'refused':
-        return None if deleted and set(deleted) == {409} else f'the client\'s delete of this resource was answered {deleted}, not 409'
     if step == 'delete':
-        return None if any(200 <= status < 300 for status in deleted) else f'no delete of this resource by the client was accepted: {deleted}'
-    if writes:
-        return f'the client sent {writes[0][0]} {writes[0][1]}'
-    answers = (200, 404) if step in ('start', 'list') else (200,)
-    read_it = any(method == 'GET' and path in covering and answer.get('status') in answers for method, path, answer in window)
+        accepted = any(200 <= status < 300 for status in deleted) and own in recorded('removed')
+        return None if accepted else f'no delete of this resource by the client was accepted and removed it: {deleted}'
+    if step == 'refused':
+        if changes:
+            return f'the record shows a change during the refused delete: {changes[0]}'
+        return None if deleted and set(deleted) == {409} else f'the client\'s delete of this resource was answered {deleted}, not 409'
+    if changes or sent:
+        return f'the client changed or tried to change something: {(changes or sent)[0]}'
+    # Only one resource can be missing. A list, empty or not, is an answer of 200.
+    gone = (200, 404) if step in ('start', 'list') else (200,)
+    read_it = any(method == 'GET' and path in covering and answer.get('status') in (gone if path == own else (200,))
+                  for method, path, answer in window)
     return None if read_it else 'the client read nothing of this resource'
 
 
@@ -223,9 +237,17 @@ def proven(file, *names):
     if (log['dropped'] or log['refused'] or log['unrecorded'] or [entry['seq'] for entry in entries] != list(range(1, log['count'] + 1))
             or any(entry.get('truncated') or entry.get('truncatedFields') for entry in entries)):
         sys.exit('arm: the record of requests is cut or incomplete')
-    answers = {entry['arrival']: entry for entry in entries if entry['phase'] == 'completion'}
+    answers = {entry['arrival']: dict(entry) for entry in entries if entry['phase'] == 'completion'}
+    # A late write belongs to its request, whose answer came before it.
+    late = [entry for entry in entries if entry.get('operation') == 'GlobalStack/grader/lateWrite']
+    for write in late:
+        if write.get('arrival') in answers:
+            for kind in ('written', 'removed'):
+                answers[write['arrival']][kind] = answers[write['arrival']].get(kind, []) + write.get(kind, [])
     done, window = {}, []
     for entry in entries:
+        if entry in late and entry.get('arrival') not in answers:
+            window.append(('a write', 'of no recorded request', entry))
         if entry['phase'] != 'arrival':
             continue
         url = urllib.parse.urlsplit(entry['path'])

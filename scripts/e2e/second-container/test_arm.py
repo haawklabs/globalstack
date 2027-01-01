@@ -44,13 +44,13 @@ class Rules(unittest.TestCase):
         self.folder.start()
         self.addCleanup(self.folder.stop)
 
-    def step(self, name, report, resource, log=None, properties='{"location": "eastus"}', lead=LEAD):
+    def step(self, name, report, resource, log=None, properties='{"location": "eastus"}', lead=LEAD, status=None):
         def fetch(url, method='GET', body=None):
             if url.startswith('/_globalstack/'):
                 return 200, {}, {}
             if 'eventtypes' in url:
                 return 200, log or answered(), {}
-            return (404, {}, {}) if resource is None else (200, resource, {})
+            return (status or 404, {}, {}) if resource is None else (status or 200, resource, {})
 
         with mock.patch.object(arm, 'fetch', fetch), mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(report))):
             arm.step(name, GROUP, 'v', properties, lead)
@@ -108,6 +108,48 @@ class Rules(unittest.TestCase):
         self.setUp()
         self.refuses('delete', 'answered 200, not 404', resource=stored('updated'))
 
+    def test_another_resource_and_other_statuses(self):
+        self.refuses('create', 'the answer is about', resource={**stored('initial'), 'id': f'{GROUP}x'})
+        self.setUp()
+        self.refuses('create', 'the answer is about None', resource={k: v for k, v in stored('initial').items() if k != 'id'})
+        self.setUp()
+        self.refuses('create', 'the resource answered 500, not 200', resource=..., status=500)
+        self.setUp()
+        self.refuses('start', 'answered 500, not 404', status=500)
+        self.setUp()
+        self.refuses('create', 'properties.sku is null', properties='{"properties": {"sku": "s"}}')
+        self.setUp()
+        self.refuses('update', 'tags is', resource={**stored('updated'), 'tags': {}})
+        self.setUp()
+        self.refuses('refused', 'reported skipped=False, changed=False, failed=False', SAME)  # The lock did not hold.
+        for event in ({'resourceId': f'{GROUP}x'}, {'eventName': {'value': 'BeginRequest'}}, {'httpRequest': {'method': 'PUT'}}):
+            with self.subTest(event=event):
+                self.setUp()
+                self.refuses('refused', 'answered the delete with []', log={'value': [{**answered()['value'][0], **event}]})
+
+    def test_purge(self):
+        def run(before=200, accepted=202, operation='Succeeded', after=404):
+            seen = []
+
+            def fetch(url, method='GET', body=None):
+                if method == 'POST':
+                    return accepted, None, {'location': 'https://management.azure.com/operation'}
+                if url.endswith('/operation'):
+                    return 200, {'status': operation}, {}
+                seen.append(url)
+                return (before if len(seen) == 1 else after), None, {}
+
+            with mock.patch.object(arm, 'fetch', fetch), mock.patch('time.sleep'), \
+                    mock.patch.dict(os.environ, {'AZURE_SUBSCRIPTION_ID': 's'}):
+                arm.purge('eastus', 'gs-vault')
+
+        run()
+        for wrong, expected in (({'before': 404}, 'answered 404, expected 200'), ({'accepted': 200}, 'expected 202'),
+                                ({'operation': 'Failed'}, 'ended as Failed'), ({'operation': 'InProgress'}, 'ended as InProgress'),
+                                ({'after': 200}, 'answered 200, expected 404')):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(SystemExit, expected):
+                run(**wrong)
+
     def test_refusal(self):
         other = REFUSAL.replace("resourceGroups/g'", "resourceGroups/other'")
         for message in ('Expected ScopeLocked but got Timeout', 'ScopeLocked', other, REFUSAL.replace('delete', 'write'),
@@ -134,7 +176,7 @@ GROUPS = '/subscriptions/s/resourcegroups'
 OWN = f'{GROUPS}/g'
 READ, WRITE = [('GET', OWN, 200, [])], [('PUT', OWN, 200, [GROUP])]
 CLIENT = {'start': [('GET', OWN, 404, [])], 'create': WRITE, 'repeat': READ, 'update': WRITE, 'read': READ,
-          'listed': [('GET', GROUPS, 200, [])], 'refused': [('DELETE', OWN, 409, [])], 'delete': [('DELETE', OWN, 202, [])],
+          'listed': [('GET', GROUPS, 200, [])], 'refused': [('DELETE', OWN, 409, [])], 'delete': [('DELETE', OWN, 202, [], [GROUP])],
           'list': [('GET', GROUPS, 200, [])]}
 
 
@@ -142,12 +184,18 @@ def recorded(client, **changes):
     """The activity log of a run: the marks of every step around the script's own requests, the client's between them."""
     entries = []
 
-    def request(method, path, status, written=()):
+    def request(method, path=None, status=None, written=(), removed=()):
+        if method in ('late', 'orphan'):  # A write recorded after its request's answer, or by no recorded request.
+            entries.append({'seq': len(entries) + 1, 'phase': 'marker', 'operation': 'GlobalStack/grader/lateWrite',
+                            'arrival': len(entries) - 1 if method == 'late' else None, 'written': [GROUP], 'removed': []})
+            return
         seq = len(entries) + 1
         entries.append({'seq': seq, 'phase': 'arrival', 'method': method, 'path': path + '?api-version=v'})
         if '_globalstack' in path:
             entries[-1]['path'] = path
-        entries.append({'seq': seq + 1, 'phase': 'completion', 'arrival': seq, 'status': status, 'written': list(written)})
+        if status is not None:
+            entries.append({'seq': seq + 1, 'phase': 'completion', 'arrival': seq, 'status': status,
+                            'written': list(written), 'removed': list(removed)})
 
     for edge in ('begin', 'end'):  # The test's cleanup, marked with a bare name.
         request('GET', f'/_globalstack/health?mark={edge}&step=purge&of=gs-vault', 200)
@@ -185,9 +233,22 @@ class Proof(unittest.TestCase):
                 ('repeat', [('GET', f'{GROUPS}/other', 200, [])], 'read nothing'),
                 ('repeat', [('GET', OWN, 404, [])], 'read nothing'),
                 ('read', [('GET', OWN, 500, [])], 'read nothing'),
-                ('repeat', READ + WRITE, 'the client sent PUT'),
-                ('list', READ + [('DELETE', f'{GROUPS}/other', 200, [])], 'the client sent DELETE'),
-                ('read', READ + [('POST', f'{OWN}/x', 200, [GROUP])], 'the client sent POST'),
+                ('repeat', READ + WRITE, 'change something: PUT'),
+                ('repeat', [('GET', OWN, 200, [GROUP])], 'change something: GET'),
+                ('read', [('GET', OWN, 200, [], [GROUP])], 'change something: GET'),
+                ('read', READ + [('HEAD', OWN, 200, [GROUP])], 'change something: HEAD'),
+                ('repeat', READ + [('late',)], 'change something: GET'),
+                ('repeat', READ + [('orphan',)], 'change something: a write of no recorded request'),
+                ('listed', [('GET', GROUPS, 404, [])], 'read nothing'),
+                ('start', [('GET', GROUPS, 404, [])], 'read nothing'),
+                ('list', [('GET', GROUPS, 404, [])], 'read nothing'),
+                ('list', READ + [('DELETE', f'{GROUPS}/other', 200, [])], 'change something: DELETE'),
+                ('read', READ + [('POST', f'{OWN}/x', 200, [GROUP])], 'change something: POST'),
+                ('read', READ + [('GET', OWN)], 'no answer'),
+                ('refused', [('DELETE', OWN, 409, [], [GROUP])], 'change during the refused delete'),
+                ('refused', [('GET', OWN, 200, [GROUP]), ('DELETE', OWN, 409, [])], 'change during the refused delete'),
+                ('refused', [('DELETE', OWN, 409, []), ('late',)], 'change during the refused delete'),
+                ('delete', [('DELETE', OWN, 202, [])], 'no delete'),
                 ('create', READ, 'no write'),
                 ('create', [('PUT', OWN, 400, [])], 'no write'),
                 ('update', [('PUT', OWN, 200, [])], 'no write'),

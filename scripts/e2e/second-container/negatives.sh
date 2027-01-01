@@ -67,10 +67,10 @@ settle() {
 
 # failed_provisioning <image with Python>: the emulator accepts a write and then fails it. arm.py has to refuse the result.
 failed_provisioning() {
-  local emulator=$run-faults token
-  token=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
-  docker run --detach --pull never --name "$emulator" --network none -e GLOBALSTACK_GRADER_PORT=10020 \
-    -e GLOBALSTACK_GRADER_TOKEN="$token" "$GSC_EMULATOR_IMAGE" >/dev/null
+  local emulator=$run-faults
+  # By name, so that the token is in no argument list.
+  GLOBALSTACK_GRADER_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n') docker run --detach --pull never --name "$emulator" \
+    --network none -e GLOBALSTACK_GRADER_PORT=10020 -e GLOBALSTACK_GRADER_TOKEN "$GSC_EMULATOR_IMAGE" >/dev/null
   for _ in $(seq 60); do
     docker exec "$emulator" node -e "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
     sleep 1
@@ -126,8 +126,7 @@ refuse_broken_isolation() {
   start strict strict --network-alias globalstack
   start pass on
   docker network connect "$run-outside" "$run-pass"
-  start denied on -e GLOBALSTACK_OUTBOUND=deny -e GLOBALSTACK_GRADER_HOST=0.0.0.0 -e GLOBALSTACK_GRADER_PORT=10020 \
-    -e GLOBALSTACK_GRADER_TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  start denied on -e GLOBALSTACK_OUTBOUND=deny
   probe() {
     docker run --rm --pull never --name "$run-probe" -v "$here/probe.mjs:/probe.mjs:ro" "${@:2}" "$GSC_EMULATOR_IMAGE" node /probe.mjs "$1"
   }
@@ -143,8 +142,9 @@ refuse_broken_isolation() {
   refused "pass-through hidden by the outbound policy" "probe proxy: FAILED: The proxy is in pass-through mode" loopback denied
   refused "a management request without the certificate" "probe https: FAILED: unable to verify the first certificate" \
     probe https --network "$run-open" -e HTTPS_PROXY=http://globalstack:4770 -e SSL_CERT_FILE=/dev/null
-  refused "a grader listener the client can reach" "probe closed: FAILED: $run-denied:10020 accepts connections" \
-    probe "closed=$run-denied:10020" --network "$run-open"
+  # The runner requires the grader's port to be closed to a client. A port that listens stands for it.
+  refused "a port that accepts connections" "probe closed: FAILED: 127.0.0.1:4770 accepts connections" \
+    probe closed=127.0.0.1:4770 --network "container:$run-denied"
   refused "a third container on the network" "Network $run-open must hold exactly $emulator $run-denied, found: $run-denied $run-pass $emulator" \
     require_members "$run-open" "$emulator" "$run-denied"
   docker network connect "$run-second" "$emulator"

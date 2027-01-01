@@ -61,7 +61,7 @@ export PULUMI_HOME="$k/pulumi"
 
 ## Prepare and run Ansible
 
-The script needs Docker, curl and jq. It takes the image, the collection archive and
+The script needs Docker, curl and jq. The runner also needs Python 3 on the host to check the record of requests. It takes the image, the collection archive and
 every Python package from `clients.lock.json` and `ansible-requirements.txt`, checks
 their SHA-256 hashes, installs without network access and fails if the packages do not
 cover the collection's `requirements.txt`. `$k/ans` must not exist yet.
@@ -117,7 +117,7 @@ which listens only inside the emulator's container. `arm.py` marks in it where i
 | Claim | From the server | From the client only |
 |---|---|---|
 | The client did the step | Its requests in the record: a read for unchanged steps and lists, an accepted write, a refused or accepted delete | The marks that separate the steps |
-| Nothing was written by an unchanged step | No write among the client's requests, and the resource read back is the same | |
+| Nothing was written by an unchanged step | No change recorded for the client's requests, late writes included, no write sent, and the resource read back is the same | |
 | The resource is stored as documented, or gone | `arm.py`'s own read after the step | |
 | The lock refused the delete | The delete answered 409, and `ScopeLocked` in the activity log | That the module's whole error is that refusal |
 | `changed`, failed and skipped | | The module's report |
