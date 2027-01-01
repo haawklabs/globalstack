@@ -1,7 +1,8 @@
 import { isSecret } from '../../core/src/local-keys.mjs';
-import { customRoleAtScope } from './builtin-role-definitions.mjs';
+import { evaluateDelegationCondition, grants, rolePermissions } from './role-permissions.mjs';
+import { assignmentsFor, heldOver, isUnconditional, selfAndAbove } from '../../core/src/group-inventory.mjs';
+export { evaluateDelegationCondition };
 import { normalizeProviderRoute, parseProviderRoute, segments, settledPath, startsExtension } from './server-support.mjs';
-import { wildcardLimits, wildcardMatches } from '../../core/src/wildcard-match.mjs';
 import { isVaultNameCheck } from './key-vault-management.mjs';
 import { createWorkloadClaimsVerifier } from '../../azure-data-plane/src/workload-token-auth.mjs';
 
@@ -20,12 +21,6 @@ export const armBuiltinRoles = {
   'f58310d9-a9f6-439a-9e8d-f62e7b41a168': { name: 'Role Based Access Control Administrator', actions: ['Microsoft.Authorization/roleAssignments/write',
     'Microsoft.Authorization/roleAssignments/delete', '*/read', 'Microsoft.Support/*'], notActions: [] },
 };
-
-// Azure action patterns use * as a wildcard and compare case-insensitively. A pattern past the length bound matches no
-// action, so it grants nothing; where a match takes access away, such a pattern counts as a match.
-// An action with a line break in it, which only a malformed path produces, matches no pattern.
-const matches = (pattern, action) => !/[\n\r\u2028\u2029]/.test(action) && wildcardMatches(pattern, action);
-const tooLong = pattern => String(pattern ?? '').length > wildcardLimits.length;
 
 /** A request target as the management API reads it: a by-ID SDK call may prefix the absolute ARM resource ID with a second slash. */
 export function armTarget(target) {
@@ -118,55 +113,6 @@ export function armRequestAction(method, pathname) {
   return { scope, action: `${namespace}/${types.join('/')}/${verb}` };
 }
 
-// The constrained-delegation subset of role assignment conditions: ActionMatches, the RoleDefinitionId,
-// PrincipalId and PrincipalType attributes with GUID or string set comparisons, and !, AND, OR, parentheses.
-// Anything else does not parse, and an unparsable condition grants nothing.
-// A comparison is null without a value. Everything here returns the set of results that are still possible: one, except
-// for an attribute that `request.pending` names because its value is not known yet. A request passes while true is possible.
-const truth = [false, null, true];
-const combined = (pick, left, right) => new Set([...left].flatMap(a => [...right].map(b => truth[pick(truth.indexOf(a), truth.indexOf(b))])));
-export function evaluateDelegationCondition(condition, request) {
-  const text = String(condition);
-  let position = 0;
-  const skip = () => { while (/\s/.test(text[position] ?? '')) position += 1; };
-  const take = pattern => { skip(); const match = pattern.exec(text.slice(position)); if (!match || match.index !== 0) return null; position += match[0].length; return match; };
-  const fail = () => { throw new Error('unsupported condition'); };
-  const attributes = { roledefinitionid: 'roleDefinitionId', principalid: 'principalId', principaltype: 'principalType' };
-  function primary() {
-    if (take(/^!/)) return new Set([...primary()].map(value => (value === null ? null : !value)));
-    if (take(/^\(/)) { const value = disjunction(); if (!take(/^\)/)) fail(); return value; }
-    const action = take(/^ActionMatches\s*\{\s*'([^']+)'\s*\}/i);
-    if (action) return tooLong(action[1]) ? fail() : new Set([matches(action[1], request.action)]);
-    const attribute = take(/^@(Request|Resource)\[Microsoft\.Authorization\/roleAssignments:(RoleDefinitionId|PrincipalId|PrincipalType)\]\s*(ForAnyOfAnyValues:|ForAnyOfAllValues:|ForAllOfAnyValues:|ForAllOfAllValues:)?(GuidEquals|GuidNotEquals|StringEqualsIgnoreCase|StringNotEqualsIgnoreCase|StringEquals|StringNotEquals)\s*/i);
-    if (!attribute) fail();
-    const values = take(/^\{([^}]*)\}/) ?? take(/^'([^']*)'/) ?? fail();
-    const wanted = values[1].split(',').map(item => lower(item.trim().replace(/^'|'$/g, ''))).filter(Boolean);
-    const source = attribute[1].toLowerCase() === 'request' ? request.requested : request.existing;
-    const raw = lower(source?.[attributes[attribute[2].toLowerCase()]]);
-    if (attribute[1].toLowerCase() === 'request' && request.pending?.includes(attributes[attribute[2].toLowerCase()])) return new Set(truth);
-    // Without the value to compare, neither the comparison nor its negation holds.
-    if (!raw && attribute[1].toLowerCase() === (/\/write$/i.test(request.action) ? 'request' : 'resource')) return new Set([null]);
-    // RoleDefinitionId is compared by its GUID, whether the request carries the GUID or the full definition ID.
-    const actual = attribute[2].toLowerCase() === 'roledefinitionid' ? raw.split('/').at(-1) : raw;
-    const negate = /Not/i.test(attribute[4]);
-    const found = wanted.includes(actual);
-    return new Set([negate ? !found : found]);
-  }
-  function conjunction() { let value = primary(); while (take(/^AND\b/i)) { const next = primary(); value = combined(Math.min, value, next); } return value; }
-  function disjunction() { let value = conjunction(); while (take(/^OR\b/i)) { const next = conjunction(); value = combined(Math.max, value, next); } return value; }
-  try { const value = disjunction(); skip(); return position === text.length && value.has(true); }
-  catch { return false; }
-}
-
-const roleGuid = id => /\/roleDefinitions\/([0-9a-f-]{36})$/i.exec(String(id ?? ''))?.[1]?.toLowerCase() ?? null;
-
-function rolePermissions(store, roleDefinitionId, scope) {
-  const guid = roleGuid(roleDefinitionId);
-  if (guid && armBuiltinRoles[guid]) return [armBuiltinRoles[guid]];
-  const custom = guid && customRoleAtScope(store, roleDefinitionId, scope);
-  return (custom?.properties?.permissions ?? []).map(item => ({ actions: item.actions ?? [], notActions: item.notActions ?? [] }));
-}
-
 /**
  * Opt-in ARM authorization fidelity. The local token is a subscription Owner, and so is the public one unless it is null; other callers present workload tokens
  * for https://management.azure.com from a configured trust and are authorized by the role assignments in the store.
@@ -184,36 +130,24 @@ export function createArmAuthorizer({ store, trusts = [], localToken, publicToke
     return claims ? { principal: claims.principal, client: claims.signedInUser ? null : claims.client, owner: false, deployer: { objectId: claims.principal, tenantId: claims.tenant },
       signedInUser: claims.signedInUser, displayName: claims.displayName, userPrincipalName: claims.userPrincipalName } : null;
   }
-  const isAssignment = (item, who) => lower(item.type) === 'microsoft.authorization/roleassignments' && lower(item.properties?.principalId) === who.principal;
-  const assignmentsOf = who => [...store.resources.values()].filter(item => isAssignment(item, who));
-  function allowed(who, scope, action, requested = null, assignments = null) {
+  const assignmentsOf = who => assignmentsFor(store.resources, who.principal);
+  function decide(who, scope, action, requested = null, assignments = null) {
     if (who?.owner) return true;
     if (!who?.principal) return false;
-    const target = lower(scope);
     const existing = requested?.existingId ? store.resources.get(lower(requested.existingId))?.properties : null;
-    const grantsByRole = new Map();
-    let granted = false;
-    for (const assignment of assignments ?? store.resources.values()) {
-      if (!isAssignment(assignment, who)) continue;
-      const properties = assignment.properties ?? {}, assigned = lower(properties.scope);
-      if (!assigned || !(target === assigned || target.startsWith(`${assigned}/`))) continue;
-      const key = JSON.stringify([assigned, lower(properties.roleDefinitionId)]);
-      if (!grantsByRole.has(key)) {
-        const permissions = rolePermissions(store, properties.roleDefinitionId, assigned);
-        grantsByRole.set(key, permissions.some(item => item.actions.some(pattern => matches(pattern, action))
-          && !item.notActions.some(pattern => tooLong(pattern) || matches(pattern, action))));
-      }
-      if (!grantsByRole.get(key)) continue;
-      // A stored assignment with a condition that cannot be read grants nothing.
-      if ([properties.condition, properties.conditionVersion].some(item => typeof (item ?? '') !== 'string')) continue;
-      if (properties.condition) {
-        if ((properties.conditionVersion ?? '2.0') !== '2.0') continue;
-        if (!/^microsoft\.authorization\/roleassignments\/(write|delete)$/i.test(action)) { granted = true; continue; }
-        if (!evaluateDelegationCondition(properties.condition, { action, requested: requested?.properties ?? null, existing, pending: requested?.pending })) continue;
-      }
-      granted = true;
+    const request = { action, requested: requested?.properties ?? null, existing, pending: requested?.pending };
+    const checked = new Set();
+    for (const { properties } of assignments ?? heldOver(store.resources, who.principal, lower(scope))) {
+      // Assignment conditions constrain delegation and never grant an unrecognized operation.
+      if (!isUnconditional(properties) && (typeof properties.condition !== 'string' || !properties.condition
+        || (properties.conditionVersion ?? '2.0') !== '2.0'
+        || !evaluateDelegationCondition(properties.condition, request))) continue;
+      const key = `${lower(properties.roleDefinitionId)} ${lower(properties.scope)}`;
+      if (checked.has(key)) continue;
+      checked.add(key);
+      if (grants(rolePermissions(store, properties.roleDefinitionId, properties.scope), { action }, request)) return true;
     }
-    return granted;
+    return false;
   }
   /** True when the caller has any role above, at or below a scope. Azure then answers a list with the items the caller may read. */
   const present = (who, scope) => who.owner || assignmentsOf(who).some(({ properties }) => {
@@ -225,11 +159,12 @@ export function createArmAuthorizer({ store, trusts = [], localToken, publicToke
   function allowedAmong(who) {
     const byScope = Map.groupBy(assignmentsOf(who), item => lower(item.properties.scope)), decided = new Map();
     return (target, action) => {
-      const parts = lower(target).split('/');
-      return parts.some((_, i) => {
-        const scope = parts.slice(0, i + 1).join('/'), key = `${lower(action)} ${scope}`;
+      const id = lower(target);
+      const scopes = id.split('/', 66).length < 66 ? selfAndAbove(id) : [...byScope.keys()].filter(scope => id === scope || id.startsWith(scope + '/'));
+      return [...scopes].some(scope => {
+        const key = `${lower(action)} ${scope}`;
         if (!byScope.has(scope)) return false;
-        if (!decided.has(key)) decided.set(key, allowed(who, target, action, null, byScope.get(scope)));
+        if (!decided.has(key)) decided.set(key, decide(who, target, action, null, byScope.get(scope)));
         return decided.get(key);
       });
     };
@@ -243,5 +178,5 @@ export function createArmAuthorizer({ store, trusts = [], localToken, publicToke
   }
   const denial = (who, scope, action) => ({ code: 'AuthorizationFailed', message: `The client '${who?.client ?? who?.principal ?? 'unknown'}' with object id '${who?.principal ?? 'unknown'}' does not have authorization to perform action '${action}' over scope '${scope}' or the scope is invalid. If access was recently granted, please refresh your credentials.` });
   const linkedDenial = (who, scope, action, linked) => ({ code: 'LinkedAuthorizationFailed', message: `The client '${who.client ?? who.principal}' with object id '${who.principal}' has permission to perform action '${action}' on scope '${scope}'; however, it does not have permission to perform action '${linked.action}' on the linked scope(s) '${linked.id}' or the linked scope(s) are invalid.` });
-  return { caller, allowed, allowedAmong, present, readable, denial, linkedDenial };
+  return { caller, decide, allowed: decide, allowedAmong, present, readable, denial, linkedDenial };
 }

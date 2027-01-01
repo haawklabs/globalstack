@@ -1,3 +1,4 @@
+import { effectiveAssignment, isUnconditional } from '../../core/src/group-inventory.mjs';
 import { accountAccess } from './cosmos-account-auth.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -135,7 +136,7 @@ export function createCosmosItemHandler({ resourceStore, itemStore, trusts = [],
           if (lower(assignment.type) !== 'microsoft.documentdb/databaseaccounts/sqlroleassignments'
             || !lower(assignment.id).startsWith(lower(account.id) + '/sqlroleassignments/')) continue;
           const properties = assignment.properties ?? {};
-          if (lower(properties.principalId) !== principal.principal || properties.condition || properties.conditionVersion) continue;
+          if (lower(properties.principalId) !== principal.principal || !effectiveAssignment(assignment) || !isUnconditional(properties)) continue;
           const scope = lower(properties.scope);
           if (!scope || !(target === scope || target.startsWith(scope + '/'))) continue;
           const allowed = ['read', 'query'].includes(operation) ? [roles.reader, roles.writer] : [roles.writer];

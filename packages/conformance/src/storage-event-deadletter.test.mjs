@@ -141,3 +141,22 @@ test('deliveries of a system topic to a function are recorded, and covered only 
   assert.equal(covers(topic, worker), false);
   f.delivery.dispose();
 });
+
+test('a custom Blob write grant authorizes dead-letter delivery at the container only', () => {
+  const f = fixture();
+  const subscription = group.split('/').slice(0, 3).join('/');
+  const roleDefinitionId = `${subscription}/providers/Microsoft.Authorization/roleDefinitions/33333333-3333-4333-8333-333333333333`;
+  put(f.store, roleDefinitionId, 'Microsoft.Authorization/roleDefinitions', { assignableScopes: [group], permissions: [{
+    dataActions: ['Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'],
+  }] });
+  put(f.store, f.roleId, 'Microsoft.Authorization/roleAssignments', { principalId: principal, roleDefinitionId, scope: containerId + '-other' });
+  f.publish();
+  f.advance(300000);
+  assert.equal(f.delivery.diagnostics.at(-1).reason, 'AuthorizationFailed');
+  assert.equal(f.storageRouter.account('deadletters').blobs.size, 0);
+  put(f.store, f.roleId, 'Microsoft.Authorization/roleAssignments', { principalId: principal, roleDefinitionId, scope: containerId });
+  f.advance(10000);
+  assert.equal(f.delivery.diagnostics.at(-1).state, 'deadlettered');
+  assert.equal(f.storageRouter.account('deadletters').blobs.size, 1);
+  f.delivery.dispose();
+});

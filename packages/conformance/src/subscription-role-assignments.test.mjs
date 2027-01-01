@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { evaluationProfile } from '../../../apps/emulator/evaluation-profile.mjs';
 import { evaluateDelegationCondition } from '../../azure-control-plane/src/arm-authorization.mjs';
-import { createArmServer } from '../../azure-control-plane/src/server.mjs';
+import { createArmRequestHandler, createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { restoreState, serializeState } from '../../core/src/state-format.mjs';
@@ -145,7 +146,7 @@ test('a refusal that is known at the start writes nothing, in validation and dep
   const f = await fixture(t), principalId = randomUUID(), name = randomUUID();
   await f.admin('PUT', `${subscription}${assignments}/${name}`, { properties: { principalId, roleDefinitionId: `${definitions}/${roles.reader}` } });
   const definition = { type: 'Microsoft.Authorization/roleDefinitions', apiVersion: '2022-04-01', name: randomUUID(),
-    properties: { roleName: 'Group reader', assignableScopes: [subscription], permissions: [{ actions: ['Microsoft.Resources/subscriptions/resourceGroups/read'] }] } };
+    properties: { roleName: 'Group reader', assignableScopes: ['/providers/Microsoft.Management/managementGroups/foreign'], permissions: [{ actions: ['Microsoft.Resources/subscriptions/resourceGroups/read'] }] } };
   const twice = randomUUID(), before = f.contents(), cases = {
     'a second assignment': [grant(principalId), 400, 'RoleAssignmentExists'],
     'another principal': [grant(randomUUID(), roles.reader, { name }), 400, 'RoleAssignmentUpdateNotPermitted'],
@@ -153,7 +154,7 @@ test('a refusal that is known at the start writes nothing, in validation and dep
     'a missing role': [grant(randomUUID(), randomUUID()), 501, 'GlobalStackRoleNotSupported'],
     'an unknown API version': [grant(randomUUID(), roles.reader, { apiVersion: '1999-01-01' }), 400, 'InvalidResourceType'],
     'one role twice in the template': [grant(twice), 400, 'RoleAssignmentExists', grant(twice)],
-    'a custom role': [definition, 501, 'GlobalStackUnsupportedResourceScope'],
+    'a role with a management-group scope': [definition, 501, 'GlobalStackRoleNotSupported'],
     'a budget': [{ type: 'Microsoft.Consumption/budgets', apiVersion: '2023-05-01', name: 'budget', properties: {} }, 501, 'GlobalStackUnsupportedResourceScope'],
   };
   for (const [what, [resource, status, code, ...more]] of Object.entries(cases)) {
@@ -260,7 +261,7 @@ test('a built-in role is the same role whatever subscription its ID names', asyn
   assert.deepEqual([deployed.error?.code, f.contents()], ['RoleAssignmentExists', before], JSON.stringify(deployed));
 });
 
-test('a custom role at the subscription is refused at every validation level, and a built-in one can be read', async t => {
+test('a custom role at the subscription passes every validation level, and a built-in one can be read', async t => {
   const f = await fixture(t), role = { type: 'Microsoft.Authorization/roleDefinitions', apiVersion: '2022-04-01', name: randomUUID(),
     properties: { roleName: 'Group reader', assignableScopes: [subscription], permissions: [{ actions: ['Microsoft.Resources/subscriptions/resourceGroups/read'] }] } };
   const existing = { ...forSubscription(null), languageVersion: '2.0', resources: { reader: { existing: true, type: role.type, apiVersion: role.apiVersion, name: roles.reader } } };
@@ -270,7 +271,7 @@ test('a custom role at the subscription is refused at every validation level, an
       return [answer.status, answer.body.error?.code];
     };
     for (const body of [forSubscription([role]), forSubscription([nested('inner', forSubscription([role]), {}, { location: 'westeurope' })])]) {
-      assert.deepEqual(await validate(body), [501, 'GlobalStackUnsupportedResourceScope'], validationLevel);
+      assert.deepEqual(await validate(body), [200, undefined], validationLevel);
     }
     assert.deepEqual(await validate(existing), [200, undefined], validationLevel);
   }
@@ -734,11 +735,39 @@ test('a role at the subscription holds in every group, and ends with its assignm
   assert.deepEqual(await statuses(), [403, 403]);
 });
 
-test('an evaluation profile has no role assignments at the subscription', async t => {
-  const f = await fixture(t, { profile: evaluationProfile({ GLOBALSTACK_EVALUATION_PROFILE: 'private-storage' }) }), before = f.contents();
+test('an evaluation profile has no role assignments at the subscription', async () => {
+  const store = new ResourceStore(), profile = evaluationProfile({ GLOBALSTACK_EVALUATION_PROFILE: 'private-storage' });
+  store.putResourceGroup(localIdentity.subscriptionId, 'apps', { location: 'westeurope' });
+  const handle = createArmRequestHandler({ store, profile, authorization: {} });
+  const url = `${group}/providers/Microsoft.Resources/deployments/main`;
+  const deploy = async (method, suffix, body, validationLevel) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ properties: { mode: 'Incremental', template: body, validationLevel } }))]), {
+      method, url: `${url}${suffix}?api-version=2022-09-01`,
+      headers: { authorization: `Bearer ${localIdentity.accessToken}`, 'content-type': 'application/json' },
+    });
+    let status, answer;
+    await handle(req, { setHeader() {}, writeHead(code) { status = code; return this; }, end(text) { answer = JSON.parse(text); } });
+    return [status, answer.error?.code];
+  };
   const network = { type: 'Microsoft.Network/virtualNetworks', apiVersion: '2023-09-01', name: 'net', location: 'westeurope', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] } } };
-  const result = await f.deploy(template([network, nested('roles', forSubscription([grant(randomUUID())]), {}, atSubscription)]));
-  assert.deepEqual([result.validation.error.code, result.error.code, f.contents()], ['GlobalStackNotInEvaluationProfile', 'GlobalStackNotInEvaluationProfile', before]);
+  const assignment = grant(randomUUID());
+  const modules = [
+    nested('roles', forSubscription([assignment]), {}, atSubscription),
+    nested('roles', forSubscription([assignment]), {}, { scope: '[subscription().id]', location: 'westeurope' }),
+    nested('roles', forSubscription([assignment], { parameters: { value: text } }),
+      { value: "[reference(resourceId('Microsoft.Network/virtualNetworks', 'net'), '2023-09-01', 'Full').id]" }, atSubscription),
+  ];
+  for (const module of modules) {
+    const body = template([network, module]);
+    for (const [method, suffix, level] of [['POST', '/validate'], ['POST', '/validate', 'Template'], ['PUT', '']]) {
+      assert.deepEqual(await deploy(method, suffix, body, level), [501, 'GlobalStackNotInEvaluationProfile']);
+      assert.deepEqual([[...store.resources.keys()], [...store.resourceGroups.keys()], [...store.deployments.keys()]], [[], [group.toLowerCase()], []]);
+    }
+  }
+  const allowed = template([network, nested('roles', template([assignment]))]);
+  assert.deepEqual(await deploy('POST', '/validate', allowed), [200, undefined]);
+  assert.deepEqual(await deploy('PUT', '', allowed), [201, undefined]);
+  assert.deepEqual(granted({ store }), [`${group}${assignments}/${assignment.name}`.toLowerCase()]);
 });
 
 test('a request body that is too large is refused at every scope and the emulator goes on', async t => {

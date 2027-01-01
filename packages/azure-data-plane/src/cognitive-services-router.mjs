@@ -10,12 +10,12 @@ import { DeploymentRateLimiter, apiVersionProblem, filterPolicy, filterResults, 
   severitiesFor, validateChat, validateEmbeddings, localChoice } from './openai-contract.mjs';
 import { CapturedResponse, OpenAiCassette, OpenAiProxy, OpenAiScript, ScriptedStatus, answerTooLarge, cassetteConfigFromEnv, cassetteKey, maxAnswerBytes, proxyConfigFromEnv, scriptFromEnv } from './openai-backends.mjs';
 import { countTokens } from './openai-tokens.mjs';
+import { mayOperate } from './role-access.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 import { createLanguagePiiRouter, languageAccountKinds } from './language-pii.mjs';
 import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { maxVectorScalars, parseBoundedJson } from '../../core/src/json-limits.mjs';
 
-// Public built-in Azure role IDs, not credentials.
 export const cognitiveRoles = {
   openAiUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd',
   openAiContributor: 'a001fd3d-188f-4b5d-821b-7da978bf7442',
@@ -256,7 +256,7 @@ export class CognitiveServicesRouter {
     return ['key1', 'key2'].some(slot => isSecret(bearer, cognitiveServicesAccountKey(account.resourceId, slot)));
   }
 
-  async authorize(req, account, roles, { bearerKey = false } = {}) {
+  async authorize(req, account, operation, { bearerKey = false } = {}) {
     // Azure OpenAI reads api-key and Content Safety reads Ocp-Apim-Subscription-Key (captured 2026-11-18).
     const key = req.headers[account.kind === 'openai' ? 'api-key' : 'ocp-apim-subscription-key'];
     const isKey = value => ['key1', 'key2'].some(slot => isSecret(value, cognitiveServicesAccountKey(account.resourceId, slot)));
@@ -266,14 +266,7 @@ export class CognitiveServicesRouter {
     const subscription = /^\/subscriptions\/([^/]+)\//i.exec(account.resourceId)?.[1];
     const principal = await this.verify({ authorization: req.headers.authorization, subscription });
     if (!principal) return false;
-    const target = lower(account.resourceId);
-    return [...this.store.resources.values()].some(assignment => {
-      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') return false;
-      const p = assignment.properties ?? {}, scope = lower(p.scope);
-      const role = /\/roleDefinitions\/([^/]+)$/i.exec(p.roleDefinitionId ?? '')?.[1];
-      return scope && (target === scope || target.startsWith(`${scope}/`)) && lower(p.principalId) === principal
-        && !p.condition && roles.includes(lower(role));
-    });
+    return mayOperate({ store: this.store, principal, scope: account.resourceId, operations: [operation] });
   }
 
   async local(path, body) {
@@ -438,7 +431,8 @@ export class CognitiveServicesRouter {
           : send(res, 405, { error: { code: 'MethodNotAllowed', message: 'Only POST is supported on this surface.' } });
       }
       if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
-      if (!await this.authorize(req, account, [cognitiveRoles.user])) return send(res, 401, accessDenied);
+      const operation = blocklist[2] === '/blocklistItems' ? 'items' : { GET: 'read', DELETE: 'delete' }[req.method] ?? 'write';
+      if (!await this.authorize(req, account, `safety.blocklist.${operation}`)) return send(res, 401, accessDenied);
       return this.blocklistRoute(req, res, account, blocklist[1], blocklist[2]);
     }
     const openaiRoute = account.kind === 'openai' ? this.openaiRoute(url) : null;
@@ -448,7 +442,7 @@ export class CognitiveServicesRouter {
     const safety = /^\/contentsafety\/text:(analyze|shieldPrompt)$/.exec(url.pathname);
     if (!(account.kind === 'contentsafety' && safety)) return send(res, 404, { error: { code: '404', message: 'Resource not found' } });
     if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
-    if (!await this.authorize(req, account, [cognitiveRoles.user])) return send(res, 401, accessDenied);
+    if (!await this.authorize(req, account, `safety.${safety[1]}`)) return send(res, 401, accessDenied);
     const parsed = await readJson(req);
     if (parsed.tooLarge) return send(res, 413, { error: { code: 'RequestTooLarge', message: 'The request body is too large.' } });
     if (parsed.invalid) return send(res, 400, { error: { code: 'InvalidRequestBody', message: 'The request body is not valid JSON.' } });
@@ -485,7 +479,8 @@ export class CognitiveServicesRouter {
     const versionProblem = apiVersionProblem(route, apiVersion, this.extraApiVersions);
     if (versionProblem) return send(res, versionProblem.status, versionProblem.body);
     if (this.publicAccessDisabled(account, req)) return send(res, 403, publicAccessDisabled);
-    if (!await this.authorize(req, account, [cognitiveRoles.openAiUser, cognitiveRoles.openAiContributor, cognitiveRoles.user], { bearerKey: route.v1 })) return send(res, 401, accessDenied);
+    const operation = route.operation === 'responses' ? `responses.${{ GET: 'read', DELETE: 'delete' }[req.method] ?? 'write'}` : route.operation;
+    if (!await this.authorize(req, account, `openai.${operation}`, { bearerKey: route.v1 })) return send(res, 401, accessDenied);
     const proxy = this.proxy?.forAccount(account) ?? null;
     const secrets = () => [req.headers['api-key'], /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1], ...(this.proxy?.secrets() ?? [])].filter(Boolean);
     try {

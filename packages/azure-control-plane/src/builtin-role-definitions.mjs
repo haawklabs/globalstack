@@ -16,15 +16,23 @@ export function isBuiltinRole(guid) {
   return builtinRoles().has(guid);
 }
 
+/** The permission blocks of the built-in role with this GUID in lower case, or null. */
+export function builtinRolePermissions(guid) {
+  return builtinRoles().get(guid)?.permissions ?? null;
+}
+
+export function listBuiltinRoles() {
+  return [...builtinRoles().values()];
+}
+
 export function customRoleAtScope(store, id, scope) {
-  if (!scope) return null;
+  if (typeof scope !== 'string' || typeof id !== 'string') return null;
   const key = id.toLowerCase(), target = scope.toLowerCase();
   const role = store?.resources.get(key);
-  if (role?.type !== 'Microsoft.Authorization/roleDefinitions' || key.split('/')[2] !== target.split('/')[2]) return null;
-  return role.properties.assignableScopes?.some(value => {
-    const root = value.toLowerCase();
-    return target === root || target.startsWith(root + '/');
-  }) ? role : null;
+  if (role?.type !== 'Microsoft.Authorization/roleDefinitions' || key.split('/', 4)[2] !== target.split('/', 4)[2]) return null;
+  const scopes = role.properties?.assignableScopes;
+  return Array.isArray(scopes) && scopes.some(value => typeof value === 'string' && value
+    && (target === value.toLowerCase() || target.startsWith(value.toLowerCase() + '/'))) ? role : null;
 }
 
 // The stable API projects four action lists. Keep the preview conditions in the catalog.

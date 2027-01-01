@@ -1,15 +1,13 @@
 import { isSecret } from '../../core/src/local-keys.mjs';
 import { globMatches } from '../../core/src/wildcard-match.mjs';
 import { outboundFetch } from './outbound-policy.mjs';
-import { blobDataRoles } from './storage-token-auth.mjs';
-import { keyVaultSecretsOfficerRole, keyVaultSecretsUserRole } from './key-vault-token-auth.mjs';
+import { mayOperate } from './role-access.mjs';
 import { CopyError } from './data-factory-formats.mjs';
 import { readResponse, RunLimitError, runLimits, unmetered } from './data-factory-meter.mjs';
 import { evaluateValue } from './data-factory-expressions.mjs';
 import { withoutSurrounding } from '../../core/src/trim-run.mjs';
 
 const lower = value => String(value ?? '').toLowerCase();
-const keyVaultAdministratorRole = '00482a5a-887f-4fb3-b363-3b7fe8e74483';
 
 function parseConnectionString(text) {
   const entries = {};
@@ -19,18 +17,6 @@ function parseConnectionString(text) {
     entries[part.slice(0, index).trim().toLowerCase()] = part.slice(index + 1).trim();
   }
   return entries;
-}
-
-function hasRole(store, { principalId, target, subscriptionId, roles }) {
-  for (const assignment of store?.resources.values() ?? []) {
-    if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
-    const properties = assignment.properties ?? {}, scope = lower(properties.scope);
-    const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft.Authorization\/roleDefinitions\/([^/]+)$/i.exec(properties.roleDefinitionId ?? '');
-    if (!scope || !(target === scope || target.startsWith(`${scope}/`)) || lower(properties.principalId) !== lower(principalId)
-      || properties.condition || lower(role?.[1]) !== lower(subscriptionId)) continue;
-    if (roles.includes(lower(role?.[2]))) return true;
-  }
-  return false;
 }
 
 function resourceByName(store, type, name) {
@@ -102,10 +88,8 @@ export class DataFactoryServices {
     const localVault = this.keyVaultRouter?.vaults.get(lower(vaultName));
     if (!resource || !localVault) throw fail('Operation returned an invalid status code \'NotFound\'');
     const properties = resource.properties ?? {};
-    const subscriptionId = /^\/subscriptions\/([^/]+)\//i.exec(resource.id)?.[1];
     const allowed = properties.enableRbacAuthorization === true
-      ? hasRole(this.store, { principalId: identity.principalId, target: lower(`${resource.id}/secrets/${secretName}`), subscriptionId,
-        roles: [keyVaultSecretsUserRole, keyVaultSecretsOfficerRole, keyVaultAdministratorRole] })
+      ? mayOperate({ store: this.store, principal: identity.principalId, scope: `${resource.id}/secrets/${secretName}`, operations: ['secret.get'] })
       : (properties.accessPolicies ?? []).some(policy => lower(policy?.objectId) === lower(identity.principalId)
         && (policy.permissions?.secrets ?? []).some(permission => ['get', 'all'].includes(lower(permission))));
     if (!allowed) throw fail('Operation returned an invalid status code \'Forbidden\'');
@@ -223,24 +207,20 @@ class BlobStore {
     this.auth = auth;
   }
 
-  authorize(container, path, write) {
+  authorize(container, path, operations = ['blob.read']) {
     const deny = reason => new CopyError(`ErrorCode=AzureBlobOperationFailed,Message=Blob operation Failed. ContainerName: ${container}, path: ${path}. ${reason}`);
     const properties = this.resource.properties ?? {};
     if (lower(properties.publicNetworkAccess) === 'disabled') throw deny('This request is not authorized to perform this operation.');
+    if (lower(properties.networkAcls?.defaultAction) === 'deny'
+      && !(this.auth.kind === 'identity' && String(properties.networkAcls?.bypass ?? '').split(',').some(value => value.trim() === 'AzureServices'))) {
+      throw deny('This request is not authorized to perform this operation.');
+    }
     if (this.auth.kind === 'key') {
       if (this.account.allowSharedKeyAccess === false) throw deny('Key based authentication is not permitted on this storage account.');
       if (!isSecret(this.auth.accountKey, this.account.accountKey)) throw deny('Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.');
-    } else {
-      const subscriptionId = /^\/subscriptions\/([^/]+)\//i.exec(this.resource.id)?.[1];
-      const roles = write ? [blobDataRoles.contributor, blobDataRoles.owner] : [blobDataRoles.reader, blobDataRoles.contributor, blobDataRoles.owner];
-      if (!hasRole(this.store, { principalId: this.auth.identity.principalId, subscriptionId, roles,
-        target: lower(`${this.resource.id}/blobServices/default/containers/${container}`) })) {
-        throw deny('This request is not authorized to perform this operation using this permission.');
-      }
-    }
-    if (lower(properties.networkAcls?.defaultAction) === 'deny'
-      && !(this.auth.kind === 'identity' && String(properties.networkAcls?.bypass ?? '').split(',').map(value => value.trim()).includes('AzureServices'))) {
-      throw deny('This request is not authorized to perform this operation.');
+    } else if (!mayOperate({ store: this.store, principal: this.auth.identity.principalId, operations,
+      scope: `${this.resource.id}/blobServices/default/containers/${container}` })) {
+      throw deny('This request is not authorized to perform this operation using this permission.');
     }
   }
 
@@ -252,7 +232,7 @@ class BlobStore {
 
   // Returns [{ name (path in container), relative, size }].
   list({ container, folder, fileName }, { recursive = true, wildcardFolderPath = null, wildcardFileName = null, meter = unmetered } = {}) {
-    this.authorize(container, joinPath(folder, fileName), false);
+    this.authorize(container, joinPath(folder, fileName));
     const root = wildcardFolderPath ? '' : folder;
     const listed = this.router.serviceListBlobs({ accountName: this.account.accountName, containerName: container, prefix: root ? `${root}/` : '' });
     if (!listed) throw new CopyError(`ErrorCode=UserErrorSourceBlobNotExists,Message=The required Blob is missing. ContainerName: ${container}, path: ${joinPath(folder, fileName)}.`);
@@ -276,15 +256,17 @@ class BlobStore {
   }
 
   read(container, path) {
-    this.authorize(container, path, false);
+    this.authorize(container, path);
     const blob = this.router.serviceReadBlob({ accountName: this.account.accountName, containerName: container, blobName: path });
     if (!blob) throw new CopyError(`ErrorCode=UserErrorSourceBlobNotExists,Message=The required Blob is missing. ContainerName: ${container}, path: ${path}.`);
     return blob.body;
   }
 
   write(container, path, body, contentType) {
-    this.authorize(container, path, true);
-    if (!this.router.serviceContainerExists({ accountName: this.account.accountName, containerName: container })) {
+    const created = !this.router.serviceContainerExists({ accountName: this.account.accountName, containerName: container });
+    const operation = this.router.serviceBlobExists({ accountName: this.account.accountName, containerName: container, blobName: path }) ? 'blob.write' : 'blob.create';
+    this.authorize(container, path, created ? ['blob.container.write', operation] : [operation]);
+    if (created) {
       this.router.registerContainer({ accountName: this.account.accountName, containerName: container });
     }
     try {
@@ -295,7 +277,7 @@ class BlobStore {
   }
 
   metadata({ container, folder, fileName }) {
-    this.authorize(container, joinPath(folder, fileName), false);
+    this.authorize(container, joinPath(folder, fileName));
     const accountName = this.account.accountName;
     if (!this.router.serviceContainerExists({ accountName, containerName: container })) return { exists: false };
     if (fileName) {

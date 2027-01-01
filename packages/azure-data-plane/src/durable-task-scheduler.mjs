@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import http2 from 'node:http2';
 import { requireFreeDisk } from './docker-workloads.mjs';
 import { promisify } from 'node:util';
+import { mayOperate } from './role-access.mjs';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 
 const exec = promisify(execFile);
@@ -73,11 +74,29 @@ export function deployedTaskHubs(store, schedulerId) {
     && lower(resource.type) === 'microsoft.durabletask/schedulers/taskhubs').map(([key]) => key.slice(prefix.length)).filter(name => !name.includes('/'));
 }
 
-// Every stream is authorized against current ARM state: a deployed task hub,
-// a valid workload token and a Durable Task Data Contributor assignment.
+const rpcOperations = new Map(Object.entries({
+  Hello: 'durable.hello',
+  GetInstance: 'durable.read',
+  WaitForInstanceStart: 'durable.read',
+  WaitForInstanceCompletion: 'durable.read',
+  GetOrchestrationHistory: 'durable.read',
+  QueryInstances: 'durable.metadata.read',
+  StartInstance: 'durable.write',
+  RaiseEvent: 'durable.write',
+  TerminateInstance: 'durable.write',
+  SuspendInstance: 'durable.write',
+  ResumeInstance: 'durable.write',
+  RewindInstance: 'durable.write',
+  PurgeInstances: 'durable.delete',
+  GetWorkItems: 'durable.execute',
+  CompleteOrchestratorTask: 'durable.execute',
+  CompleteActivityTask: 'durable.execute',
+  CompleteEntityTask: 'durable.execute',
+}).map(([method, operation]) => [`/TaskHubSidecarService/${method}`, operation]));
+
 export function createDurableTaskSchedulerAuthorizer({ store, trusts }) {
   const verify = createWorkloadClaimsVerifier({ trusts, audiences: [...durableTaskSchedulerAudiences] });
-  return async ({ schedulerId, taskHub, authorization }) => {
+  return async ({ schedulerId, taskHub, authorization, method }) => {
     const match = /^\/subscriptions\/([a-f0-9-]{36})\/resourceGroups\/[^/]+\/providers\/Microsoft\.DurableTask\/schedulers\/[^/]+$/i.exec(schedulerId ?? '');
     if (!match) return { status: 'unavailable' };
     const scheduler = store.resources.get(lower(schedulerId));
@@ -87,15 +106,9 @@ export function createDurableTaskSchedulerAuthorizer({ store, trusts }) {
     if (typeof taskHub !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(taskHub)) return { status: 'not-found' };
     const hubId = lower(`${schedulerId}/taskHubs/${taskHub}`);
     if (lower(store.resources.get(hubId)?.type) !== 'microsoft.durabletask/schedulers/taskhubs') return { status: 'not-found' };
-    for (const assignment of store.resources.values()) {
-      const p = assignment.properties ?? {}, scope = lower(p.scope);
-      const role = /\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(p.roleDefinitionId ?? '');
-      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments' || p.condition
-        || lower(p.principalId) !== claims.principal || lower(role?.[1]) !== durableTaskDataContributorRole
-        || !scope || !(hubId === scope || hubId.startsWith(scope + '/'))) continue;
-      return { status: 'ok', principal: claims.principal };
-    }
-    return { status: 'forbidden' };
+    const operation = rpcOperations.get(method);
+    return operation && mayOperate({ store, principal: claims.principal, scope: hubId, operations: [operation] })
+      ? { status: 'ok', principal: claims.principal } : { status: 'forbidden' };
   };
 }
 
@@ -128,10 +141,11 @@ export async function createDurableTaskSchedulerGateway({ store, trusts, schedul
     stream.on('error', () => {});
     void (async () => {
       const taskHub = headers.taskhub;
-      const decision = await authorize({ schedulerId, taskHub, authorization: headers.authorization });
+      const method = headers[':method'] === 'POST' ? headers[':path'] : undefined;
+      const decision = await authorize({ schedulerId, taskHub, authorization: headers.authorization, method });
       observe({ surface: 'durable-task-scheduler', path: headers[':path'], taskHub, outcome: decision.status });
       if (decision.status !== 'ok') return trailersOnly(stream, grpcStatus[decision.status], decision.status === 'not-found'
-        ? 'The task hub was not found.' : decision.status === 'forbidden' ? 'The caller lacks a Durable Task data role.' : 'Unauthorized.');
+        ? 'The task hub was not found.' : decision.status === 'forbidden' ? 'The caller cannot perform this operation.' : 'Unauthorized.');
       const forwarded = {};
       for (const [name, value] of Object.entries(headers)) {
         if (name.startsWith(':') || ['authorization', 'connection', 'host'].includes(name)) continue;

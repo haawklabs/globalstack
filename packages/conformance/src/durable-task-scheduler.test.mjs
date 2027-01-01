@@ -120,6 +120,7 @@ test('the scheduler gRPC gateway enforces token audience, task hub and Durable T
   assert.equal(await call({ taskhub: 'support', authorization: valid }), '7');
   grant(store, `${schedulerId}/taskHubs/support`);
   assert.equal(await call({ taskhub: 'missing', authorization: valid }), '5');
+  assert.equal(await call({ taskhub: 'support', authorization: valid, ':path': '/TaskHubSidecarService/Unknown' }), '7');
   assert.equal(seen.length, 0);
   assert.equal(await call({ taskhub: 'support', authorization: valid }), '0');
   assert.equal(seen.length, 1);

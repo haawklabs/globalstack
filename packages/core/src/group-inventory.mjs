@@ -5,6 +5,37 @@ const typeKey = record => typeof record?.type === 'string' ? record.type.toLower
 /** One principal holds a role at a scope once. This is under what the inventory links the assignment that does. The GUID tells the role, as in authorization: the ID of a built-in role can name any subscription. */
 export const assignmentKey = ({ properties }) => JSON.stringify([properties?.scope, properties?.principalId, typeof properties?.roleDefinitionId === 'string' ? properties.roleDefinitionId.split('/').at(-1) : null]).toLowerCase();
 
+const assignmentType = 'Microsoft.Authorization/roleAssignments';
+const lower = value => String(value ?? '').toLowerCase();
+const principalKey = principal => JSON.stringify(['principal', lower(principal)]);
+export const isUnconditional = ({ condition, conditionVersion }) =>
+  (condition == null || condition === '') && (conditionVersion == null || conditionVersion === '');
+
+export function* selfAndAbove(scope) {
+  for (let end = scope.length; end > 0; end = scope.lastIndexOf('/', end - 1)) yield scope.slice(0, end);
+}
+
+export function effectiveAssignment(item) {
+  const lifecycle = item.globalstack?.lifecycleState, state = item.properties?.provisioningState;
+  if (item.globalstack?.removedAssignmentScope) return false;
+  if (lifecycle?.heldUntil !== undefined && !lifecycle.ended) return item.globalstack.retainedAssignment === true;
+  return state === undefined || lower(state) === 'succeeded'
+    || item.globalstack?.retainedAssignment === true && lower(state) === 'failed';
+}
+export const assignmentsAt = (resources, scope) => resources.linkedTo(JSON.stringify(['roleScope', lower(scope)]));
+
+export function assignmentsFor(resources, principal) {
+  return (resources.linkedTo?.(principalKey(principal), false) ?? [...resources.values()].filter(item =>
+    lower(item.type) === lower(assignmentType) && lower(item.properties?.principalId) === lower(principal))).filter(item => effectiveAssignment(item) && lower(item.properties?.principalId) === lower(principal));
+}
+
+export function* heldOver(resources, principal, scope) {
+  for (const item of assignmentsFor(resources, principal)) {
+    const at = lower(item.properties.scope);
+    if (at && (scope === at || scope.startsWith(at + '/'))) yield item;
+  }
+}
+
 // Lower-case IDs with what is found under each: a scoped resource under its scope and target, what extends a scoped resource, and the connections of a Monitor scope. A role assignment is under its assignmentKey.
 function indexEntries(key, type, record) {
   if (type === 'microsoft.insights/privatelinkscopes/scopedresources') {
@@ -14,7 +45,8 @@ function indexEntries(key, type, record) {
     return endpointConnections(record).filter(([id]) => /\/providers\/microsoft\.insights\/privatelinkscopes\/[^/]+$/.test(id));
   }
   const extended = /^.*?\/providers\/microsoft\.insights\/privatelinkscopes\/[^/]+\/scopedresources\/[^/]+(?=\/providers\/)/.exec(key);
-  return [...extended ? [[extended[0], record]] : [], ...type === 'microsoft.authorization/roleassignments' ? [[assignmentKey(record), record]] : []];
+  return [...extended ? [[extended[0], record]] : [], ...type === 'microsoft.authorization/roleassignments' ? [[assignmentKey(record), record], [principalKey(record.properties?.principalId), record],
+    [JSON.stringify(['roleScope', lower(record.properties?.scope)]), record]] : []];
 }
 
 /** A resource map that also keeps the keys of each resource type, so a lookup by type does not scan every record. */
@@ -25,8 +57,11 @@ export class TypedInventory extends Map {
   #linksOf = new Map();
 
   // In the order of the keys, so that it does not depend on earlier writes.
-  linkedTo(id) {
-    return [...(this.#links.get(id) ?? [])].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, items]) => items);
+  linkedTo(id, ordered = true) {
+    const links = this.#links.get(id);
+    if (!links) return [];
+    return ordered && links.size > 1 ? [...links].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, items]) => items)
+      : [...links.values()].flat();
   }
 
   #link(key, entries) {

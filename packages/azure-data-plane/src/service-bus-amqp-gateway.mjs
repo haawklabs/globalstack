@@ -210,7 +210,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
         let generation, unsupportedConfiguration = false;
         if (queueName && properties.operation === 'put-token' && properties.type === 'jwt' && typeof message.body === 'string') {
           const input = { namespaceId, queueName, authorization: `Bearer ${message.body}` };
-          generation = await authorize({ ...input, operation: 'send' }) ?? await authorize({ ...input, operation: 'receive' });
+          generation = await authorize({ ...input, operation: 'connect' });
           if (generation && !supported(generation.queue)) { generation = null; unsupportedConfiguration = true; }
           if (generation && connections.get(context.connection) === current
             && (current.grants.has(queueName) || current.grants.size < 8)) {

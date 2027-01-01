@@ -1,13 +1,13 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { forwardedHost, withHostAllowlist, hostnameFromHeader } from '../../core/src/host-allowlist.mjs';
+import { mayOperate } from './role-access.mjs';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 import { createDatabricksRunExecutor } from './databricks-run-executor.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
 
 // The AzureDatabricks first-party application; Entra tokens for the workspace API carry it as the audience.
 export const databricksResourceAppId = '2ff814a6-3304-4ab8-85cb-cd0e6f879c1d';
-const workspaceAccessRoles = new Set(['8e3af657-a8ff-443c-a75c-2fe8c4bcb635', 'b24988ac-6180-42a0-ab88-20f7382dd24c']);
 const maxBodyBytes = 16 * 1024 * 1024;
 const megabyte = 1024 * 1024;
 const lower = value => String(value ?? '').toLowerCase();
@@ -230,20 +230,6 @@ export function createDatabricksWorkspaceService({ store, trusts = [], now = () 
     }
   }
 
-  function hasWorkspaceRole(resource, principal) {
-    const target = lower(resource.id);
-    const subscription = /^\/subscriptions\/([^/]+)\//i.exec(resource.id)?.[1];
-    for (const assignment of store.resources.values()) {
-      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
-      const properties = assignment.properties ?? {}, scope = lower(properties.scope).replace(/\/$/, '');
-      const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(properties.roleDefinitionId ?? '');
-      if (!scope || !(target === scope || target.startsWith(`${scope}/`)) || lower(properties.principalId) !== principal
-        || properties.condition || lower(role?.[1]) !== lower(subscription)) continue;
-      if (workspaceAccessRoles.has(lower(role?.[2]))) return true;
-    }
-    return false;
-  }
-
   async function authenticate(req, state) {
     const header = String(req.headers.authorization ?? '');
     const bearer = /^Bearer\s+(\S+)$/i.exec(header)?.[1];
@@ -256,8 +242,8 @@ export function createDatabricksWorkspaceService({ store, trusts = [], now = () 
     const subscription = /^\/subscriptions\/([^/]+)\//i.exec(state.resource.id)?.[1];
     const claims = await verify({ authorization: `Bearer ${bearer}`, subscription });
     if (!claims) throw new DatabricksApiError(403, '403', 'Invalid access token.');
-    if (!hasWorkspaceRole(state.resource, claims.principal)) {
-      throw new DatabricksApiError(403, 'PERMISSION_DENIED', 'The Entra principal is not a user of this workspace. Grant it Owner or Contributor on the workspace resource.');
+    if (!mayOperate({ store, principal: claims.principal, scope: state.resource.id, operations: ['databricks.workspace.admit'] })) {
+      throw new DatabricksApiError(403, 'PERMISSION_DENIED', 'The principal lacks the workspace administrator assignment permission.');
     }
     const userName = claims.applicationType === 'app' && claims.client ? lower(claims.client) : claims.principal;
     ensureHome(state, userName);
