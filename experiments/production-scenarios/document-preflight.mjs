@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { checkBridgePolicy, HostPolicyError, hostPolicyMessages } from '../../packages/azure-data-plane/src/bridge-policy.mjs';
 import { containerAppFailures } from '../../packages/azure-data-plane/src/docker-container-app-provisioner.mjs';
-import { dockerWorkloadsDisabledMessage, dockerWorkloadsEnabled } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
+import { dockerWorkloadsDisabledMessage, dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
 import { durableServiceBusImage, durableServiceBusJdk, durableServiceBusMinFreeGiB, withoutJavaOptions } from './service-bus-durable-native-backend.mjs';
 
 const settingNeeds = {
@@ -23,6 +23,7 @@ const prerequisiteMessages = {
   DOCUMENT_ROLE_ATTEMPT_INVALID: 'LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT must be 0, 1 or 2.',
   DOCUMENT_TENANT_INVALID: 'GLOBALSTACK_AZURE_TENANT_ID, ARM_TENANT_ID or AZURE_TENANT_ID, the first that is set, must be a tenant ID (a GUID). Correct or unset it.',
   DOCUMENT_SUBSCRIPTION_INVALID: `The document scenario uses the local subscription. Unset GLOBALSTACK_AZURE_SUBSCRIPTION_ID, ARM_SUBSCRIPTION_ID and AZURE_SUBSCRIPTION_ID, or set the first to ${localSubscription}.`,
+  DOCUMENT_FREE_DISK_INVALID: 'GLOBALSTACK_MIN_FREE_DISK_GIB must be a number of GiB, 0 or more. Correct or unset it.',
   DOCUMENT_LATENCY_FIXTURES_INVALID: 'The latency fixtures could not be read or did not verify. Restore fixtures/document-formats from the checkout.',
   DOCUMENT_DOCKER_WORKLOADS_DISABLED: dockerWorkloadsDisabledMessage('The document scenario'),
   WORKLOAD_DOCKER_UNAVAILABLE: 'Docker did not answer. Check that the docker command is installed, that the local daemon runs and that this user can reach it.',
@@ -38,7 +39,8 @@ export const refusal = (code, cause) => Object.assign(new Error(failureMessages[
 
 export const needsDurableQueue = env => env.LOCAL_DOCUMENT_FAILURE_QUEUE === 'true' || env.LOCAL_DOCUMENT_DLQ_REPLAY === 'true';
 
-export const documentMinFreeGiB = env => needsDurableQueue(env) ? durableServiceBusMinFreeGiB : 40;
+// A higher limit of the user also applies when the emulator starts a container.
+export const documentMinFreeGiB = env => Math.max(needsDurableQueue(env) ? durableServiceBusMinFreeGiB : 40, minimumFreeDiskBytes(env) / 1024 ** 3);
 
 // The same order as in the emulator.
 export const documentTenant = env => env.GLOBALSTACK_AZURE_TENANT_ID ?? env.ARM_TENANT_ID ?? env.AZURE_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
@@ -50,6 +52,7 @@ export function checkDocumentSettings(env) {
   if (!/^[0-2]$/.test(env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT ?? '0')) throw refusal('DOCUMENT_ROLE_ATTEMPT_INVALID');
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(documentTenant(env))) throw refusal('DOCUMENT_TENANT_INVALID');
   if ((env.GLOBALSTACK_AZURE_SUBSCRIPTION_ID ?? env.ARM_SUBSCRIPTION_ID ?? env.AZURE_SUBSCRIPTION_ID ?? localSubscription) !== localSubscription) throw refusal('DOCUMENT_SUBSCRIPTION_INVALID');
+  try { minimumFreeDiskBytes(env); } catch (error) { throw refusal('DOCUMENT_FREE_DISK_INVALID', error); }
 }
 
 // Releases before 9 are "1.x".

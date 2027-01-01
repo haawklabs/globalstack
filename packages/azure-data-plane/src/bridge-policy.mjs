@@ -73,8 +73,8 @@ export async function checkBridgePolicy({ env = process.env, execute = run, plat
       ? await execute('/usr/bin/sudo', ['-n', '/usr/sbin/nft', ...args], options)
       : await execute('/usr/sbin/nft', args, options);
   } catch (cause) {
-    // Only nft's answer about this table shows that it is absent, not a missing program, socket or permission.
-    const absent = /^Error: No such file or directory.*\nlist table inet globalstack_workloads$/m.test(cause.stderr);
+    // nft has two wordings. Only its answer about this table shows that it is absent, not a missing program, socket or permission.
+    const absent = /^Error: (?:Could not process rule: )?No such file or directory.*\nlist table inet globalstack_workloads$/m.test(cause.stderr);
     throw new HostPolicyError(absent ? 'WORKLOAD_POLICY_MISSING' : 'WORKLOAD_POLICY_UNREADABLE', { cause });
   }
   try { verifyBridgeRules(result.stdout); }

@@ -51,7 +51,7 @@ const documents = selected.filter(item => item.images === 'document')
 // Matches the floors of the native worker and the queue broker; the host must never drop below it.
 const scenarioFloorGiB = scenario => {
   const document = documents.find(item => item.name === scenario.name);
-  return document ? documentMinFreeGiB(document.env) : 40;
+  return documentMinFreeGiB(document?.env ?? process.env);
 };
 const minFreeGiB = Math.max(40, requestedFreeGiB, ...selected.map(scenarioFloorGiB));
 

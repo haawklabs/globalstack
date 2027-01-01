@@ -138,10 +138,10 @@ test('each host policy refusal has its own code and stops at its check', { skip:
   const failed = (stderr, code = 1) => Object.assign(new Error('Command failed'), { stderr, code });
   const answer = 'Error: No such file or directory\nlist table inet globalstack_workloads\n                ^^^^^^^^^^^^^^^^^^^^^\n';
   for (const env of [{}, { GLOBALSTACK_WORKLOAD_GATEWAY: 'verify-sudo' }]) {
-    assert.deepEqual(await check({ env, nft: failed(answer) }), ['WORKLOAD_POLICY_MISSING', all]);
+    for (const text of [answer, answer.replace('Error: ', 'Error: Could not process rule: ')]) assert.deepEqual(await check({ env, nft: failed(text) }), ['WORKLOAD_POLICY_MISSING', all]);
     for (const nft of [failed('', 'ENOENT'), failed('sudo: a password is required\n'), failed('sudo: /usr/sbin/nft: command not found\n'),
       failed('sudo: unable to execute /usr/sbin/nft: No such file or directory\n'), failed('Error: Could not process rule: Operation not permitted\n'),
-      failed('Error: No such file or directory\n'), failed('netlink: Error: cache initialization failed: No such file or directory\n'),
+      failed('Error: No such file or directory\n'), failed('Error: Could not process rule: No such file or directory\n'), failed('netlink: Error: cache initialization failed: No such file or directory\n'),
       Object.assign(failed(''), { killed: true, signal: 'SIGTERM' })]) {
       assert.deepEqual(await check({ env, nft }), ['WORKLOAD_POLICY_UNREADABLE', all], nft.stderr);
     }

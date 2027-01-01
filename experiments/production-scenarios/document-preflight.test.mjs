@@ -141,6 +141,7 @@ test('only an answer that the broker image is absent asks for a pull', async () 
 
 test('profiles with the queue broker need its larger disk floor', () => {
   assert.deepEqual(['core', 'faults', 'recovery'].map(name => documentMinFreeGiB(documentProfiles[name])), [41, 41, 40]);
+  assert.deepEqual(['60', '2', ''].map(value => documentMinFreeGiB({ ...documentProfiles.faults, GLOBALSTACK_MIN_FREE_DISK_GIB: value })), [60, 41, 41]);
 });
 
 // Replaces the free space that statfs reports: plenty for the first calls, then none.
@@ -248,6 +249,7 @@ test('every wrong setting has its own reason in both entry points', linux, async
     [{ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: '7' }, 'DOCUMENT_ROLE_ATTEMPT_INVALID', /0, 1 or 2/],
     [{ ARM_TENANT_ID: 'contoso' }, 'DOCUMENT_TENANT_INVALID', /GUID/],
     [{ AZURE_TENANT_ID: 'contoso' }, 'DOCUMENT_TENANT_INVALID', /AZURE_TENANT_ID/],
+    [{ GLOBALSTACK_MIN_FREE_DISK_GIB: 'much' }, 'DOCUMENT_FREE_DISK_INVALID', /number of GiB/],
     [{ GLOBALSTACK_AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /Unset/],
     [{ ARM_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /ARM_SUBSCRIPTION_ID/],
     [{ AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /AZURE_SUBSCRIPTION_ID/]]) {
@@ -318,8 +320,8 @@ test('the durable queue needs JDK 17 or later from both java and javac', async (
   assert.equal(await check('java', { stderr: 'Picked up JAVA_TOOL_OPTIONS: -Xmx1g\njava version "1.8.0_392"\n' }), 'DOCUMENT_JDK_TOO_OLD');
 });
 
-const javac = spawnSync('javac', ['-version']).status === 0;
-test('a newer javac still writes broker client classes for the oldest accepted java', { skip: !javac && 'needs javac' }, async t => {
+const javac = Number(/^javac (\d+)/m.exec(spawnSync('javac', ['-version'], { encoding: 'utf8', env: withoutJavaOptions(process.env) }).stdout)?.[1]) >= 17;
+test('a newer javac still writes broker client classes for the oldest accepted java', { skip: !javac && 'needs javac 17 or later' }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'gs-javac-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'Probe.java'), 'class Probe {}\n');
