@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -101,6 +101,12 @@ async function entryPoint(t, script, args = [], env = {}, { preload, tools = {} 
   return { root, result, json, docker: async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean) };
 }
 
+const inGroup = `import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const readFile = fs.readFile;
+fs.readFile = async (path, ...rest) => path === '/proc/self/cgroup' ? '0::/globalstack' : readFile(path, ...rest);
+syncBuiltinESMExports();
+`;
 const linux = { skip: process.platform !== 'linux' && 'the gate runs on Linux' };
 
 test('the gate refuses an unprepared host before it builds or starts anything', linux, async t => {
@@ -275,15 +281,18 @@ test('every wrong setting has its own reason in both entry points', linux, async
   assert.deepEqual([preflightFailure.code, preflightFailure.scenarios], ['DOCUMENT_AUTHORIZATION_ISOLATION_INCOMPLETE', ['document-faults']]);
 });
 
-test('a second failure in the same folder replaces the private details of the first', linux, async t => {
+test('every failure keeps its own private details, in the runner and in the gate', linux, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'gs-again-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  for (const [env, code] of [[{ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: '7' }, 'DOCUMENT_ROLE_ATTEMPT_INVALID'], [{}, 'WORKLOAD_HOST_INVALID']]) {
-    await entryPoint(t, './document-combined-local.mjs', [], { ...enabled, ...env, LOCAL_COMBINED_RUN_DIR: folder });
-    const read = async name => JSON.parse(await readFile(join(folder, name), 'utf8'));
-    assert.deepEqual([(await read('result.json')).failure.code, (await read('failure.private.json')).error.code], [code, code]);
-    assert.equal((await stat(join(folder, 'failure.private.json'))).mode & 0o777, 0o600);
-  }
+  const kept = async root => Promise.all((await readdir(join(root, 'failures.private'))).map(async name => JSON.parse(await readFile(join(root, 'failures.private', name), 'utf8'))));
+  for (const env of [{ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: '7' }, {}]) await entryPoint(t, './document-combined-local.mjs', [], { ...enabled, ...env, LOCAL_COMBINED_RUN_DIR: folder });
+  assert.deepEqual((await kept(folder)).map(item => item.failure.code).sort(), ['DOCUMENT_ROLE_ATTEMPT_INVALID', 'WORKLOAD_HOST_INVALID']);
+  const gate = await entryPoint(t, './regression/run.mjs', ['--only=document-faults', '--out=ROOT/out'], { GLOBALSTACK_WORKLOAD_GATEWAY: 'verify' },
+    { tools: { docker: '[ "$1" = info ] || { echo context-detail >&2; exit 1; }' }, preload: inGroup });
+  const report = await readFile(join(gate.root, 'out/regression-report.json'), 'utf8');
+  assert.equal(JSON.parse(report).preflightFailure.code, 'WORKLOAD_DOCKER_UNAVAILABLE', gate.result.stderr);
+  assert.doesNotMatch(report + gate.result.stderr, /context-detail/);
+  assert.match((await kept(join(gate.root, 'out')))[0].failure.cause.message, /context-detail/);
 });
 
 test('every check runs in the folder of the scenario, for a PATH with relative entries', async () => {

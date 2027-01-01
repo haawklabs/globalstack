@@ -18,6 +18,7 @@ import { runnerFailure, checkStates, compareScenario, nextBaseline } from './com
 import { scenarios } from './scenarios.mjs';
 import { buildScenarioImages } from './images.mjs';
 import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, needsDurableQueue, scenarioMinFreeGiB } from '../document-preflight.mjs';
+import { retainPrivateRunFailure } from '../private-run-failure.mjs';
 import { safeRunFailure } from '../run-failure.mjs';
 import { requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
@@ -59,7 +60,7 @@ const minFreeGiB = Math.max(40, requestedFreeGiB, ...selected.map(scenarioFloorG
 function dockerPreflight() {
   try { execFileSync('docker', ['info', '--format', '{{.ServerVersion}}'], { stdio: 'pipe', timeout: 15000 }); }
   catch (error) {
-    return { ...safeRunFailure(Object.assign(error, { code: 'WORKLOAD_DOCKER_UNAVAILABLE' }), 'preflight-docker'), scenarios: selected.map(item => item.name) };
+    return { error, failure: { ...safeRunFailure(Object.assign(error, { code: 'WORKLOAD_DOCKER_UNAVAILABLE' }), 'preflight-docker'), scenarios: selected.map(item => item.name) } };
   }
   return null;
 }
@@ -70,8 +71,8 @@ const shownGiB = free => Math.floor(free * 10) / 10;
 async function diskPreflight(path) {
   const free = await freeGiB(path);
   if (free >= minFreeGiB) return null;
-  return { stage: 'preflight-disk', name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: minFreeGiB, freeGiB: shownGiB(free),
-    scenarios: selected.map(item => item.name) };
+  return { failure: { stage: 'preflight-disk', name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: minFreeGiB, freeGiB: shownGiB(free),
+    scenarios: selected.map(item => item.name) } };
 }
 
 async function freeGiB(path) {
@@ -91,14 +92,14 @@ async function documentPreflight() {
   if (!documents.length) return null;
   for (const item of documents) {
     try { checkDocumentSettings(item.env); }
-    catch (error) { return { ...safeRunFailure(error, 'preflight-settings'), scenarios: [item.name] }; }
+    catch (error) { return { error, failure: { ...safeRunFailure(error, 'preflight-settings'), scenarios: [item.name] } }; }
   }
   const queued = documents.filter(item => needsDurableQueue(item.env));
   let stage;
   try { await checkDocumentPrerequisites({ env: (queued[0] ?? documents[0]).env, cwd: scenarioRoot, enter: value => { stage = value; } }); }
   catch (error) {
     const affected = stage === 'preflight-durable-queue' ? queued : documents;
-    return { ...safeRunFailure(error, stage), scenarios: affected.map(item => item.name) };
+    return { error, failure: { ...safeRunFailure(error, stage), scenarios: affected.map(item => item.name) } };
   }
   return null;
 }
@@ -110,10 +111,11 @@ async function writeReport(outRoot, report) {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(report));
 }
 
-async function refuse(outRoot, preflightFailure) {
+async function refuse(outRoot, { error, failure: preflightFailure }) {
   const { requiredGiB, freeGiB: free } = preflightFailure;
   console.error(describeDocumentFailure(preflightFailure.scenarios.join(', '), preflightFailure)
     + (requiredGiB ? ` ${free} GiB free, ${requiredGiB} GiB needed.` : ''));
+  if (error) await retainPrivateRunFailure(outRoot, error, preflightFailure.stage, 'globalstack').catch(() => {});
   await writeReport(outRoot, { startedAt: new Date().toISOString(), scenarios: {}, preflightFailure, ok: false });
   process.exitCode = 1;
 }

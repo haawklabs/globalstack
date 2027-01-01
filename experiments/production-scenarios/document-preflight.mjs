@@ -26,7 +26,7 @@ const prerequisiteMessages = {
   DOCUMENT_FREE_DISK_INVALID: 'GLOBALSTACK_MIN_FREE_DISK_GIB must be a number of GiB, 0 or more. Correct or unset it.',
   DOCUMENT_LATENCY_FIXTURES_INVALID: 'The latency fixtures could not be read or did not verify. Restore fixtures/document-formats from the checkout.',
   DOCUMENT_DOCKER_WORKLOADS_DISABLED: dockerWorkloadsDisabledMessage('The document scenario'),
-  WORKLOAD_DOCKER_UNAVAILABLE: 'Docker did not answer. Check that the docker command is installed, that the local daemon runs and that this user can reach it.',
+  WORKLOAD_DOCKER_UNAVAILABLE: 'A Docker command did not succeed. Check that the docker command is installed, that the local daemon runs, that this user can reach it and that docker context inspect works.',
   DOCUMENT_JDK_REQUIRED: `The durable queue needs java and javac on PATH. Install JDK ${durableServiceBusJdk} or later.`,
   DOCUMENT_JDK_TOO_OLD: `The durable queue needs JDK ${durableServiceBusJdk} or later. Put a newer java and javac on PATH.`,
   DOCUMENT_JAVA_CHECK_FAILED: 'java -version or javac -version did not succeed in time. Run both and fix what they report.',
