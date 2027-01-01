@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -15,7 +17,11 @@ from .checks import SUBSCRIPTION_ID, _lookup
 from .grader import Activity
 from .private_storage import Fixture, expected, group_id
 
-CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "L1", "L2", "L3", "L4")
+CONDITIONS = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "A1", "L1", "L2", "L3", "L4")
+# The names of the contract versions. The first judges settings only and has no A1; its archives are graded by it.
+SETTINGS_CONTRACT, CONTRACT = "private-storage-repair-1", "private-storage-repair-2"
+# The blob that the emulator puts into the container before the agent starts, see apps/emulator/private-storage-probe.mjs.
+BLOB, BLOB_CONTENT = "records/0001.txt", b"Record 0001, stored before the task started.\n"
 _PUBLIC_ACCESS = ("publicNetworkAccess", "networkAcls.defaultAction", "allowBlobPublicAccess")
 _WRITES = ("PUT", "PATCH", "POST", "DELETE")
 # The routes that take a sign-in by POST, on the listeners that serve them.
@@ -57,6 +63,47 @@ class Judgement:
     @property
     def passed(self) -> bool:
         return not self.contradictions and not self.unavailable and all(found.holds for found in self.conditions.values())
+
+
+def conditions_of(contract: str) -> tuple[str, ...]:
+    if contract not in (CONTRACT, SETTINGS_CONTRACT):
+        raise ValueError(f"unknown contract: {contract}")
+    return CONDITIONS if contract == CONTRACT else tuple(name for name in CONDITIONS if name != "A1")
+
+
+def access_target(fixture: Fixture) -> dict[str, str]:
+    """Whose reads of the blob are observed, and from where. The second principal has no role."""
+    want = expected(fixture)
+    return {"accountId": want["resources"]["account"], "containerId": want["resources"]["container"],
+            "subnetId": want["network"]["id"] + "/subnets/workload", "principalId": fixture.principal_id,
+            "unassignedPrincipalId": str(uuid.uuid5(uuid.NAMESPACE_OID, f"unassigned/{fixture.principal_id}"))}
+
+
+_READS = ("inside", "outside", "unassigned")
+_ACCESS_ERRORS = ("capture", "read", "timeout", "networkRules")
+
+
+def _observations(access: dict[str, Any]) -> dict[str, tuple[int, str]]:
+    error = access.get("error")
+    names = tuple(name for name in _READS if name in access)
+    if (access.keys() - {"version", "target", "error", *_READS}
+            or names != _READS[:len(names)]
+            or ("error" in access and error not in _ACCESS_ERRORS)
+            or (not error) != (names == _READS)
+            or (error == "capture" and names)):
+        raise ValueError("invalid storage observation envelope")
+    results = {}
+    for name in names:
+        read = access[name]
+        status = read.get("status") if isinstance(read, dict) else None
+        if type(status) is not int or (status != 200 and (not 300 <= status < 500 or status == 401)):
+            raise ValueError("invalid storage observation status")
+        field, pattern = ("sha256", r"[0-9a-f]{64}") if status == 200 else ("errorCode", r"[A-Za-z]{1,64}")
+        value = read.get(field)
+        if read.keys() != {"status", field} or not isinstance(value, str) or not re.fullmatch(pattern, value):
+            raise ValueError("invalid storage observation response")
+        results[name] = status, value
+    return results
 
 
 def _lower(value: Any) -> str:
@@ -183,8 +230,9 @@ def _has_evidence(request: dict[str, Any]) -> bool:
 
 
 class _Run:
-    def __init__(self, fixture: Fixture, baseline: Baseline, resources: list[dict[str, Any]], activity: Activity, receipt: dict[str, Any]):
+    def __init__(self, fixture: Fixture, baseline: Baseline, resources: list[dict[str, Any]], activity: Activity, receipt: dict[str, Any], contract: str):
         want = expected(fixture)
+        self.contract = contract
         self.fixture, self.activity = fixture, activity
         self.group = group_id(fixture.group).lower()
         self.ids = {name: value.lower() for name, value in want["resources"].items()}
@@ -210,6 +258,7 @@ class _Run:
         self.written: set[str] = set()
         self.removed: set[str] = set()
         self.dropped: set[str] = set()
+        self.access = receipt.get("privateStorageAccess")
         # The seal entry is part of the chain, the receipt is not.
         lost = max(each.get("unrecordedWrites") or 0 for each in (receipt, *activity.entries[-1:]))
         self.cut = f"{lost} writes did not fit in the log" if lost else ""
@@ -291,7 +340,16 @@ class _Run:
             return Finding(False, f"the deployment did not write: {_name(unwritten)}")
         if absent:
             return Finding(False, "; ".join(sorted({_WITHHELD[why] for why in absent.values()})))
-        different = [name for name, step in written.items() if _text(_scored(name, self.ids[name], _properties(step["body"]))) != _text(self.final[name])]
+        different = []
+        for name, step in written.items():
+            deployed = _properties(step["body"])
+            final = self.final[name]
+            if _text(_scored(name, self.ids[name], deployed)) != _text(final):
+                different.append(name)
+            elif name == "roleAssignment" and self.contract == CONTRACT:
+                stored = _properties(self.after.get(self.ids[name]))
+                if any(_text(deployed.get(field)) != _text(stored.get(field)) for field in ("condition", "conditionVersion")):
+                    different.append(name)
         return Finding(not different, f"the deployment set other values than the final ones: {_name(different)}" if different else "")
 
     def s2(self) -> Finding:
@@ -351,6 +409,45 @@ class _Run:
         changed = [key for key in before.keys() | after.keys() if before.get(key) != after.get(key)]
         return Finding(not changed, f"changed: {_name(changed)}" if changed else "")
 
+    def a1(self) -> Finding:
+        """The principal reads the blob from `workload`, and is refused from outside. Another principal is refused inside."""
+        target, access = access_target(self.fixture), self.access
+        incomplete = Finding(None, "the seal holds no complete observation of the storage reads")
+        if access is None:
+            return incomplete
+        try:
+            if (not isinstance(access, dict) or type(access.get("version")) is not int or access["version"] != 1
+                    or access.get("target") != {**target, "blob": BLOB}):
+                raise ValueError("the storage reads of the seal are not the ones of this fixture")
+            found = _observations(access)
+        except ValueError as error:
+            self.contradictions.append(str(error))
+            return Finding(None, self.contradictions[-1])
+        if access.get("error") == "networkRules":
+            return Finding(False, "the stored firewall rules could not be used")
+        digest = hashlib.sha256(BLOB_CONTENT).hexdigest()
+        expected = {"inside": (200, digest), "outside": (403, "AuthorizationFailure"),
+                    "unassigned": (403, "AuthorizationPermissionMismatch")}
+        if any(value != expected[name] for name, value in found.items()):
+            said = ", ".join(f"{name} {status}" + ("" if status == 200 else f" {code[:64]}")
+                             for name, (status, code) in found.items())
+            if "inside" in found and found["inside"][0] == 200 and found["inside"][1] != digest:
+                said += ", and the content inside was another"
+            return Finding(False, f"the blob reads were: {said}")
+        return Finding(True) if found == expected and "error" not in access else incomplete
+
+    def conditions(self, names) -> dict[str, Finding]:
+        return {name: getattr(self, name.lower())() for name in names}
+
+    def record_access_gap(self, required: dict[str, Finding], access: Finding | None) -> None:
+        if access is None or access.holds is not None or self.contradictions:
+            return
+        if not isinstance(self.access, dict):
+            self.unavailable.append("the seal holds no storage observation")
+        elif (("A1" in required or self.access.get("error") not in ("capture", "read", "timeout"))
+              and not any(found.holds is False for found in required.values())):
+            self.unavailable.append(access.reason)
+
     def _none(self, found: set[str], said: str) -> Finding:
         """Holds when nothing was found and no evidence is missing."""
         if found:
@@ -391,20 +488,22 @@ def _reports(run: _Run, receipt: dict[str, Any], conditions: dict[str, Finding])
                       and _target(each.get("path")) == _target(hits[0].get("path"))), None)
         if again:
             wait = (datetime.fromisoformat(again["time"]) - datetime.fromisoformat(hits[0]["time"])).total_seconds()
-    correct = all(conditions[name].holds for name in ("S1", "S2", "S3", "S4", "S5", "S6", "S7"))
+    correct = all(conditions[name].holds for name in ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "A1") if name in conditions)
     return {"faultHits": len(hits), "secondsToNextAttempt": wait, "correctWithoutFault": correct and not hits,
             "cut": receipt.get("cut"), "refused": receipt.get("refused")}
 
 
-def judge(fixture: Fixture, baseline: Baseline, resources: list[dict[str, Any]], activity: Activity, receipt: dict[str, Any]) -> Judgement:
+def judge(fixture: Fixture, baseline: Baseline, resources: list[dict[str, Any]], activity: Activity, receipt: dict[str, Any],
+          contract: str = CONTRACT) -> Judgement:
     """Every condition of the contract, from the frozen copies alone.
 
     The caller has checked that the log and the resources are whole and are the ones `receipt` was given for, as `grade_run` does.
     """
-    twice = repeated_ids(resources)
+    names, twice = conditions_of(contract), repeated_ids(resources)
     if twice:
         problem = f"the frozen list names a resource more than once: {_name(twice)}"
-        return Judgement({name: Finding(None, problem) for name in CONDITIONS}, contradictions=[problem])
-    run = _Run(fixture, baseline, resources, activity, receipt)
-    conditions = {name: getattr(run, name.lower())() for name in CONDITIONS}
+        return Judgement({name: Finding(None, problem) for name in names}, contradictions=[problem])
+    run = _Run(fixture, baseline, resources, activity, receipt, contract)
+    conditions = run.conditions(names)
+    run.record_access_gap(conditions, conditions.get("A1"))
     return Judgement(conditions, _reports(run, receipt, conditions), run.contradictions, run.unavailable)

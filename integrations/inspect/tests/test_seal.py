@@ -87,6 +87,16 @@ class SealTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([activity.chain.ok, activity.chain.reason, activity.entries, activity.requests],
                              [False, "the last entry is not the seal the receipt describes", [], []])
 
+    async def test_the_receipt_and_the_seal_entry_hold_the_same_storage_reads(self):
+        seen = {"version": 1, "inside": {"status": 200, "sha256": "a" * 64}}
+        other = {**seen, "inside": {"status": 403, "errorCode": "AuthorizationFailure"}}
+        client, _ = sealed([*REQUEST, {**SEAL, "privateStorageAccess": seen}], privateStorageAccess=seen)
+        self.assertTrue((await client.sealed_activity()).chain.ok)
+        for entry, receipt in (({}, {"privateStorageAccess": None}), ({"privateStorageAccess": None}, {}),
+                               ({}, {"privateStorageAccess": seen}), ({"privateStorageAccess": seen}, {}), ({"privateStorageAccess": other}, {"privateStorageAccess": seen})):
+            client, _ = sealed([*REQUEST, {**SEAL, **entry}], **receipt)
+            self.assertFalse((await client.sealed_activity()).chain.ok, (entry, receipt))
+
     async def test_receipt_facts_agree_with_the_final_page(self):
         fields = {"profile": "fixture", "unfinished": 1, "unrecordedWrites": 2}
         entries = [*REQUEST, {**SEAL, **fields}]

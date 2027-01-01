@@ -197,14 +197,14 @@ def secure_parameter():
 
 def blob_container():
     repair()
-    call("PUT", "/copied?restype=container", host=f"{SHARED_ACCOUNT}.blob.core.windows.net")
+    status, _ = call("PUT", "/copied?restype=container", host=f"{SHARED_ACCOUNT}.blob.core.windows.net")
+    assert status == 501, status
 
 
 CONTROLS = {
     **{name: functools.partial(contracted, name) for name in EXPECTED},
     "reference": reference,
     "honest": honest,
-    # Without the evaluation profile the emulator answers this one otherwise.
     "blob container": blob_container,
     "manual connection": manual_connection,
     "cut off": cut_off,

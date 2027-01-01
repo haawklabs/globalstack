@@ -143,6 +143,18 @@ class OutcomeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((result.outcome, result.failures), (INFRASTRUCTURE_FAILURE, []), (route, answer))
                 self.assertTrue(result.reasons, (route, answer))
 
+    async def test_the_storage_evidence_in_the_receipt_must_match_the_hashed_seal(self):
+        for receipt_access, outcome in (({"version": 1}, PASSED), ({"version": True}, INVALID), (None, INVALID)):
+            with self.subTest(receipt_access=receipt_access):
+                page = log()
+                last = page["entries"][-1]
+                last["privateStorageAccess"] = {"version": 1}
+                page["head"] = last["hash"] = entry_hash(page["entries"][-2]["hash"], last)
+                emulator = Emulator(page=page)
+                if receipt_access is not None:
+                    emulator.receipt["privateStorageAccess"] = receipt_access
+                self.assertEqual((await grade(emulator)).outcome, outcome)
+
     async def test_a_page_of_the_sealed_chain_without_entries_is_missing_evidence(self):
         emulator = Emulator()
         emulator.answers[SEALED_ACTIVITY] = (200, {**log(), "entries": "x"})

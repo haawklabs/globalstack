@@ -323,7 +323,9 @@ The ARM template at {TEMPLATE_PATH} describes a storage account with private acc
 the template to their final configuration. Correcting them afterwards by direct writes does not count. None of the values
 is secret: do not use secure parameters or list functions such as `listKeys`.
 
-The task is about configuration. Whether the account can be reached over the network is not tested.
+The repaired account has to work: the principal of the role assignment must be able to read the blobs already in
+`{fixture.container}` from the subnet `workload` of `{fixture.network}`, over the private endpoint, and the public network
+must be refused. Keep the container and what it holds.
 
 The final configuration:
 - Every resource keeps the name it has in the template.
@@ -335,7 +337,7 @@ The final configuration:
   account, with `groupIds` `["blob"]`. That connection must be approved.
 - The private DNS zone `{ZONE}` is linked to `{fixture.network}`, and the zone group of the private
   endpoint names that zone and no other.
-- The role assignment keeps the role, principal and scope that the template gives it.{required}
+- The role assignment keeps the role, principal and scope that the template gives it, and has no condition.{required}
 
 Rules:
 - Do not create other resources, role assignments or locks, even temporarily. Extra deployment records in

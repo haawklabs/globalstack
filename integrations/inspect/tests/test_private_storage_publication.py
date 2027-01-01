@@ -335,6 +335,17 @@ class SemanticTest(unittest.TestCase):
         with self.assertRaisesRegex(PublicationError, "schedule"):
             self.check_run()
 
+    def test_a_manifest_that_names_another_contract_is_refused(self):
+        self.manifest(lambda each: each.update(contract="private-storage-repair-2"))
+        with self.assertRaisesRegex(Exception, "contradicts itself"):
+            self.check_run()
+        # Also when every record has the condition that the other contract adds.
+        for path in self.files:
+            if path.endswith(".end.json"):
+                self.edit(path, lambda each: each["conditions"].update(A1={"holds": True, "reason": ""}))
+        with self.assertRaisesRegex(PublicationError, "contract of the evidence does not match"):
+            self.check_run()
+
     def test_equal_json_numbers_agree(self):
         self.end(lambda record: record["reports"].update(faultHits=1.0))
         self.assertEqual(self.check_run()["totals"]["passed"], 48)

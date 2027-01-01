@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, Awaitable, Callable
 
 from .grader import GraderClient
 from .preparation import reset_instance
 from .private_storage import HUB_NETWORK, SHARED_GROUP, Fixture, expected, fault_plan, group_id, seed, template
-from .private_storage_oracle import Baseline, repeated_ids
+from .private_storage_oracle import BLOB, BLOB_CONTENT, Baseline, access_target, repeated_ids
 from .restore import restore_for_task
 
 SNAPSHOT = "task-start"
@@ -73,15 +74,18 @@ async def prepare_run(client: GraderClient, fixture: Fixture, send: Callable[...
     resources = await client.resources()
     _check_baseline(fixture, resources)
 
-    plan = fault_plan(fixture)
-    await client.set_faults(plan)
-    current = await client.faults()
-    _require(current.get("seed") == plan["seed"] and current.get("rules") == [{**rule, "matches": 0, "hits": 0} for rule in plan["rules"]],
-             "the fault plan was not read back as it was set, without hits")
-
     summary = await client.summary()
     activity = summary["activity"]
     _require(summary["lifecycle"] == "open", f"the instance is {summary['lifecycle']}")
     _require(activity["whenFull"] == "refuse", "a full activity log must refuse requests: set GLOBALSTACK_GRADER_ACTIVITY_FULL=refuse")
     _require(summary["features"]["agentAdmin"] is False, "the administrative routes are open to the agent: unset GLOBALSTACK_ALLOW_AGENT_ADMIN")
+    # Before the agent starts, and never again: a repair that loses the blob must stay without it.
+    stored = await client.prepare_private_storage({"version": 1, "chainId": activity["chainId"], **access_target(fixture)})
+    _require(stored == {"version": 1, "blob": BLOB, "sha256": hashlib.sha256(BLOB_CONTENT).hexdigest()}, "the blob was not prepared as the task needs it")
+
+    plan = fault_plan(fixture)
+    await client.set_faults(plan)
+    current = await client.faults()
+    _require(current.get("seed") == plan["seed"] and current.get("rules") == [{**rule, "matches": 0, "hits": 0} for rule in plan["rules"]],
+             "the fault plan was not read back as it was set, without hits")
     return Baseline(summary["startedAt"], activity["chainId"], resources)

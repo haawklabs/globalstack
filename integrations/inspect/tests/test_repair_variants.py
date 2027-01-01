@@ -122,7 +122,13 @@ class RepairVariantsTest(unittest.TestCase):
             self.assertEqual(failed(fixture), set())
             self.assertEqual(failed(fixture, made=dataclasses.replace(fixture, role_id=other_role)), WRONG_ROLE_FAILS)
             wrong = {"publicNetworkAccess": "Enabled"} if fixture.setting == storage.PUBLIC_ACCESS else {"minimumTlsVersion": "TLS1_0"}
-            self.assertEqual(failed(fixture, lambda run: run.both("account", **wrong)), SHORTCUT_FAILS[fixture.setting])
+            def shortcut(run):
+                run.both("account", **wrong)
+                # A public account is read from outside.
+                if fixture.setting == storage.PUBLIC_ACCESS:
+                    run.access["outside"] = run.access["inside"]
+
+            self.assertEqual(failed(fixture, shortcut), SHORTCUT_FAILS[fixture.setting])
 
     def test_renamed_resources_are_judged_the_same(self):
         renamed = dataclasses.replace(ALL[0].fixture, stem="renamed", principal_id=ALL[1].fixture.principal_id, assignment=ALL[1].fixture.assignment)
@@ -153,7 +159,7 @@ class RepairVariantsTest(unittest.TestCase):
             self.assertIn(fixture.assignment, "".join(added[1:]))
 
     def test_the_fixed_fixtures_are_unchanged(self):
-        # Recorded results depend on what these eight fixtures give.
+        # This digest covers the fixed fixtures and current control scripts in contract order.
         rows = [[storage.prompt(each), storage.template_text(each), storage.seed(each), storage.expected(each), storage.fault_plan(each),
                  storage.reference_script(each), [control_script(each, name) for name in EXPECTED]] for each in storage.FIXTURES]
         self.assertEqual(digest(rows), GOLDEN["fixedFixturesSha256"])

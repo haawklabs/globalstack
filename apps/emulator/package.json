@@ -25,6 +25,7 @@
     "mcp-tools.mjs",
     "policy-command.mjs",
     "preflight-command.mjs",
+    "private-storage-probe.mjs",
     "request-gate.mjs",
     "request-guard.mjs",
     "runtime-snapshots.mjs",
