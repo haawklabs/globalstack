@@ -21,4 +21,6 @@ stage "$image" pip download --quiet --require-hashes --only-binary=:all: -r /req
 stage --network none "$image" sh -ec '
   pip install --quiet --no-index --find-links /setup/dist/wheels --require-hashes --only-binary=:all: --target /setup/lib -r /requirements.txt
   PYTHONPATH=/setup/lib python -m pip check
-  PYTHONPATH=/setup/lib python /setup/lib/bin/ansible-galaxy collection install --offline "/setup/dist/$0" -p /setup/collections' "$archive"
+  PYTHONPATH=/setup/lib python /setup/lib/bin/ansible-galaxy collection install --offline "/setup/dist/$0" -p /setup/collections
+  # The lock must hold everything the collection asks for. Nothing can be fetched here.
+  PYTHONPATH=/setup/lib pip install --quiet --dry-run --no-index -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt' "$archive"

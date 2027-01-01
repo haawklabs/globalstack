@@ -4,7 +4,7 @@ CI runs playbooks with the `azure.azcollection` collection against GlobalStack. 
 
 ## What CI checks
 
-The [Client checks](../../.github/workflows/client-checks.yml) workflow uses ansible-core 2.21.6 and `azure.azcollection` 4.3.0 on Python 3.13, Linux x86-64. The playbooks run in a container that can reach only the emulator, with TLS verification on.
+The [Client checks](../../.github/workflows/client-checks.yml) workflow uses ansible-core 2.21.6 and `azure.azcollection` 4.3.0 on Python 3.13, Linux x86-64, weekly and before each release. The playbooks run in a container that can reach only the emulator, with TLS verification on.
 
 | Module | Read with | What the resource is |
 |---|---|---|
@@ -13,15 +13,13 @@ The [Client checks](../../.github/workflows/client-checks.yml) workflow uses ans
 | `azure_rm_keyvault` | `azure_rm_keyvault_info` | A `standard` vault without access policies |
 | `azure_rm_virtualnetwork` | `azure_rm_virtualnetwork_info` | A network with one address prefix and no subnets |
 
-For each module, creating reports `changed`, the same task again reports no change, a new tag value reports `changed`, and the `_info` module returns the new tag. The resource is removed at the end.
+For each resource, creating reports `changed` and the management API then shows it with its tag. The same task again reports no change. A new tag value reports `changed`, and the `_info` module returns it. Under a `CanNotDelete` management lock, `state: absent` fails with `ScopeLocked` and the resource stays. Without the lock it reports `changed` and the resource is gone. A skipped step fails the check.
 
-For the storage account, the vault and the network, the playbook also places a `CanNotDelete` management lock on the resource. `state: absent` then fails with `ScopeLocked` and the resource stays. After the lock is removed, the same task reports `changed` and the resource is gone.
-
-Deleting a vault keeps it recoverable, as on Azure, so its name stays taken. The playbook then purges it with a direct request to free the name. That is test cleanup: purging with the module (`is_purge_deleted: true`) is not checked.
+Deleting a vault keeps it recoverable, as on Azure, so its name stays taken. The playbook then purges it with a direct request. That is test cleanup: purging with the module (`is_purge_deleted: true`) is not checked.
 
 Not checked: other modules, other options of these modules (for example blob containers, network rules, access policies, subnets and peerings), other versions, and the runner.
 
-To run the check, start the workflow with `gh workflow run client-checks.yml`, or follow the [rehearsal instructions](../../scripts/e2e/second-container/README.md) with Docker on Linux.
+The [rehearsal instructions](../../scripts/e2e/second-container/README.md) run the same check with Docker on Linux.
 
 ## Connect your own playbook
 

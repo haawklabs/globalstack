@@ -59,15 +59,34 @@ export PULUMI_HOME="$k/pulumi"
 "$PULUMI_HOME/cli/pulumi" plugin install language yaml 1.39.2
 ```
 
-## Prepare Ansible
+## Prepare and run Ansible
 
 The script needs Docker, curl and jq. It takes the image, the collection archive and
 every Python package from `clients.lock.json` and `ansible-requirements.txt`, checks
-their SHA-256 hashes and installs without network access. `$k/ans` must not exist yet.
+their SHA-256 hashes, installs without network access and fails if the packages do not
+cover the collection's `requirements.txt`. `$k/ans` must not exist yet.
 
 ```bash
 bash "$f/prepare-ansible.sh" "$k"
+bash scripts/e2e/client-rehearsal.sh ans
 ```
+
+To change the versions, set the image and the collection version, address and hash (the
+Galaxy API lists them) in `clients.lock.json`. Run `prepare-ansible.sh` on an empty kit
+to stage that collection; its last check fails while the pins are stale. Then write the
+pins from what pip resolves for it:
+
+```bash
+image=$(jq -r .images.ansible "$f/clients.lock.json")
+docker run --rm -v "$k/ans:/setup:ro" "$image" pip install --quiet --dry-run --ignore-installed \
+  --only-binary=:all: --report - ansible-core==2.21.6 \
+  -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt |
+  jq -r '.install | sort_by(.metadata.name | ascii_downcase)[] |
+    "\(.metadata.name)==\(.metadata.version) \\\n    --hash=sha256:\(.download_info.archive_info.hashes.sha256)"'
+```
+
+Replace the pins in `ansible-requirements.txt` with that output and run the preparation
+again in an empty kit.
 
 ## Run
 
@@ -84,23 +103,18 @@ discards the emulator and client on exit, including after a failed assertion. Ke
 diagnostic output private. These checks cover the specified workflows with local
 state. They do not establish Azure parity, real tenant access, quotas or billing.
 
-## Isolation checks
+## Checks shared by the clients
 
-Before a client starts, the runner (except for PowerShell) requires an internal network with an isolated gateway
-that holds only the emulator and the client, and runs `probe.mjs` on it. The probes
-require a direct connection out to fail, the proxy to answer 403 for an outside host
-and an HTTPS management request to succeed with the emulator certificate.
+Before a client starts, the runner (except for PowerShell) requires an internal network
+with an isolated gateway that holds only the emulator and the client, and runs `probe.mjs`:
+no direct connection out, a strict proxy that refuses outside hosts, and an HTTPS
+management request that succeeds with the emulator certificate.
 
-`ansible-negative.sh` breaks these safeguards and the Ansible pins one at a time and
-requires each run to fail for that reason. It needs the kit, `GSC_EMULATOR_IMAGE` and
-internet access for its open network.
-
-## Continuous integration
+- `arm.py` reads, locks and cleans up through the management API, without the client under test.
+- `lifecycle.yml` is the lifecycle each Ansible resource goes through.
+- `negatives.sh` has `refused`, which requires a command to fail with a given message, and
+  the broken isolation cases. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
 
 The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs the Ansible
-preparation, the rehearsal and the negative checks. It runs weekly, on pull requests
-that change these files and by hand:
-
-```bash
-gh workflow run client-checks.yml
-```
+preparation, rehearsal and negative checks: weekly, before each release, on pull requests
+that change these files, and by hand with `gh workflow run client-checks.yml`.

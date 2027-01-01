@@ -38,6 +38,9 @@ const probes = {
     const { status, socket } = await tunnel('example.com');
     socket.destroy();
     require(status === 403, `CONNECT to an outside host answered ${status}, not 403`);
+    // The outbound policy refuses the same way, so the mode is read too. From loopback, only strict mode refuses by itself.
+    const health = await (await fetch(new URL('/_globalstack/health', process.env.HTTPS_PROXY))).json();
+    require(health.tls?.proxy?.passThrough === false, 'The proxy is in pass-through mode');
   },
 
   async https() {

@@ -1,0 +1,77 @@
+# The lifecycle of one resource: create, unchanged repeat, tag update, refused delete under a lock, retry and removal.
+# The caller sets lc_name, lc_id, lc_api, lc_module, lc_info, lc_result, lc_key, lc_read, lc_list, lc_present and lc_expect.
+- name: Check the state before the create
+  ansible.builtin.command: python /fixtures/arm.py absent {{ lc_id }} {{ lc_api }}
+- name: Create
+  action: "{{ lc_module }}"
+  args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'initial'}}) }}"
+  register: lc_step
+- name: Require the create to report a change
+  ansible.builtin.assert:
+    that: [lc_step is not skipped, lc_step is changed]
+    fail_msg: "{{ lc_name }}: the create was skipped or reported no change"
+- name: Read what the create stored
+  ansible.builtin.command: python /fixtures/arm.py tag {{ lc_id }} {{ lc_api }} initial
+- name: Repeat the create
+  action: "{{ lc_module }}"
+  args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'initial'}}) }}"
+  register: lc_step
+- name: Require the repeat to change nothing
+  ansible.builtin.assert:
+    that: [lc_step is not skipped, lc_step is not changed]
+    fail_msg: "{{ lc_name }}: the repeat was skipped or reported a change"
+- name: Update the tag
+  action: "{{ lc_module }}"
+  args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'updated'}}) }}"
+  register: lc_step
+- name: Require the update to report a change
+  ansible.builtin.assert:
+    that: [lc_step is not skipped, lc_step is changed]
+    fail_msg: "{{ lc_name }}: the update was skipped or reported no change"
+- name: Read with the info module
+  action: "{{ lc_info }}"
+  args: "{{ lc_read }}"
+  register: lc_found
+- name: Require the updated resource
+  ansible.builtin.assert:
+    that:
+      - lc_found[lc_result] | length == 1
+      - lc_found[lc_result][0].tags.stage == 'updated'
+      - lc_found[lc_result][0] | combine(lc_expect) == lc_found[lc_result][0]
+    fail_msg: "{{ lc_name }}: the info module does not show the updated resource"
+- name: Delete under a lock
+  block:
+    - name: Lock against deletion
+      ansible.builtin.command: python /fixtures/arm.py lock {{ lc_id }}
+    - name: Try to delete
+      action: "{{ lc_module }}"
+      args: "{{ lc_key | combine(lc_absent | default({}), {'state': 'absent'}) }}"
+      register: lc_step
+      ignore_errors: true
+    - name: Require the delete to be refused
+      ansible.builtin.assert:
+        that: [lc_step is not skipped, lc_step is failed, "'ScopeLocked' in lc_step.msg | default('')"]
+        fail_msg: "{{ lc_name }}: the locked delete was not refused with ScopeLocked"
+    - name: Read the resource that survived
+      ansible.builtin.command: python /fixtures/arm.py tag {{ lc_id }} {{ lc_api }} updated
+  always:
+    - name: Unlock
+      ansible.builtin.command: python /fixtures/arm.py unlock {{ lc_id }}
+- name: Delete
+  action: "{{ lc_module }}"
+  args: "{{ lc_key | combine(lc_absent | default({}), {'state': 'absent'}) }}"
+  register: lc_step
+- name: Require the delete to report a change
+  ansible.builtin.assert:
+    that: [lc_step is not skipped, lc_step is changed]
+    fail_msg: "{{ lc_name }}: the delete was skipped or reported no change"
+- name: Check the state after the delete
+  ansible.builtin.command: python /fixtures/arm.py absent {{ lc_id }} {{ lc_api }}
+- name: List with the info module
+  action: "{{ lc_info }}"
+  args: "{{ lc_list }}"
+  register: lc_found
+- name: Require an empty list
+  ansible.builtin.assert:
+    that: lc_found[lc_result] | length == 0
+    fail_msg: "{{ lc_name }}: the info module still lists the resource"

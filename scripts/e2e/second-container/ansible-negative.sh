@@ -7,6 +7,7 @@ e2e=$(dirname "$here")
 : "${GSC_EMULATOR_IMAGE:?Build and select a local emulator image}"
 kit=$(realpath "${GSC_CLIENT_KIT:?Set the prepared client directory}")
 source "$here/isolation.sh"
+source "$here/negatives.sh"
 image=$(jq -er .images.ansible "$here/clients.lock.json")
 run="gsn-$$"
 work=$(mktemp -d -p "$kit")
@@ -16,20 +17,6 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-
-# refused <what> <expected text> <command...>
-refused() {
-  local what=$1 expected=$2 output; shift 2
-  if output=$("$@" 2>&1); then
-    printf '%s\n' "$output" | tail -40
-    echo "NOT REFUSED: $what" >&2; exit 1
-  fi
-  if ! grep -qF -- "$expected" <<<"$output"; then
-    printf '%s\n' "$output" | tail -40
-    echo "REFUSED FOR ANOTHER REASON: $what" >&2; exit 1
-  fi
-  echo "refused as expected: $what: $(grep -F -m1 -- "$expected" <<<"$output" | cut -c1-300)"
-}
 
 mkdir -p "$work/no-collection/ans"
 cp -al "$kit/ans/lib" "$work/no-collection/ans/lib"
@@ -47,41 +34,32 @@ changed_pin() {
 changed_pin collection clients.lock.json 's/"sha256": "[0-9a-f]\{8\}/"sha256": "00000000/' "computed checksum did NOT match"
 changed_pin package ansible-requirements.txt '/^ansible-core==/,+1 s/sha256:[0-9a-f]\{8\}/sha256:00000000/' "DO NOT MATCH THE HASHES"
 
+sed '/^azure-mgmt-web==/,+1d' "$here/ansible-requirements.txt" >"$work/short.lock"
+cp -r "$here" "$work/short"
+cp "$work/short.lock" "$work/short/ansible-requirements.txt"
+refused "a lock that misses a collection requirement" "No matching distribution found for azure-mgmt-web" \
+  bash "$work/short/prepare-ansible.sh" "$work/short-kit"
+
 client() {
   bash "$e2e/second-container-clients.sh" --client -v "$kit/ans:/setup:ro" -v "$1:/fixtures:ro" "${@:2}"
 }
 refused "a certificate bundle without the emulator's certificate" "CERTIFICATE_VERIFY_FAILED" \
   client "$here" -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
-  "$image" sh /fixtures/ansible.sh /fixtures/group.yml
+  "$image" bash /fixtures/ansible.sh /fixtures/group.yml
 
-cp -r "$here" "$work/unlocked"
-awk '/- name: Lock the storage account against deletion/ { skip = 1; next } skip && /- name:/ { skip = 0 } !skip' \
-  "$here/ansible.yml" >"$work/unlocked/ansible.yml"
-[ "$(grep -c 'level: CanNotDelete' "$work/unlocked/ansible.yml")" = 2 ]
-refused "a delete without its lock" "The locked delete was not refused with ScopeLocked" \
-  client "$work/unlocked" "$image" sh /fixtures/ansible.sh /fixtures/ansible.yml
-
-# The probes and network checks, against an emulator whose isolation is wrong.
-docker network create "$run-open" >/dev/null
-docker network create --internal "$run-second" >/dev/null
-docker run --detach --pull never --name "$run-emulator" --network "$run-open" --network-alias globalstack \
-  -e GLOBALSTACK_ALLOWED_HOSTS=globalstack -e GLOBALSTACK_TLS_PORT=4771 -e GLOBALSTACK_TLS_DIR=/tmp/tls \
-  -e GLOBALSTACK_AZURE_PROXY=on "$GSC_EMULATOR_IMAGE" >/dev/null
-for attempt in $(seq 60); do
-  docker exec "$run-emulator" node -e "fetch('http://127.0.0.1:4770/_globalstack/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
-  [ "$attempt" -lt 60 ] || { echo 'Emulator unavailable' >&2; exit 1; }
-  sleep 1
-done
-probe() {
-  local name=$1; shift
-  docker run --rm --pull never --name "$run-probe" -v "$here/probe.mjs:/probe.mjs:ro" "$@" "$GSC_EMULATOR_IMAGE" node /probe.mjs "$name"
+# broken_step <what> <sed expression on lifecycle.yml> <expected text>: the first lifecycle in ansible.yml is the storage account's.
+broken_step() {
+  rm -rf "$work/broken"
+  cp -r "$here" "$work/broken"
+  sed -i "$2" "$work/broken/lifecycle.yml"
+  if cmp -s "$here/lifecycle.yml" "$work/broken/lifecycle.yml"; then echo "No step was broken for: $1" >&2; exit 1; fi
+  refused "$1" "$3" client "$work/broken" "$image" bash /fixtures/ansible.sh /fixtures/ansible.yml
 }
-refused "a network with egress" "is not internal with an isolated gateway" require_isolated_network "$run-open"
-refused "a client with the wrong environment" "probe environment: FAILED: HTTPS_PROXY" probe environment --network "$run-open"
-refused "a direct connection out" "A direct connection to 1.1.1.1:443 succeeded" probe direct --network "$run-open"
-refused "a proxy that passes outside hosts through" "CONNECT to an outside host answered 200, not 403" \
-  probe proxy --network "container:$run-emulator" -e HTTPS_PROXY=http://127.0.0.1:4770
-refused "a management request without the certificate" "probe https: FAILED" \
-  probe https --network "$run-open" -e HTTPS_PROXY=http://globalstack:4770 -e SSL_CERT_FILE=/dev/null
-docker network connect "$run-second" "$run-emulator"
-refused "a second network attachment" "must be attached to" require_only_network "$run-emulator" "$run-open"
+# Check mode reports a change and does nothing.
+broken_step "a create that did nothing" '/^- name: Create$/a\  check_mode: true' "storageAccounts/gsansstore01?api-version=2023-05-01 answered 404, expected 200"
+broken_step "a skipped repeat" '/^- name: Repeat the create$/a\  when: false' "storage account: the repeat was skipped or reported a change"
+broken_step "a skipped delete" '/^- name: Delete$/a\  when: false' "storage account: the delete was skipped or reported no change"
+broken_step "a delete without its lock" '/- name: Lock against deletion$/,+1d' "storage account: the locked delete was not refused with ScopeLocked"
+broken_step "a skipped read" '/^- name: Check the state after the delete$/a\  when: false' "A step was skipped in /fixtures/ansible.yml"
+
+refuse_broken_isolation

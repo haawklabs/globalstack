@@ -10,3 +10,10 @@ require_only_network() {
   attached=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$1") || return 1
   [ "$attached" = "$2 " ] || { echo "Container $1 must be attached to $2 only, found: $attached" >&2; return 1; }
 }
+
+# require_members <network> <container...>: no other container, running or not, is on the network.
+require_members() {
+  local network=$1 found; shift
+  found=$(docker ps -a --filter "network=$network" --format '{{.Names}}' | sort | xargs) || return 1
+  [ "$found" = "$(printf '%s\n' "$@" | sort | xargs)" ] || { echo "Network $network must hold exactly $*, found: $found" >&2; return 1; }
+}

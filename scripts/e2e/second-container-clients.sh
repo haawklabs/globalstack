@@ -89,15 +89,21 @@ grep -q 'BEGIN CERTIFICATE' "$work/ca.crt" || exit 1
 chmod 644 "$work/ca.crt"
 
 # No client runs unless the isolation holds.
-require_isolated_network "$network" && require_only_network "$emulator" "$network" || exit 1
-docker run --rm --pull never --name "$run-probe" --network "$network" --env-file "$work/client.env" \
-  -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" -v "$fixtures/probe.mjs:/probe.mjs:ro" "$emulator_image" node /probe.mjs || exit 1
+require_isolated_network "$network" && require_only_network "$emulator" "$network" && require_members "$network" "$emulator" || exit 1
+# probe <network> <probe.mjs and docker run arguments>
+probe() {
+  docker run --rm --pull never --name "$run-probe" --network "$1" --env-file "$work/client.env" \
+    -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" -v "$fixtures/probe.mjs:/probe.mjs:ro" "${@:2}"
+}
+probe "$network" "$emulator_image" node /probe.mjs || exit 1
+# A remote caller is refused in every proxy mode; only a loopback caller shows that the mode is strict.
+probe "container:$emulator" -e HTTPS_PROXY=http://127.0.0.1:4770 "$emulator_image" node /probe.mjs proxy || exit 1
 
 if [ "${1:-}" = --client ]; then
   shift
   docker create --rm --pull never --name "$run-client" --network "$network" \
     --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@" >/dev/null || exit 1
-  require_only_network "$run-client" "$network" || exit 1
+  require_only_network "$run-client" "$network" && require_members "$network" "$emulator" "$run-client" || exit 1
   timeout 900 docker start --attach "$run-client"
   exit $?
 fi

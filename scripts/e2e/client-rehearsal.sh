@@ -31,7 +31,7 @@ ans)
   python_image=$(jq -er .images.ansible "$f/clients.lock.json")
   run \
     -v "$t/ans:/setup:ro" \
-    -v "$f:/fixtures:ro" "$python_image" sh /fixtures/ansible.sh ;;
+    -v "$f:/fixtures:ro" "$python_image" bash /fixtures/ansible.sh ;;
 pulumi)
   run \
     -v "$t/pulumi/cli:/cli:ro" \
