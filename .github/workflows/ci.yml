@@ -125,6 +125,17 @@ jobs:
       - run: npm run test:services:local
       - run: npm run test:gcp:unit
       - run: npm run test:repository
+      - name: Push and pull with the Docker client
+        if: matrix.node == 22
+        env:
+          GLOBALSTACK_TEST_DOCKER_REGISTRY: '1'
+        shell: bash
+        run: |
+          node --test --test-reporter=tap --test-name-pattern='^Docker pushes and pulls a generated scratch image$' \
+            scripts/repository/registry-distribution.test.mjs |
+            awk '/^ok [0-9]+ - Docker pushes and pulls a generated scratch image$/ { passed = 1 }
+                 { print }
+                 END { if (!passed) { print "Docker registry test did not pass" > "/dev/stderr"; exit 1 } }'
       - run: npm run check:fixture-identities
       - run: npm run check:generated-docs
       - run: npm run check:published-content
