@@ -51,7 +51,7 @@ together refused "a lock that misses a collection requirement" "ERROR: No matchi
 client() {
   bash "$e2e/second-container-clients.sh" --client -v "$kit/ans:/setup:ro" -v "$1:/fixtures:ro" "${@:2}"
 }
-together refused "a certificate bundle without the emulator's certificate" "arm: rg-gs-ansible: the start step reported skipped=False, changed=False, failed=True Authentication failed: [SSL: CERTIFICATE_VERIFY_FAILED]" \
+together refused "a certificate bundle without the emulator's certificate" "arm: rg-gs-ansible: the start step reported skipped=False, changed=False, failed=True Task failed: Module failed: Authentication failed: [SSL: CERTIFICATE_VERIFY_FAILED]" \
   client "$here" -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
   "$image" bash /fixtures/ansible.sh
 

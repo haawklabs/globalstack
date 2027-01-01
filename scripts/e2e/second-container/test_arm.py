@@ -138,6 +138,10 @@ class Verdict(unittest.TestCase):
         self.assertTrue(self.refused(f'fatal: EXPECTED\n\n{recap}'))
         self.assertTrue(self.refused('ERROR: EXPECTED\n    indented detail\n[notice] a newer pip'))
         self.assertTrue(self.refused('ERROR: packages\n    Expected EXPECTED'))
+        result = 'fatal: [h]: FAILED! => {\n    "msg": "EXPECTED"\n}'
+        self.assertTrue(self.refused(f'[ERROR]: failed\n\n{result}\n\n{recap}'))
+        self.assertFalse(self.refused(f'{result}\n...ignoring\n{recap}'))
+        self.assertFalse(self.refused(f'{result}\n...ignoring\nfatal: [h]: FAILED! => {{\n    "msg": "unrelated"\n}}\n{recap}'))
         for output in (f'fatal: EXPECTED\n...ignoring\nfatal: unrelated\n{recap}', f'fatal: EXPECTED\n...ignoring\n{recap}',
                        'EXPECTED\nunrelated', 'Traceback\n  EXPECTED\nKeyError: other'):
             with self.subTest(output=output):

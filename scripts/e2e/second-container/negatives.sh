@@ -1,10 +1,10 @@
 # Sourced by a client's negative checks, after isolation.sh. Needs $here, $run, $work and GSC_EMULATOR_IMAGE.
 
-# The failure a command ended on: its last unindented line with the indented lines under it. Blank lines, Ansible's
+# The failure a command ended on: its last unindented line with the indented lines and closing brackets under it. Blank lines, Ansible's
 # recap and pip's notices are left out. Anything printed earlier, an ignored error for one, is not what ended the run.
 verdict() {
   grep -Ev '^[[:space:]]*$|^PLAY RECAP |^[^[:space:]]+ +: ok=[0-9]+ |^\[notice\] ' |
-    awk '/^[^[:space:]]/ { block = "" } { block = block $0 "\n" } END { printf "%s", block }'
+    awk '/^[^][:space:]}]/ { block = "" } { block = block $0 "\n" } END { printf "%s", block }'
 }
 
 # refused <what> <expected text> <command...>: the command has to fail, and the expected text has to be in its verdict.
@@ -26,7 +26,7 @@ refused() {
   echo "refused as expected: $what: ${line:0:300}"
 }
 
-# together <command> <name> <argument...>: runs the command with the name and arguments beside the others, four at a time.
+# together <command> <name> <argument...>: runs the command with the name and arguments beside the others, six at a time.
 # The command makes its own folder, containers and networks. Its output is printed in one piece when it ends.
 # settle waits for all of them and fails unless every one passed.
 checks=()
@@ -34,7 +34,7 @@ together() {
   local n=${#checks[@]}
   checks+=("$2")
   mkdir -p "$work/results"
-  while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n || true; done
+  while [ "$(jobs -rp | wc -l)" -ge 6 ]; do wait -n || true; done
   {
     trap - EXIT
     set +e
