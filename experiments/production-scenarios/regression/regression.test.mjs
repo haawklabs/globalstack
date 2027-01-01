@@ -171,6 +171,11 @@ test('a failed cleanup names its stage and code, also next to an earlier failure
   assert.deepEqual(await read({}), { results: [], crashed: 'stage native-cleanup (EIO)', cleanupVerified: false });
   assert.equal((await read({ failure: { stage: 'public-flow', name: 'Error' }, cleanupFailure: { stage: 'resource-cleanup', name: 'Error' } })).crashed,
     'stage public-flow; stage resource-cleanup; stage native-cleanup (EIO)');
+  const trace = { nativeCleanup: true, nativeCleanupError: undefined, nativeCleanupFailure: undefined, runtimeTrace: { succeeded: false, stage: 'runtime-log-trace', name: 'Error', code: 'ENOENT' } };
+  const traced = await read(trace);
+  assert.deepEqual([traced.crashed, traced.cleanupVerified], ['stage runtime-log-trace (ENOENT)', true]);
+  assert.equal((await read({ ...trace, runtimeTrace: { succeeded: true } })).crashed, undefined);
+  assert.equal((await read({ ...trace, cleanupFailure: { stage: 'resource-cleanup', name: 'Error' } })).crashed, 'stage resource-cleanup; stage runtime-log-trace (ENOENT)');
 });
 
 test('a failed settlement after a good deployment reports its stage and remedy without private text', async t => {

@@ -126,7 +126,8 @@ depend on each other. The gate requires previously passing checks in the
 
 The `document-*` profiles need a local Linux Docker host prepared with the
 [workload input policy](../../docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads),
-and the run must start inside `/sys/fs/cgroup/globalstack`. The `core` and `faults` profiles also
+and the run must start inside `/sys/fs/cgroup/globalstack`. Only the mode `trusted`, which is for
+trusted applications on a disposable host, does without both. The `core` and `faults` profiles also
 need `java` and `javac` from JDK 17 or later on PATH and the queue broker image:
 
 ```sh
