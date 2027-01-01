@@ -21,6 +21,16 @@ class LanguageChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             check("unknown", [Path("main.rs")])
 
+    def test_only_the_pinned_files_of_a_published_run_need_no_check(self):
+        run = "experiments/private-storage/0.1.10/"
+        for name in (".gitattributes", run + "SHA256SUMS", run + "runs/run-01/evidence/ledger--1.json.gz"):
+            self.assertIsNone(classify(Path(name)))
+        for name in ("docs/.gitattributes", "docs/SHA256SUMS", "docs/ledger--1.json.gz", run + "runs/run-01/ledger--1.json.gz",
+                     run + "extra.gz", run + "runs/run-01/evidence/tool.tar.gz", "experiments/private-storage/0.1.11/SHA256SUMS",
+                     "experiments/private-storage/0x1x10/SHA256SUMS", "experiments/private-storage/.../SHA256SUMS"):
+            with self.subTest(name), self.assertRaises(ValueError):
+                classify(Path(name))
+
     def test_empty_inventory_is_an_error(self):
         with patch("language_checks.subprocess.check_output", return_value=b""):
             with self.assertRaises(ValueError):

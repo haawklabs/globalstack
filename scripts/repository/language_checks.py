@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -24,9 +25,13 @@ GROUPS = {
 SUFFIXES = {suffix: group for group, values in GROUPS.items() for suffix in values.split()}
 NON_SOURCE = {".gitignore", ".dockerignore", ".gitleaksignore", ".nvmrc", "LICENSE",
               "NOTICE", "CODEOWNERS", "Dockerfile.dockerignore", "terraform.rc"}
+# The verifier of the published 0.1.10 run pins these files and checks every byte. Anything else next to them is refused.
+PUBLISHED_RUN = re.compile(r"experiments/private-storage/0\.1\.10/(SHA256SUMS|runs/run-[0-9]+/evidence/[a-z]+--[0-9]+\.json\.gz)")
 
 
 def classify(path):
+    if path.as_posix() == ".gitattributes" or PUBLISHED_RUN.fullmatch(path.as_posix()):
+        return None
     if path.name in NON_SOURCE or path.suffix in {".md", ".txt", ".svg", ".ico", ".png", ".ttf"}:
         return None
     if path.name == "Dockerfile" or path.name.startswith("Dockerfile."):

@@ -53,3 +53,55 @@ jobs:
         run: |
           node --test packages/conformance/src/native-functions-lifecycle.test.mjs
           node --test --test-name-pattern="ARM site lifecycle controls actual worker forwarding" packages/conformance/src/native-functions-worker.test.mjs
+  aks-docker:
+    name: AKS cluster on Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The first parent is the pull request base.
+          fetch-depth: 2
+          persist-credentials: false
+      # A job cannot filter by path, so it looks at what the change touches.
+      - name: Detect changes to the AKS runtime
+        id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          paths='^(packages/azure-data-plane/src/(aks-cluster-manager|docker-socket|docker-workloads)\.mjs|packages/conformance/src/aks-docker\.test\.mjs|\.github/workflows/native-smoke\.yml|scripts/repository/check-installed-packages\.mjs|package(-lock)?\.json)$'
+          base='HEAD^1'
+          # A push can carry several commits, so it is compared with what the branch held before.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            base=$BEFORE
+            git fetch --no-tags --depth=1 origin "$BEFORE" || true
+          fi
+          # A comparison that fails runs the test.
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && files=$(git diff --name-only "$base" HEAD) && ! grep -qE "$paths" <<<"$files"; then
+            echo 'The AKS runtime did not change.'
+          else
+            echo aks=true >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changed.outputs.aks == 'true'
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install dependencies
+        if: steps.changed.outputs.aks == 'true'
+        timeout-minutes: 4
+        run: npm ci --ignore-scripts
+      - name: Check that the locked packages have no install script or native code
+        if: steps.changed.outputs.aks == 'true'
+        timeout-minutes: 3
+        run: |
+          mkdir "$RUNNER_TEMP/locked-install"
+          cp package.json package-lock.json "$RUNNER_TEMP/locked-install/"
+          npm ci --prefix "$RUNNER_TEMP/locked-install" --omit=dev --workspaces=false --ignore-scripts --no-audit --no-fund
+          node scripts/repository/check-installed-packages.mjs "$RUNNER_TEMP/locked-install/node_modules"
+      - name: Create an AKS cluster on the Docker of the runner
+        if: steps.changed.outputs.aks == 'true'
+        timeout-minutes: 10
+        env:
+          GLOBALSTACK_TEST_DOCKER: '1'
+        run: node --test --test-reporter=spec packages/conformance/src/aks-docker.test.mjs

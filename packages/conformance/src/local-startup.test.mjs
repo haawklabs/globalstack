@@ -86,7 +86,7 @@ test('lightweight CLI commands skip state and default server startup skips backe
     };
     const { endpoints } = await import('./apps/emulator/server.mjs');
     assert.ok(endpoints.arm);
-    assert.deepEqual(loaded.filter(url => /\/node_modules\/(dockerode|mysql2|pg|undici|yaml)\//.test(url)), []);
+    assert.deepEqual(loaded.filter(url => /\/node_modules\/(mysql2|pg|undici|yaml)\//.test(url)), []);
   `], {
     stdio: ['ignore', 'ignore', 'inherit'],
     cwd: new URL('../../../', import.meta.url),

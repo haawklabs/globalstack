@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { startEnvironment } from '../../../apps/emulator/cli.mjs';
 import { endpointDefinition } from '../../../apps/emulator/endpoints.mjs';
-import { scenarios } from '../../../experiments/production-scenarios/regression/scenarios.mjs';
+import { documentProfiles, scenarios } from '../../../experiments/production-scenarios/regression/scenarios.mjs';
+import { documentMinFreeGiB } from '../../../experiments/production-scenarios/document-preflight.mjs';
 import { workspaceRoot } from '../../workspace-utils/src/index.mjs';
 import { test } from 'node:test';
 import { collectSyntaxFiles, runPackageCheck } from '../../workspace-utils/src/package-check.mjs';
@@ -103,23 +104,12 @@ test('README warns about the Docker host alongside workload networking instructi
   assert.match(workloads, /GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` only on a trusted, disposable host/);
 });
 
-function scenarioDiskFloor(runner) {
-  const match = runner.match(/\bminFreeGiB\s*=\s*Math\.max\s*\(\s*(\d+)\s*,/);
-  assert.ok(match, 'Could not identify the minFreeGiB floor in the scenario runner');
-  return match[1];
-}
-
-test('disk floor check tolerates formatting and explains an unrecognised calculation', () => {
-  assert.equal(scenarioDiskFloor('const minFreeGiB=Math.max(\n  12, requested)'), '12');
-  assert.throws(() => scenarioDiskFloor('const minFreeGiB = minimum'), /Could not identify the minFreeGiB floor/);
-});
-
 test('scenario summary matches the profiles and disk floor', async () => {
   const readme = await read('README.md');
-  const runner = await read('experiments/production-scenarios/regression/run.mjs');
   const applications = new Set(scenarios.map(item => item.script));
   assert.ok(readme.includes(`${scenarios.length} profiles across ${applications.size} applications`));
-  const floor = scenarioDiskFloor(runner);
+  // A full run includes the profiles whose queue broker needs more than the others.
+  const floor = Math.max(...Object.values(documentProfiles).map(documentMinFreeGiB));
   assert.ok(readme.includes(`at least ${floor} GiB free`));
 });
 
