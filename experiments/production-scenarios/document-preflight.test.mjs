@@ -117,7 +117,9 @@ test('the gate refuses an unprepared host before it builds or starts anything', 
   const report = await run.json('out/regression-report.json');
   assert.equal(report.ok, false);
   assert.deepEqual(report.scenarios, {});
-  assert.deepEqual(report.preflightFailure, { stage: 'preflight-host-policy', name: 'HostPolicyError', code: 'WORKLOAD_HOST_INVALID', scenarios: ['document-faults'] });
+  const { message, ...failure } = report.preflightFailure;
+  assert.deepEqual(failure, { stage: 'preflight-host-policy', name: 'HostPolicyError', code: 'WORKLOAD_HOST_INVALID', scenarios: ['document-faults'] });
+  assert.match(message, /^document-faults failed at stage preflight-host-policy \(WORKLOAD_HOST_INVALID\): Managed workloads require/);
   assert.match(await readFile(join(run.root, 'summary.md'), 'utf8'), /No scenario was started[\s\S]*document-faults failed at stage preflight-host-policy \(WORKLOAD_HOST_INVALID\)/);
   assert.match(run.result.stderr, /WORKLOAD_HOST_INVALID/);
   assert.deepEqual(await run.docker(), ['info']);
@@ -231,13 +233,13 @@ test('free space just below the floor never reads as the floor', linux, async t 
   assert.equal((await refused.json('out/regression-report.json')).preflightFailure.freeGiB, 40.9);
   assert.match(refused.result.stderr, /40\.9 GiB free, 41 GiB needed/);
   const stopped = await entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out', '--min-free-gib=41'], {}, { preload: preload(2) });
-  assert.match(stopped.result.stdout, /40\.9 GiB free, below the 41 GiB floor/);
+  assert.match(stopped.result.stdout, /Stopping before financial: .*40\.9 GiB free, 41 GiB needed/);
 });
 
 test('settings of the document queue leave the floor of other scenarios alone, the limit of the user does not', linux, async t => {
   const preload = diskPreload(2).replace('2 ** 50', '40.5 * 2 ** 30');
   const run = env => entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out'], env, { preload });
-  assert.match((await run({ LOCAL_DOCUMENT_FAILURE_QUEUE: 'true' })).result.stdout, /Stopping before financial: 0 GiB free, below the 40 GiB floor/);
+  assert.match((await run({ LOCAL_DOCUMENT_FAILURE_QUEUE: 'true' })).result.stdout, /Stopping before financial: .* 0 GiB free, 40 GiB needed/);
   const limited = await run({ GLOBALSTACK_MIN_FREE_DISK_GIB: '60' });
   assert.equal((await limited.json('out/regression-report.json')).preflightFailure.code, 'SCENARIO_DISK_SPACE');
   assert.match(limited.result.stderr, /60 GiB needed/);
@@ -245,8 +247,12 @@ test('settings of the document queue leave the floor of other scenarios alone, t
 
 test('a stopped run says at the top of its summary which scenarios did not run', linux, async t => {
   const run = await entryPoint(t, './regression/run.mjs', ['--only=financial,insights', '--out=ROOT/out'], {}, { preload: diskPreload(2) });
-  assert.deepEqual((await run.json('out/regression-report.json')).notRun, ['financial', 'insights']);
-  assert.match(await readFile(join(run.root, 'summary.md'), 'utf8'), /^## Scenario regression gate\n\n\*\*Incomplete run\.\*\* Not run: financial, insights\.\n/);
+  const { notRun, stopped: { message, ...stopped } } = await run.json('out/regression-report.json');
+  assert.deepEqual(notRun, ['financial', 'insights']);
+  assert.deepEqual(stopped, { stage: 'scenario-disk', name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: 40, freeGiB: 0, scenarios: ['financial'] });
+  const summary = await readFile(join(run.root, 'summary.md'), 'utf8');
+  assert.match(summary, /^## Scenario regression gate\n\n\*\*Incomplete run\.\*\* Not run: financial, insights\.\n/);
+  assert.ok(summary.includes(message), summary);
 });
 
 test('the documents give the floor of a full run', async () => {
@@ -293,6 +299,8 @@ test('every failure keeps its own private details, in the runner and in the gate
   assert.equal(JSON.parse(report).preflightFailure.code, 'WORKLOAD_DOCKER_UNAVAILABLE', gate.result.stderr);
   assert.doesNotMatch(report + gate.result.stderr, /context-detail/);
   assert.match((await kept(join(gate.root, 'out')))[0].failure.cause.message, /context-detail/);
+  const missing = await entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out'], {}, { tools: { docker: null } });
+  assert.equal((await kept(join(missing.root, 'out')))[0].failure.code, 'ENOENT');
 });
 
 test('every check runs in the folder of the scenario, for a PATH with relative entries', async () => {
@@ -395,5 +403,5 @@ syncBuiltinESMExports();
   const report = await run.json('out/regression-report.json');
   assert.deepEqual(Object.keys(report.scenarios), ['document-core', 'financial'], run.result.stdout + run.result.stderr);
   const requested = await gate(['--min-free-gib=41']);
-  assert.match(requested.result.stdout, /Stopping before financial: 40\.5 GiB free, below the 41 GiB floor/);
+  assert.match(requested.result.stdout, /Stopping before financial: .*40\.5 GiB free, 41 GiB needed/);
 });

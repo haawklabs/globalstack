@@ -60,7 +60,7 @@ const minFreeGiB = Math.max(40, requestedFreeGiB, ...selected.map(scenarioFloorG
 function dockerPreflight() {
   try { execFileSync('docker', ['info', '--format', '{{.ServerVersion}}'], { stdio: 'pipe', timeout: 15000 }); }
   catch (error) {
-    return { error, failure: { ...safeRunFailure(Object.assign(error, { code: 'WORKLOAD_DOCKER_UNAVAILABLE' }), 'preflight-docker'), scenarios: selected.map(item => item.name) } };
+    return { error, failure: { ...safeRunFailure({ name: error.name, status: error.status, code: 'WORKLOAD_DOCKER_UNAVAILABLE' }, 'preflight-docker'), scenarios: selected.map(item => item.name) } };
   }
   return null;
 }
@@ -68,11 +68,17 @@ function dockerPreflight() {
 // Rounded down, so that a refused amount never reads as the floor.
 const shownGiB = free => Math.floor(free * 10) / 10;
 
-async function diskPreflight(path) {
+async function diskPreflight(path, required = minFreeGiB, scenarios = selected, stage = 'preflight-disk') {
   const free = await freeGiB(path);
-  if (free >= minFreeGiB) return null;
-  return { failure: { stage: 'preflight-disk', name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: minFreeGiB, freeGiB: shownGiB(free),
-    scenarios: selected.map(item => item.name) } };
+  if (free >= required) return null;
+  return { failure: { stage, name: 'Error', code: 'SCENARIO_DISK_SPACE', requiredGiB: required, freeGiB: shownGiB(free),
+    scenarios: scenarios.map(item => item.name) } };
+}
+
+// With the fixed text of the code, for the output, the summary and the report.
+function explained(failure) {
+  const disk = failure.requiredGiB ? ` ${failure.freeGiB} GiB free, ${failure.requiredGiB} GiB needed.` : '';
+  return { ...failure, message: describeDocumentFailure(failure.scenarios.join(', '), failure) + disk };
 }
 
 async function freeGiB(path) {
@@ -111,10 +117,9 @@ async function writeReport(outRoot, report) {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(report));
 }
 
-async function refuse(outRoot, { error, failure: preflightFailure }) {
-  const { requiredGiB, freeGiB: free } = preflightFailure;
-  console.error(describeDocumentFailure(preflightFailure.scenarios.join(', '), preflightFailure)
-    + (requiredGiB ? ` ${free} GiB free, ${requiredGiB} GiB needed.` : ''));
+async function refuse(outRoot, { error, failure }) {
+  const preflightFailure = explained(failure);
+  console.error(preflightFailure.message);
   if (error) await retainPrivateRunFailure(outRoot, error, preflightFailure.stage, 'globalstack').catch(() => {});
   await writeReport(outRoot, { startedAt: new Date().toISOString(), scenarios: {}, preflightFailure, ok: false });
   process.exitCode = 1;
@@ -167,10 +172,10 @@ async function main() {
   let failed = false;
   try {
     for (const scenario of selected) {
-      const free = await freeGiB(outRoot);
-      const floor = Math.max(scenarioFloorGiB(scenario), requestedFreeGiB);
-      if (free < floor) {
-        console.log(`\nStopping before ${scenario.name}: ${shownGiB(free)} GiB free, below the ${floor} GiB floor.`);
+      const full = await diskPreflight(outRoot, Math.max(scenarioFloorGiB(scenario), requestedFreeGiB), [scenario], 'scenario-disk');
+      if (full) {
+        report.stopped = explained(full.failure);
+        console.log(`\nStopping before ${scenario.name}: ${report.stopped.message}`);
         failed = true;
         break;
       }
@@ -229,13 +234,13 @@ async function main() {
 
 function summaryMarkdown(report) {
   if (report.preflightFailure) {
-    return `## Scenario regression gate\n\nNo scenario was started.\n\n${describeDocumentFailure(report.preflightFailure.scenarios.join(', '), report.preflightFailure)}\n`;
+    return `## Scenario regression gate\n\nNo scenario was started.\n\n${report.preflightFailure.message}\n`;
   }
   const rows = Object.entries(report.scenarios).map(([name, entry]) =>
     `| ${entry.ok ? 'pass' : 'FAIL'} | ${entry.title} | ${entry.counts.pass} | ${entry.counts.fail} | ${entry.counts.blocked} | ${entry.baselineSize} | ${entry.regressions.length} |`);
   const details = Object.entries(report.scenarios).flatMap(([name, entry]) =>
     [...entry.regressions.map(item => `- ${name}: \`${item.id}\` is ${item.state}`), ...entry.failures.map(item => `- ${name}: ${item}`)]);
-  const incomplete = report.notRun ? [`**Incomplete run.** Not run: ${report.notRun.join(', ')}.`, ''] : [];
+  const incomplete = report.notRun ? [`**Incomplete run.** Not run: ${report.notRun.join(', ')}.`, '', ...(report.stopped ? [report.stopped.message, ''] : [])] : [];
   return ['## Scenario regression gate', '', ...incomplete, '| Result | Scenario | Pass | Fail | Blocked | Baseline | Regressions |', '| --- | --- | --- | --- | --- | --- | --- |',
     ...rows, '', ...(details.length ? ['### Regressions', '', ...details, ''] : [])].join('\n') + '\n';
 }

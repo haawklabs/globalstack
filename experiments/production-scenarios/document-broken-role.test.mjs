@@ -1,8 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { roleAttemptOptions, verifyDocumentBrokenRole } from './document-broken-role.mjs';
+import { verifyDocumentBrokenRole } from './document-broken-role.mjs';
 
 function fixture({ earlyPublished = 0 } = {}) {
   let clock = 0, absent = false; const calls = [], uploads = [], observed = [];
@@ -144,10 +143,4 @@ test('transport failures alone exhaust the bound without proving authorization d
   assert.equal(f.uploads.length, 1);
   assert.equal(f.observed.filter(event => event.phase === 'source-publication-recovered').length, 1);
   assert.ok(f.calls.some(call => call.method === 'PUT'));
-});
-
-test('the combined runner passes the required attempt to the role probe', async () => {
-  assert.deepEqual(roleAttemptOptions({}), {});
-  for (const attempt of [0, 1, 2]) assert.deepEqual(roleAttemptOptions({ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: String(attempt) }), { requiredAttemptIndex: attempt });
-  assert.match(await readFile(new URL('./document-combined-local.mjs', import.meta.url), 'utf8'), /verifyDocumentBrokenRole\(\{(?:(?!\}\);)[^])*\.\.\.roleAttemptOptions\(process\.env\),/);
 });

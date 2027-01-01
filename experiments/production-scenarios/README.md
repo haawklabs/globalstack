@@ -135,7 +135,7 @@ docker pull "$broker"
 ```
 
 The gate needs 40 GiB of free disk, and 41 GiB for `core` and `faults`. It checks Docker,
-the host, Java, the broker image and the disk before it starts a scenario. When one is not ready it writes the reason and a code under `preflightFailure`
+the host, Java, the broker image and the disk before it starts a scenario. When one is not ready it writes a code and the reason under `preflightFailure`
 in `regression-report.json` and exits with an error. A later failure names its stage and, where
 known, a code. Raw errors stay in `runner.log` and in `failures.private`, one file per failure, in the output directory.
 Do not share those files. The

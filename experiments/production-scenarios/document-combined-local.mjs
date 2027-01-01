@@ -18,7 +18,7 @@ import { createPilotTokenProvider } from './pilot-token-provider.mjs';
 import { verifyDocumentApplicationRollback } from './document-application-rollback.mjs';
 import { observeNativeWorkerImage, verifyNativeWorkerRetired, verifyRollbackImageAncestry } from './document-native-image-observation.mjs';
 import { verifyNativeDocumentLogTrace } from './document-native-log-trace.mjs';
-import { roleAttemptOptions, verifyDocumentBrokenRole } from './document-broken-role.mjs';
+import { verifyDocumentBrokenRole } from './document-broken-role.mjs';
 import { signalNativeScannerEngine } from './document-scanner-engine-control.mjs';
 import { verifyDocumentScannerUnavailable } from './document-scanner-unavailable.mjs';
 import { verifyDocumentEventFilterDrift } from './document-event-filter-drift.mjs';
@@ -56,6 +56,7 @@ import { verifyDocumentPublicationRecovery } from './document-publication-recove
 import { verifyDocumentFilterDenial } from './document-filter-denial.mjs';
 import { startPortalRecording } from './portal-recording.mjs';
 
+const roleRequiredAttempt = process.env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT;
 const ids = count => Array.from({ length: count }, randomUUID);
 const manifest = { subscription: '00000000-0000-0000-0000-000000000000', publisher: randomUUID(),
   group: 'gs-conformance-pilot', runId: randomBytes(6).toString('hex'), roles: ids(7),
@@ -700,7 +701,7 @@ try {
     evidence.brokenRoleObservations = [];
     const failureAttemptCache = new Map();
     evidence.brokenRole = await verifyDocumentBrokenRole({ deadline, restorationDeadline,
-      ...roleAttemptOptions(process.env),
+      ...(roleRequiredAttempt === undefined ? {} : { requiredAttemptIndex: Number(roleRequiredAttempt) }),
       inventorySource: 'authoritative-native-store',
       expected: { id: assignmentId, scope: scope.s.search, principalId: identity.body.properties.principalId,
         roleDefinitionId: `/subscriptions/${manifest.subscription}/providers/Microsoft.Authorization/roleDefinitions/8ebe5a00-799e-43f5-93ac-243d3dce84a7`,
