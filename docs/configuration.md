@@ -239,6 +239,24 @@ Microsoft's SQL Server image and its Service Bus and Event Hubs emulator images 
 
 Without it, Service Bus and Event Hubs namespaces in `globalstack start` are management records with no messaging listener, and the Azure SQL engine, the isolated Service Bus backend and the support-agent scenario stop with an error that names the terms, and the generated Compose file passes `ACCEPT_EULA=N`, so those containers exit.
 
+## Connect to Azure SQL
+
+Set `GLOBALSTACK_SQL_PORT=1433` to enable encrypted SQL connections. Use `0` for a free port and read the assigned port from `globalstack status`. The listener binds to `127.0.0.1`. An unset port or `off` leaves it disabled.
+
+Set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` and accept the SQL Server image terms as described above. Prepare the pinned image in `packages/azure-data-plane/src/sql-server-image.mjs` and the workload host policy in [Network behaviour](security/network-behaviour.md). GlobalStack uses a private Docker bridge for each SQL server.
+
+Deploy a `Microsoft.Sql/servers` resource with `administratorLogin` and `administratorLoginPassword`. Deploy a database under it and a firewall rule with both `startIpAddress` and `endIpAddress` set to `127.0.0.1`. Keep public network access enabled for this connection. Use the administrator and password from the deployment.
+
+For Node.js with `mssql`, pass this connection string to `sql.connect`. Set `NODE_EXTRA_CA_CERTS` to the SQL certificate path printed by `globalstack start` **before** launching Node.js. The default path is `~/.globalstack/tls/globalstack-local.crt`. If you enabled SQL with an older certificate, trust the updated certificate.
+
+```text
+Server=tcp:demo.sql.localhost,1433;Database=orders;User Id=sqladmin;Password=<deployment password>;Encrypt=true;TrustServerCertificate=false;Connection Timeout=160
+```
+
+Replace `demo`, `orders` and `sqladmin` with the deployed names. If your system does not resolve the alias to `127.0.0.1`, use `Server=tcp:127.0.0.1,1433` and `User Id=sqladmin@demo`. Keep the connection string in private client configuration. The first connection can wait for the local backend to start and create the database.
+
+State files and snapshots hold management resources. They omit SQL tables and rows. A restore opens empty databases for the restored resources. A reset removes the databases and their rows. Restarting the process also discards the rows.
+
 ## Backends for data planes
 
 | Variable | Default | Effect |

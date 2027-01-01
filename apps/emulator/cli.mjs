@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { globalstackVersion } from '../../packages/core/src/version.mjs';
 import { useCompileCache } from './compile-cache.mjs';
-import { configuredPort, endpointDefinition, endpointDefinitions, graderEndpoint } from './endpoints.mjs';
+import { configuredPort, endpointDefinition, endpointDefinitions, listenerDefinitions, graderEndpoint } from './endpoints.mjs';
 
 const endpoint = { type: 'string', short: 'e', description: 'Management API URL (default GLOBALSTACK_ENDPOINT, or http://127.0.0.1:4770)' };
 const commands = {
@@ -18,8 +18,9 @@ const commands = {
       proxy: { type: 'boolean', description: 'With HTTPS on, also let the management port act as an HTTPS proxy that answers for Azure hostnames (for azd). Implies --tls' },
       'random-ports': { type: 'boolean', description: 'Bind a free port for every listener whose port is not set by a flag or variable' },
     },
-    notes: () => ['Each listener also reads its own variable:', ...endpointDefinitions.map(({ env, port, label }) => `  ${env.padEnd(36)} ${String(port).padEnd(6)} ${label}`),
+    notes: () => ['Each listener also reads its own variable:', ...listenerDefinitions.map(({ env, port, label }) => `  ${env.padEnd(36)} ${String(port).padEnd(6)} ${label}`),
       '', 'Cosmos DB starts only when GLOBALSTACK_COSMOS_POSTGRES_URL is set. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables IoT Hub MQTT.',
+      'Azure SQL is off unless GLOBALSTACK_SQL_PORT is set.',
       'The HTTPS listener is off unless --tls or GLOBALSTACK_TLS_PORT is given. Its certificate is kept in ~/.globalstack/tls (GLOBALSTACK_TLS_DIR).',
       `The grader interface for evaluations is off unless ${graderEndpoint.env} and GLOBALSTACK_GRADER_TOKEN are set. --host and --random-ports do not change it.`],
   },
@@ -204,10 +205,10 @@ export function startEnvironment(values, env = process.env) {
 const urlHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 
 function endpointUrls(endpoints, host) {
-  return Object.fromEntries(Object.entries(endpoints).map(([name, { port, scheme }]) => [name, `${scheme}://${host}:${port}`]));
+  return Object.fromEntries(Object.entries(endpoints).map(([name, { port, scheme }]) => [name, `${scheme}://${name === 'sql' ? '127.0.0.1' : host}:${port}`]));
 }
 
-const knownEndpoints = new Map([...endpointDefinitions, graderEndpoint].map(definition => [definition.name, definition]));
+const knownEndpoints = new Map([...listenerDefinitions, graderEndpoint].map(definition => [definition.name, definition]));
 
 function endpointLines(urls) {
   return Object.entries(urls).map(([name, url]) => {
@@ -241,9 +242,9 @@ export function outboundLine({ mode, defaulted, allow = [] }) {
 async function start(values, { stdout, stderr }) {
   Object.assign(process.env, startEnvironment(values));
   useCompileCache();
-  let endpoints, tls, outbound;
+  let endpoints, tls, outbound, sqlCertificateFile;
   try {
-    ({ endpoints, tls, outbound } = await import('./server.mjs'));
+    ({ endpoints, tls, outbound, sqlCertificateFile } = await import('./server.mjs'));
   } catch (error) {
     stderr.write(`${startFailureMessage(error)}\n`);
     // Listeners that did bind would keep the process alive.
@@ -257,6 +258,7 @@ async function start(values, { stdout, stderr }) {
     ...(tls ? [`  ${'Management API (HTTPS)'.padEnd(22)} ${secure.padEnd(30)} GLOBALSTACK_TLS_PORT`] : []), '',
     `Health: ${urls.arm}/_globalstack/health`,
     ...(tls ? [`Certificate: ${tls.certificateFile}`] : []),
+    ...(sqlCertificateFile ? [`SQL certificate: ${sqlCertificateFile}`] : []),
     ...(outbound.mode === 'open' ? [] : [outboundLine(outbound)]),
     ...(tls?.proxy ? [`Proxy for Azure hostnames: http://127.0.0.1:${tls.proxy.port} (see "globalstack env --tool azd")`] : []),
     `Tools:  eval "$(globalstack env${endpoints.arm.port === endpointDefinition('arm').port ? '' : ` --endpoint ${urls.arm}`})"`,

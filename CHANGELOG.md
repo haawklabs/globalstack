@@ -8,6 +8,8 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Added
 
+- SQL clients connect to deployed Azure SQL databases. Set `GLOBALSTACK_SQL_PORT`, enable Docker workloads and accept the SQL Server image terms. See [Connect to Azure SQL](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#connect-to-azure-sql). Rows are not part of snapshots.
+
 - Custom roles at subscription and resource-group scope support ARM templates and role-aware data operations.
 
 - Inspect part 1 runs Afterstate v0.2.0 against Azure Table evidence. The reset check verifies entity absence after account recreation. The restore check verifies that the original entity returns and a later entity is absent. Both checks compare point reads with complete table queries.
