@@ -765,7 +765,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
           };
         }
         const principal = principalOf(req);
-        const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname: acted, host: req.headers.host, credentialed: principal !== null });
+        const fault = plan.request({ listener, method: String(method).toUpperCase(), pathname: acted, host: req.headers.host,
+          allowTrailingDot: req.headers['x-ms-allow-trailing-dot'], credentialed: principal !== null });
         if (fault === null) return handler.call(this, req, res);
         noted(fault);
         if (fault.respond) return fault.respond({ listener, req, res, principal });

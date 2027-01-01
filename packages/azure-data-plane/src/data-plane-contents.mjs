@@ -1,3 +1,4 @@
+import { restoreFileShares } from './file-storage-router.mjs';
 import { decodeContents, encodeContents } from '../../core/src/state-codec.mjs';
 
 // Twin payloads are JSON with reserved names such as $metadata and $dtId.
@@ -56,6 +57,10 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
             if (plane.section === 'keyVault') routers.keyVaultRouter.store?.expireDeleted(record.deletedSecrets);
             const data = plane.section === 'digitalTwins' ? mapGraph(record, JSON.stringify)
               : Object.fromEntries(plane.fields.map(field => [field, record[field]]));
+            if (plane.section === 'storage' && record.shares?.size) {
+              data.fileAccountId = record.resourceId;
+              data.shares = new Map([...record.shares].map(([name, { resourceId, root }]) => [name, { resourceId, root }]));
+            }
             result[plane.section].push({ name: record[plane.name],
               contents: encodeContents(data, `${plane.section}.${record[plane.name]}`) });
           } catch (error) { onWarning(`${plane.section} ${record[plane.name]} was not saved: ${error.message}`); }
@@ -103,6 +108,7 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
                 contents.keys.set(id, current.key);
               }
             }
+            if (plane.section === 'storage') restoreFileShares(routers.storageRouter, record, contents.fileAccountId, contents.shares);
             for (const field of plane.fields) if (contents[field] !== undefined) record[field] = contents[field];
           } catch (error) { onWarning(`${plane.section} ${entry.name} was not loaded: ${error.message}`); }
         }

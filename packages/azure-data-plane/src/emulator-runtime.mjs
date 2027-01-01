@@ -736,6 +736,12 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
+    if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares') {
+      const [, accountName, , , , shareName] = providerRoute.typePath.split('/');
+      storageRouter.registerShare({ accountName, shareName, resourceId: resource.id, properties: resource.properties });
+      return;
+    }
+
     if (resourceType === 'Microsoft.Storage/storageAccounts/queueServices/queues') {
       const accountName = providerRoute.typePath.split('/')[1];
       const queueName = providerRoute.typePath.split('/').at(-1);
@@ -1235,6 +1241,12 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         accountName: providerRoute.typePath.split('/')[1],
         containerName: providerRoute.typePath.split('/').at(-1),
       });
+      return;
+    }
+
+    if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares') {
+      const [, accountName, , , , shareName] = providerRoute.typePath.split('/');
+      storageRouter.unregisterShare({ accountName, shareName });
       return;
     }
 

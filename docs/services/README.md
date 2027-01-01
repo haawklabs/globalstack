@@ -31,7 +31,7 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 | Storage accounts and Blob storage | `Microsoft.Storage` | Yes, port 10000. Shared Key, [public containers and SAS](../endpoints.md#public-containers-and-shared-access-signatures). |
 | Queue storage | `Microsoft.Storage` | Yes, port 10001 |
 | Table storage | `Microsoft.Storage` | Yes, port 10002 |
-| Azure Files | `Microsoft.Storage`, `Microsoft.NetApp` | Not yet verified |
+| Azure Files | `Microsoft.Storage`, `Microsoft.NetApp` | [FileREST for deployed shares](#azure-files) |
 
 Limits of block uploads to Blob storage. Blob contents are held in memory, so these are emulator limits and are lower than Azure's:
 
@@ -410,3 +410,33 @@ A resource type that is not in the registry is rejected with `501 GlobalStackRes
 Setup steps for individual services are kept where they already exist:
 
 - Functions host binding, storage and Key Vault token trust, IoT Hub MQTT, API Management and Search limits: `packages/azure-data-plane/README.md`.
+
+## Azure Files
+
+Deploy a storage account and a file share through ARM. Use the account key and set
+`AZURE_STORAGE_CONNECTION_STRING` with an explicit `FileEndpoint` for FileREST.
+For an emulator on port 4770, replace the account and key in this example.
+
+```sh
+export AZURE_STORAGE_CONNECTION_STRING='DefaultEndpointsProtocol=http;AccountName=example;AccountKey=LOCAL_KEY;FileEndpoint=http://example.file.localhost:4770'
+az storage directory create --share-name content --name work
+az storage file upload --share-name content --path work/file.bin --source file.bin
+az storage file list --share-name content --path work
+az storage file download --share-name content --path work/file.bin --dest downloaded.bin
+az storage file delete --share-name content --path work/file.bin
+az storage directory delete --share-name content --name work
+```
+
+FileREST supports share properties, directory creation and properties, paged
+listing, and deletion of empty directories. It supports file creation,
+range writes and clears, whole and ranged reads, properties, and deletion.
+Names keep their original case. Lookup ignores case.
+
+Files can declare up to 4 TiB. Only written pages occupy storage. The emulator
+allows up to 256 MiB of allocated file pages and 50,000 files and directories
+across all accounts. Range writes are limited to 4 MiB and reads to 32 MiB per
+request. Use ranges for larger downloads. Shares follow emulator state saves
+and snapshots. ARM share quotas are reported as properties.
+
+FileREST accepts Shared Key and account SAS. There is no SMB or NFS server.
+Bearer tokens, service SAS, share snapshots, and quota enforcement are unavailable.

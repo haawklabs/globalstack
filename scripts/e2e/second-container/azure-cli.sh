@@ -32,6 +32,24 @@ if [ "${1:-both}" != arm ]; then
   [ "$(cat /tmp/down.txt)" = "hello from az" ] || { echo "FAIL: the downloaded blob differs" >&2; exit 1; }
   echo "ok: blob uploaded and downloaded"
 
+  account_id="$(az storage account show -n gscazstore01 -g "$rg" --query id -o tsv)"
+  az rest --method put --url "https://management.azure.com$account_id/fileServices/default/shares/content?api-version=2023-01-01" \
+    --body '{"properties":{"shareQuota":10}}' --only-show-errors -o none
+  file_key="$(az storage account keys list -n gscazstore01 -g "$rg" --query '[0].value' -o tsv)"
+  (
+    export AZURE_STORAGE_CONNECTION_STRING="DefaultEndpointsProtocol=https;AccountName=gscazstore01;AccountKey=$file_key;FileEndpoint=https://gscazstore01.file.core.windows.net"
+    printf '\000file\377\012' >/tmp/file-up.bin
+    az storage directory create --share-name content --name Directory --only-show-errors -o none
+    az storage file upload --share-name content --path Directory/Bytes.bin --source /tmp/file-up.bin --only-show-errors --no-progress -o none
+    expect Bytes.bin az storage file list --share-name content --path Directory --query '[0].name'
+    az storage file download --share-name content --path Directory/Bytes.bin --dest /tmp/file-down.bin --only-show-errors --no-progress -o none
+    [ "$(sha256sum </tmp/file-up.bin)" = "$(sha256sum </tmp/file-down.bin)" ]
+    az storage file delete --share-name content --path Directory/Bytes.bin --only-show-errors -o none
+    az storage directory delete --share-name content --name Directory --only-show-errors -o none
+  )
+  unset file_key
+  echo "ok: file uploaded and downloaded"
+
   expect Succeeded az keyvault create -n gsc-az-kv01 -g "$rg" -l eastus --query properties.provisioningState
   expect db-password az keyvault secret set --vault-name gsc-az-kv01 -n db-password --value s3cret --query name
   expect s3cret az keyvault secret show --vault-name gsc-az-kv01 -n db-password --query value
