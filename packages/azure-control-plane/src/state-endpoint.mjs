@@ -34,7 +34,7 @@ export async function replaceState({ store, document, onResourcePut, onResourceD
     try { await hook({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource), ...extra }); }
     catch (error) { warnings.push(`${resource.id}: ${error.message}`); }
   };
-  for (const resource of [...store.resources.values()].sort((a, b) => depth(b) - depth(a))) await notify(onResourceDelete, resource);
+  for (const resource of [...store.resources.values()].sort((a, b) => depth(b) - depth(a))) await notify(onResourceDelete, resource, { replacingState: true });
   restoreState(store, document);
   warnings.push(...unaddressableGroups(store));
   for (const resource of [...store.resources.values()].sort((a, b) => depth(a) - depth(b))) await notify(onResourcePut, resource, { body: resource, apiVersion: resource.apiVersion });

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
+import { createDurableTaskSchedulerBackends } from '../../azure-data-plane/src/durable-task-scheduler.mjs';
 import { createFunctionsRouterServer } from '../../azure-data-plane/src/functions-router.mjs';
 import { minimumFreeDiskBytes, requireFreeDisk } from '../../azure-data-plane/src/docker-workloads.mjs';
 import { checkBridgePolicy } from '../../azure-data-plane/src/bridge-policy.mjs';
@@ -228,4 +229,37 @@ test('without Docker workloads a container Function App still answers that it ha
   const answer = await call(functions.address().port, 'GET', '/api/hello', undefined, 'gs-fn-off.azurewebsites.net');
   assert.equal(answer.status, 503);
   assert.equal(answer.body.error.code, 'NativeFunctionsWorkerNotProvisioned');
+});
+
+test('a failed worker restart keeps its scheduler until the app stops using a container', async t => {
+  const store = new ResourceStore();
+  const schedulerId = `${group}/providers/Microsoft.DurableTask/schedulers/tickets`.toLowerCase();
+  const hub = `${schedulerId}/taskhubs/support`;
+  store.resources.set(schedulerId, { type: 'Microsoft.DurableTask/schedulers' });
+  store.resources.set(hub, { type: 'Microsoft.DurableTask/schedulers/taskHubs' });
+  let stops = 0;
+  const manager = createDurableTaskSchedulerBackends({ store, start: async () => ({ dispose: async () => stops++ }) });
+  t.after(() => manager.dispose());
+  const workloads = createDefaultWorkloads({ store, schedulerBackends: manager, directory: '/workloads', dockerWorkloads: true,
+    exec: fakeDocker().exec, runtime: () => runtime, report: () => {} });
+  const runtime = createEmulatorRuntime({ store, removeSchedulerResource: workloads.removeSchedulerResource });
+  t.after(() => runtime.dispose());
+  for (const [index, kind, linuxFxVersion] of [[1, 'functionapp,linux', 'NODE|22'], [2, 'app,linux', 'DOCKER|app:local']]) {
+    const id = `${group}/providers/Microsoft.Web/sites/fn${index}`.toLowerCase();
+    const resource = { id, name: `fn${index}`, type: 'Microsoft.Web/sites', kind: 'functionapp,linux,container',
+      properties: { siteConfig: { linuxFxVersion: 'DOCKER|app:local' } } };
+    const sync = async () => {
+      store.resources.set(id, resource);
+      await runtime.syncResource({ store, resourceType: resource.type, resource });
+    };
+    store.resources.set(id, resource);
+    await manager.acquire({ appId: id, schedulerId, taskHub: 'support' });
+    await assert.rejects(workloads.nativeFunctionsProvisioner({ resource, signal }), /not in the local Docker image store/);
+    await sync();
+    assert.equal(stops, index - 1);
+    resource.kind = kind;
+    resource.properties.siteConfig.linuxFxVersion = linuxFxVersion;
+    await sync();
+    assert.equal(stops, index);
+  }
 });

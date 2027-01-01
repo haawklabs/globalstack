@@ -230,7 +230,7 @@ function logAsyncRuntimeFailure(surface, error) {
   });
 }
 
-export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
+export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, removeSchedulerResource, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
   apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
@@ -869,7 +869,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       functionsRouter.unregisterApp(resource.name);
       appServiceRouter.register(resource);
       appServiceLifecycle?.sync(resource);
-      return;
+      return removeSchedulerResource?.(resource.id);
     }
 
     if (resourceType === 'Microsoft.Web/sites/slots') {
@@ -887,6 +887,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         requiresNativeWorker: isNativeFunction(resource),
       });
       nativeFunctionsLifecycle?.sync(resource);
+      if (!isNativeFunction(resource)) return removeSchedulerResource?.(resource.id);
       return;
     }
 

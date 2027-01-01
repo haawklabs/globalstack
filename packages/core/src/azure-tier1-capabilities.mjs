@@ -1431,7 +1431,7 @@ export const extendedCapabilities = [
     cloudValidated: false,
     realAzureCaptureRequired: ['endpoint hostname suffix', 'SKU validation errors', 'IP allowlist enforcement'],
     knownGaps: [
-      "Microsoft's Durable Task Scheduler emulator image backs this capability, and it is started only by the native Functions platform. The default process has the management resources only.",
+      'The scheduler data plane is available to deployed Function Apps with Docker workloads enabled.',
       'The official DTS emulator keeps orchestration state in memory; a scheduler backend restart loses it.',
       'The scheduler endpoint is https://{name}.{location}.durabletask.io; Azure adds a random suffix to the name.',
       'IP allowlists, capacity units and the dashboard are not enforced or served. The gateway checks the data permission for each supported RPC at the task hub scope.',

@@ -67,6 +67,21 @@ test('Functions connection strings resolve only managed identity connections to 
   assert.throws(() => resolve('Endpoint=https://tickets.westus2.durabletask.io;Authentication=ManagedIdentity;Key=abc'));
 });
 
+test('an endpoint shared by two schedulers is refused', () => {
+  const store = new ResourceStore();
+  const endpoint = 'https://tickets.westus2.durabletask.io';
+  const resolve = () => resolveNativeDurableTaskSchedulerEndpoints({ store, subscriptionId: sub, names: ['DTS'],
+    settings: { DTS: `Endpoint=${endpoint};Authentication=ManagedIdentity` } });
+  const add = id => store.resources.set(id.toLowerCase(), { id, type: 'Microsoft.DurableTask/schedulers', properties: { endpoint } });
+  add(schedulerId);
+  assert.equal(resolve()[0].schedulerId, schedulerId);
+  const duplicate = schedulerId.replace('/resourceGroups/agents', '/resourceGroups/other');
+  add(duplicate);
+  assert.throws(resolve, /endpoint matches more than one scheduler/i);
+  store.resources.delete(schedulerId.toLowerCase());
+  assert.equal(resolve()[0].schedulerId, duplicate);
+});
+
 test('the scheduler gRPC gateway enforces token audience, task hub and Durable Task data role before relaying', async t => {
   const { store } = await deploy();
   const directory = await mkdtemp(join(tmpdir(), 'gs-dts-'));
