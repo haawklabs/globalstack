@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { AzuriteClient } from '../../azure-data-plane/src/azurite-client.mjs';
 import { createStorageDataPlaneRouter } from '../../azure-data-plane/src/storage-router.mjs';
+import { tableAuthorization } from './support/storage-http.mjs';
 
 test('queue observation includes multiple messages and validates the requested limit', async () => {
   const router = createStorageDataPlaneRouter();
@@ -56,4 +57,38 @@ test('table insert rejects an existing key without replacing its value or metada
   } finally {
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('account registration and conflicting Table creation preserve existing rows', async () => {
+  const router = createStorageDataPlaneRouter();
+  const accountName = 'tableprobe', accountKey = Buffer.from('synthetic-test-key').toString('base64');
+  const account = { accountName, accountKey }, handle = router.tableHandler();
+  const call = async (method, url, body) => {
+    const date = new Date().toUTCString();
+    const req = {
+      method, url, headers: { host: `${accountName}.table.core.windows.net`, 'x-ms-date': date, accept: 'application/json;odata=nometadata',
+        authorization: tableAuthorization(accountName, accountKey, new URL(url, 'http://localhost'), date) },
+      async *[Symbol.asyncIterator]() { if (body) yield Buffer.from(JSON.stringify(body)); },
+    };
+    let status, json;
+    await handle(req, { writeHead(code) { status = code; }, end(bytes) { json = JSON.parse(bytes); } });
+    return { status, json };
+  };
+  router.registerStorageAccount(account);
+  const table = { TableName: 'Claims' }, row = { PartitionKey: 'p', RowKey: 'r', Payload: 'original' };
+  assert.equal((await call('POST', '/Tables', table)).status, 201);
+  assert.equal((await call('POST', '/Claims', row)).status, 201);
+  const point = "/Claims(PartitionKey='p',RowKey='r')", original = await call('GET', point);
+  assert.equal(original.status, 200);
+  assert.equal(original.json.Payload, row.Payload);
+
+  router.registerStorageAccount(account);
+  assert.deepEqual(await call('GET', point), original);
+  const duplicate = await call('POST', '/Tables', table);
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.json['odata.error'].code, 'TableAlreadyExists');
+  assert.deepEqual(await call('GET', point), original);
+  const collection = await call('GET', '/Claims');
+  assert.equal(collection.status, 200);
+  assert.deepEqual(collection.json.value, [original.json]);
 });

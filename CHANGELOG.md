@@ -8,6 +8,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Added
 
+- Inspect part 1 runs Afterstate v0.2.0 against Azure Table evidence. The reset check verifies entity absence after account recreation. The restore check verifies that the original entity returns and a later entity is absent. Both checks compare point reads with complete table queries.
 - The evidence of a private storage evaluation run with 0.1.10, 48 samples with an agent, is in the repository, and one command grades it again without Docker, an account or a model. The record was made from a private run and checked for private content, with model and program names and log paths withheld. See [Results of the private storage task](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/private-storage-results.md).
 - `globalstack snapshot save`, `restore`, `list` and `delete` keep the state of a running instance under a name and return to it. See [Named snapshots](https://github.com/haawklabs/globalstack/blob/main/docs/state.md#named-snapshots).
 - `globalstack preflight` checks a compiled ARM template against validation, API versions, regions, names and policies without deploying it, and says what it did not check. See [ARM templates](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#check-a-template-before-you-deploy-it).
