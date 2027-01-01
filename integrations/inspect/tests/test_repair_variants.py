@@ -11,7 +11,7 @@ from globalstack_inspect.repair_variants import VERSION, repair_task
 
 from private_storage_evidence import Evidence
 
-GOLDEN = json.loads(Path(__file__).with_name("fixtures").joinpath("repair-v1.json").read_text("utf-8"))
+GOLDEN = json.loads(Path(__file__).with_name("fixtures").joinpath("repair-v2.json").read_text("utf-8"))
 ALL = [repair_task(seed, split) for split in ("train", "eval") for seed in range(64)]
 STRUCTURE = ("address_space", "workload", "broken_range", "replacement", "setting", "role_id", "fault")
 
@@ -48,6 +48,14 @@ class RepairVariantsTest(unittest.TestCase):
             del made["public"]
             self.assertEqual(made, vector["specification"])
         self.assertEqual(digest([dataclasses.asdict(each) for each in ALL]), GOLDEN["allSha256"])
+
+    def test_repair_v2_replaces_only_the_two_seen_networks(self):
+        self.assertEqual(VERSION, "repair-v2")
+        self.assertEqual([structure(each)[:4] for each in ALL[:8]], [
+            *(tuple(getattr(fixture, name) for name in STRUCTURE[:4]) for fixture in storage.FIXTURES[:6]),
+            ("10.160.0.0/19", "10.160.8.0/22", "10.160.10.0/24", "10.160.12.0/24"),
+            ("172.28.64.0/21", "172.28.64.0/24", "172.28.64.128/25", "172.28.65.0/25"),
+        ])
 
     def test_wrong_input_is_refused(self):
         for seed, split in ((True, "train"), (-1, "train"), (2**64, "train"), (1.0, "train"), ("1", "train"), (1, "test")):

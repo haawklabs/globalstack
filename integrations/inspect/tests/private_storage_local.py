@@ -6,9 +6,6 @@ Run as a program it is the runner of private_storage_repair.py, so that a test c
 import http.client
 import json
 import os
-import random
-import re
-import socket
 import subprocess
 import sys
 import time
@@ -23,32 +20,10 @@ from inspect_ai.util._sandbox.local import LocalSandboxEnvironment  # noqa: E402
 
 import private_storage_repair as repair  # noqa: E402
 from globalstack_inspect import inspect_support, private_storage, sandbox_transport  # noqa: E402
+from globalstack_inspect.local_emulator import APP, listener_ports  # noqa: E402
 
-APP = Path(__file__).resolve().parents[3] / "apps" / "emulator"
 EMULATORS: dict[str, subprocess.Popen] = {}
 PORTS: dict[str, int] = {}
-
-
-def free_ports(count):
-    # Below the range that Linux gives to outgoing connections and to port 0, where another process could take one before the emulator does.
-    start = 20000 + 2400 * int(os.environ.get("GLOBALSTACK_TEST_WORKER", "0"))
-    found = []
-    for port in random.sample(range(start, start + 2400), 2400):
-        with socket.socket() as probe:
-            try:
-                probe.bind(("127.0.0.1", port))
-            except OSError:
-                continue
-            found.append(port)
-            if len(found) == count:
-                return found
-    raise RuntimeError("no free ports for the emulator")
-
-
-def listener_ports(*more):
-    """The environment that gives every listener a port of its own. A reset closes some of them and opens them again."""
-    names = sorted({*re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8")), *more})
-    return dict(zip(names, map(str, free_ports(len(names)))))
 
 
 def fetch(path):
