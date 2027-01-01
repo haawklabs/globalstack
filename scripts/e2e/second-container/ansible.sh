@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the client container. /setup is the kit from prepare-ansible.sh. arm.py records each lifecycle step in /tmp.
+# Runs inside the client container. /setup is the kit from prepare-ansible.sh. arm.py keeps each lifecycle in /tmp.
 set -euo pipefail
 export PYTHONPATH=/setup/lib ANSIBLE_COLLECTIONS_PATH=/setup/collections
 export AZURE_TENANT="$AZURE_TENANT_ID" AZURE_SECRET="$AZURE_CLIENT_SECRET" ANSIBLE_AZURE_AUTH_SOURCE=env
@@ -13,6 +13,5 @@ assert m.version("ansible-core") == pinned, m.version("ansible-core")
 print("version: ansible-core " + m.version("ansible-core"))
 print("version: azure.azcollection " + found)'
 python /setup/lib/bin/ansible-playbook /fixtures/ansible.yml 2>&1 | tee /tmp/play.log
-# A skipped step proves nothing, and neither does a lifecycle that was left out or stopped halfway.
+# A skipped step proves nothing. The runner then checks the lifecycles against the record of the emulator.
 grep -Eq '^localhost +: ok=[0-9]+ .* skipped=0 ' /tmp/play.log || { echo "A step was skipped." >&2; exit 1; }
-python /fixtures/arm.py complete rg-gs-ansible gsansstore01 gs-ans-vault01 gs-ans-vnet01

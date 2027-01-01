@@ -5,15 +5,19 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 import arm
 
 GROUP = '/subscriptions/s/resourceGroups/g'
-REFUSAL = (f"(ScopeLocked) The scope '{GROUP}' cannot perform delete operation because following scope(s) are locked: "
-           f"'{GROUP}'. Please remove the lock and try again.")
+LOCKED = (f"The scope '{GROUP}' cannot perform delete operation because following scope(s) are locked: '{GROUP}'. "
+          'Please remove the lock and try again.')
+LEAD = 'Error delete resource group g - '
+REFUSAL = f'{LEAD}(ScopeLocked) {LOCKED}\nCode: ScopeLocked\nMessage: {LOCKED}'
 SAME, CHANGED, REFUSED = {'changed': False}, {'changed': True}, {'changed': False, 'failed': True, 'msg': REFUSAL}
 
 
@@ -40,14 +44,16 @@ class Rules(unittest.TestCase):
         self.folder.start()
         self.addCleanup(self.folder.stop)
 
-    def step(self, name, report, resource, log=None, properties='{"location": "eastus"}'):
+    def step(self, name, report, resource, log=None, properties='{"location": "eastus"}', lead=LEAD):
         def fetch(url, method='GET', body=None):
+            if url.startswith('/_globalstack/'):
+                return 200, {}, {}
             if 'eventtypes' in url:
                 return 200, log or answered(), {}
             return (404, {}, {}) if resource is None else (200, resource, {})
 
         with mock.patch.object(arm, 'fetch', fetch), mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(report))):
-            arm.step(name, GROUP, 'v', properties)
+            arm.step(name, GROUP, 'v', properties, lead)
 
     def refuses(self, at, expected, report=None, resource=..., **other):
         """The good lifecycle up to the named step, then that step with one wrong input."""
@@ -62,8 +68,6 @@ class Rules(unittest.TestCase):
     def test_the_good_lifecycle_passes(self):
         for name, report, resource in GOOD:
             self.step(name, report, resource)
-        with mock.patch('sys.stdout', io.StringIO()):
-            arm.complete('g')
 
     def test_reports(self):
         for report in ({'changed': True}, {}, {'changed': 0}, {'changed': False, 'skipped': True},
@@ -107,33 +111,142 @@ class Rules(unittest.TestCase):
     def test_refusal(self):
         other = REFUSAL.replace("resourceGroups/g'", "resourceGroups/other'")
         for message in ('Expected ScopeLocked but got Timeout', 'ScopeLocked', other, REFUSAL.replace('delete', 'write'),
-                        REFUSAL.replace(f"'{GROUP}'. Please", f"'{GROUP}', '{GROUP}/x'. Please")):
+                        REFUSAL.replace(f"'{GROUP}'. Please", f"'{GROUP}', '{GROUP}/x'. Please"),
+                        f'Previous response: {REFUSAL}', f'{REFUSAL}\nFinal failure: Timeout', f'{REFUSAL} Timeout',
+                        f'{LEAD}Timeout after {REFUSAL.removeprefix(LEAD)}', REFUSAL.removeprefix(LEAD)):
             with self.subTest(message=message):
                 self.setUp()
                 self.refuses('refused', 'does not say that the lock', {**REFUSED, 'msg': message})
+        self.setUp()
+        self.refuses('refused', 'does not say that the lock', lead='')
         for log in ({'value': []}, answered('OK'), answered(code='Timeout'), answered('GatewayTimeout')):
             with self.subTest(log=log):
                 self.setUp()
                 self.refuses('refused', 'the server answered the delete with', log=log)
 
-    def test_order_and_completion(self):
+    def test_order(self):
         with self.assertRaisesRegex(SystemExit, 'came after: nothing'):
             self.step('create', CHANGED, stored('initial'))
-        self.step('start', SAME, None)
-        for names, expected in ((('g',), 'steps done: start'), (('absent',), 'steps done: none'), ((), 'no resources were named')):
-            with self.assertRaisesRegex(SystemExit, expected):
-                arm.complete(*names)
+
+
+# The client's requests before each step of a resource group that did its work: method, path, status and what was written.
+GROUPS = '/subscriptions/s/resourcegroups'
+OWN = f'{GROUPS}/g'
+READ, WRITE = [('GET', OWN, 200, [])], [('PUT', OWN, 200, [GROUP])]
+CLIENT = {'start': [('GET', OWN, 404, [])], 'create': WRITE, 'repeat': READ, 'update': WRITE, 'read': READ,
+          'listed': [('GET', GROUPS, 200, [])], 'refused': [('DELETE', OWN, 409, [])], 'delete': [('DELETE', OWN, 202, [])],
+          'list': [('GET', GROUPS, 200, [])]}
+
+
+def recorded(client, **changes):
+    """The activity log of a run: the marks of every step around the script's own requests, the client's between them."""
+    entries = []
+
+    def request(method, path, status, written=()):
+        seq = len(entries) + 1
+        entries.append({'seq': seq, 'phase': 'arrival', 'method': method, 'path': path + '?api-version=v'})
+        if '_globalstack' in path:
+            entries[-1]['path'] = path
+        entries.append({'seq': seq + 1, 'phase': 'completion', 'arrival': seq, 'status': status, 'written': list(written)})
+
+    for step in arm.STEPS:
+        for one in client.get(step, []):
+            request(*one)
+        request('GET', f'/_globalstack/health?mark=begin&step={step}&of={GROUP}', 200)
+        request('PUT', OWN, 200, [GROUP])  # The script's own requests prove nothing about the client.
+        request('GET', f'/_globalstack/health?mark=end&step={step}&of={GROUP}', 200)
+    return {'count': len(entries), 'dropped': 0, 'refused': 0, 'unrecorded': 0, 'entries': entries, **changes}
+
+
+class Proof(unittest.TestCase):
+    def prove(self, record, *names):
+        with tempfile.NamedTemporaryFile('w') as file, mock.patch('sys.stdout', io.StringIO()):
+            json.dump(record, file)
+            file.flush()
+            arm.proven(file.name, *(names or ['g']))
+
+    def refuses(self, expected, record, *names):
+        with self.assertRaises(SystemExit) as failure:
+            self.prove(record, *names)
+        self.assertIn(expected, str(failure.exception))
+
+    def test_the_clients_own_requests_prove_the_lifecycle(self):
+        self.prove(recorded(CLIENT))
+
+    def test_a_step_that_only_reports(self):
+        for step in arm.STEPS:
+            with self.subTest(step=step):
+                self.refuses(f'g: the {step} step:', recorded({**CLIENT, step: []}))
+
+    def test_requests_that_do_not_count(self):
+        for step, requests, expected in (
+                ('repeat', [('GET', f'{GROUPS}/other', 200, [])], 'read nothing'),
+                ('repeat', [('GET', OWN, 404, [])], 'read nothing'),
+                ('read', [('GET', OWN, 500, [])], 'read nothing'),
+                ('repeat', READ + WRITE, 'the client sent PUT'),
+                ('list', READ + [('DELETE', f'{GROUPS}/other', 200, [])], 'the client sent DELETE'),
+                ('read', READ + [('POST', f'{OWN}/x', 200, [GROUP])], 'the client sent POST'),
+                ('create', READ, 'no write'),
+                ('create', [('PUT', OWN, 400, [])], 'no write'),
+                ('update', [('PUT', OWN, 200, [])], 'no write'),
+                ('update', [('PUT', f'{GROUPS}/other', 200, [f'{GROUPS}/other'])], 'no write'),
+                ('refused', [('DELETE', OWN, 202, [])], 'not 409'),
+                ('refused', [('DELETE', OWN, 409, []), ('DELETE', OWN, 202, [])], 'not 409'),
+                ('delete', [('DELETE', OWN, 409, [])], 'no delete')):
+            with self.subTest(step=step, requests=requests):
+                self.refuses(expected, recorded({**CLIENT, step: requests}))
+
+    def test_a_cut_or_dropped_record(self):
+        whole = recorded(CLIENT)
+        cut_path = [{**whole['entries'][0], 'truncated': True}, *whole['entries'][1:]]
+        for changes in ({'dropped': 1}, {'refused': 1}, {'unrecorded': 1}, {'count': whole['count'] + 1},
+                        {'entries': whole['entries'][1:]}, {'entries': cut_path}):
+            with self.subTest(changes=list(changes)):
+                self.refuses('cut or incomplete', {**whole, **changes})
+
+    def test_completion(self):
+        self.refuses('absent did not complete the lifecycle, steps done: none', recorded(CLIENT), 'g', 'absent')
+        half = recorded(CLIENT)
+        half['entries'] = half['entries'][:6]  # The read, the marks and the script's request of the first step.
+        self.refuses('steps done: none', {**half, 'count': 6})
+        with self.assertRaisesRegex(SystemExit, 'no resources were named'):
+            arm.proven('unused')
 
 
 class Addresses(unittest.TestCase):
     def test_only_the_management_api_is_called(self):
         endpoint = 'http://globalstack:4770'
-        with mock.patch.dict(os.environ, {'GLOBALSTACK_ENDPOINT': endpoint}), mock.patch('urllib.request.urlopen') as urlopen:
+        with mock.patch.dict(os.environ, {'GLOBALSTACK_ENDPOINT': endpoint}), mock.patch.object(arm.opener, 'open') as opened:
             for url in ('https://outside.test/next', f'{endpoint}.outside.test/x', 'https://management.azure.com.outside.test/x',
                         'file:///etc/passwd'):
                 with self.subTest(url=url), self.assertRaisesRegex(SystemExit, 'refusing to send'):
                     arm.fetch(url)
-            urlopen.assert_not_called()
+            opened.assert_not_called()
+
+    def test_a_redirect_is_not_followed(self):
+        asked = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append((self.server.server_port, self.path))
+                self.send_response(int(self.path[1:4]) if self.path != '/elsewhere' else 200)
+                self.send_header('location', f'http://127.0.0.1:{other.server_port}/elsewhere')
+                self.send_header('content-length', '0')
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server, other = [ThreadingHTTPServer(('127.0.0.1', 0), Handler) for _ in range(2)]
+        for one in (server, other):
+            threading.Thread(target=one.serve_forever, daemon=True).start()
+            self.addCleanup(one.server_close)
+            self.addCleanup(one.shutdown)
+        with mock.patch.dict(os.environ, {'GLOBALSTACK_ENDPOINT': f'http://127.0.0.1:{server.server_port}', 'no_proxy': '*'}):
+            for status in (301, 302, 303, 307, 308):
+                with self.subTest(status=status), self.assertRaisesRegex(SystemExit, 'redirected'):
+                    arm.fetch(f'/{status}')
+        self.assertEqual({port for port, _ in asked}, {server.server_port})
 
 
 class Verdict(unittest.TestCase):

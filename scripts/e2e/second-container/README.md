@@ -102,13 +102,27 @@ with an isolated gateway that holds only the emulator and the client, and runs `
 no direct connection out, a strict proxy that refuses outside hosts, and an HTTPS
 management request that succeeds with the emulator certificate.
 
-- `arm.py` holds what each lifecycle step must report and leave stored, checks it with its own
-  read of the management API and activity log, including the properties the client names, and fails a run whose resources did not go through every step.
-  A client sends `arm.py step <step> <resource ID> <api version> <properties>` its report as JSON, then ends
-  with `arm.py complete <resource name>...`. The `ansible-*.yml` files do this for Ansible.
+- `arm.py` holds what each lifecycle step must report and leave stored, and checks it with its own read of the
+  management API. A client sends `arm.py step <step> <resource ID> <api version> <properties> <refusal text>` its
+  report as JSON. With `GSC_PROVE` set to the resource names, the runner then reads the emulator's record of requests
+  from outside the client and runs `arm.py proven`, which requires the client's own requests for every step.
+  The `ansible-*.yml` files and `ansible.resources` do this for Ansible.
 - `test_arm.py` gives the rules of `arm.py` and of `refused` wrong inputs, without containers.
 - `negatives.sh` has `refused`, which requires a command to end on a given message, and
   the broken isolation cases and failed provisioning. `together` and `settle` run checks side by side. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
+
+What each claim rests on. The record is the activity log of the [grader interface](../../../docs/evaluation/grader-interface.md),
+which listens only inside the emulator's container. `arm.py` marks in it where its own requests begin and end.
+
+| Claim | From the server | From the client only |
+|---|---|---|
+| The client did the step | Its requests in the record: a read for unchanged steps and lists, an accepted write, a refused or accepted delete | The marks that separate the steps |
+| Nothing was written by an unchanged step | No write among the client's requests, and the resource read back is the same | |
+| The resource is stored as documented, or gone | `arm.py`'s own read after the step | |
+| The lock refused the delete | The delete answered 409, and `ScopeLocked` in the activity log | That the module's whole error is that refusal |
+| `changed`, failed and skipped | | The module's report |
+| What the info modules show | | The module's report, compared in the playbook |
+| Client and collection versions | | The files in the client container |
 
 The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs the Ansible
 preparation, then the rehearsal and negative checks side by side, split between two jobs: weekly, before each release, on pull requests

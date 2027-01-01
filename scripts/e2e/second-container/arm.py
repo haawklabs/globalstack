@@ -1,4 +1,5 @@
-"""Reads, locks and cleans up through the management API, independently of the client under test."""
+"""Reads, locks and cleans up through the management API, independently of the client under test, and proves from the
+server's record of requests that each lifecycle step was the client's own."""
 import json
 import os
 import re
@@ -9,6 +10,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from urllib.error import HTTPError
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
 
 # What each lifecycle step must report as changed, and what must be stored afterwards. Every client's lifecycle follows this table.
 STEPS = {
@@ -35,10 +43,12 @@ def fetch(url, method='GET', body=None):
     request = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(),
                                      headers={'authorization': 'Bearer globalstack-local-token', 'content-type': 'application/json'})
     try:
-        response = urllib.request.urlopen(request, timeout=30)
+        response = opener.open(request, timeout=30)
     except HTTPError as error:
         response = error
     with response:
+        if 300 <= response.status < 400:
+            sys.exit(f'arm: {method} {url} was redirected, which is not followed')
         text = response.read()
         return response.status, json.loads(text) if text else None, response.headers
 
@@ -48,6 +58,12 @@ def call(method, url, expect=(200,), body=None):
     if status not in expect:
         sys.exit(f'arm: {method} {url} answered {status}, expected {" or ".join(map(str, expect))}')
     return parsed, headers
+
+
+def mark(edge, step, resource):
+    """Puts into the server's record where the requests of this script begin or end. What is between the end of one such
+    pair and the beginning of the next is the client's own."""
+    call('GET', '/_globalstack/health?' + urllib.parse.urlencode({'mark': edge, 'step': step, 'of': resource}))
 
 
 def lock(resource):
@@ -116,10 +132,13 @@ def deletions(resource):
     return answers
 
 
-def not_refused(resource, message):
-    """Why this was not the lock refusing the delete of this resource, or None."""
-    found = re.search(r"\(ScopeLocked\) The scope '([^']+)' cannot perform delete operation because following scope\(s\) are locked: '([^']+)'\. ", message)
-    if not found or {found[1].lower(), found[2].lower()} != {resource.lower()}:
+def not_refused(resource, message, lead):
+    """Why this was not the lock refusing the delete of this resource, or None. The message has to be the module's whole
+    error: the text it puts first, then the server's error as the Azure SDK prints it."""
+    found = re.fullmatch(r"\(ScopeLocked\) (The scope '([^']+)' cannot perform delete operation because following scope\(s\) "
+                         r"are locked: '([^']+)'\. Please remove the lock and try again\.)\nCode: ScopeLocked\nMessage: \1",
+                         message.removeprefix(lead))
+    if not lead or not message.startswith(lead) or not found or {found[2].lower(), found[3].lower()} != {resource.lower()}:
         return 'the report does not say that the lock on this resource refused its delete'
     answers = deletions(resource)
     if not answers or set(answers) != {('Conflict', 'ScopeLocked')}:
@@ -127,9 +146,11 @@ def not_refused(resource, message):
     return None
 
 
-def step(name, resource, version, properties):
+def step(name, resource, version, properties, refusal=''):
     """Checks one step: the client's report, as JSON on stdin, and the complete stored resource. The resource as
-    created also has to hold the properties, given as JSON in the shape of the management API."""
+    created also has to hold the properties, given as JSON in the shape of the management API. A refused delete has to
+    report the refusal, which the client puts after the text given as refusal."""
+    mark('begin', name, resource)
     changed, after = STEPS[name]
     label = resource.rsplit('/', 1)[1]
     entry = read(label)
@@ -140,7 +161,7 @@ def step(name, resource, version, properties):
     refused = name == 'refused'
     if report.get('unreachable') or (skipped, failed) != (False, refused) or report.get('changed') is not changed:
         sys.exit(f'arm: {label}: the {name} step reported skipped={skipped}, changed={report.get("changed")}, failed={failed} {message[:300]}')
-    if refused and (why := not_refused(resource, message)):
+    if refused and (why := not_refused(resource, message, refusal)):
         sys.exit(f'arm: {label}: the {name} step: {why}. It reported: {message[:300]}')
     url, stored, what = f'{resource}?api-version={version}', None, f'{label}: after the {name} step'
     if after == 'gone':
@@ -165,30 +186,80 @@ def step(name, resource, version, properties):
     entry['done'].append(name)
     entry['stored'] = stored
     record(label).write_text(json.dumps(entry))
+    mark('end', name, resource)
 
 
-def complete(*names):
-    """Fails unless every named resource went through every step."""
+def unproven(step, resource, window):
+    """Why the client's requests before this step do not show that it did the step, or None."""
+    own = resource.lower()
+    covering = {own, own.rsplit('/', 1)[0]}  # The resource and its collection, in the group or in the whole subscription.
+    if '/providers/' in own:
+        covering.add(f'{own.split("/resourcegroups/")[0]}/providers/{own.split("/providers/")[1].rsplit("/", 1)[0]}')
+    writes = [(method, path) for method, path, answer in window
+              if method in ('PUT', 'PATCH', 'DELETE') or method not in ('GET', 'HEAD') and (answer.get('written') or answer.get('removed'))]
+    deleted = [answer.get('status', 0) for method, path, answer in window if method == 'DELETE' and path == own]
+    if step in ('create', 'update'):
+        accepted = any(method in ('PUT', 'PATCH') and 200 <= answer.get('status', 0) < 300
+                       and own in [written.lower() for written in answer.get('written', [])] for method, path, answer in window)
+        return None if accepted else 'no write of the client to this resource was accepted'
+    if step == 'refused':
+        return None if deleted and set(deleted) == {409} else f'the client\'s delete of this resource was answered {deleted}, not 409'
+    if step == 'delete':
+        return None if any(200 <= status < 300 for status in deleted) else f'no delete of this resource by the client was accepted: {deleted}'
+    if writes:
+        return f'the client sent {writes[0][0]} {writes[0][1]}'
+    answers = (200, 404) if step in ('start', 'list') else (200,)
+    read_it = any(method == 'GET' and path in covering and answer.get('status') in answers for method, path, answer in window)
+    return None if read_it else 'the client read nothing of this resource'
+
+
+def proven(file, *names):
+    """Fails unless every named resource went through every step, each with requests of the client itself, as the
+    server recorded them. The file holds the whole activity log of the grader interface and what it counted."""
     if not names:
         sys.exit('arm: no resources were named')
+    log = json.loads(Path(file).read_text())
+    entries = log['entries']
+    if (log['dropped'] or log['refused'] or log['unrecorded'] or [entry['seq'] for entry in entries] != list(range(1, log['count'] + 1))
+            or any(entry.get('truncated') or entry.get('truncatedFields') for entry in entries)):
+        sys.exit('arm: the record of requests is cut or incomplete')
+    answers = {entry['arrival']: entry for entry in entries if entry['phase'] == 'completion'}
+    done, window = {}, []
+    for entry in entries:
+        if entry['phase'] != 'arrival':
+            continue
+        url = urllib.parse.urlsplit(entry['path'])
+        marked = dict(urllib.parse.parse_qsl(url.query)) if url.path == '/_globalstack/health' else {}
+        if 'mark' not in marked:
+            window.append((entry['method'], url.path.rstrip('/').lower(), answers.get(entry['seq'], {})))
+            continue
+        step, resource = marked['step'], marked['of']
+        label = resource.rsplit('/', 1)[1]
+        if step in STEPS and marked['mark'] == 'begin' and (why := unproven(step, resource, window)):
+            sys.exit(f'arm: {label}: the {step} step: {why}')
+        if step in STEPS and marked['mark'] == 'end':
+            done.setdefault(label, []).append(step)
+        window = []
     for name in names:
-        done = read(name)['done']
-        if done != list(STEPS):
-            sys.exit(f'arm: {name} did not complete the lifecycle, steps done: {", ".join(done) or "none"}')
-    print(f'arm: completed the lifecycle: {", ".join(names)}')
+        if done.get(name) != list(STEPS):
+            sys.exit(f'arm: {name} did not complete the lifecycle, steps done: {", ".join(done.get(name, [])) or "none"}')
+    print(f'arm: completed the lifecycle, each step by the client\'s own requests: {", ".join(names)}')
 
 
 def main(command, *args):
     if command == 'step':
         step(*args)
-    elif command == 'complete':
-        complete(*args)
-    elif command == 'lock':
-        call('PUT', lock(args[0]), (200, 201), {'properties': {'level': 'CanNotDelete'}})
-    elif command == 'unlock':
-        call('DELETE', lock(args[0]))
-    elif command == 'purge':
-        purge(*args)
+    elif command == 'proven':
+        proven(*args)
+    elif command in ('lock', 'unlock', 'purge'):
+        mark('begin', command, args[-1])
+        if command == 'lock':
+            call('PUT', lock(args[0]), (200, 201), {'properties': {'level': 'CanNotDelete'}})
+        elif command == 'unlock':
+            call('DELETE', lock(args[0]))
+        else:
+            purge(*args)
+        mark('end', command, args[-1])
     else:
         sys.exit(f'arm: unknown command {command}')
 

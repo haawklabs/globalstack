@@ -5,7 +5,8 @@
 # The emulator image is built from this checkout unless GSC_EMULATOR_IMAGE names one, and that build may fetch its base image and packages.
 #   GSC_TF_MIRROR   directory with bin/terraform and providers/ (see docs/iac/terraform-offline.md)
 #   GSC_PY_WHEELS   directory with wheels of azure-identity, azure-mgmt-resource and azure-storage-blob
-# Pass --client followed by docker run arguments to run just one prepared client image.
+# Pass --client followed by docker run arguments to run just one prepared client image. With GSC_PROVE set to resource
+# names, such a run also has to prove their lifecycles from the emulator's record of requests, which the client cannot reach.
 # The harness supplies a private network, synthetic credentials and the public CA.
 set -uo pipefail
 if [ "$#" -gt 0 ] && { [ "$1" != --client ] || [ "$#" -lt 2 ]; }; then
@@ -62,7 +63,14 @@ if [ -z "$emulator_image" ]; then
 fi
 
 docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated "$network" >/dev/null || exit 1
-docker run --detach --pull never --name "$emulator" --network "$network" --network-alias globalstack \
+# The record is the grader interface's. It listens on the emulator's own loopback, and the token never enters a client.
+grader=()
+if [ -n "${GSC_PROVE:-}" ]; then
+  GLOBALSTACK_GRADER_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  export GLOBALSTACK_GRADER_TOKEN
+  grader=(--env GLOBALSTACK_GRADER_TOKEN --env GLOBALSTACK_GRADER_PORT=10020)
+fi
+docker run --detach --pull never --name "$emulator" --network "$network" --network-alias globalstack "${grader[@]}" \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --memory-swap 512m --cpus 1 --pids-limit 256 \
   --env GLOBALSTACK_ALLOWED_HOSTS=globalstack --env GLOBALSTACK_TLS_PORT=4771 --env GLOBALSTACK_TLS_DIR=/tmp/globalstack-tls \
@@ -104,8 +112,25 @@ if [ "${1:-}" = --client ]; then
   docker create --rm --pull never --name "$run-client" --network "$network" \
     --env-file "$work/client.env" -v "$work/ca.crt:/tmp/globalstack-ca.crt:ro" "$@" >/dev/null || exit 1
   require_only_network "$run-client" "$network" && require_members "$network" "$emulator" "$run-client" || exit 1
-  timeout 900 docker start --attach "$run-client"
-  exit $?
+  timeout 900 docker start --attach "$run-client" || exit
+  [ -n "${GSC_PROVE:-}" ] || exit 0
+  probe "$network" "$emulator_image" node /probe.mjs closed=globalstack:10020 || exit 1
+  docker exec "$emulator" node -e "
+    (async () => {
+      const get = async path => {
+        const answer = await fetch('http://127.0.0.1:10020/grader/v1/' + path, { headers: { authorization: 'Bearer ' + process.env.GLOBALSTACK_GRADER_TOKEN } });
+        if (!answer.ok) throw Error(path + ' answered ' + answer.status);
+        return answer.json();
+      };
+      let page, after = 0;
+      const entries = [];
+      do { page = await get('activity?limit=10000&after=' + after); entries.push(...page.entries); after = page.nextAfter; } while (after !== null);
+      const { activity } = await get('summary');
+      process.stdout.write(JSON.stringify({ count: page.count, dropped: page.dropped, refused: activity.refused.count, unrecorded: activity.unrecordedWrites, entries }));
+    })();" >"$work/record.json" || exit 1
+  read -ra resources <<<"$GSC_PROVE"
+  python3 -I "$fixtures/arm.py" proven "$work/record.json" "${resources[@]}"
+  exit
 fi
 record "No egress: an outside host is refused" PASS 0 ""
 

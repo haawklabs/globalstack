@@ -13,7 +13,7 @@ The [Client checks](../../.github/workflows/client-checks.yml) workflow uses ans
 | `azure_rm_keyvault` | `azure_rm_keyvault_info` | A `standard` vault without access policies |
 | `azure_rm_virtualnetwork` | `azure_rm_virtualnetwork_info` | A network with one address prefix and no subnets |
 
-For each resource, creating reports `changed` and the management API then shows it with its tag. The same task again reports no change. A new tag value reports `changed`, and the `_info` module returns it and reports no change. Under a `CanNotDelete` management lock, `state: absent` fails with `ScopeLocked` and the resource stays unchanged. Without the lock it reports `changed` and the resource is gone. A skipped step fails the check.
+For each resource, creating reports `changed` and the management API then shows it with its tag. The same task again reports no change. A new tag value reports `changed`, and the `_info` module returns it and reports no change. Under a `CanNotDelete` management lock, `state: absent` fails with `ScopeLocked` and the resource stays unchanged. Without the lock it reports `changed` and the resource is gone. A skipped step fails the check, and so does a step for which the emulator's record of requests does not show the module's own requests.
 
 Deleting a vault keeps it recoverable, as on Azure, so its name stays taken. The playbook then purges it with a direct request. That is test cleanup: purging with the module (`is_purge_deleted: true`) is not checked.
 

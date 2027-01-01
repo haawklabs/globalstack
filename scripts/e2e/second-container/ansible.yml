@@ -24,6 +24,7 @@
         lc_key: {name: "{{ group }}", auth_source: env}
         lc_present: {location: "{{ location }}"}
         lc_expect: {location: "{{ location }}"}
+        lc_refusal: "Error delete resource group {{ group }} - "
         lc_stored: {location: "{{ location }}"}
       block:
         - name: Create, repeat, update and read the resource group
@@ -40,6 +41,7 @@
             lc_list: "{{ in_group }}"
             lc_present: {location: "{{ location }}", account_type: Standard_LRS, kind: StorageV2}
             lc_expect: {account_type: Standard_LRS, kind: StorageV2}
+            lc_refusal: "Failed to delete the account: "
             lc_stored: {location: "{{ location }}", kind: StorageV2, sku: {name: Standard_LRS}}
         - name: Run the Key Vault lifecycle
           ansible.builtin.include_tasks: ansible-lifecycle.yml
@@ -59,6 +61,7 @@
               access_policies: []
             lc_absent: {is_purge_deleted: false}
             lc_expect: {name: gs-ans-vault01, location: "{{ location }}", sku: {name: standard, family: A}}
+            lc_refusal: "Error deleting the Key Vault instance: "
             lc_stored: {location: "{{ location }}", properties: {sku: {name: standard, family: A}, accessPolicies: []}}
 
         # Deletion keeps the vault recoverable. The purge is test cleanup, not a check of the module.
@@ -77,6 +80,7 @@
             lc_list: "{{ in_group }}"
             lc_present: {location: "{{ location }}", address_prefixes_cidr: [10.42.0.0/16]}
             lc_expect: {address_prefixes: [10.42.0.0/16]}
+            lc_refusal: "Error deleting virtual network gs-ans-vnet01 - "
             lc_stored: {location: "{{ location }}", properties: {addressSpace: {addressPrefixes: [10.42.0.0/16]}, subnets: []}}
         - name: Refuse, delete and list the resource group
           ansible.builtin.include_tasks: ansible-delete.yml

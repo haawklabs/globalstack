@@ -6,5 +6,5 @@
   ignore_errors: true
 - name: Check the step
   ansible.builtin.command:
-    argv: [python, /fixtures/arm.py, step, "{{ lc_is }}", "{{ lc_id }}", "{{ lc_api }}", "{{ lc_stored | to_json }}"]
+    argv: [python, /fixtures/arm.py, step, "{{ lc_is }}", "{{ lc_id }}", "{{ lc_api }}", "{{ lc_stored | to_json }}", "{{ lc_refusal }}"]
     stdin: "{{ lc_report | to_json }}"

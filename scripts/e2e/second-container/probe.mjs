@@ -1,5 +1,5 @@
 // Runs in a container next to the emulator, with the client's environment and certificate. Arguments name the probes; none runs all.
-// `direct=host` and `proxy=host` aim those two at another outside host than the default.
+// `direct=host` and `proxy=host` aim those two at another outside host than the default. `closed=host:port` runs only when named.
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
@@ -35,6 +35,17 @@ const probes = {
     });
   },
 
+  closed(target) {
+    const [host, port] = target.split(':');
+    return new Promise((resolve, reject) => {
+      const socket = connect({ host, port: Number(port), timeout: 5_000 });
+      const done = error => { socket.destroy(); error ? reject(error) : resolve(); };
+      socket.on('connect', () => done(Error(`${target} accepts connections`)));
+      socket.on('timeout', () => done(Error(`${target} did not answer`)));
+      socket.on('error', error => done(error.code === 'ECONNREFUSED' ? null : error));
+    });
+  },
+
   async proxy(host = 'example.com') {
     const { status, socket } = await tunnel(host);
     socket.destroy();
@@ -59,7 +70,7 @@ const probes = {
 };
 
 const names = process.argv.slice(2);
-for (const argument of names.length ? names : Object.keys(probes)) {
+for (const argument of names.length ? names : Object.keys(probes).filter(name => name !== 'closed')) {
   const [name, target] = argument.split('=');
   try {
     require(Object.hasOwn(probes, name), 'Unknown probe');

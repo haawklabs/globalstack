@@ -49,7 +49,7 @@ together refused "a lock that misses a collection requirement" "ERROR: No matchi
   bash "$work/short/prepare-ansible.sh" "$work/short-kit"
 
 client() {
-  bash "$e2e/second-container-clients.sh" --client -v "$kit/ans:/setup:ro" -v "$1:/fixtures:ro" "${@:2}"
+  GSC_PROVE=$(cat "$here/ansible.resources") bash "$e2e/second-container-clients.sh" --client -v "$kit/ans:/setup:ro" -v "$1:/fixtures:ro" "${@:2}"
 }
 together refused "a certificate bundle without the emulator's certificate" "arm: rg-gs-ansible: the start step reported skipped=False, changed=False, failed=True Task failed: Module failed: Authentication failed: [SSL: CERTIFICATE_VERIFY_FAILED]" \
   client "$here" -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
@@ -108,9 +108,12 @@ together broken_step "a refused delete that reports a change" "$group the refuse
 together broken_step "a refused delete that changes the resource" "$group after the refused step tags is {\\\"stage\\\": \\\"updated\\\", \\\"drift\\\": \\\"yes\\\"}" ansible-delete.yml \
   '/- name: Lock against deletion$/,+1{/command:/a\- {action: "{{ lc_module }}", args: "{{ lc_key | combine(lc_present, {'\''tags'\'': {'\''stage'\'': '\''updated'\'', '\''drift'\'': '\''yes'\''}}) }}"}
 }' ansible.yml "$group_only"
-# The delete fails for a reason of its own, and its report still names the lock error.
-together broken_step "a delete that fails for another reason" "$group the refused step: the report does not say that the lock on this resource refused its delete. It reported: Expected ScopeLocked but got Timeout" \
-  ansible-step.yml '/^- name: Check the step$/i\- {ansible.builtin.set_fact: {lc_report: "{{ lc_report | combine({'\''msg'\'': '\''Expected ScopeLocked but got Timeout'\''}) }}"}, when: "lc_is == '\''refused'\''"}' ansible.yml "$group_only"
+# A repeat that reports no change and sends nothing: only the emulator's record can tell.
+together broken_step "a repeat that sends nothing" "$group the repeat step: the client read nothing of this resource" \
+  ansible-create.yml "$repeat s/lc_do: \"{{ lc_module }}\", lc_args: .*}\$/lc_do: ansible.builtin.ping, lc_args: {}}/" ansible.yml "$group_only"
+# The delete fails for a reason of its own, and its report still holds the whole lock error.
+together broken_step "a delete that fails for another reason" "$group the refused step: the report does not say that the lock on this resource refused its delete. It reported: Previous response: Error delete resource group" \
+  ansible-step.yml '/^- name: Check the step$/i\- {ansible.builtin.set_fact: {lc_report: "{{ lc_report | combine({'\''msg'\'': '\''Previous response: '\'' ~ lc_report.msg ~ '\'' Final failure: Timeout'\''}) }}"}, when: "lc_is == '\''refused'\''"}' ansible.yml "$group_only"
 together broken_step "a delete without its lock" "$group the refused step reported skipped=False, changed=True, failed=False" ansible-delete.yml '/- name: Lock against deletion$/,+1d' ansible.yml "$group_only"
 together broken_step "a delete that did nothing" "$group after the delete step the resource answered 200, not 404" ansible-step.yml "$(dry delete)" ansible.yml "$group_only"
 together broken_step "a skipped check" "A step was skipped." ansible-step.yml '/^- name: Check the step$/a\  when: lc_is != "list"' ansible.yml "$group_only"
