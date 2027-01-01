@@ -120,7 +120,7 @@ Keep the emulator off untrusted networks. HTTP listeners check the request host 
 
 Docker workloads are disabled by default. Set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` only on a trusted, disposable host. Before upgrading from 0.1.7 or older, or enabling workloads, review the [Linux networking and upgrade instructions](docs/security/network-behaviour.md#linux-host-input-policy-for-docker-workloads). With Docker workloads enabled, GlobalStack attempts to reclaim labelled containers and networks from stopped processes on the same host. Verify cleanup after interruptions.
 
-The scenario suite runs 7 profiles across 5 applications with a deterministic model stub. It checks previously passing behaviour, runner failures and cleanup. A full run requires a disposable Docker host, application dependencies, at least 40 GiB free and acceptance of applicable image licences. Read the [prerequisites](experiments/production-scenarios/README.md#running-locally) first.
+The scenario suite runs 7 profiles across 5 applications with a deterministic model stub. It checks previously passing behaviour, runner failures and cleanup. A full run requires a disposable Docker host, application dependencies, at least 41 GiB free and acceptance of applicable image licences. Read the [prerequisites](experiments/production-scenarios/README.md#running-locally) first.
 
 The separate Google Cloud workspace is experimental and on hold. The Azure package and compatibility results exclude it.
 

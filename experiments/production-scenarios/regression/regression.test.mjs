@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { chatReply, createModelStub, embed, fromPattern, guardReply, isAttack, stubEmbeddingDimensions, valueFor } from './model-stub.mjs';
@@ -155,4 +158,40 @@ test('a passing report cannot clear an abnormal exit or a handled timeout', () =
   assert.match(runnerFailure({ code: 1 }), /exit code 1/);
   assert.match(runnerFailure({ code: null, signal: 'SIGTERM' }), /SIGTERM/);
   assert.match(runnerFailure({ code: 0, timedOut: true }), /timed out/);
+});
+
+test('a failed cleanup names its stage and code, also next to an earlier failure', async t => {
+  const out = await mkdtemp(join(tmpdir(), 'gs-evidence-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const nativeCleanupFailure = { stage: 'native-cleanup', name: 'Error', code: 'EIO' };
+  const read = async extra => {
+    await writeFile(join(out, 'result.json'), JSON.stringify({ stages: [], nativeCleanupError: 'Native container cleanup failed', nativeCleanupFailure, ...extra }));
+    return scenarios.find(item => item.name === 'document-core').read(out);
+  };
+  assert.deepEqual(await read({}), { results: [], crashed: 'stage native-cleanup (EIO)', cleanupVerified: false });
+  assert.equal((await read({ failure: { stage: 'public-flow', name: 'Error' }, cleanupFailure: { stage: 'resource-cleanup', name: 'Error' } })).crashed,
+    'stage public-flow; stage resource-cleanup; stage native-cleanup (EIO)');
+  const trace = { nativeCleanup: true, nativeCleanupError: undefined, nativeCleanupFailure: undefined, runtimeTrace: { succeeded: false, stage: 'runtime-log-trace', name: 'Error', code: 'ENOENT' } };
+  const traced = await read(trace);
+  assert.deepEqual([traced.crashed, traced.cleanupVerified], ['stage runtime-log-trace (ENOENT)', true]);
+  assert.equal((await read({ ...trace, runtimeTrace: { succeeded: true } })).crashed, undefined);
+  assert.equal((await read({ ...trace, cleanupFailure: { stage: 'resource-cleanup', name: 'Error' } })).crashed, 'stage resource-cleanup; stage runtime-log-trace (ENOENT)');
+});
+
+test('a failed settlement after a good deployment reports its stage and remedy without private text', async t => {
+  const out = await mkdtemp(join(tmpdir(), 'gs-evidence-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const faults = scenarios.find(item => item.name === 'document-faults');
+  const read = async failure => {
+    await writeFile(join(out, 'result.json'), JSON.stringify({ stages: [{ stage: 'scannerApp', succeeded: true }], nativeCleanup: failure.stage.startsWith('native-'), failure }));
+    return faults.read(out);
+  };
+  const run = await read({ stage: 'native-settlement-scanner-app', name: 'Error', code: 'CONTAINER_APP_NOT_READY' });
+  assert.deepEqual(run.results, [{ id: 'DOC.faults.deploy:scannerApp', ok: true }]);
+  assert.match(run.crashed, /^stage native-settlement-scanner-app \(CONTAINER_APP_NOT_READY\): .*readiness probe/);
+  assert.equal(run.cleanupVerified, true);
+  const early = await read({ stage: 'preflight-host-policy', name: 'HostPolicyError', code: 'WORKLOAD_CGROUP_REQUIRED' });
+  assert.equal(early.cleanupVerified, undefined, 'nothing was started, so there is nothing to verify');
+  assert.match(early.crashed, /cgroup/);
+  for (const stage of ['run-metadata', 'signing-keys']) assert.equal((await read({ stage, name: 'Error' })).cleanupVerified, undefined, stage);
 });
