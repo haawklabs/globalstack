@@ -1,4 +1,7 @@
-"""Run the Inspect integration tests from integrations/inspect."""
+"""Run the Inspect integration tests from integrations/inspect.
+
+`--part 0/3` runs the first of three parts. Every test is in exactly one part.
+"""
 
 import json
 import os
@@ -51,14 +54,23 @@ class TimedResult(unittest.TextTestResult):
         super().stopTest(test)
 
 
-def main():
+def part_of(tests, part):
+    index, count = map(int, part.split("/"))
+    if not 0 <= index < count:
+        raise ValueError(f"no such part: {part}")
+    return sorted(tests)[index::count]
+
+
+def main(part):
     loader = unittest.defaultTestLoader
     tests = list(names(loader.discover("tests", pattern="test_*_inspect.py")))
     if loader.errors or not tests or len(set(tests)) != len(tests):
         sys.exit("Inspect discovery failed or returned empty or duplicate tests\n" + "\n".join(loader.errors))
 
+    found = len(tests)
+    tests = part_of(tests, part)
     count = min(5, len(tests))
-    print(f"Discovered {len(tests)} tests for {count} processes", flush=True)
+    print(f"Part {part}: {len(tests)} of {found} tests for {count} processes", flush=True)
     with tempfile.TemporaryDirectory() as root:
         workers = []
         claims = Path(root, "claims")
@@ -81,7 +93,9 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:
-        main()
+        main("0/1")
+    elif sys.argv[1] == "--part":
+        main(sys.argv[2])
     else:
         claims, *selected = sys.argv[1:]
         loader = unittest.defaultTestLoader
