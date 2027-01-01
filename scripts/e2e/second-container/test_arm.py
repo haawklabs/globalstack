@@ -125,6 +125,17 @@ class Rules(unittest.TestCase):
                 arm.complete(*names)
 
 
+class Addresses(unittest.TestCase):
+    def test_only_the_management_api_is_called(self):
+        endpoint = 'http://globalstack:4770'
+        with mock.patch.dict(os.environ, {'GLOBALSTACK_ENDPOINT': endpoint}), mock.patch('urllib.request.urlopen') as urlopen:
+            for url in ('https://outside.test/next', f'{endpoint}.outside.test/x', 'https://management.azure.com.outside.test/x',
+                        'file:///etc/passwd'):
+                with self.subTest(url=url), self.assertRaisesRegex(SystemExit, 'refusing to send'):
+                    arm.fetch(url)
+            urlopen.assert_not_called()
+
+
 class Verdict(unittest.TestCase):
     """refused() has to look at what ended the command, not at what it printed on the way."""
 

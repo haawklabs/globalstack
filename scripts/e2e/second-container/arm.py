@@ -28,6 +28,9 @@ def fetch(url, method='GET', body=None):
     """The status, the parsed body and the headers of one request."""
     if url.startswith('/'):
         url = os.environ['GLOBALSTACK_ENDPOINT'] + url
+    # Servers answer with addresses of their own, for a next page or an operation. Only these two are followed.
+    elif not url.startswith((os.environ['GLOBALSTACK_ENDPOINT'] + '/', 'https://management.azure.com/')):
+        sys.exit(f'arm: refusing to send a request to {url}')
     # The local identity is public, and this bearer is only used for the test's own setup and reads.
     request = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(),
                                      headers={'authorization': 'Bearer globalstack-local-token', 'content-type': 'application/json'})
@@ -57,8 +60,6 @@ def purge(location, name):
     call('GET', f'{deleted}?api-version=2023-07-01')
     _, headers = call('POST', f'{deleted}/purge?api-version=2023-07-01', (202,))
     operation = headers['location']
-    if not operation.startswith((os.environ['GLOBALSTACK_ENDPOINT'] + '/', 'https://management.azure.com/')):
-        sys.exit(f'arm: the purge operation has an unexpected address: {operation}')
     for _ in range(60):
         status = call('GET', operation)[0]['status']
         if status in ('Succeeded', 'Failed', 'Canceled'):
