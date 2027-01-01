@@ -5,8 +5,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d)"
-arm_port="${GS_SMOKE_ARM_PORT:-47720}"
-tls_port="${GS_SMOKE_TLS_PORT:-47721}"
+# Below 32768, where Linux starts to hand out ports for outgoing connections.
+arm_port="${GS_SMOKE_ARM_PORT:-27720}"
+tls_port="${GS_SMOKE_TLS_PORT:-27721}"
 image="${GS_AZD_IMAGE:-mcr.microsoft.com/azure-dev-cli-apps@sha256:8371cc00ddefe7ea5e36dd0a7b1fcc128bdfc302a5435e6cd7daf3e3f6d0bb35}"
 mkdir -p "$work/tls" "$work/home"
 cp -r "$root/scripts/e2e/azd-sample" "$work/app"

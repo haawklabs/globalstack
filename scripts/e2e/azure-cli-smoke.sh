@@ -5,8 +5,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="${GS_SMOKE_DIR:-$(mktemp -d)}"
-arm_port="${GS_SMOKE_ARM_PORT:-47700}"
-tls_port="${GS_SMOKE_TLS_PORT:-47701}"
+# Below 32768, where Linux starts to hand out ports for outgoing connections.
+arm_port="${GS_SMOKE_ARM_PORT:-27700}"
+tls_port="${GS_SMOKE_TLS_PORT:-27701}"
 mkdir -p "$work/home" "$work/tls"
 
 cleanup() {
