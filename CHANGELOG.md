@@ -8,6 +8,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Added
 
+- Inspect part 1 runs Afterstate v0.2.0 against Azure Table evidence. The reset check verifies entity absence after account recreation. The restore check verifies that the original entity returns and a later entity is absent. Both checks compare point reads with complete table queries.
 - `globalstack snapshot save`, `restore`, `list` and `delete` keep the state of a running instance under a name and return to it. See [Named snapshots](https://github.com/haawklabs/globalstack/blob/main/docs/state.md#named-snapshots).
 - `globalstack preflight` checks a compiled ARM template against validation, API versions, regions, names and policies without deploying it, and says what it did not check. See [ARM templates](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#check-a-template-before-you-deploy-it).
 - `globalstack policy report` lists the resources that break an assigned policy, with the field that failed. See [Policy report](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#policy-report).
