@@ -121,6 +121,16 @@ const commands = {
       'For nested errors it explains the innermost codes it knows. It needs no running emulator.',
       'The exit code is 1 when the text holds no known error.'],
   },
+  mcp: {
+    summary: 'Give a coding agent tools for a running instance, over MCP',
+    usage: 'globalstack mcp [--read-only] [--endpoint <url>]',
+    options: {
+      endpoint,
+      'read-only': { type: 'boolean', description: 'Offer only the tools that change nothing' },
+    },
+    notes: () => ['A client starts this command and speaks the Model Context Protocol with it on standard input and output.',
+      'It connects only to an emulator on this machine. Do not give it to an agent that is evaluated.'],
+  },
 };
 const globalOptions = {
   help: { type: 'boolean', short: 'h', description: 'Show help' },
@@ -560,7 +570,7 @@ export async function main(argv, io = { stdout: process.stdout, stderr: process.
       return 0;
     }
     return await { start, status, env: environment, state, doctor, check, explain,
-      snapshot: loaded('snapshot'), preflight: loaded('preflight'), policy: loaded('policy') }[parsed.command](parsed.values, io, parsed.positionals);
+      snapshot: loaded('snapshot'), preflight: loaded('preflight'), policy: loaded('policy'), mcp: loaded('mcp') }[parsed.command](parsed.values, io, parsed.positionals);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr.write(`${error.message}\nRun "globalstack --help" for usage.\n`);

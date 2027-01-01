@@ -83,6 +83,7 @@ These connections stay on the machine and go to a GlobalStack listener.
 | Trigger | Destination | Default | How to turn it off |
 |---|---|---|---|
 | `globalstack status`, `env`, `state` and `doctor` | The management API at `--endpoint`, `GLOBALSTACK_ENDPOINT` or `http://127.0.0.1:4770` | Runs when you run the command | Do not run the command. The destination is yours to set, so an `--endpoint` on another machine is contacted. |
+| `globalstack mcp` | The management API at the same address, on this machine only. See [what it cannot reach](../mcp.md#what-it-cannot-reach). | Runs when a client starts it | Do not add it to a client. |
 | A Static Web App with a linked Function App receives an `/api/*` request | The local Functions listener | On once such a site is deployed | Do not link a backend. |
 | The container image's health check | The management API on `127.0.0.1` inside the container | On in the image | `docker run --no-healthcheck` |
 

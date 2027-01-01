@@ -16,6 +16,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
 - Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
 - `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
+- `globalstack mcp` gives a coding agent tools for a local emulator over the Model Context Protocol: deploy and check templates, read resources, calls and changes, explain errors, and use snapshots. It reaches only this machine, and `--read-only` leaves out the tools that change something. See [Tools for a coding agent](https://github.com/haawklabs/globalstack/blob/main/docs/mcp.md).
 
 ### Changed
 
@@ -29,6 +30,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Fixed
 
+- `globalstack check` reports a secret that stands inside an invalid `@Microsoft.KeyVault(...)` or `@Microsoft.AppConfiguration(...)` text. It took every such text for a reference.
 - PostgreSQL and MySQL flexible servers and Service Bus namespaces refuse any SKU name that cannot be valid, a tier that does not belong to the size, and a Premium Service Bus capacity other than 1, 2, 4, 8 or 16 for each partition, in a `PUT` and a template deployment, and in a `PATCH` of a flexible server. Such requests were accepted before. Service Bus and Event Hubs namespaces refuse an unknown tier. See [Service Scope](https://github.com/haawklabs/globalstack/blob/main/docs/SERVICE-SCOPE.md#postgresql-flexible-server).
 - The error for a missing role definition names the requested ID.
 - PostgreSQL flexible servers accept versions 17 to 19 and MySQL flexible servers versions 5.7.44, 8.4 and 9.5. The version is stored, and the local engines stay PostgreSQL 16 and MySQL 8.4. Storage, Event Hubs and Azure AI services accounts accept `SecuredByPerimeter`, and TLS 1.3 where Azure lists it, in a `PATCH`.

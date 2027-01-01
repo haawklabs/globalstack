@@ -18,6 +18,7 @@ These pages are also published at [docs.haawklabs.com/globalstack](https://docs.
 | See which services are supported and how deeply | [Services](services/README.md) |
 | Check a template before I deploy it | [ARM templates](iac/arm-templates.md#check-a-template-before-you-deploy-it) |
 | Save, restore or export the state | [State](state.md) |
+| Let a coding agent use the emulator through tools | [Tools for a coding agent](mcp.md) |
 | Find security misconfigurations and fail a CI job on them | [GitHub Actions](ci/github-actions.md#fail-the-job-on-a-security-finding) |
 | List the resources that break a policy | [Policy report](services/README.md#policy-report) |
 | Fix an error, or look up its code | [Troubleshooting](troubleshooting.md) |
