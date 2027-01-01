@@ -32,6 +32,8 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Changed
 
+- ARM group what-if previews incremental deployments on a detached store and reports readable resource changes and property deltas.
+
 - A key vault that is created with API version `2026-02-01` or later and without `enableRbacAuthorization` uses Azure roles, as on Azure. Existing vaults keep their permission model.
 - The emulator starts faster, uses less memory and answers long lists faster. `globalstack start` keeps compiled code in `~/.globalstack/compile-cache`, unless other users can write to the home directory.
 - The npm package and the container image no longer install the Azure Service Bus client library, which only the repository's tests use.

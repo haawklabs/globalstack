@@ -5,6 +5,43 @@ import { evaluationLimits, rememberingLookup, templateLimits, templateValueSize,
 import { textIndexOf, textReplace, textSplit } from '../../azure-control-plane/src/arm-text-search.mjs';
 import { evaluateArmExpression, evaluateArmValue, expandDeploymentTemplate, formatArmDateTime } from '../../azure-control-plane/src/server-support.mjs';
 import { answerWithin, group, nested, networkGroup, start, template, times } from './arm-limits-fixture.mjs';
+import { createReplayTransport } from './arm-replay-transport.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+
+const previewDepth = depth => depth ? [nested(`n${depth}`, { resources: previewDepth(depth - 1) })] : [networkGroup('inner')];
+for (const [name, resources, bound, message] of [
+  ['resource count', count => Array.from({ length: count }, (_, i) => networkGroup(`nsg${i}`)), 800,
+    "The number of template resources limit exceeded. Limit: '800'."],
+  ['nesting depth', previewDepth, 5, "The nested deployment depth limit exceeded. Limit: '5'."],
+]) {
+  test(`what-if enforces the ${name} limit before polling`, async () => {
+    const store = new ResourceStore();
+    store.putResourceGroup(group.split('/')[2], 'limits', { location: 'eastus' });
+    const arm = createReplayTransport({ store });
+    const path = group + '/providers/Microsoft.Resources/deployments/check';
+    const sentinel = 'confidential-limit-input';
+    const preview = count => arm('POST', path + '/whatIf?api-version=2022-09-01', { properties: {
+      mode: 'Incremental', whatIfSettings: { resultFormat: 'ResourceIdOnly' },
+      template: template({ resources: resources(count), parameters: { confidential: { type: 'secureString' } } }),
+      parameters: { confidential: { value: sentinel } },
+    } });
+    const accepted = await preview(bound);
+    assert.equal(accepted.status, 202);
+    const operation = new URL(accepted.headers.location);
+    const result = await arm('GET', operation.pathname + operation.search);
+    assert.equal(result.body.status, 'Succeeded');
+    assert.equal(result.body.properties.changes.length, name === 'resource count' ? bound : 1);
+
+    const refused = await preview(bound + 1);
+    assert.equal(refused.status, 400);
+    assert.deepEqual(refused.body.error, { code: 'InvalidTemplate', message });
+    assert.equal(refused.headers.location, undefined);
+    assert.equal(refused.headers['azure-asyncoperation'], undefined);
+    assert.ok(!JSON.stringify(refused).includes(sentinel));
+    assert.equal(store.resources.size, 0);
+    assert.equal(store.deployments.size, 0);
+  });
+}
 
 test('cluster references reuse the filtered properties for one lookup', () => {
   const cluster = { type: 'Microsoft.ContainerService/managedClusters', properties: { servicePrincipalProfile: { secret: 'private' } } };
@@ -79,10 +116,10 @@ test('what-if, a subscription deployment and a template sent as text have the sa
   const { arm, deploy, deploymentPath } = await start(t);
   const sections = hostile['one padLeft'];
   const preview = await deploy('preview', { ...sections, resources: [networkGroup('never')] }, 'whatIf');
-  assert.equal(preview.status, 202);
-  const result = await arm('GET', new URL(preview.headers.location).pathname);
-  assert.equal(result.body.status, 'Failed');
-  assert.equal(result.body.error.code, 'InvalidTemplate');
+  assert.equal(preview.status, 400);
+  assert.equal(preview.body.error.code, 'InvalidTemplate');
+  assert.match(preview.body.error.message, /Limit: '4194304' bytes/);
+  assert.equal(preview.headers.location, undefined);
   const subscription = `${group.split('/resourceGroups/')[0]}/providers/Microsoft.Resources/deployments/wide`;
   const text = JSON.stringify(template(sections));
   for (const [method, path, body] of [['PUT', subscription, { location: 'eastus', properties: { mode: 'Incremental', template: template(sections) } }],

@@ -38,7 +38,7 @@ Azure CLI 2.92.0 worked with the commands below and with commands in `az network
 |---|---|
 | Account | `az cloud show`, `az account show`, `az account list-locations` |
 | Resource groups | `az group create`, `list`, `show`, `exists`, `update`, `delete`; `az resource list`; `az tag create`, `az tag update` |
-| Deployments | `az deployment group create` and `az deployment group what-if` with Bicep files or JSON templates. The CLI downloads Bicep if needed and compiles the file locally. `validate`, `show` and `list` also worked with JSON deployments. |
+| Deployments | `az deployment group create` and `az deployment group what-if` with Bicep files or JSON templates. The CLI downloads Bicep if needed and compiles the file locally. `validate`, `show` and `list` work with JSON deployments. Use `--mode Incremental` for local what-if and `--no-pretty-print -o json` to inspect the changes and property deltas. |
 | Storage | `az storage account check-name`, `create`, `show`, `list`, `update`, `keys list`, `show-connection-string`, `delete`; `az storage container create`; `az storage container-rm create`; `az storage blob upload`, `list` |
 | Key Vault | `az keyvault create`, `show`, `list`, `delete`, `purge`, `list-deleted`; `az keyvault secret set`, `show`, `list`, `delete` |
 | App Service | `az appservice plan create`, `list`, `delete`; `az webapp create`, `show`, `list`, `delete`, `list-runtimes`; `az webapp config appsettings set`, `list` |

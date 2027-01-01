@@ -19,7 +19,7 @@ Support varies by service and operation. Some resources run locally, while other
 |---|---|
 | [Azure CLI](docs/iac/azure-cli.md) | Run selected `az` commands through a registered local cloud or use `az rest`. |
 | [Azure PowerShell](docs/iac/azure-powershell.md) | Run `Az` cmdlets against a registered environment. |
-| [Bicep](docs/iac/bicep.md) and [ARM templates](docs/iac/arm-templates.md) | Compile locally, then validate and deploy supported templates. Preview (`what-if`) covers few resource types. |
+| [Bicep](docs/iac/bicep.md) and [ARM templates](docs/iac/arm-templates.md) | Compile locally, then validate and deploy supported templates. Preview (`what-if`) shows what an incremental deployment would change. |
 | [Terraform](docs/iac/terraform.md) and [OpenTofu](docs/iac/opentofu.md) | Use AzureRM directly with Terraform, or AzAPI with either through the supplied runner. |
 | [Ansible](docs/iac/ansible.md) | Use `azure.azcollection` through the proxy. CI checks resource groups, storage accounts, Key Vault vaults and virtual networks with version 4.3.0; other modules and the supplied runner are not yet verified. |
 | [Pulumi](docs/iac/pulumi.md) | Use the Azure Native provider through the supplied runner. The TypeScript runner is verified; the Python and YAML runners are not yet. |

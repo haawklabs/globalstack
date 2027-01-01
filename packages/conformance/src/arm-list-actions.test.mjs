@@ -433,7 +433,16 @@ test('registry templates deploy webhooks and replications and check them first',
         serviceUri: `[reference(resourceId('${type}/webhooks', 'templates', 'hook1')).scope]` } }];
   const request = changed => ({ properties: { mode: 'Incremental', template: { ...schema, resources: changed ?? resources } } });
   await call('PUT', group + childVersion, { location });
-  assert.equal((await call('POST', `${deployment}/whatIf?api-version=2022-09-01`, request())).body.error.code, 'GlobalStackWhatIfNotImplemented');
+  const accepted = await call('POST', `${deployment}/whatIf?api-version=2022-09-01`, request());
+  assert.equal(accepted.status, 202);
+  const poll = new URL(accepted.headers.location);
+  const preview = (await call('GET', poll.pathname + poll.search)).body;
+  assert.equal(preview.status, 'Succeeded', JSON.stringify(preview.error));
+  const registryId = `${group}/providers/${type}/templates`, homeId = `${registryId}/replications/${location}`;
+  assert.deepEqual(preview.properties.changes.map(change => [change.resourceId, change.changeType]).sort(), [
+    registryId, `${registryId}/replications/eastus`, homeId, `${registryId}/webhooks/hook1`, `${registryId}/webhooks/hook2`,
+  ].sort().map(id => [id, 'Create']));
+  assert.equal((await call('GET', homeId + childVersion)).status, 404);
   const validate = changed => call('POST', `${deployment}/validate?api-version=2022-09-01`, request(changed));
   for (const [change, code] of [[{ properties: { ...properties, serviceUri: 'x' } }, 'InvalidServiceUri'], [{ properties: { ...properties, scope: {} } }, 'InvalidRequestContent'],
     [{ properties: { ...properties, serviceUri: "[json('\"[bad]\"')]" } }, 'InvalidServiceUri'], [{ name: 'templates/bad-name' }, 'ResourceNameInvalid']]) {
@@ -443,6 +452,9 @@ test('registry templates deploy webhooks and replications and check them first',
   assert.equal(valid.status, 200, JSON.stringify(valid.body));
   const deployed = await call('PUT', `${deployment}?api-version=2022-09-01`, request());
   assert.equal(deployed.body.properties.provisioningState, 'Succeeded', JSON.stringify(deployed.body));
+  const home = await call('GET', homeId + childVersion);
+  assert.equal(home.status, 200);
+  assert.equal(preview.properties.changes.find(change => change.resourceId === homeId).after.location, home.body.location);
   const { globalstackDeploymentSteps: steps } = graderResources(store, {}).find(item => item.name === 'children').properties;
   assert.equal(steps.find(step => step.id.endsWith('/hook1')).body.properties.actions[0], 'push');
   assert.ok(!JSON.stringify(steps).includes(properties.serviceUri) && !JSON.stringify(steps).includes(properties.customHeaders['X-Test']));
