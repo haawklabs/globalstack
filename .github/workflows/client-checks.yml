@@ -38,3 +38,24 @@ jobs:
         run: bash scripts/e2e/client-rehearsal.sh ans
       - name: Require each broken safeguard to fail the check
         run: bash scripts/e2e/second-container/ansible-negative.sh
+  pins:
+    name: Temporary pin regeneration proof
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          f=scripts/e2e/second-container
+          bash $f/prepare-ansible.sh "$RUNNER_TEMP/same" --pins > "$RUNNER_TEMP/same.txt"
+          diff "$RUNNER_TEMP/same.txt" $f/ansible-requirements.txt
+          echo "pins: the current image gives the committed file"
+          sed -i 's|python:3.13-slim-bookworm@sha256:[0-9a-f]*|python:3.12-slim-bookworm|' $f/clients.lock.json
+          if bash $f/prepare-ansible.sh "$RUNNER_TEMP/old" > "$RUNNER_TEMP/old.log" 2>&1; then echo "pins: the old hashes installed on 3.12"; exit 1; fi
+          grep -m1 'DO NOT MATCH\|No matching' "$RUNNER_TEMP/old.log"
+          bash $f/prepare-ansible.sh "$RUNNER_TEMP/new" --pins > "$RUNNER_TEMP/new.txt"
+          head -1 "$RUNNER_TEMP/new.txt"
+          cp "$RUNNER_TEMP/new.txt" $f/ansible-requirements.txt
+          bash $f/prepare-ansible.sh "$RUNNER_TEMP/staged"
+          echo "pins: $(grep -c '==' $f/ansible-requirements.txt) new pins install on Python 3.12 and cover the collection"
