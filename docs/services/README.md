@@ -42,6 +42,8 @@ Limits of block uploads to Blob storage. Blob contents are held in memory, so th
 - Uncommitted blocks are discarded by Put Blob, Delete Blob, a committed block list and the deletion of the container, and a week after the last block was staged for the blob.
 - A Set Blob Service Properties document is at most 64 KiB.
 
+Blob Storage stores block blobs only. Page blobs, append blobs and copies from a URL (Copy Blob, Put Blob From URL, Put Block From URL) are refused with `501` and store nothing.
+
 ## Compute and containers
 
 | Service | Resource provider | Local data plane |
