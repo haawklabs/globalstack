@@ -8,12 +8,14 @@ export function protectLocalKeys(value) { secret = value; }
 /** The hash that local keys, publishing passwords and cluster tokens are derived with. */
 export const keyHash = (algorithm = 'sha256') => (secret ? createHmac(algorithm, secret) : createHash(algorithm));
 
-const digest = value => createHash('sha256').update(String(value)).digest();
-
-/** Tests secrets against the one that a caller presented, which is hashed once. The time it takes does not tell how much of it was right. */
+/** Tests secrets against the one that a caller presented. The time it takes can tell the length of a secret, but not how much of it was right. */
 export function secretMatcher(presented) {
-  const given = presented && digest(presented);
-  return secret => Boolean(given) && Boolean(secret) && timingSafeEqual(given, digest(secret));
+  const given = presented && Buffer.from(String(presented));
+  return secret => {
+    if (!given || !secret) return false;
+    const expected = Buffer.from(String(secret));
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  };
 }
 
 export const isSecret = (presented, secret) => secretMatcher(presented)(secret);

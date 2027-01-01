@@ -72,7 +72,7 @@ export function portalResource({ store, activityLogStore, flow, id }) {
 const snapshotInterval = 250;
 
 // The page shows names and values that others wrote: no page of another site can frame it, and only its own script runs.
-const pageScript = createHash('sha256').update(/<script>([^]*?)<\/script>/.exec(portalPage)[1]).digest('base64');
+const pageScript = createHash('sha256').update(portalPage.split('<script>')[1].split('</script>')[0]).digest('base64');
 const pageHeaders = { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin', 'referrer-policy': 'no-referrer',
   'content-security-policy': `default-src 'none'; script-src 'sha256-${pageScript}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` };
 

@@ -204,9 +204,10 @@ test('another site cannot frame the portal, and only its own script runs', async
     assert.equal(answer.headers.get('cross-origin-resource-policy'), 'same-origin', path);
     assert.match(policy, /frame-ancestors 'none'/, path);
     if (path === '/') {
-      const scripts = [...(await answer.text()).matchAll(/<script[^>]*>([^]*?)<\/script>/g)].map(([, script]) => createHash('sha256').update(script).digest('base64'));
-      assert.equal(scripts.length, 1);
-      assert.ok(policy.includes(`script-src 'sha256-${scripts[0]}';`), policy);
+      const parts = (await answer.text()).split(/<script/i);
+      assert.equal(parts.length, 2);
+      const script = parts[1].slice(1, parts[1].indexOf('</script>'));
+      assert.ok(policy.includes(`script-src 'sha256-${createHash('sha256').update(script).digest('base64')}';`), policy);
     }
     abort.abort();
   }
