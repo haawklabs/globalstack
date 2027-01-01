@@ -7,9 +7,10 @@ using Azure.ResourceManager.Storage.Models;
 using Azure.Storage;
 using Azure.Storage.Blobs;
 
-foreach (var type in new[] { typeof(RequestFailedException), typeof(EnvironmentCredential), typeof(StorageAccountResource), typeof(BlobServiceClient) })
+// By name: Azure.Identity forwards its types to Azure.Core.
+foreach (var package in new[] { "Azure.Core", "Azure.Identity", "Azure.ResourceManager.Storage", "Azure.Storage.Blobs" })
 {
-    var assembly = type.Assembly;
+    var assembly = System.Reflection.Assembly.Load(package);
     var info = (System.Reflection.AssemblyInformationalVersionAttribute)assembly.GetCustomAttributes(
         typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).Single();
     Console.WriteLine($"version: {assembly.GetName().Name} {info.InformationalVersion.Split('+')[0]}");
