@@ -38,7 +38,7 @@ HERE = Path(__file__).parent
 def roster(group):
     result = {}
     seen = set()
-    for row in (HERE / 'cases.tsv').read_text().splitlines():
+    for row in (HERE / 'cases.txt').read_text().splitlines():
         section, case, status = row.split()
         if case in seen:
             raise ValueError

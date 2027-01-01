@@ -23,7 +23,7 @@ run="gsn-${work##*.}"
 export GSC_BATCH_OWNER="globalstack.rehearsal.batch=$run"
 labels=(--label "$GSC_BATCH_OWNER")
 operations="$work/operations"
-mapfile -t required_cases < <(awk '$1 == "workload" {print $2}' "$here/cases.tsv")
+mapfile -t required_cases < <(awk '$1 == "workload" {print $2}' "$here/cases.txt")
 set -m
 cleanup() {
   local status=$? failed=0 staged=

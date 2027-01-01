@@ -74,6 +74,7 @@ stage() {
     -v "$kit:/setup" -v "$here/ansible-requirements.txt:/requirements.txt:ro" "$@" &
   pid=$!
   wait "$pid" || status=$?
+  if [ "$status" -ne 0 ]; then echo "Preparation container ended with $status." >&2; fi
   return "$status"
 }
 
