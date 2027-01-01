@@ -1,3 +1,4 @@
+import { assignmentsAt } from '../../core/src/group-inventory.mjs';
 import { publicEndpointDenied } from './private-link-access.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -260,6 +261,9 @@ export class SearchRouter {
 
       if (indexName && method === 'DELETE' && /^\/indexes\('[^']+'\)$/.test(url.pathname)) {
         service.indexes.delete(indexName);
+        if (this.store && service.resourceId) for (const grant of assignmentsAt(this.store.resources, `${service.resourceId}/indexes/${indexName}`)) {
+          this.store.resources.delete(grant.id.toLowerCase());
+        }
         return sendJson(res, 204);
       }
 
@@ -270,6 +274,10 @@ export class SearchRouter {
       if (indexName && method === 'POST' && url.pathname.endsWith('/docs/search.index')) {
         const body = await readBody(req);
         if (!Array.isArray(body?.value)) return sendError(res, 400, 'InvalidDocumentBatch', 'Document indexing payload requires a value array.');
+        if (!keyAccepted && this.workloadAuthorization) {
+          const refused = await this.workloadAuthorization({ req, url, service, indexName, batch: body.value });
+          if (refused) return sendError(res, refused.status, refused.code, refused.message);
+        }
         const key = keyField(index);
         // Azure validates the whole batch first: a vector whose length differs from the field's dimensions
         // rejects the request with 400 and nothing is written.

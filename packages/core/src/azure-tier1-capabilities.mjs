@@ -274,7 +274,7 @@ export const tier1Capabilities = [
     knownGaps: [
       'MVP uses permissive local tokens and records authorization decisions. Stored federated credentials on managed identities grant no trust or token exchange.',
       'No exact Entra ID, conditional access, OAuth flow, or cross-data-plane RBAC parity initially.',
-      'ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator, Locks Contributor, custom roles and constrained-delegation conditions are evaluated; other built-in roles grant no control-plane actions.',
+      'ARM caller authorization is opt-in (GLOBALSTACK_ROLE_CHECKS=true, or the createArmServer authorization option): the actions of the built-in catalog and of custom roles are evaluated, with constrained-delegation conditions.',
     ],
   },
   {
@@ -1434,7 +1434,7 @@ export const extendedCapabilities = [
       "Microsoft's Durable Task Scheduler emulator image backs this capability, and it is started only by the native Functions platform. The default process has the management resources only.",
       'The official DTS emulator keeps orchestration state in memory; a scheduler backend restart loses it.',
       'The scheduler endpoint is https://{name}.{location}.durabletask.io; Azure adds a random suffix to the name.',
-      'IP allowlists, capacity units and the dashboard are not enforced or served.',
+      'IP allowlists, capacity units and the dashboard are not enforced or served. The gateway checks the data permission for each supported RPC at the task hub scope.',
     ],
   },
   {
@@ -1641,7 +1641,7 @@ export const extendedCapabilities = [
       'Job runs execute spark_python_task and Python source notebooks one task at a time in a local apache/spark container in Spark local mode; python_wheel_task and every other task type are metadata only.',
       'Notebook %sql, %scala, %r, %sh, %pip and %run cells, Scala, R and SQL notebooks, schedules, triggers, retries, run_if, for_each, repairs and job clusters sizing are not executed.',
       'dbutils covers notebook.exit, widgets and Databricks-backed secrets only; Key Vault-backed secret scopes are records and their secrets cannot be read.',
-      'Entra tokens must carry the AzureDatabricks audience and the caller needs Owner or Contributor on the workspace; SCIM users, groups, workspace permissions and ACLs are not emulated.',
+      'Entra tokens must carry the AzureDatabricks audience. The emulator requires `Microsoft.Databricks/workspaces/assignWorkspaceAdmin/action` at the workspace scope. SCIM users, groups, workspace permissions and ACLs are not emulated.',
       'No Unity Catalog, Delta Live Tables, SQL warehouses or SQL statement execution, MLflow, Model Serving, Repos, Photon, serverless compute or account-level APIs.',
     ],
   },

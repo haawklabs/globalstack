@@ -1,12 +1,15 @@
+import { mayOperate } from './role-access.mjs';
 import { randomUUID } from 'node:crypto';
 import { startHop } from './flow-recorder.mjs';
 import { resourceHosts } from './portal-router.mjs';
-import { storedResource, queueSenderAuthorized, systemTopicDestination, systemTopicDeadLetter,
-  blobDeadLetterAuthorized, storageEventMatches, eventHubDestination } from '../../core/src/event-grid-storage-contract.mjs';
+import { storedResource, systemTopicDestination, systemTopicDeadLetter, storageEventMatches, eventHubDestination } from '../../core/src/event-grid-storage-contract.mjs';
 
 // Local retry scheduling is bounded but is not a claim of Azure timing parity.
 const delays = [10000, 30000, 60000, 300000, 600000];
 export const maxFunctionDeliveries = 8;
+
+const storageNetworkDenied = properties => /^disabled$/i.test(properties?.publicNetworkAccess)
+  || properties?.networkAcls?.defaultAction === 'Deny' && !String(properties.networkAcls.bypass).split(',').some(value => value.trim() === 'AzureServices');
 
 // Why a function destination cannot take a delivery, or null when its site is deployed and open to public network access.
 export function functionDestinationProblem(store, functionId) {
@@ -118,9 +121,8 @@ export class StorageEventDelivery {
       const { account, queue, queueId, principal, destination } = systemTopicDestination(this.store, topic, subscription.properties);
       let reason;
       if (!queue || !account) reason = 'DestinationNotFound';
-      else if (!queueSenderAuthorized(this.store, principal, queueId)) reason = 'AuthorizationFailed';
-      else if (/^disabled$/i.test(account.properties?.publicNetworkAccess)
-        || account.properties?.networkAcls?.defaultAction === 'Deny' && !String(account.properties.networkAcls.bypass).split(',').map(value => value.trim()).includes('AzureServices')) reason = 'NetworkAccessDenied';
+      else if (storageNetworkDenied(account.properties)) reason = 'NetworkAccessDenied';
+      else if (!mayOperate({ store: this.store, principal, scope: queueId, operations: ['queue.message.add'] })) reason = 'AuthorizationFailed';
       else {
         try {
           this.storageRouter.enqueueMessage({ accountName: account.name, queueName: destination.properties.queueName,
@@ -138,9 +140,8 @@ export class StorageEventDelivery {
       const { account, container, containerId, destination, principal } = systemTopicDeadLetter(this.store, topic, subscription.properties);
       let reason;
       if (!account || !container) reason = 'DestinationNotFound';
-      else if (!blobDeadLetterAuthorized(this.store, principal, containerId)) reason = 'AuthorizationFailed';
-      else if (/^disabled$/i.test(account.properties?.publicNetworkAccess)
-        || account.properties?.networkAcls?.defaultAction === 'Deny' && !String(account.properties.networkAcls.bypass).split(',').map(value => value.trim()).includes('AzureServices')) reason = 'NetworkAccessDenied';
+      else if (storageNetworkDenied(account.properties)) reason = 'NetworkAccessDenied';
+      else if (!mayOperate({ store: this.store, principal, scope: containerId, operations: ['blob.write'] })) reason = 'AuthorizationFailed';
       else {
         const now = new Date(this.now());
         const name = `${item.subscriptionId.split('/').at(-1).toUpperCase()}/${now.getUTCFullYear()}/${now.getUTCMonth() + 1}/${now.getUTCDate()}/${now.getUTCHours()}/${randomUUID()}.json`;

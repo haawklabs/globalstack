@@ -92,13 +92,20 @@ These are closed, because they would give more than a role does:
 - Account keys depend on the administrator secret and cannot be computed from a resource ID.
 - Every path below `/_globalstack/`, on every listener, answers only the administrator. The exceptions are the [public routes](../endpoints.md#inspection-routes). Without a valid management token the answer is `401`, with one of another identity `403`.
 
+## Custom roles
+
+Create, read, update or delete custom role definitions at the local subscription or a resource group. ARM templates can deploy definitions and assignments at either scope, including in nested deployments. A definition has a canonical subscription ID and can list the subscription and multiple local resource groups as assignable scopes. Updating or deleting it requires permission at its existing scopes. An update also requires permission at every newly listed scope. An update applies to all assignments immediately in GlobalStack. Azure can take up to an hour. Remove all assignments before deleting the definition.
+
+Both ARM and the role-aware data services use the built-in catalog and stored custom definitions. Definitions can contain multiple permission blocks with `actions`, `notActions`, `dataActions` and `notDataActions`. Action names are case-insensitive and support one `*` wildcard per entry. An exclusion applies within its own block. Another block or assignment can independently grant the operation. Management and data actions are evaluated separately.
+
+The data checks map supported operations in Storage, Key Vault, Search, Service Bus, Cognitive Services, Monitor, Databricks and Durable Task Scheduler to Azure permissions. Managed identity reads by the Search Blob indexer and Data Factory also use those checks. So does Storage event delivery using an identity. Conditional assignments and conditional data permissions do not grant data access. Cosmos DB uses its separate SQL role definitions.
+
 ## What is not checked
 
-- Built-in roles on the management API other than Owner, Contributor, Reader, User Access Administrator, Role Based Access Control Administrator and Locks Contributor grant nothing there. A custom role can hold explicit read actions, for one resource group.
 - A role assigned to a group gives its members nothing on the management API.
 - `Microsoft.Authorization/permissions`, which lists the caller's own rights, is not emulated. It answers `404 InvalidResourceType` for the subscription and `501` for a resource group. For a resource the answer depends on its type, and an empty list there says nothing about the caller's rights.
 - Listing the containers of a storage account with a token answers `501`.
-- Validating a template checks what it reads. Writes and attached identities are checked when it is deployed, so a template can validate and then fail with `403`.
+- Template validation checks reads and known role writes. Deployment also checks resolved writes and attached identities, so a template can validate and then fail with `403`.
 - What-if needs the owner, and so does an action the emulator cannot name.
 - The activity log is a subscription read: a role on one resource group gives `403`, where Azure returns the entries of that group.
 - Conditional access, deny assignments, Privileged Identity Management and the delay before a new role works on Azure are not emulated.

@@ -1,4 +1,5 @@
 import { privateLinkPath } from './private-link-access.mjs';
+import { mayOperate } from './role-access.mjs';
 import { createWorkloadClaimsVerifier } from './workload-token-auth.mjs';
 
 export const serviceBusRoles = Object.freeze({
@@ -35,16 +36,8 @@ export function createServiceBusTokenAuthorizer({ store, trusts, caller = null }
       || namespace.properties?.disableLocalAuth !== true
       || !reachable(namespace)
       || ![undefined, 'Active'].includes(queue.properties?.status)) return null;
-    const required = serviceBusRoles[operation === 'send' ? 'sender' : operation === 'receive' ? 'receiver' : ''];
-    if (!required) return null;
-    for (const assignment of store.resources.values()) {
-      const p = assignment.properties ?? {}, scope = lower(p.scope);
-      const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft.Authorization\/roleDefinitions\/([^/]+)$/i.exec(p.roleDefinitionId ?? '');
-      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments' || p.condition || p.conditionVersion
-        || lower(p.principalId) !== claims.principal || lower(role?.[1]) !== lower(match[1])
-        || ![required, serviceBusRoles.owner].includes(lower(role?.[2])) || !scope || !(target === scope || target.startsWith(scope + '/'))) continue;
-      return { namespace, queue, principal: claims.principal };
-    }
-    return null;
+    if (!['connect', 'send', 'receive'].includes(operation)) return null;
+    return mayOperate({ store, principal: claims.principal, scope: queue.id, operations: [`servicebus.${operation}`] })
+      ? { namespace, queue, principal: claims.principal } : null;
   };
 }

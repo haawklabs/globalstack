@@ -94,9 +94,10 @@ export function validateAgainstProviderMetadata({ method, providerRoute, apiVers
   if (acceptsApiVersion(type, apiVersion)) return null;
   // The recorded group-level PUTs for these extension types fail at type lookup.
   const extensionPut = method === 'PUT' && ['microsoft.insights/diagnosticsettings', 'microsoft.eventgrid/eventsubscriptions',
-    'microsoft.authorization/roledefinitions', 'microsoft.authorization/roleassignments']
+    'microsoft.authorization/roleassignments']
     .includes(`${type.namespace}/${type.resourceType}`.toLowerCase());
-  if (topLevel && (!instance || extensionPut)) {
+  const roleDefinition = type.namespace === 'Microsoft.Authorization' && type.resourceType.toLowerCase() === 'roledefinitions';
+  if (topLevel && (!instance || extensionPut || roleDefinition)) {
     return unsupportedResourceTypeVersion(type, apiVersion);
   }
   const parent = findResource({ ...providerRoute, typePath: segments.slice(0, 2).join('/') });

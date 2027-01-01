@@ -1,3 +1,5 @@
+import { roleDefinitionProblem } from '../../azure-control-plane/src/provider-validation.mjs';
+import { guid, roleGuid } from '../../azure-control-plane/src/role-permissions.mjs';
 import { appSecretMetadata } from './resource-store.mjs';
 import { storeOwnedResource } from './group-inventory.mjs';
 import { canonicalResourceId, canonicalResourceType } from './resource-type-names.mjs';
@@ -51,6 +53,29 @@ export function serializeState(store, { savedAt = new Date().toISOString(), gene
   return document;
 }
 
+function validRoleRecord({ key, value: { id, type, name, properties, globalstack } }) {
+  const kind = /^Microsoft\.Authorization\/role(Assignments|Definitions)$/i.exec(type)?.[1].toLowerCase();
+  if (!kind) return true;
+  if (key !== id.toLowerCase()) return false;
+  if (kind === 'definitions') {
+    const match = /^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(id);
+    return match && guid(match[1]) && guid(name) === roleGuid(id) && !roleDefinitionProblem(name, { properties }, match[1]);
+  }
+  const { scope, principalId, roleDefinitionId, condition, conditionVersion } = properties;
+  const lifecycle = globalstack?.lifecycleState, pending = lifecycle?.nextGrantFields;
+  if (globalstack?.retainedAssignment !== undefined && (globalstack.retainedAssignment !== true
+    || !Number.isSafeInteger(lifecycle?.heldUntil) || !['Succeeded', 'Failed'].includes(lifecycle.terminalStatus))) return false;
+  if (pending !== undefined && (globalstack?.retainedAssignment !== true || lifecycle.terminalStatus !== 'Succeeded'
+    || !pending || typeof pending !== 'object' || Array.isArray(pending) || Object.entries(pending).some(([field, value]) =>
+      !['condition', 'conditionVersion', 'principalType'].includes(field) || value !== null && (typeof value !== 'string' || value.length > 8192)))) return false;
+  return typeof scope === 'string' && /^\/subscriptions\/[a-f0-9-]{36}(?:\/[^/\\?#]+)*$/i.test(scope)
+    && typeof roleDefinitionId === 'string' && /^\/subscriptions\/[a-f0-9-]{36}\/providers\/Microsoft\.Authorization\/roleDefinitions\/[^/]+$/i.test(roleDefinitionId)
+    && guid(scope.split('/', 4)[2]) && guid(roleDefinitionId.split('/', 4)[2]) && roleGuid(roleDefinitionId) && guid(principalId)
+    && name && !/[/\\?#]/.test(name) && id.toLowerCase() === `${scope}/providers/Microsoft.Authorization/roleAssignments/${name}`.toLowerCase()
+    && (condition == null || typeof condition === 'string' && condition.length <= 8192)
+    && (conditionVersion == null || typeof conditionVersion === 'string' && conditionVersion.length <= 64);
+}
+
 /** Parses and checks a state document given as JSON text or an object. Throws StateFormatError. */
 export function parseState(input) {
   let document = input;
@@ -86,6 +111,7 @@ export function parseState(input) {
         + (section === 'resources' ? 'id, name and type must be strings, and properties an object.' : 'id and name must be strings.'));
     }
   }
+  if (document.resources?.some(entry => !validRoleRecord(entry))) throw new StateFormatError('InvalidStateFile', 'A stored role definition or assignment is invalid.');
   if (document.managementLocks?.some(({ key, value }) => typeof value?.id !== 'string' || value.id.toLowerCase() !== key
     || typeof value.name !== 'string' || !value.name || !value.id.endsWith('/providers/Microsoft.Authorization/locks/' + value.name)
     || !['CanNotDelete', 'ReadOnly'].includes(value.properties?.level))) {

@@ -1,3 +1,4 @@
+import { guid as parseRoleGuid } from './role-permissions.mjs';
 import { templateIdentityFlags } from './template-identity.mjs';
 import { cosmosThroughputTypes } from './cosmos-throughput.mjs';
 import { customRoleAtScope, isBuiltinRole } from './builtin-role-definitions.mjs';
@@ -3170,6 +3171,47 @@ export function validateNameAndLocation(resourceType, location, providerRoute, s
   return null;
 }
 
+const rolePatternLists = ['actions', 'notActions', 'dataActions', 'notDataActions'];
+const rolePattern = pattern => pattern.split('*').length <= 2
+  && /^(?:\*|(?:\*|[a-z][\w-]*(?:\.[\w-]+)+)(?:\/[\w.:$*-]+)+)$/i.test(pattern);
+
+const invalidRoleValue = name => envelopedError(400, 'InvalidRequestContent', `The content of your request was not valid, and the original object could not be deserialized. The value of 'properties.${name}' has the wrong type or is too long.`);
+
+/** The refusal of a custom role definition, or null. A role can be assigned in the local subscription and its resource groups. */
+export function roleDefinitionProblem(name, body, subscriptionId) {
+  if (emptyObject(body) || !body.properties) {
+    return envelopedError(400, 'InvalidCreateRoleDefinitionRequest',
+      `The role definition '${name}' request is not valid. The request does not contain the role definition or the role definition properties.`);
+  }
+  if (!parseRoleGuid(name)) return invalidRequestContent('name');
+  const { permissions, assignableScopes, roleName, description, type } = body.properties;
+  if (!Array.isArray(permissions)) return invalidRequestContent('permissions');
+  if (assignableScopes == null || Array.isArray(assignableScopes) && !assignableScopes.length) {
+    return envelopedError(400, 'MissingAssignableScopes',
+      'A role definition must have at least one assignable scope and all assignable scopes must be neither null nor empty.');
+  }
+  if (!Array.isArray(assignableScopes)) return invalidRoleValue('assignableScopes');
+  if (permissions.length > 128) return invalidRoleValue('permissions');
+  const text = (value, length) => typeof value === 'string' && value.length <= length;
+  const lists = permissions.flatMap(block => rolePatternLists.map(list => (block === null || typeof block !== 'object' || Array.isArray(block) ? null : block[list] === undefined ? [] : block[list])));
+  const misfit = Object.entries({ roleName: text(roleName, 512), description: text(description ?? '', 2048), type: text(type ?? '', 64),
+    assignableScopes: assignableScopes.length <= 2000 && assignableScopes.every(scope => text(scope, 256)),
+    permissions: lists.every(list => Array.isArray(list) && list.length <= 2000 && list.every(pattern => text(pattern, wildcardLimits.length))) }).find(([, fits]) => !fits);
+  if (misfit) return invalidRoleValue(misfit[0]);
+  const refused = message => envelopedError(501, 'GlobalStackRoleNotSupported', message);
+  if (!isNonEmptyString(roleName)
+    || (type && type !== 'CustomRole')) {
+    return refused('A custom role needs a role name and its type is CustomRole.');
+  }
+  if (assignableScopes.some(scope => /^\/subscriptions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\/resourceGroups\/[\p{L}\p{N}._()-]{1,90})?$/iu.exec(scope)?.[1].toLowerCase() !== subscriptionId.toLowerCase())) {
+    return refused(`The assignable scopes of a custom role must be the subscription '${subscriptionId}' or resource groups in it, without a wildcard.`);
+  }
+  if (permissions.some(block => Object.keys(block).some(key => !rolePatternLists.includes(key))) || !lists.flat().every(rolePattern)) {
+    return refused(`The permissions of a custom role must be lists of ${rolePatternLists.join(', ')} only. Each is '*' or a provider and an operation, such as Microsoft.Storage/storageAccounts/read, with at most one wildcard.`);
+  }
+  return isBuiltinRole(name.toLowerCase()) ? envelopedError(409, 'RoleDefinitionAlreadyExists', 'Role definition ID in use.') : null;
+}
+
 export function capturedProviderValidation({ isDeferred, store, stored, apiVersion, parentSpaces, siblings, postgres = null, missingStorage = false, method, resourceType, body = {}, providerRoute = null, referencesExistingServerFarm = false, serverFarm = null }) {
   if (method === 'PUT' && resourceType === 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies' && body.properties === null) {
     return envelopedError(400, 'ApplicationGatewayFirewallManagedRuleSetsNoValidPrimaryRuleSetsAttached', `Firewall policy ${resourcePath(providerRoute, resourceType)} does not have any valid Primary Rule Set attached to it.`);
@@ -3308,14 +3350,16 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
     if (!isNonEmptyString(body.properties.roleDefinitionId)) {
       return invalidRequestContent('roleDefinitionId');
     }
-    const misfit = ['condition', 'conditionVersion'].find(name => typeof (body.properties[name] ?? '') !== 'string');
+    const misfit = Object.entries({ condition: 8192, conditionVersion: 64 }).find(([name, limit]) =>
+      typeof (body.properties[name] ?? '') !== 'string' || body.properties[name]?.length > limit)?.[0];
     if (misfit) return envelopedError(400, 'InvalidRequestContent', `The content of your request was not valid, and the original object could not be deserialized. The value of 'properties.${misfit}' is no string.`);
     const scoped = body.properties.roleDefinitionId.match(/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Authorization\/roleDefinitions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
     if (scoped) {
       return envelopedError(400, 'RoleDefinitionDoesNotExist',
         `The specified role definition with ID '${scoped[1].replaceAll('-', '')}' does not exist.`);
     }
-    const role = body.properties.roleDefinitionId.match(/^\/subscriptions\/[a-f0-9-]{36}\/providers\/Microsoft\.Authorization\/roleDefinitions\/([a-f0-9-]{36})$/i)?.[1]?.toLowerCase();
+    const parts = /^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(body.properties.roleDefinitionId);
+    const role = parts && parseRoleGuid(parts[1]) && parseRoleGuid(parts[2]);
     const builtin = role && isBuiltinRole(role);
     if (builtin || (role && customRoleAtScope(store, body.properties.roleDefinitionId, body.properties.scope))) {
       if (!builtin && body.properties.condition != null) {
@@ -3332,28 +3376,7 @@ export function capturedProviderValidation({ isDeferred, store, stored, apiVersi
   }
 
   if (resourceType === 'Microsoft.Authorization/roleDefinitions') {
-    const name = providerRoute?.typePath.split('/').at(-1);
-    if (emptyObject(body) || !body.properties) {
-      return envelopedError(400, 'InvalidCreateRoleDefinitionRequest',
-        `The role definition '${name}' request is not valid. The request does not contain the role definition or the role definition properties.`);
-    }
-    const { permissions, assignableScopes, roleName, type } = body.properties;
-    if (!Array.isArray(permissions)) return invalidRequestContent('permissions');
-    if (!Array.isArray(assignableScopes) || !assignableScopes.length) {
-      return envelopedError(400, 'MissingAssignableScopes',
-        'A role definition must have at least one assignable scope and all assignable scopes must be neither null nor empty.');
-    }
-    const scope = `/subscriptions/${providerRoute?.subscriptionId}/resourceGroups/${providerRoute?.resourceGroupName}`;
-    if (!isNonEmptyString(roleName) || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(name)
-        || (type && type !== 'CustomRole') || assignableScopes.length !== 1 || assignableScopes[0] !== scope
-        || permissions.some(p => !Array.isArray(p?.actions) || !p.actions.length
-          || p.actions.some(action => typeof action !== 'string' || !/^[\w.]+(?:\/[\w.]+)+\/read$/i.test(action))
-          || Object.keys(p).some(k => !['actions', 'notActions', 'dataActions', 'notDataActions'].includes(k))
-          || ['notActions', 'dataActions', 'notDataActions'].some(k => k in p && (!Array.isArray(p[k]) || p[k].length)))) {
-      return envelopedError(501, 'GlobalStackRoleNotSupported',
-        'Group role metadata supports a single local group scope and explicit read actions only.');
-    }
-    return null;
+    return roleDefinitionProblem(providerRoute?.typePath.split('/').at(-1), body, providerRoute?.subscriptionId);
   }
 
   const envelopeError = validateNameAndLocation(resourceType, body.location, providerRoute, stored);

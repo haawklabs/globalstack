@@ -10,7 +10,8 @@ import { tableResponseHeaders, tableFilter, tableCursor, readTableCursor } from 
 import { parseTableBatch, executeTableBatch, tableBatchResponse } from './storage-table-batch.mjs';
 import { QueueDeleteStaleReadTracker } from './queue-delete-window.mjs';
 import { publishBlob, versionHeaders, validVersionId, listBlobs, listContainers, publicAccessLevel } from './storage-versions.mjs';
-import { storageTokenAuthorizer } from './storage-token-auth.mjs';
+import { assignmentsAt } from '../../core/src/group-inventory.mjs';
+import { storageTokenAuthorizer, tableRequestOperation } from './storage-token-auth.mjs';
 import { authorizeAnonymous, authorizeSas } from './storage-sas-auth.mjs';
 import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
@@ -559,6 +560,10 @@ export class StorageDataPlaneRouter {
     return Boolean(this.account(accountName)?.containers.has(lower(containerName)));
   }
 
+  serviceBlobExists({ accountName, containerName, blobName }) {
+    return Boolean(this.account(accountName)?.blobs.has(blobKey(containerName, blobName)));
+  }
+
   serviceReadBlob({ accountName, containerName, blobName }) {
     const blob = this.account(accountName)?.blobs.get(blobKey(containerName, blobName));
     if (!blob) return null;
@@ -605,6 +610,20 @@ export class StorageDataPlaneRouter {
       account.containers.set(lower(containerName), { containerName, etag: `"${randomUUID()}"`, lastModified: nowUtc(), metadata: {} });
     }
     if (publicAccess !== undefined) account.containers.get(lower(containerName)).publicAccess = publicAccess;
+  }
+
+  invalidateAssignments(scope) {
+    const store = this.store;
+    if (!store?.resources.ofType || !scope) return;
+    const assignments = assignmentsAt(store.resources, scope);
+    // Cleanup must still work when existing records leave no room for the removal marker.
+    store.unrefused(() => {
+      for (const assignment of assignments) {
+        if (lower(assignment.properties?.scope) === lower(scope) && !assignment.globalstack?.removedAssignmentScope) {
+          store.change(assignment, { globalstack: { ...assignment.globalstack, removedAssignmentScope: true } });
+        }
+      }
+    });
   }
 
   unregisterContainer({ accountName, containerName }) {
@@ -745,6 +764,7 @@ export class StorageDataPlaneRouter {
           'x-ms-has-immutability-policy': 'false', 'x-ms-has-legal-hold': 'false',
         });
         if (req.method === 'DELETE' && !comp) {
+          if (account.resourceId) this.invalidateAssignments(`${account.resourceId}/blobServices/default/containers/${containerName}`);
           this.unregisterContainer({ accountName, containerName });
           return send(res, 202, '', headers);
         }
@@ -889,6 +909,8 @@ export class StorageDataPlaneRouter {
         const currentError = blobConditions(existingBlob, req.headers, req.method) || leaseGuard(existingBlob, req.headers, 'Blob', true);
         if (currentError) return sendXmlError(res, currentError.status, currentError.code, currentError.message, requestId);
         if (auth.createOnly && existingBlob) return sendXmlError(res, 501, 'NotImplemented', 'Replacing a blob with the create permission alone is not implemented. Add the write permission.', requestId);
+        const refused = auth.write?.(Boolean(existingBlob));
+        if (refused && !refused.ok) return sendXmlError(res, refused.status, refused.code, refused.message, requestId);
         if (this.committedBytesOver(account, existingBlob, body.length)) return sendXmlError(res, 413, 'RequestBodyTooLarge', `The committed blobs would exceed the emulator limit of ${this.limits.committedBytes} bytes.`, requestId);
         publishBlob(account, key, {
           ...(existingBlob && ['leased', 'breaking'].includes(leaseState(existingBlob)) ? { lease: existingBlob.lease } : {}),
@@ -1101,6 +1123,7 @@ export class StorageDataPlaneRouter {
       }
 
       if (req.method === 'DELETE' && segments.length === 1) {
+        if (account.resourceId) this.invalidateAssignments(`${account.resourceId}/queueServices/default/queues/${queueName}`);
         this.queueDeleteTracker.armDelete({
           accountName,
           queueName,
@@ -1128,10 +1151,7 @@ export class StorageDataPlaneRouter {
           message: { lang: 'en-US', value: `The requested URI is invalid.\nRequestId:${requestId}\nTime:${isoNow()}` } } },
           { ...tableResponseHeaders(), 'x-ms-request-id': requestId, 'x-ms-version': '2023-11-03', date: nowUtc() });
       }
-      const acl = url.searchParams.get('comp') === 'acl';
-      if (acl && /^Bearer(?:\s|$)/i.test(req.headers.authorization ?? '')) {
-        return sendXmlError(res, 403, 'AuthorizationPermissionMismatch', 'Bearer access to table access lists is unsupported.', requestId);
-      }
+      const tableRequest = tableRequestOperation(req, url), { acl, decodedPath, operation, path, table: tablePath, entity: entityMatch, collection: queryPath } = tableRequest;
       const accountName = storageAccountFromHost(req.headers.host, 'table', this.endpointSuffix);
       const account = accountName && this.account(accountName);
       if (acl && !account) return sendXmlError(res, 404, 'ResourceNotFound', 'The storage account was not found.', requestId);
@@ -1145,15 +1165,14 @@ export class StorageDataPlaneRouter {
         message: { lang: 'en-US', value: `${message}\nRequestId:${requestId}\nTime:${isoNow()}` } } }, common);
       if (this.networkDenied(req, accountName, 'table')) return failure(403, 'AuthorizationFailure', 'This request is not authorized to perform this operation.');
       if (account.allowSharedKeyAccess === false && parseAuthorization(req)) return failure(403, 'KeyBasedAuthenticationNotPermitted', 'Key based authentication is not permitted on this storage account.');
-      if (/^Bearer /i.test(req.headers.authorization ?? '')) {
-        const auth = await this.authorizeToken({ req, url, account, service: 'table' });
+      if (tableRequest.invalid) return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.');
+      let auth;
+      if (/^Bearer(?:\s|$)/i.test(req.headers.authorization ?? '')) {
+        if (acl) return failure(403, 'AuthorizationPermissionMismatch', 'Table access lists require shared key authentication.');
+        auth = await this.authorizeToken({ req, url, account, service: 'table', tableRequest });
         if (!auth.ok) return failure(auth.status, auth.code, auth.message);
       } else if (!validateTableKey(req, url, account)) return failure(403, 'AuthenticationFailed', 'Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.');
       const entityBody = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !format.includes('odata=nometadata') || !key.startsWith('odata.')));
-      // The table collection is addressed as Tables or Tables(), depending on the client.
-      const path = url.pathname.replace(/^\/+/, '').replace(/^Tables\(\)$/, 'Tables');
-      let decodedPath;
-      try { decodedPath = decodeURIComponent(path); } catch { return failure(400, 'InvalidUri', 'The requested URI contains invalid percent-encoding.'); }
       if (acl) {
         const name = lower(decodedPath);
         const table = account.tables.get(name);
@@ -1172,7 +1191,7 @@ export class StorageDataPlaneRouter {
         table.acl = entries;
         return send(res, 204, '', headers);
       }
-      if (req.method === 'POST' && path === '$batch') {
+      if (operation === 'table.batch') {
         const chunks = []; let bytes = 0;
         for await (const chunk of req) { bytes += chunk.length; if (bytes <= 4 * 1024 ** 2) chunks.push(chunk); }
         if (bytes > 4 * 1024 ** 2) return failure(413, 'RequestBodyTooLarge', 'The request body is too large.');
@@ -1184,17 +1203,19 @@ export class StorageDataPlaneRouter {
           if (error.code === 'EntityTooLarge') return failure(400, 'EntityTooLarge', 'The entity is larger than allowed.');
           return failure(400, 'InvalidInput', 'The batch request is invalid.');
         }
+        const refused = auth?.batch?.(operations);
+        if (refused && !refused.ok) return failure(refused.status, refused.code, refused.message);
         const response = tableBatchResponse(executeTableBatch(account, operations), requestId);
         return send(res, 202, response.body, { ...common, 'content-type': response.contentType });
       }
-      if (req.method === 'GET' && path === '' && url.searchParams.get('comp') === 'properties' && url.searchParams.get('restype') === 'service') {
+      if (operation === 'table.service.read') {
         return send(res, 200, serviceProperties('table'), { ...common, 'content-type': 'application/xml' });
       }
       if (!/^application\/json(?:;|$)/.test(format)) return send(res, 415,
         `<?xml version="1.0" encoding="utf-8"?><error xmlns="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata"><code>AtomFormatNotSupported</code><message xml:lang="en-US">Atom format is not supported.\nRequestId:${requestId}\nTime:${isoNow()}</message></error>`,
         { ...common, 'content-type': 'application/xml;charset=utf-8' });
 
-      if (req.method === 'POST' && path === 'Tables') {
+      if (operation === 'table.write') {
         const sent = await readLimitedBody(req, storageLimits.entityBodyBytes);
         if (!sent) return failure(413, 'RequestBodyTooLarge', bodyTooLarge);
         let body;
@@ -1206,24 +1227,22 @@ export class StorageDataPlaneRouter {
         const noContent = req.headers.prefer === 'return-no-content';
         return send(res, noContent ? 204 : 201, noContent ? '' : JSON.stringify({ TableName: body.TableName }), common);
       }
-      if (req.method === 'GET' && path === 'Tables') {
+      if (operation === 'table.read' && path === 'Tables') {
         if ([...url.searchParams.keys()].some(key => !['timeout', '$format'].includes(key))) return failure(501, 'NotImplemented', 'Table enumeration query options are not implemented.');
         if (account.tables.size > 1000) return failure(501, 'NotImplemented', 'Table enumeration continuation is not implemented.');
         return send(res, 200, JSON.stringify({ value: [...account.tables.values()].map(table => ({ TableName: table.tableName })) }), common);
       }
-      const tablePath = path.match(/^Tables\('([a-zA-Z][a-zA-Z0-9]{2,62})'\)$/);
-      if (req.method === 'GET' && tablePath) {
+      if (operation === 'table.read' && tablePath) {
         const table = account.tables.get(lower(tablePath[1]));
         if (!table) return failure(404, 'ResourceNotFound', 'The specified resource does not exist.');
         return send(res, 200, JSON.stringify({ TableName: table.tableName }), common);
       }
-      if (req.method === 'DELETE' && tablePath) {
+      if (operation === 'table.delete') {
         if (!account.tables.has(lower(tablePath[1]))) return failure(404, 'TableNotFound', 'The table specified does not exist.');
         this.unregisterTable({ accountName, tableName: tablePath[1] });
         return send(res, 204, '', common);
       }
-      const queryPath = path.match(/^([a-zA-Z][a-zA-Z0-9]{2,62})(?:\(\))?$/);
-      if (req.method === 'GET' && queryPath) {
+      if (operation === 'table.entity.read' && queryPath) {
         const table = account.tables.get(lower(queryPath[1]));
         if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
         if ([...url.searchParams.keys()].some(key => !['$filter', '$select', '$top', 'timeout', '$format', 'NextPartitionKey', 'NextRowKey'].includes(key))) return failure(501, 'NotImplemented', 'This Table query option is not implemented.');
@@ -1260,8 +1279,8 @@ export class StorageDataPlaneRouter {
         };
         return send(res, 200, JSON.stringify({ ...metadata, value: projected }), { ...common, ...continuation });
       }
-      if (req.method === 'POST' && path && path !== 'Tables') {
-        const table = account.tables.get(lower(decodeURIComponent(path)));
+      if (operation === 'table.entity.insert') {
+        const table = account.tables.get(lower(decodedPath));
         if (!table) return sendTableError(res, 404, { error: { code: 'TableNotFound', message: 'The specified table does not exist.' } });
         const sent = await readLimitedBody(req, storageLimits.entityBodyBytes);
         if (!sent) return sendTableError(res, 413, { error: { code: 'RequestBodyTooLarge', message: bodyTooLarge } });
@@ -1297,9 +1316,8 @@ export class StorageDataPlaneRouter {
         });
       }
 
-      const entityMatch = path.match(/^([^()]+)\(PartitionKey='((?:[^']|'')*)',RowKey='((?:[^']|'')*)'\)$/);
-      if (entityMatch && ['PUT', 'MERGE', 'PATCH', 'DELETE'].includes(req.method)) {
-        const [, tableName, partitionKey, rowKey] = entityMatch.map(value => decodeURIComponent(value).replaceAll("''", "'"));
+      if (entityMatch && ['table.entity.update', 'table.entity.upsert', 'table.entity.delete'].includes(operation)) {
+        const [tableName, partitionKey, rowKey] = entityMatch;
         const table = account.tables.get(lower(tableName));
         if (!table) return failure(404, 'TableNotFound', 'The table specified does not exist.');
         let body = {};
@@ -1328,8 +1346,8 @@ export class StorageDataPlaneRouter {
         table.entities.set(key, entity);
         return send(res, 204, '', { ...common, etag: entity['odata.etag'] });
       }
-      if (req.method === 'GET' && entityMatch) {
-        const [, tableName, partitionKey, rowKey] = entityMatch.map(value => decodeURIComponent(value).replaceAll("''", "'"));
+      if (operation === 'table.entity.read' && entityMatch) {
+        const [tableName, partitionKey, rowKey] = entityMatch;
         const table = account.tables.get(lower(tableName));
         const entity = table?.entities.get(entityKey(partitionKey, rowKey));
         if (!entity) return sendTableError(res, 404, { error: { code: 'EntityNotFound', message: 'The specified entity does not exist.' } });

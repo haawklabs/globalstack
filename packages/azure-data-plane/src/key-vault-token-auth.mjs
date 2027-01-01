@@ -1,4 +1,5 @@
 import { networkOriginOf, privateLinkPath } from './private-link-access.mjs';
+import { mayOperate } from './role-access.mjs';
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 
 export const keyVaultSecretsUserRole = '4633458b-17de-408a-b874-0445c86b69e6'; // gitleaks:allow Public Azure built-in role ID.
@@ -38,16 +39,8 @@ export function keyVaultTokenAuthorizer({ store, trusts = [] } = {}) {
     if (!match || !(metadataRead || valueRead || mutation)) {
       return error(501, 'NotImplemented', 'This Key Vault operation is not implemented for workload tokens.');
     }
-    const target = lower(name ? `${id}/secrets/${name}` : id);
-    for (const assignment of store.resources.values()) {
-      if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
-      const properties = assignment.properties ?? {}, scope = lower(properties.scope);
-      const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft.Authorization\/roleDefinitions\/([^/]+)$/i.exec(properties.roleDefinitionId ?? '');
-      if (!scope || !(scope === target || target.startsWith(`${scope}/`)) || lower(properties.principalId) !== principal
-        || properties.condition || properties.conditionVersion || lower(role?.[1]) !== lower(vault.subscriptionId)) continue;
-      const roleId = lower(role?.[2]);
-      if (roleId === keyVaultSecretsOfficerRole || ([keyVaultSecretsUserRole, keyVaultCertificateUserRole].includes(roleId) && !mutation)) return null;
-    }
-    return error(403, 'Forbidden', 'The workload does not have a supported role permitting this secret operation.');
+    const operation = metadataRead ? 'list' : valueRead ? 'get' : { PUT: 'set', PATCH: 'update', DELETE: 'delete' }[req.method];
+    const permitted = mayOperate({ store, principal, scope: name ? `${id}/secrets/${name}` : id, operations: [`secret.${operation}`]});
+    return permitted ? null : error(403, 'Forbidden', 'The workload does not have a supported role permitting this secret operation.');
   };
 }

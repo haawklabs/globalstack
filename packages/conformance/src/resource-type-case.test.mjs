@@ -150,8 +150,8 @@ test('bodies the listed spelling refuses are refused in any case, by request and
   const refused = [
     { name: 'a vault name that is too short', version: '2023-07-01', type: 'Microsoft.KeyVault/vaults', odd: 'microsoft.keyvault/VAULTS', resource: 'x',
       body: { location: 'eastus', properties: { tenantId: '00000000-0000-0000-0000-000000000000', sku: { family: 'A', name: 'standard' }, accessPolicies: [] } } },
-    { name: 'a role with a wildcard and notActions', version: '2022-04-01', type: 'Microsoft.Authorization/roleDefinitions', odd: 'microsoft.authorization/ROLEDEFINITIONS', resource: role,
-      body: { properties: { roleName: 'wide', type: 'CustomRole', assignableScopes: [`/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/${group}`],
+    { name: 'a role with a nonstring assignable scope', version: '2022-04-01', type: 'Microsoft.Authorization/roleDefinitions', odd: 'microsoft.authorization/ROLEDEFINITIONS', resource: role,
+      body: { properties: { roleName: 'wide', type: 'CustomRole', assignableScopes: [123],
         permissions: [{ actions: ['*'], notActions: ['Microsoft.Authorization/*/write'] }] } } },
   ];
   for (const item of refused) {

@@ -1,6 +1,5 @@
-const senderRoles = new Set(['c6a89b2d-59bc-44d0-9896-0f6e12d7b80a', '974c5e8b-45b9-4653-ba55-5f855dd0fb88']);
-const eventHubSenderRoles = new Set(['2b629674-e913-4c01-ae53-ef4638d8f975', 'f526a384-b230-433a-b45c-95f59c4a2dec']);
-const blobContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe';
+import { mayOperate } from '../../azure-data-plane/src/role-access.mjs';
+
 const lower = value => String(value ?? '').toLowerCase();
 const error = (status, code, message) => ({ status, body: { error: { code, message } } });
 export const storedResource = (store, id) => store.resources.get(lower(id));
@@ -58,45 +57,6 @@ export function systemTopicSubscriptionDefaults(store, subscriptionId, propertie
   return { topic: topic.id, eventDeliverySchema: properties.eventDeliverySchema ?? 'EventGridSchema',
     filter: { subjectBeginsWith: '', subjectEndsWith: '', ...properties.filter, includedEventTypes: properties.filter?.includedEventTypes ?? eventTypes },
     retryPolicy: { maxDeliveryAttempts: 30, eventTimeToLiveInMinutes: 1440, ...properties.retryPolicy } };
-}
-
-export function eventHubSenderAuthorized(store, principal, eventHubId) {
-  if (!principal || !eventHubId) return false;
-  const target = lower(eventHubId);
-  return [...store.resources.values()].some(resource => {
-    if (lower(resource.type) !== 'microsoft.authorization/roleassignments') return false;
-    const properties = resource.properties ?? {};
-    const scope = lower(properties.scope);
-    return scope && (target === scope || target.startsWith(`${scope}/`))
-      && lower(properties.principalId) === lower(principal)
-      && !properties.condition && eventHubSenderRoles.has(lower(properties.roleDefinitionId).split('/').at(-1));
-  });
-}
-
-export function queueSenderAuthorized(store, principal, destinationId) {
-  if (!principal || !destinationId) return false;
-  const target = lower(destinationId);
-  return [...store.resources.values()].some(resource => {
-    if (lower(resource.type) !== 'microsoft.authorization/roleassignments') return false;
-    const properties = resource.properties ?? {};
-    const scope = lower(properties.scope);
-    return scope && (target === scope || target.startsWith(`${scope}/`))
-      && lower(properties.principalId) === lower(principal)
-      && !properties.condition && senderRoles.has(lower(properties.roleDefinitionId).split('/').at(-1));
-  });
-}
-
-export function blobDeadLetterAuthorized(store, principal, containerId) {
-  if (!principal || !containerId) return false;
-  const target = lower(containerId);
-  return [...store.resources.values()].some(resource => {
-    if (lower(resource.type) !== 'microsoft.authorization/roleassignments') return false;
-    const properties = resource.properties ?? {};
-    const scope = lower(properties.scope);
-    return scope && (target === scope || target.startsWith(`${scope}/`))
-      && lower(properties.principalId) === lower(principal)
-      && !properties.condition && lower(properties.roleDefinitionId).split('/').at(-1) === blobContributor;
-  });
 }
 
 export function systemTopicDeadLetter(store, topic, properties) {
@@ -170,7 +130,7 @@ export function validateStorageSystemSubscription(store, providerRoute, body, fu
     }
     if (!properties.deliveryWithResourceIdentity) return null;
     if (properties.deliveryWithResourceIdentity.identity?.type !== 'SystemAssigned') return unsupported('Only system-assigned identity delivery to Event Hub is implemented.');
-    if (!eventHubSenderAuthorized(store, topic.identity?.principalId, resourceId)) {
+    if (!mayOperate({ store, principal: topic.identity?.principalId, scope: resourceId, operations: ['eventhub.send'] })) {
       return error(409, 'Managed Identity Authorization Error', 'Managed identity for event subscription does not have authorization to deliver to the endpoint.');
     }
     return unsupported('Identity-based delivery to Event Hub has no successful Azure capture yet; use destination with endpointType EventHub.');
@@ -182,8 +142,8 @@ export function validateStorageSystemSubscription(store, providerRoute, body, fu
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > 604800) return unsupported('This delivery path supports queue message TTL between 1 and 604800 seconds.');
   // Account-scoped setup has a successful Azure capture. Queue-only setup
   // failed there, but the cause is not established as a universal Azure rule.
-  if (!queueSenderAuthorized(store, principal, account.id)) {
-    if (queueSenderAuthorized(store, principal, queue.id)) return unsupported('Queue-scoped identity setup needs further Azure validation; only account-scoped setup is implemented.');
+  if (!mayOperate({ store, principal, scope: account.id, operations: ['queue.message.add'] })) {
+    if (mayOperate({ store, principal, scope: queue.id, operations: ['queue.message.add'] })) return unsupported('Queue-scoped identity setup needs further Azure validation; only account-scoped setup is implemented.');
     return error(409, 'Managed Identity Authorization Error', 'Managed identity for event subscription does not have authorization to deliver to the endpoint.');
   }
   return null;
