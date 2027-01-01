@@ -17,7 +17,7 @@ import { createModelStub } from './model-stub.mjs';
 import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { scenarios } from './scenarios.mjs';
 import { buildScenarioImages } from './images.mjs';
-import { checkDocumentPrerequisites, describeDocumentFailure, documentMinFreeGiB, needsDurableQueue } from '../document-preflight.mjs';
+import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, needsDurableQueue } from '../document-preflight.mjs';
 import { safeRunFailure } from '../run-failure.mjs';
 import { requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
@@ -39,11 +39,17 @@ if (only && !portalOnly) {
   const unknown = [...only].filter(name => !scenarios.some(item => item.name === name));
   if (unknown.length) throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${scenarios.map(item => item.name).join(', ')}`);
 }
-const timeoutMs = Number(args['timeout-minutes'] ?? 60) * 60000;
+function numberArg(name, fallback, allowed, wanted) {
+  const text = args[name] ?? String(fallback), value = Number(text);
+  if (!text.trim() || !Number.isFinite(value) || !allowed(value)) throw new Error(`--${name} must be ${wanted}; got "${text}".`);
+  return value;
+}
+const timeoutMs = numberArg('timeout-minutes', 60, value => value > 0, 'a number of minutes above 0') * 60000;
+const requestedFreeGiB = numberArg('min-free-gib', 40, value => value >= 0, 'a number of GiB, 0 or more');
 const documents = selected.filter(item => item.images === 'document')
   .map(item => ({ name: item.name, env: { ...process.env, ...item.env(''), GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' } }));
 // Matches the floors of the native worker and the queue broker; the host must never drop below it.
-const minFreeGiB = Math.max(40, ...documents.map(item => documentMinFreeGiB(item.env)), Number(args['min-free-gib'] ?? 40));
+const minFreeGiB = Math.max(40, ...documents.map(item => documentMinFreeGiB(item.env)), requestedFreeGiB);
 
 // The scenarios run their Functions and Container Apps workloads as local containers.
 function dockerPreflight() {
@@ -79,6 +85,10 @@ function workloadContainers() {
 // Refuses the whole run before anything is built or started.
 async function documentPreflight() {
   if (!documents.length) return null;
+  for (const item of documents) {
+    try { checkDocumentSettings(item.env); }
+    catch (error) { return { ...safeRunFailure(error, 'preflight-settings'), scenarios: [item.name] }; }
+  }
   const queued = documents.filter(item => needsDurableQueue(item.env));
   let stage;
   try { await checkDocumentPrerequisites({ env: (queued[0] ?? documents[0]).env, enter: value => { stage = value; } }); }
@@ -125,9 +135,8 @@ function runScenario(scenario, out, modelsUrl) {
     child.on('exit', async (code, signal) => {
       clearTimeout(timer);
       await writeFile(join(out, 'runner.log'), Buffer.concat(log), { mode: 0o600 }).catch(() => {});
-      const text = Buffer.concat(log).toString('utf8');
       // Document runners report bounded evidence; their raw output lines stay in runner.log.
-      const reason = scenario.images === 'document' ? undefined : text.match(/^(?:\w*Error(?: \[\w+\])?): .+$/m)?.[0]?.slice(0, 300);
+      const reason = scenario.images === 'document' ? undefined : Buffer.concat(log).toString('utf8').match(/^(?:\w*Error(?: \[\w+\])?): .+$/m)?.[0]?.slice(0, 300);
       done({ code, signal, reason, ms: Date.now() - started, timedOut });
     });
   });

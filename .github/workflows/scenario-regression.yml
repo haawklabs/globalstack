@@ -104,7 +104,7 @@ jobs:
             refused WORKLOAD_POLICY_UNREADABLE "$RUNNER_TEMP/refused-policy"
           )
           containers=$(docker ps -aq)
-          built=$(docker images -q ghcr.io/haawklabs/globalstack/document-ingress:local)
+          built=$(docker images -q --filter 'reference=ghcr.io/haawklabs/globalstack/document-*')
           test -z "$containers$built"
       - name: Protect managed bridges on this disposable runner
         run: |

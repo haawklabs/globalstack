@@ -32,7 +32,7 @@ import { verifyDocumentAtomicity } from './document-atomicity-probe.mjs';
 import { documentIdentity } from './document-app/repository.mjs';
 import { loadDocumentFailureFixtures, verifyDocumentFailureInputs } from './document-failure-inputs.mjs';
 import { documentRunStage, safeRunFailure } from './run-failure.mjs';
-import { checkDocumentPrerequisites, describeDocumentFailure, documentMinFreeGiB } from './document-preflight.mjs';
+import { checkDocumentPrerequisites, describeDocumentFailure, documentMinFreeGiB, refusal } from './document-preflight.mjs';
 import { verifyDocumentRawSearch } from './document-raw-search.mjs';
 import { verifyDocumentUploadLimits } from './document-upload-limits.mjs';
 import { verifyDocumentUploadAuthentication } from './document-upload-auth.mjs';
@@ -56,23 +56,7 @@ import { verifyDocumentPublicationRecovery } from './document-publication-recove
 import { verifyDocumentFilterDenial } from './document-filter-denial.mjs';
 import { startPortalRecording } from './portal-recording.mjs';
 
-if (process.env.LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION === 'true') assert.equal(process.env.LOCAL_DOCUMENT_CONCURRENCY, 'true', 'Authorization fixtures require retained concurrent sources');
-if (process.env.LOCAL_DOCUMENT_DLQ_REPLAY === 'true') assert.equal(process.env.LOCAL_DOCUMENT_SCANNER_OUTAGE, 'true', 'Replay requires a real scanner outage and repair');
-if (process.env.LOCAL_DOCUMENT_TRANSIENT_RETRY === 'true') assert.equal(process.env.LOCAL_DOCUMENT_SCANNER_OUTAGE, 'true', 'Retry qualification requires scanner control');
-
-if (process.env.LOCAL_DOCUMENT_EVENTGRID_DEADLETTER === 'true') assert.equal(process.env.LOCAL_DOCUMENT_DISABLED_TRIGGER_PROBE, 'true');
-
-if (process.env.LOCAL_DOCUMENT_TRACE === 'true') assert.equal(process.env.LOCAL_DOCUMENT_CAPTURE_LOGS, 'true', 'Trace requires actual runtime streams');
-
-if (process.env.LOCAL_DOCUMENT_RESTART_REPLAY === 'true') {
-  assert.equal(process.env.LOCAL_PUBLICATION_RECOVERY, 'true', 'Restart replay requires the worker-replacement probe');
-  assert.equal(process.env.LOCAL_DOCUMENT_CONCURRENCY, 'true', 'Restart replay requires retained document evidence');
-}
-
-const latencyCorpus = process.env.LOCAL_DOCUMENT_LATENCY === 'true' ? await loadDocumentLatencyFixtures() : undefined;
 const ids = count => Array.from({ length: count }, randomUUID);
-const roleRequiredAttempt = process.env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT;
-assert.ok(roleRequiredAttempt === undefined || /^[0-2]$/.test(roleRequiredAttempt), 'Required native role attempt must be 0, 1 or 2');
 const manifest = { subscription: '00000000-0000-0000-0000-000000000000', publisher: randomUUID(),
   group: 'gs-conformance-pilot', runId: randomBytes(6).toString('hex'), roles: ids(7),
   documentRoles: ids(3), searchRoles: ids(5), ingressRoles: ids(2), failureRoles: ids(2), ...(process.env.LOCAL_DOCUMENT_KEY_VAULT === 'true' ? { keyVaultRead: true, keyVaultReadRole: randomUUID() } : {}), operatorSearchDataMutation: process.env.LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION === 'true', controlledEgress: true };
@@ -93,8 +77,10 @@ try {
   await checkDocumentPrerequisites({ enter: stage => { setupStage = stage; } });
   setupStage = 'preflight-disk';
   const disk = await statfs(directory);
-  const floor = documentMinFreeGiB(process.env);
-  assert.ok(disk.bavail * disk.bsize >= floor * 1024 ** 3, `At least ${floor} GiB free space is required`);
+  if (disk.bavail * disk.bsize < documentMinFreeGiB(process.env) * 1024 ** 3) throw refusal('SCENARIO_DISK_SPACE');
+  setupStage = 'preflight-fixtures';
+  const latencyCorpus = process.env.LOCAL_DOCUMENT_LATENCY === 'true'
+    ? await loadDocumentLatencyFixtures().catch(cause => { throw refusal('DOCUMENT_LATENCY_FIXTURES_INVALID', cause); }) : undefined;
   const references = {}, pendingImages = [];
   setupStage = 'image-inspection';
   for (const [kind, tag] of Object.entries({ worker: process.env.LOCAL_COMBINED_WORKER_IMAGE ?? 'ghcr.io/haawklabs/globalstack/document-functions:local',

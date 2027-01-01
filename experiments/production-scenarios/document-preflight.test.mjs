@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { HostPolicyError } from '../../packages/azure-data-plane/src/bridge-policy.mjs';
 import { assertWorkloadRunning, checkDocumentPrerequisites, documentMinFreeGiB, failureText } from './document-preflight.mjs';
+import { scenarioImages } from './regression/images.mjs';
 import { documentProfiles } from './regression/scenarios.mjs';
 import { safeRunFailure } from './run-failure.mjs';
 
@@ -35,7 +36,7 @@ test('only the profiles with a durable queue need Java and the broker image', as
     assert.deepEqual(result.commands, queued ? ['java', 'javac', 'docker'] : [], profile);
     assert.equal(result.code, undefined, profile);
   }
-  assert.deepEqual((await check({ ...enabled, LOCAL_DOCUMENT_DLQ_REPLAY: 'true' })).commands, ['java', 'javac', 'docker']);
+  assert.deepEqual((await check({ ...enabled, LOCAL_DOCUMENT_DLQ_REPLAY: 'true', LOCAL_DOCUMENT_SCANNER_OUTAGE: 'true' })).commands, ['java', 'javac', 'docker']);
 });
 
 test('each missing prerequisite has its own code and stops the later checks', async () => {
@@ -47,10 +48,10 @@ test('each missing prerequisite has its own code and stops the later checks', as
   }
   for (const [bridge, code] of [[new HostPolicyError('WORKLOAD_POLICY_UNREADABLE'), 'WORKLOAD_POLICY_UNREADABLE'],
     [new Error('private-output'), 'WORKLOAD_DOCKER_UNAVAILABLE']]) {
-    assert.deepEqual(await check(env, { bridge }), { code, commands: [], stages: ['preflight-host-policy'], bridges: [true] });
+    assert.deepEqual(await check(env, { bridge }), { code, commands: [], stages: ['preflight-settings', 'preflight-host-policy'], bridges: [true] });
   }
   assert.deepEqual(await check(documentProfiles.faults), { code: 'DOCUMENT_DOCKER_WORKLOADS_DISABLED', commands: [],
-    stages: ['preflight-host-policy'], bridges: [] });
+    stages: ['preflight-settings', 'preflight-host-policy'], bridges: [] });
 });
 
 test('failure texts are fixed and an unknown code adds nothing', () => {
@@ -243,4 +244,56 @@ test('the documents give the floor of a full run', async () => {
     const [text] = sentence.exec(await readFile(new URL(path, import.meta.url), 'utf8'));
     assert.ok(text.includes(`${floor} GiB`), `${path}: ${text}`);
   }
+});
+
+test('every wrong setting has its own reason in both entry points', linux, async t => {
+  for (const [env, code, setting] of [
+    [{ LOCAL_DOCUMENT_DLQ_REPLAY: 'true' }, 'DOCUMENT_DLQ_REPLAY_INCOMPLETE', /LOCAL_DOCUMENT_SCANNER_OUTAGE=true/],
+    [{ LOCAL_DOCUMENT_RESTART_REPLAY: 'true' }, 'DOCUMENT_RESTART_REPLAY_INCOMPLETE', /LOCAL_PUBLICATION_RECOVERY=true/],
+    [{ LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT: '7' }, 'DOCUMENT_ROLE_ATTEMPT_INVALID', /0, 1 or 2/],
+    [{ ARM_TENANT_ID: 'contoso' }, 'DOCUMENT_TENANT_INVALID', /GUID/],
+    [{ GLOBALSTACK_AZURE_SUBSCRIPTION_ID: 'other' }, 'DOCUMENT_SUBSCRIPTION_INVALID', /Unset/]]) {
+    const run = await entryPoint(t, './document-combined-local.mjs', [], { ...enabled, ...env });
+    const { failure } = await run.json('run/result.json');
+    assert.deepEqual([failure.stage, failure.code], ['preflight-settings', code], run.result.stderr);
+    assert.match(run.result.stderr, setting);
+  }
+  const gate = await entryPoint(t, './regression/run.mjs', ['--only=document-faults', '--out=ROOT/out'], { ARM_TENANT_ID: 'contoso' });
+  assert.equal((await gate.json('out/regression-report.json')).preflightFailure.code, 'DOCUMENT_TENANT_INVALID');
+  // A setting can fit one profile and break another, so the gate checks each of them.
+  const mixed = await entryPoint(t, './regression/run.mjs', ['--only=document-core,document-faults', '--out=ROOT/out'], { LOCAL_DOCUMENT_AUTHORIZATION_ISOLATION: 'true' });
+  const { preflightFailure } = await mixed.json('out/regression-report.json');
+  assert.deepEqual([preflightFailure.code, preflightFailure.scenarios], ['DOCUMENT_AUTHORIZATION_ISOLATION_INCOMPLETE', ['document-faults']]);
+});
+
+test('a wrong number is reported as such, not as a full disk or a timeout', linux, async t => {
+  for (const argument of ['--min-free-gib=oops', '--min-free-gib=-1', '--min-free-gib=', '--timeout-minutes=oops', '--timeout-minutes=0']) {
+    const run = await entryPoint(t, './regression/run.mjs', ['--only=financial', '--out=ROOT/out', argument]);
+    assert.match(run.result.stderr, new RegExp(`${argument.split('=')[0]} must be a number`), argument);
+    assert.equal(run.result.status, 1);
+    assert.deepEqual(await run.docker(), []);
+  }
+});
+
+test('the direct runner gives the reason for a full disk and for unusable fixtures', linux, async t => {
+  const full = preparedHost.replace('bavail: 2 ** 50', 'bavail: 0');
+  const broken = `${preparedHost}const read = fs.readFile;
+fs.readFile = async (path, ...rest) => { if (String(path).endsWith('latency-fixtures.json')) throw new Error('unreadable'); return read(path, ...rest); };
+syncBuiltinESMExports();
+`;
+  for (const [preload, stage, code] of [[full, 'preflight-disk', 'SCENARIO_DISK_SPACE'], [broken, 'preflight-fixtures', 'DOCUMENT_LATENCY_FIXTURES_INVALID']]) {
+    const run = await entryPoint(t, './document-combined-local.mjs', [], { ...enabled, GLOBALSTACK_WORKLOAD_GATEWAY: 'verify', LOCAL_DOCUMENT_LATENCY: 'true' }, { preload });
+    const { failure } = await run.json('run/result.json');
+    assert.deepEqual([failure.stage, failure.code], [stage, code], run.result.stderr);
+    assert.match(run.result.stderr, new RegExp(`\\(${code}\\): `));
+  }
+});
+
+test('the workflow notices any document image that a refused run built', linux, async t => {
+  const workflow = await readFile(new URL('../../.github/workflows/scenario-regression.yml', import.meta.url), 'utf8');
+  const check = workflow.slice(workflow.indexOf('containers=$(docker ps -aq)'), workflow.indexOf('- name: Protect managed bridges', workflow.indexOf('containers=$(docker ps -aq)')));
+  // A docker that has one image and matches the asked reference as a shell pattern.
+  const run = image => spawnSync('/bin/bash', ['-ec', `docker() { if [ "$1" = images ]; then ref=\${!#}; ref=\${ref#reference=}; [[ '${image}' != $ref && '${image.split(':')[0]}' != $ref ]] || echo id; fi; }\n${check}`], { encoding: 'utf8' }).status;
+  assert.equal(run('postgres:16-alpine'), 0);
+  for (const { tag } of scenarioImages.document) assert.notEqual(run(tag), 0, tag);
 });
