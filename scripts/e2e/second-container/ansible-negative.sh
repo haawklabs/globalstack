@@ -33,7 +33,7 @@ refused() {
 
 mkdir -p "$work/no-collection/ans"
 cp -al "$kit/ans/lib" "$work/no-collection/ans/lib"
-refused "an absent collection" "ansible_collections/azure/azcollection/MANIFEST.json" \
+refused "an absent collection" "No such file or directory: '/setup/collections/ansible_collections/azure/azcollection/MANIFEST.json'" \
   env GSC_CLIENT_KIT="$work/no-collection" bash "$e2e/client-rehearsal.sh" ans
 
 # changed_pin <name> <file> <sed expression> <expected text>: preparation must stop before anything is installed.
