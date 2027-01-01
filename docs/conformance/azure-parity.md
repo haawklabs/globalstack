@@ -2,7 +2,7 @@
 
 The captures in `fixtures/azure-captures/` record what Azure answered on the day they were taken. Azure changes. The `Azure parity` workflow runs once a month and has two jobs:
 
-- **Recorded Azure answers** always runs and needs no Azure account. It runs `npm run verify:rechecks`, which compares GlobalStack with recorded Azure answers, and fails when they differ.
+- **Recorded Azure answers** always runs and needs no Azure account. It runs `npm run verify:rechecks`, which compares GlobalStack with recorded Azure answers, and fails when they differ. While the live check is off, a job after it reports its result to the `azure-parity` environment, which the repository page shows. A successful status means that GlobalStack matches the recorded answers. Its description says that the live check is off.
 - **Live Azure** re-sends a safe subset of the recorded requests to Azure and reports how many still get the same answer, per capability, so stale evidence is visible. It runs only when the repository variable `AZURE_PARITY_LIVE` is `true`, and is skipped otherwise. A green run with a skipped live job says nothing about changes in Azure since the recordings.
 
 The rest of this page describes the live job.
