@@ -17,6 +17,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
 - `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
 - A template, a Bicep module with `scope: subscription()` or a direct request can assign a role at the subscription. With role checks, the deployer needs the right to assign roles at the subscription, and to deploy where each nested deployment goes. See [Role assignments at the subscription](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#role-assignments-at-the-subscription).
+- `globalstack mcp` gives a coding agent tools for a local emulator over the Model Context Protocol: deploy and check templates, read resources, calls and changes, explain errors, and use snapshots. It reaches only this machine, and `--read-only` leaves out the tools that change something. See [Tools for a coding agent](https://github.com/haawklabs/globalstack/blob/main/docs/mcp.md).
 
 ### Changed
 
@@ -30,6 +31,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 ### Fixed
 
+- `globalstack check` reports a secret that stands inside an invalid `@Microsoft.KeyVault(...)` or `@Microsoft.AppConfiguration(...)` text. It took every such text for a reference.
 - PostgreSQL and MySQL flexible servers and Service Bus namespaces refuse any SKU name that cannot be valid, a tier that does not belong to the size, and a Premium Service Bus capacity other than 1, 2, 4, 8 or 16 for each partition, in a `PUT` and a template deployment, and in a `PATCH` of a flexible server. Such requests were accepted before. Service Bus and Event Hubs namespaces refuse an unknown tier. See [Service Scope](https://github.com/haawklabs/globalstack/blob/main/docs/SERVICE-SCOPE.md#postgresql-flexible-server).
 - The error for a missing role definition names the requested ID.
 - PostgreSQL flexible servers accept versions 17 to 19 and MySQL flexible servers versions 5.7.44, 8.4 and 9.5. The version is stored, and the local engines stay PostgreSQL 16 and MySQL 8.4. Storage, Event Hubs and Azure AI services accounts accept `SecuredByPerimeter`, and TLS 1.3 where Azure lists it, in a `PATCH`.
@@ -48,6 +50,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - Data services use the first value when a chain of proxies sends several in `x-forwarded-proto` or `x-forwarded-host`, and a zip deployment to a disabled web app says that the app has to be enabled.
 - A storage account `PUT` or template that gives a boolean setting such as `allowSharedKeyAccess` or `isHnsEnabled` another type, or `networkAcls.virtualNetworkRules` that is not a list of objects, is refused with `400`. The value was stored before, and key access stayed open.
 - Blob storage reports the public access level of a container in List Containers and Get Container Properties.
+- Put Blob From URL and Put Block From URL are refused with `501`. They answered `201` and stored the empty request body. Page and append blobs, which were stored as block blobs, are refused too.
 - An open portal gets at most four snapshots per second, and none while it has not read the last one. Importing a large state with the portal open no longer runs the emulator out of memory.
 - An error inside a request handler answers `500` and no longer ends the emulator when the grader interface is off. Blob, Queue and Table Storage answer it in their own error format.
 - Azure OpenAI rate limits count the tokens a request used and no longer reserve `max_tokens`, so a small deployment admits a request with a large completion budget. In the Responses API, tool definitions and the earlier conversation now count too, so an agent loop can reach a small limit sooner. `retry-after` gives the time until capacity is free, and answers have `retry-after-ms` and the `x-ratelimit-reset-*` headers. See [Rate limits](https://github.com/haawklabs/globalstack/blob/main/docs/configuration.md#rate-limits).

@@ -240,9 +240,15 @@ test('the workflow keeps its safety settings', async () => {
   assert.deepEqual(triggers.match(/^ {2}[a-z_]+:/gm), ['  schedule:', '  workflow_dispatch:']);
   assert.doesNotMatch(workflow, /pull_request|workflow_run|issue_comment|\bpush\b/);
   assert.match(workflow, /^permissions: \{\}$/m);
-  assert.match(workflow, /if: github\.repository == 'haawklabs\/globalstack' && github\.ref == 'refs\/heads\/main'/);
-  assert.match(workflow, /environment: azure-parity/);
-  assert.doesNotMatch(workflow, /client-secret|creds:|AZURE_CREDENTIALS|cancel-in-progress: true|npm (install|ci)/);
+  const [recorded, live] = workflow.slice(workflow.indexOf('\n  recorded:')).split('\n  live:\n');
+  for (const job of [recorded, live]) assert.match(job, /if: github\.repository == 'haawklabs\/globalstack' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(live, /if: .* && vars\.AZURE_PARITY_LIVE == 'true'\n/);
+  assert.match(recorded, /LIVE: \$\{\{ vars\.AZURE_PARITY_LIVE == 'true' \}\}/);
+  assert.match(live, /environment: azure-parity/);
+  assert.match(live, /id-token: write/);
+  assert.doesNotMatch(live, /npm (install|ci)/);
+  assert.doesNotMatch(recorded, /id-token|environment:|secrets\.|azure\/login|continue-on-error/);
+  assert.doesNotMatch(workflow, /client-secret|creds:|AZURE_CREDENTIALS|cancel-in-progress: true/);
   for (const use of workflow.match(/uses: \S+/g)) assert.match(use, /^uses: (actions\/(checkout|setup-node|upload-artifact)|azure\/login)@[0-9a-f]{40}$/);
   for (const block of workflow.split(/\n {6}- /).filter(step => /\n {8}run:/.test(step))) {
     assert.doesNotMatch(block.slice(block.indexOf('run:')), /\$\{\{/, 'run scripts must not interpolate expressions');

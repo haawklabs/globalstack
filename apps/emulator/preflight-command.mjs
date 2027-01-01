@@ -3,16 +3,20 @@ import { UsageError } from './cli.mjs';
 import { callInstance, printable } from './management-client.mjs';
 
 async function readJson(file) {
-  let text;
-  try { text = await readFile(file, 'utf8'); }
-  catch (error) { throw new UsageError(`Could not read ${file}: ${error.code ?? error.message}.`); }
+  try { return jsonObject(await readFile(file, 'utf8'), file); }
+  catch (error) { throw error instanceof UsageError ? error : new UsageError(`Could not read ${file}: ${error.code ?? error.message}.`); }
+}
+
+/** The JSON object in the text of a file. Throws UsageError. */
+export function jsonObject(text, file) {
   let value;
   try { value = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { /* refused below */ }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new UsageError(`${file} is not a JSON object.`);
   return value;
 }
 
-function compiled(file, output) {
+/** Throws UsageError for a Bicep file, with the command that compiles it. */
+export function compiled(file, output) {
   const kind = /\.bicep(param)?$/i.exec(file);
   if (!kind) return;
   throw new UsageError(`${file} is a Bicep file, and this command reads compiled ARM JSON. Compile it first, then pass ${output}:\n`

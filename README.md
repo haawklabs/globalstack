@@ -54,6 +54,7 @@ The [services guide](docs/services/README.md) has the ports, backends and limits
 | `globalstack policy report` | [List the resources that break a policy](docs/services/README.md#policy-report), with the field that failed. |
 | `globalstack explain` | [Look up an Azure error](docs/troubleshooting.md#look-up-an-error-code): its cause and its fix. |
 | `globalstack snapshot` | [Save the state under a name](docs/state.md#named-snapshots) and return to it. |
+| `globalstack mcp` | [Give a coding agent tools](docs/mcp.md) to deploy to the emulator and inspect it. |
 | `globalstack state` | [Export, import or reset](docs/state.md#commands) the state of a running instance. |
 
 `globalstack --help` lists all of them. Tests can also [assert which calls resources made](docs/services/README.md#assertions-in-tests) to each other.
@@ -126,7 +127,7 @@ The separate Google Cloud workspace is experimental and on hold. The Azure packa
 
 ## Documentation
 
-[Getting started](docs/getting-started.md) · [Service scope](docs/SERVICE-SCOPE.md) · [Documentation index](docs/README.md)
+[Getting started](docs/getting-started.md) · [Tools for a coding agent](docs/mcp.md) · [Service scope](docs/SERVICE-SCOPE.md) · [Documentation index](docs/README.md)
 
 [Azure evidence](docs/coverage/azure-evidence.md) distinguishes recorded responses from local expectations and replay coverage.
 

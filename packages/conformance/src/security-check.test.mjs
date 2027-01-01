@@ -6,6 +6,7 @@ import { main, parseCli, UsageError } from '../../../apps/emulator/cli.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createPortalServer } from '../../azure-data-plane/src/portal-router.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { looksSecret } from '../../core/src/security-rules.mjs';
 
 const subscription = '/subscriptions/00000000-0000-0000-0000-000000000000', group = `${subscription}/resourceGroups/rg-check`;
 const provider = path => `${group}/providers/${path}`;
@@ -110,6 +111,21 @@ const list = settings => Object.entries(settings).map(([name, value]) => ({ name
 const site = (kind, siteConfig) => ({ location: 'eastus', kind, properties: { serverFarmId: provider('Microsoft.Web/serverfarms/check-plan'), siteConfig } });
 const plan = ['Microsoft.Web/serverfarms/check-plan', '2023-12-01', { location: 'eastus', sku: { name: 'B1' } }];
 
+test('a credential in a text that looks like a reference is found wherever it stands', () => {
+  const forms = ['@Microsoft.KeyVault(*)', '@Microsoft.KeyVault(SecretUri=*)', '@Microsoft.KeyVault(SecretUri=https://a.vault.azure.net/secrets/db?*)', '@Microsoft.KeyVault(VaultName=vault-a;SecretName=*)', '@Microsoft.KeyVault(VaultName=vault-a;SecretName=db;*)',
+    '@Microsoft.AppConfiguration(*)', '@Microsoft.AppConfiguration(Endpoint=*)', ...['', ';Extra=x', ';Label=b'].flatMap(rest => [`@Microsoft.AppConfiguration(Endpoint=https://a.azconfig.io;Key=*${rest})`, `@Microsoft.AppConfiguration(Endpoint=https://a.azconfig.io;Key=a;Label=*${rest})`])];
+  for (const form of forms) {
+    for (const before of ['', ...' ;,?&(=:/|\'"[{<>!#%+*@$~^)]}', 'a ', 'Server=b;', '@Microsoft.KeyVault(']) {
+      for (const name of ['Password', 'pwd', 'AccountKey', 'SharedAccessKey', 'sig']) {
+        const text = form.replaceAll('*', () => `${before}${name}=sample`);
+        assert.equal(looksSecret('NOTE', text), true, text);
+      }
+    }
+  }
+  // These only end like the name of a credential.
+  for (const text of ['reset-password=on', 'https://a.example/?design=blue', 'no_password=true', 'login.password=disabled', '-Dlogging.level.org.springframework.security.crypto.password=DEBUG']) assert.equal(looksSecret('NOTE', text), false, text);
+});
+
 test('a secret in an app setting is reported by name and never by value', async t => {
   const { put, cli, found, portal } = await fixture(t);
   const word = secret(), key = randomBytes(64).toString('base64'), digits = '4'.repeat(12);
@@ -119,9 +135,10 @@ test('a secret in an app setting is reported by name and never by value', async 
     DATABASE_URL: `postgres://app:${word}@db.example.com/app`, FEED: `https://a.blob.core.windows.net/feed?sp=r&sig=${word}`, SIGNING: `-----BEGIN ${'PRIVATE'} KEY-----\n${word}`,
     PAYMENT_SECRET_KEY: word, SECRET_KEY: word, WEATHER_KEY: word, Jwt__SigningKey: word, 'Jwt:Key': word, apikey: word, DB_PASS: word, DB_PASSWORD_PROD: word, WEBHOOK_SECRET1: word, PIN_PASSWORD: digits,
     SECRET_KEY_BASE: word, API_KEYS: word, ApiKeys__0: word, GITHUB_PAT: word, SIGNINGKEY: word, SUBSCRIPTIONKEY: word, DB_PASSPHRASE: word, DB_CREDENTIALS: word, OdbcConnection: `Driver=x;Pwd={${word}};`,
+    FIRST_IN: `@Microsoft.KeyVault(Password=${word})`, WRAPPED_KEY: `@Microsoft.KeyVault(${word})`, WRAPPED: `@Microsoft.KeyVault(Server=a;Password=${word})`, LABELLED: `@Microsoft.AppConfiguration(Endpoint=https://a.azconfig.io;Key=a;Label=b,Password=${word})`,
   };
   const plain = {
-    REF_PASSWORD: '@Microsoft.KeyVault(SecretUri=https://a.vault.azure.net/secrets/db)', MAX_TOKEN: '4096', EMPTY_SECRET: '', LONG_SECRET: ' '.repeat(200_000), TOKEN: 'https://login.example.com/token', FUNCTIONS_WORKER_RUNTIME: 'node',
+    REF_PASSWORD: '@Microsoft.KeyVault(SecretUri=https://a.vault.azure.net/secrets/db)', PLAIN_PASSWORD: '@Microsoft.KeyVault(SecretUri=http://kv-one.vault.localhost:4443/secrets/db)', PERCENT_PASSWORD: '@Microsoft.AppConfiguration(Endpoint=https://a.azconfig.io;Key=Discount%)', DEPLOYED_PASSWORD: '@Microsoft.KeyVault(SecretUri=https://a.vault.azure.net/secrets/db/globalstack-version)', LOCAL_PASSWORD: '@Microsoft.KeyVault(SecretUri=https://kv-one.vault.localhost:4443/secrets/db)', NAMED_PASSWORD: '@Microsoft.KeyVault(VaultName=vault-a; SecretName=db)', STORE_PASSWORD: '@Microsoft.AppConfiguration(Endpoint=https://a.azconfig.io; Key=db; Label=prod)', MAX_TOKEN: '4096', EMPTY_SECRET: '', LONG_SECRET: ' '.repeat(200_000), TOKEN: 'https://login.example.com/token', FUNCTIONS_WORKER_RUNTIME: 'node',
     Sql: 'Server=a.database.windows.net;Database=app;Authentication=Active Directory Default', Bus__fullyQualifiedNamespace: 'a.servicebus.windows.net',
     APPLICATIONINSIGHTS_CONNECTION_STRING: `InstrumentationKey=${randomUUID()};IngestionEndpoint=https://eastus.in.applicationinsights.azure.com/`, RUN_ID: randomUUID(),
     PACKAGE_SHA: randomBytes(32).toString('base64'), CSRF_TOKEN: 'X-CSRF', KV_SECRET: 'my-secret-name', PARTITION_KEY: 'tenantId', PUBLIC_KEY: word, PASSWORD_POLICY: 'strong', CLIENT_SECRET_NAME: 'client', BYPASS: 'on', DEFAULT_PWD: '/home/site',

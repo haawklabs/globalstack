@@ -1,6 +1,11 @@
 # Azure Parity Job
 
-The captures in `fixtures/azure-captures/` record what Azure answered on the day they were taken. Azure changes. The `Azure parity` workflow re-sends a safe subset of the recorded requests to Azure once a month and reports how many still get the same answer, per capability, so stale evidence is visible.
+The captures in `fixtures/azure-captures/` record what Azure answered on the day they were taken. Azure changes. The `Azure parity` workflow runs once a month and has two jobs:
+
+- **Recorded Azure answers** always runs and needs no Azure account. It runs `npm run verify:rechecks`, which compares GlobalStack with recorded Azure answers, and fails when they differ.
+- **Live Azure** re-sends a safe subset of the recorded requests to Azure and reports how many still get the same answer, per capability, so stale evidence is visible. It runs only when the repository variable `AZURE_PARITY_LIVE` is `true`, and is skipped otherwise. A green run with a skipped live job says nothing about changes in Azure since the recordings.
+
+The rest of this page describes the live job.
 
 ## What It Does
 
@@ -38,7 +43,7 @@ At run time:
 - At most `--limit` captures per run (default 200), a pause between requests, two retries on `429` and `5xx`, and a ceiling of three requests per planned capture including retries and probes.
 - Subscription, tenant and client IDs, the resource group name, the access token and every GUID are masked in logs and reports. Output that still holds one of them after masking is not written.
 
-Who can run it: the workflow runs only on `main` of the upstream repository, on a monthly schedule or by manual dispatch, in the `azure-parity` environment. Every run waits for approval by a reviewer of that environment. It signs in with a federated identity (OIDC); no client secret exists. Pull requests cannot trigger it.
+Who can run it: the workflow runs only on `main` of the upstream repository, on a monthly schedule or by manual dispatch. The live job uses the `azure-parity` environment, and every live run waits for approval by a reviewer of that environment. The live job signs in with a federated identity (OIDC); no client secret exists. Pull requests cannot trigger it.
 
 ## Run It Locally
 

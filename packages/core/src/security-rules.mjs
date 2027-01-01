@@ -3,12 +3,28 @@ import { isIP } from 'node:net';
 const lower = value => String(value ?? '').toLowerCase();
 const faults = (at, property) => (at ? [property] : []);
 
-const reference = /^@Microsoft\.(KeyVault|AppConfiguration)\(.+\)$/i;
+// The documented forms of a reference to a vault or a configuration store, and the version that the emulator gives a deployed secret. The groups hold what an author names.
+const references = [
+  /^@Microsoft\.KeyVault\(SecretUri=https?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d{1,5})?\/secrets\/([a-z0-9-]{1,127})(?:\/(?:[0-9a-f]{32}|globalstack-version)?)?\)$/di,
+  /^@Microsoft\.KeyVault\(VaultName=([a-z][a-z0-9-]{1,22}[a-z0-9]); *SecretName=([a-z0-9-]{1,127})(?:; *SecretVersion=(?:[0-9a-f]{32}|globalstack-version))?\)$/di,
+  /^@Microsoft\.KeyVault\(SecretName=([a-z0-9-]{1,127}); *VaultName=([a-z][a-z0-9-]{1,22}[a-z0-9])(?:; *SecretVersion=(?:[0-9a-f]{32}|globalstack-version))?\)$/di,
+  /^@Microsoft\.AppConfiguration\(Endpoint=https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d{1,5})?; *Key=([^;\p{C}]+?)(?:; *Label=([^;\p{C}]+))?\)$/diu,
+];
+// The name of a credential with a value that is no placeholder.
+const credential = '(AccountKey|SharedAccessKey|SharedAccessSignature|Password|Pwd|sig)\\s*=\\s*(?!\\{[a-z_ -]+\\}|<|\\$[{(])[^;,&\\s]';
 const secretValues = [
-  /(^|[;,?&\s])(AccountKey|SharedAccessKey|SharedAccessSignature|Password|Pwd|sig)\s*=\s*(?!\{[a-z_ -]+\}|<|\$[{(])[^;,&\s]/i,
+  new RegExp(`(^|[;,?&\\s])${credential}`, 'i'),
   /:\/\/[^/?#\s:@]*:(?!\{[a-z_ -]+\}|<|\$[{(])[^/?#\s@]+@/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
+// In a text that starts like a reference, a credential counts wherever its name begins a word.
+const likeReference = /^@Microsoft\./i, inReference = new RegExp(`(?<![a-z0-9_.-])${credential}`, 'i');
+const isSecretValue = (text, strict = likeReference.test(text)) => secretValues.some(pattern => pattern.test(text)) || strict && inReference.test(text);
+// A pattern with a repeated group overflows the stack on millions of repeats. No reference and no path of a setting is this long.
+const isShort = text => text.length < 10_000;
+/** The names in `text` as { start, end, secret }, or null when it is not exactly one reference. */
+export const referenceNames = text => (isShort(text) ? references : []).map(pattern => pattern.exec(text)).find(Boolean)?.indices.slice(1).filter(Boolean)
+  .map(([start, end]) => ({ start, end, secret: isSecretValue(text.slice(start, end), true) })) ?? null;
 const ending = '\\d*( (prod|production|dev|development|test|stage|staging|uat|qa|primary|secondary|old|new|\\d+))*$';
 const passwordName = new RegExp(`(password|passwd|passphrase|pwd|\\bpass)${ending}`);
 const keyName = new RegExp(`(secret|token|credential|\\bpat|\\bkey|(api|access|account|private|shared|master|encryption|secret|signing|subscription|admin)key)s?( base)?${ending}`);
@@ -16,12 +32,19 @@ const keyName = new RegExp(`(secret|token|credential|\\bpat|\\bkey|(api|access|a
 const harmless = /^(true|false|enabled|disabled|\d{1,3}|https?:\/\/.*|(\/[a-z0-9._-]+)+\/?|[$#<{].*[}>#])?$/i;
 const generated = value => !/\s/.test(value) && (value.match(/[a-z0-9+/=~]{12,}/gi) ?? []).some(run => /[a-z]/i.test(run) && /\d/.test(run));
 /** A heuristic: a known form of credential, any value of a password, or a generated value under the name of a key, token or secret. */
-function looksSecret(name, value) {
-  if (typeof value !== 'string' || reference.test(value.trim())) return false;
-  if (secretValues.some(pattern => pattern.test(value))) return true;
-  if (harmless.test(value.trim())) return false;
+export const looksSecret = (name, value) => secretUnder(name)(value);
+
+/** `looksSecret` for many values of one name, which is read once. */
+export function secretUnder(name) {
   const words = String(name).replace(/([a-z0-9])(?=[A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$2 ').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
-  return passwordName.test(words) || keyName.test(words) && !/\b(public|publishable|instrumentation)\b/.test(words) && generated(value);
+  const password = passwordName.test(words), key = keyName.test(words) && !/\b(public|publishable|instrumentation)\b/.test(words);
+  return value => {
+    if (typeof value !== 'string') return false;
+    const text = value.trim(), names = likeReference.test(text) ? referenceNames(text) : null;
+    if (names) return names.some(({ secret }) => secret);
+    if (isSecretValue(text)) return true;
+    return !(isShort(text) && harmless.test(text)) && (password || key && generated(value));
+  };
 }
 
 /** The settings, connection strings and container variables of an app as [property, name, value]. */
