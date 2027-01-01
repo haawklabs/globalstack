@@ -1,4 +1,4 @@
-import { open, readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -27,9 +27,9 @@ export async function inspectPackedInstall(root) {
         }
         await scan(path, dependency, scoped || entry.name === 'node_modules' && (packageRoot || !modules));
       } else if (entry.isFile()) {
-        bytes += (await stat(path)).size;
         const file = await open(path, 'r');
         try {
+          bytes += (await file.stat()).size;
           const header = Buffer.alloc(4);
           const { bytesRead } = await file.read(header);
           if (/\.(node|dll|dylib|so(?:\.\d+)*|a|o|obj|wasm|exe)$/i.test(entry.name) || entry.name === 'binding.gyp'
