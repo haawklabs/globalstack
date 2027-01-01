@@ -1,4 +1,4 @@
-- name: Verify Azure collection service modules
+- name: Verify the Azure collection against GlobalStack
   hosts: localhost
   connection: local
   gather_facts: false
@@ -8,46 +8,40 @@
     group_id: /subscriptions/{{ lookup('env', 'AZURE_SUBSCRIPTION_ID') }}/resourceGroups/{{ group }}
     in_group: {resource_group: "{{ group }}", auth_source: env}
   tasks:
-    - name: Require the isolated proxy
+    - name: Require the isolated client configuration
       ansible.builtin.assert:
-        that: lookup('env', 'HTTPS_PROXY') == 'http://globalstack:4770'
-    - name: Check the three services
+        that:
+          - lookup('env', 'HTTPS_PROXY') == 'http://globalstack:4770'
+          - lookup('env', 'AZURE_SUBSCRIPTION_ID') == '00000000-0000-0000-0000-000000000000'
+
+    # The resource group's own lifecycle holds the other three.
+    - vars:
+        lc_id: "{{ group_id }}"
+        lc_api: '2022-09-01'
+        lc_module: azure.azcollection.azure_rm_resourcegroup
+        lc_info: azure.azcollection.azure_rm_resourcegroup_info
+        lc_result: resourcegroups
+        lc_key: {name: "{{ group }}", auth_source: env}
+        lc_present: {location: "{{ location }}"}
+        lc_expect: {location: "{{ location }}"}
       block:
-        - name: Create the resource group
-          azure.azcollection.azure_rm_resourcegroup:
-            name: "{{ group }}"
-            location: "{{ location }}"
-            tags: {stage: initial}
-            auth_source: env
-          register: group_step
-
-        - name: Require the resource group create to report a change
-          ansible.builtin.assert:
-            that: [group_step is not skipped, group_step is changed]
-            fail_msg: "resource group: the create was skipped or reported no change"
-
-        - name: Read the resource group that was stored
-          ansible.builtin.command: python /fixtures/arm.py tag {{ group_id }} 2022-09-01 initial
-
+        - name: Create, repeat, update and read the resource group
+          ansible.builtin.include_tasks: ansible-create.yml
         - name: Run the storage account lifecycle
-          ansible.builtin.include_tasks: lifecycle.yml
+          ansible.builtin.include_tasks: ansible-lifecycle.yml
           vars:
-            lc_name: storage account
             lc_id: "{{ group_id }}/providers/Microsoft.Storage/storageAccounts/gsansstore01"
             lc_api: '2023-05-01'
             lc_module: azure.azcollection.azure_rm_storageaccount
             lc_info: azure.azcollection.azure_rm_storageaccount_info
             lc_result: storageaccounts
             lc_key: "{{ in_group | combine({'name': 'gsansstore01'}) }}"
-            lc_read: "{{ lc_key }}"
             lc_list: "{{ in_group }}"
             lc_present: {location: "{{ location }}", account_type: Standard_LRS, kind: StorageV2}
             lc_expect: {account_type: Standard_LRS, kind: StorageV2}
-
         - name: Run the Key Vault lifecycle
-          ansible.builtin.include_tasks: lifecycle.yml
+          ansible.builtin.include_tasks: ansible-lifecycle.yml
           vars:
-            lc_name: vault
             lc_id: "{{ group_id }}/providers/Microsoft.KeyVault/vaults/gs-ans-vault01"
             lc_api: '2023-07-01'
             lc_module: azure.azcollection.azure_rm_keyvault
@@ -69,26 +63,16 @@
           ansible.builtin.command: python /fixtures/arm.py purge {{ location }} gs-ans-vault01
 
         - name: Run the virtual network lifecycle
-          ansible.builtin.include_tasks: lifecycle.yml
+          ansible.builtin.include_tasks: ansible-lifecycle.yml
           vars:
-            lc_name: virtual network
             lc_id: "{{ group_id }}/providers/Microsoft.Network/virtualNetworks/gs-ans-vnet01"
             lc_api: '2023-09-01'
             lc_module: azure.azcollection.azure_rm_virtualnetwork
             lc_info: azure.azcollection.azure_rm_virtualnetwork_info
             lc_result: virtualnetworks
             lc_key: "{{ in_group | combine({'name': 'gs-ans-vnet01'}) }}"
-            lc_read: "{{ lc_key }}"
             lc_list: "{{ in_group }}"
             lc_present: {location: "{{ location }}", address_prefixes_cidr: [10.42.0.0/16]}
             lc_expect: {address_prefixes: [10.42.0.0/16]}
-      always:
-        - name: Remove the resource group
-          azure.azcollection.azure_rm_resourcegroup:
-            name: "{{ group }}"
-            state: absent
-            force_delete_nonempty: true
-            auth_source: env
-
-    - name: Check for leftovers
-      ansible.builtin.command: python /fixtures/arm.py absent {{ group_id }} 2022-09-01
+        - name: Refuse, delete and list the resource group
+          ansible.builtin.include_tasks: ansible-delete.yml

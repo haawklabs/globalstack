@@ -1,0 +1,17 @@
+# First half of a lifecycle. The caller sets the lc_ variables.
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: start, lc_do: "{{ lc_info }}", lc_args: "{{ lc_list | default(lc_key) }}"}
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: create, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'initial'}}) }}"}
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: repeat, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'initial'}}) }}"}
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: update, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'updated'}}) }}"}
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: read, lc_do: "{{ lc_info }}", lc_args: "{{ lc_read | default(lc_key) }}"}
+- name: Require the info module to show the updated resource
+  ansible.builtin.assert:
+    that:
+      - lc_report[lc_result] | length == 1
+      - lc_report[lc_result][0].tags.stage == 'updated'
+      - lc_report[lc_result][0] | combine(lc_expect) == lc_report[lc_result][0]

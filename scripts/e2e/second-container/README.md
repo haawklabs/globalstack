@@ -72,21 +72,13 @@ bash scripts/e2e/client-rehearsal.sh ans
 ```
 
 To change the versions, set the image and the collection version, address and hash (the
-Galaxy API lists them) in `clients.lock.json`. Run `prepare-ansible.sh` on an empty kit
-to stage that collection; its last check fails while the pins are stale. Then write the
-pins from what pip resolves for it:
+Galaxy API lists them) in `clients.lock.json`, and the `ansible-core` line in
+`ansible-requirements.txt` if that changes too. Then make the pins again, also for an image
+with another Python version, and run the preparation in an empty kit:
 
 ```bash
-image=$(jq -r .images.ansible "$f/clients.lock.json")
-docker run --rm -v "$k/ans:/setup:ro" "$image" pip install --quiet --dry-run --ignore-installed \
-  --only-binary=:all: --report - ansible-core==2.21.6 \
-  -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt |
-  jq -r '.install | sort_by(.metadata.name | ascii_downcase)[] |
-    "\(.metadata.name)==\(.metadata.version) \\\n    --hash=sha256:\(.download_info.archive_info.hashes.sha256)"'
+bash "$f/prepare-ansible.sh" "$(mktemp -d)" --pins >/tmp/pins && cp /tmp/pins "$f/ansible-requirements.txt"
 ```
-
-Replace the pins in `ansible-requirements.txt` with that output and run the preparation
-again in an empty kit.
 
 ## Run
 
@@ -110,8 +102,10 @@ with an isolated gateway that holds only the emulator and the client, and runs `
 no direct connection out, a strict proxy that refuses outside hosts, and an HTTPS
 management request that succeeds with the emulator certificate.
 
-- `arm.py` reads, locks and cleans up through the management API, without the client under test.
-- `lifecycle.yml` is the lifecycle each Ansible resource goes through.
+- `arm.py` holds what each lifecycle step must report and leave stored, checks it with its own
+  read of the management API, and fails a run whose resources did not go through every step.
+  A client sends `arm.py step <step> <resource ID> <api version>` its report as JSON, then ends
+  with `arm.py complete <resource name>...`. The `ansible-*.yml` files do this for Ansible.
 - `negatives.sh` has `refused`, which requires a command to fail with a given message, and
   the broken isolation cases. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
 

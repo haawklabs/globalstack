@@ -45,35 +45,49 @@ client() {
 }
 refused "a certificate bundle without the emulator's certificate" "CERTIFICATE_VERIFY_FAILED" \
   client "$here" -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
-  "$image" bash /fixtures/ansible.sh /fixtures/group.yml
+  "$image" bash /fixtures/ansible.sh
 
-# broken_step <what> <sed script> <expected text> [file]: the first lifecycle in ansible.yml is the storage account's.
+# broken_step <what> <expected text> <file> <sed script> [<file> <sed script>]...
 broken_step() {
-  local file=${4:-lifecycle.yml}
+  local what=$1 expected=$2; shift 2
   rm -rf "$work/broken"
   cp -r "$here" "$work/broken"
-  sed -i "$2" "$work/broken/$file"
-  if cmp -s "$here/$file" "$work/broken/$file"; then echo "No step was broken for: $1" >&2; exit 1; fi
-  refused "$1" "$3" client "$work/broken" "$image" bash /fixtures/ansible.sh /fixtures/ansible.yml
+  while [ "$#" -gt 0 ]; do
+    sed -i "$2" "$work/broken/$1"
+    if cmp -s "$here/$1" "$work/broken/$1"; then echo "Nothing was broken in $1 for: $what" >&2; exit 1; fi
+    shift 2
+  done
+  refused "$what" "$expected" client "$work/broken" "$image" bash /fixtures/ansible.sh
 }
+# on_step <keyword: value>: gives the task under test in every step one more keyword.
+on_step() { printf '/register: lc_report/a\\  %s' "$1"; }
+# claim <step>: that step reports a change whatever the module did. deny <step>: it reports none.
+claim() { on_step "changed_when: lc_is == '$1' or lc_report.changed | default(false)"; }
+deny() { on_step "changed_when: lc_is != '$1' and lc_report.changed | default(false)"; }
 # Check mode reports a change and does nothing.
-broken_step "a create that did nothing" '/^- name: Create$/a\  check_mode: true' "storageAccounts/gsansstore01?api-version=2023-05-01 answered 404, expected 200"
-broken_step "a skipped repeat" '/^- name: Repeat the create$/a\  when: false' "storage account: the repeat was skipped or reported a change"
-# Each broken repeat claims no change, so only reading the stored resource can tell.
-repeat='/^- name: Repeat the create$/,/register: lc_step/'
-silent='/^- name: Repeat the create$/a\  changed_when: false'
-broken_step "a repeat that deletes" "$repeat s/'initial'}}/'initial'}, 'state': 'absent'}/
-$silent" "storageAccounts/gsansstore01?api-version=2023-05-01 answered 404, expected 200"
-broken_step "a repeat that changes the resource" "$repeat s/'initial'}}/'initial', 'drift': 'yes'}}/
-$silent" "storage account: the repeat changed the stored resource"
-broken_step "an update that did nothing" '/^- name: Update the tag$/a\  check_mode: true' "has stage initial, expected updated"
-broken_step "a refused delete that reports a change" '/^    - name: Try to delete$/a\      changed_when: true' "storage account: the refused delete reported a change"
-broken_step "a skipped resource group create" '/- name: Create the resource group$/a\          when: false' \
-  "resource group: the create was skipped or reported no change" ansible.yml
-broken_step "a resource group create that did nothing" '/- name: Create the resource group$/a\          check_mode: true' \
-  "resourceGroups/rg-gs-ansible?api-version=2022-09-01 answered 404, expected 200" ansible.yml
-broken_step "a skipped delete" '/^- name: Delete$/a\  when: false' "storage account: the delete was skipped or reported no change"
-broken_step "a delete without its lock" '/- name: Lock against deletion$/,+1d' "storage account: the locked delete was not refused with ScopeLocked"
-broken_step "a skipped read" '/^- name: Check the state after the delete$/a\  when: false' "A step was skipped in /fixtures/ansible.yml"
+dry() { on_step "check_mode: \"{{ lc_is == '$1' }}\""; }
+repeat='/lc_is: repeat,/'
+broken_step "a skipped step" "the repeat step reported skipped=True" ansible-step.yml "$(on_step "when: lc_is != 'repeat'")"
+broken_step "a create that did nothing" "resourceGroups/rg-gs-ansible?api-version=2022-09-01 answered 404, expected 200" ansible-step.yml "$(dry create)"
+broken_step "a repeat that claims a change" "rg-gs-ansible: the repeat step reported skipped=False, changed=True" ansible-step.yml "$(claim repeat)"
+# These two repeats claim no change, so only the stored resource can tell.
+broken_step "a repeat that deletes the resource" "resourceGroups/rg-gs-ansible?api-version=2022-09-01 answered 404, expected 200" \
+  ansible-step.yml "$(deny repeat)" ansible-create.yml "$repeat s/'initial'}}/'initial'}, 'state': 'absent'}/"
+broken_step "a repeat that changes the resource" "rg-gs-ansible: after the repeat step tags is" \
+  ansible-step.yml "$(deny repeat)" ansible-create.yml "$repeat s/'initial'}}/'initial', 'drift': 'yes'}}/"
+broken_step "an update that did nothing" "after the update step tags is" ansible-step.yml "$(dry update)"
+broken_step "a read that claims a change" "the read step reported skipped=False, changed=True" ansible-step.yml "$(claim read)"
+broken_step "a list that claims a change" "the list step reported skipped=False, changed=True" ansible-step.yml "$(claim list)"
+broken_step "a refused delete that reports a change" "the refused step reported skipped=False, changed=True" ansible-step.yml "$(claim refused)"
+# A change under the lock, which the refusal that follows does not report and which leaves the stage tag alone.
+broken_step "a refused delete that changes the resource" "after the refused step tags is" ansible-delete.yml \
+  '/- name: Lock against deletion$/,+1{/command:/a\- {action: "{{ lc_module }}", args: "{{ lc_key | combine(lc_present, {'\''tags'\'': {'\''stage'\'': '\''updated'\'', '\''drift'\'': '\''yes'\''}}) }}"}
+}'
+broken_step "a delete without its lock" "the refused step reported skipped=False, changed=True, failed=False" ansible-delete.yml '/- name: Lock against deletion$/,+1d'
+broken_step "a delete that did nothing" "answered 200, expected 404" ansible-step.yml "$(dry delete)"
+broken_step "a skipped check" "A step was skipped." ansible-step.yml '/^- name: Check the step$/a\  when: lc_is != "list"'
+broken_step "a lifecycle left out" "gs-ans-vnet01 did not complete the lifecycle, steps done: none" ansible.yml '/- name: Run the virtual network lifecycle$/,/lc_expect:/d'
+broken_step "a lifecycle stopped halfway" "rg-gs-ansible did not complete the lifecycle, steps done: start, create, repeat, update, read" \
+  ansible.yml '/- name: Refuse, delete and list the resource group$/,+1d'
 
 refuse_broken_isolation

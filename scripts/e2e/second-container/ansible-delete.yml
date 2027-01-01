@@ -1,0 +1,14 @@
+# Second half of a lifecycle.
+- name: Lock against deletion
+  ansible.builtin.command: python /fixtures/arm.py lock {{ lc_id }}
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: refused, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_absent | default({}), {'state': 'absent'}) }}"}
+- name: Unlock
+  ansible.builtin.command: python /fixtures/arm.py unlock {{ lc_id }}
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: delete, lc_do: "{{ lc_module }}", lc_args: "{{ lc_key | combine(lc_absent | default({}), {'state': 'absent'}) }}"}
+- ansible.builtin.include_tasks: ansible-step.yml
+  vars: {lc_is: list, lc_do: "{{ lc_info }}", lc_args: "{{ lc_list | default(lc_key) }}"}
+- name: Require the info module to list nothing
+  ansible.builtin.assert:
+    that: lc_report[lc_result] | length == 0
