@@ -74,7 +74,8 @@ const change = JSON.parse(readFileSync(file, 'utf8')).changes.find(item => item.
 assert.equal(change.changeType, 'Modify');
 assert.equal(change.before.tags.stage, 'dev');
 assert.equal(change.after.tags.stage, 'test');
-assert.deepEqual(change.delta, [{ path: 'tags.stage', propertyChangeType: 'Modify', before: 'dev', after: 'test' }]);
+// The CLI prints the field `children` of its own model, also when it is absent.
+assert.deepEqual(change.delta, [{ path: 'tags.stage', propertyChangeType: 'Modify', before: 'dev', after: 'test', children: null }]);
 JS
 if "${what_if[@]}" --template-file "$work/template.json" --mode Complete > "$work/complete.out" 2> "$work/complete.err"; then
   echo "Complete what-if unexpectedly succeeded" >&2
