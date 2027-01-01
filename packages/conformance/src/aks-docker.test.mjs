@@ -111,12 +111,14 @@ test('a managed cluster is created, runs a command and leaves nothing behind whe
   assert.equal((await call('PUT', `${group}?api-version=2021-04-01`, { location: 'eastus' })).status, 201);
   const created = await call('PUT', `${id}?${version}`, { location: 'eastus', identity: { type: 'SystemAssigned' }, properties: {
     dnsPrefix: 'aks-docker', agentPoolProfiles: [{ name: 'systempool', count: 1, vmSize: 'Standard_DS2_v2', mode: 'System', osType: 'Linux' }] } });
-  assert.ok([200, 201, 202].includes(created.status), JSON.stringify(created.body));
+  assert.ok([200, 201, 202].includes(created.status), `${created.status} ${JSON.stringify(created.body?.error)}`);
 
   // Credentials are answered once the cluster is ready, or with the reason it failed.
   const credentials = await call('POST', `${id}/listClusterAdminCredential?${version}`, {});
-  assert.equal(credentials.status, 200, JSON.stringify(credentials.body));
-  assert.match(Buffer.from(credentials.body.kubeconfigs[0].value, 'base64').toString(), /server: https:\/\/aks-docker/);
+  assert.equal(credentials.status, 200, JSON.stringify(credentials.body?.error));
+  // Only the address: a failed assertion prints what it was given, and the kubeconfig holds a token.
+  const address = /server: (\S+)/.exec(Buffer.from(credentials.body.kubeconfigs[0].value, 'base64').toString())?.[1];
+  assert.match(address ?? '', /^https:\/\/aks-docker/);
   const resourceId = (await call('GET', `${id}?${version}`)).body.id;
   const containers = await containersOf(resourceId);
   assert.equal(containers.length, 1);
@@ -126,7 +128,7 @@ test('a managed cluster is created, runs a command and leaves nothing behind whe
 
   async function run(command) {
     const accepted = await call('POST', `${id}/runCommand?${version}`, { command });
-    assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+    assert.equal(accepted.status, 202, JSON.stringify(accepted.body?.error));
     const { pathname, search } = new URL(accepted.location);
     return until(async () => {
       const { properties } = (await call('GET', `${pathname}${search}`)).body;

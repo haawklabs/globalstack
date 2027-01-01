@@ -56,13 +56,18 @@ export class DockerClient {
     throw Object.assign(new Error(`(HTTP code ${response.statusCode}) ${message}`), { statusCode: response.statusCode });
   }
 
+  // For a call whose answer nothing reads: the status alone says that it succeeded.
+  async send(expected, method, path, body) {
+    await read(await this.open(expected, method, path, body));
+  }
+
   async call(expected, method, path, body) {
     const text = String(await read(await this.open(expected, method, path, body)));
     return text ? JSON.parse(text) : null;
   }
 
   async ping() {
-    await read(await this.open(OK, 'GET', '/_ping'));
+    await this.send(OK, 'GET', '/_ping');
   }
 
   async pull(image) {
@@ -82,7 +87,7 @@ export class DockerClient {
   }
 
   getImage(name) {
-    return { inspect: () => this.call(OK, 'GET', `/images/${imageSegment(name)}/json`) };
+    return { inspect: () => this.send(OK, 'GET', `/images/${imageSegment(name)}/json`) };
   }
 
   listContainers({ all, filters }) {
@@ -99,8 +104,8 @@ export class DockerClient {
     return {
       id,
       inspect: () => this.call(OK, 'GET', `${path}/json`),
-      start: () => this.call(DONE, 'POST', `${path}/start`),
-      remove: ({ force, v }) => this.call(DONE, 'DELETE', `${path}?${stringify({ force, v })}`),
+      start: () => this.send(DONE, 'POST', `${path}/start`),
+      remove: ({ force, v }) => this.send(DONE, 'DELETE', `${path}?${stringify({ force, v })}`),
       // Always with a terminal, so that the output is one unframed stream with stderr in it.
       exec: async ({ Cmd }) => this.getExec((await this.call(CREATED, 'POST', `${path}/exec`, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd })).Id),
     };
@@ -116,14 +121,14 @@ export class DockerClient {
   }
 
   createNetwork(options) {
-    return this.call(CREATED, 'POST', '/networks/create', options);
+    return this.send(CREATED, 'POST', '/networks/create', options);
   }
 
   getNetwork(name) {
     const path = `/networks/${segment(name)}`;
     return {
-      inspect: () => this.call(OK, 'GET', path),
-      remove: () => this.call(DONE, 'DELETE', path),
+      inspect: () => this.send(OK, 'GET', path),
+      remove: () => this.send(DONE, 'DELETE', path),
     };
   }
 }

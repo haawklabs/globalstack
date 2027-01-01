@@ -108,7 +108,10 @@ test('a refused call carries the status code and the message of the Engine', asy
 
 test('each call succeeds only on the statuses the Engine answers it with', async t => {
   let status;
-  const { docker } = await engine(t, (_request, response) => reply(response, status, status === 204 ? undefined : { Id: 'abc' }));
+  let plain = false;
+  const { docker } = await engine(t, (_request, response) => (plain
+    ? response.writeHead(status).end('OK\n')
+    : reply(response, status, status === 204 ? undefined : { Id: 'abc' })));
   const container = docker.getContainer('one');
   const table = [
     ['ping', [200], () => docker.ping()],
@@ -134,6 +137,14 @@ test('each call succeeds only on the statuses the Engine answers it with', async
   }
   status = 204;
   await assert.rejects(manager(docker).ensureImage('k3s'), { statusCode: 204 });
+  // A proxy can answer a success with plain text. It fails only a call that reads the answer.
+  plain = true;
+  const reading = ['pull', 'container list', 'container create', 'container inspect', 'exec create', 'exec inspect'];
+  for (const [name, [success], operation] of table) {
+    status = success;
+    if (reading.includes(name)) await assert.rejects(operation(), name === 'pull' ? undefined : SyntaxError, name);
+    else await assert.doesNotReject(operation(), name);
+  }
 });
 
 test('the AKS runtime pulls a missing image, creates a missing network and ignores a missing container', async t => {
