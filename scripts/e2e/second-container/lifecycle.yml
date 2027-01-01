@@ -12,6 +12,7 @@
     fail_msg: "{{ lc_name }}: the create was skipped or reported no change"
 - name: Read what the create stored
   ansible.builtin.command: python /fixtures/arm.py tag {{ lc_id }} {{ lc_api }} initial
+  register: lc_created
 - name: Repeat the create
   action: "{{ lc_module }}"
   args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'initial'}}) }}"
@@ -20,6 +21,13 @@
   ansible.builtin.assert:
     that: [lc_step is not skipped, lc_step is not changed]
     fail_msg: "{{ lc_name }}: the repeat was skipped or reported a change"
+- name: Read what the repeat left
+  ansible.builtin.command: python /fixtures/arm.py tag {{ lc_id }} {{ lc_api }} initial
+  register: lc_repeated
+- name: Require the stored resource to be the same
+  ansible.builtin.assert:
+    that: lc_repeated.stdout == lc_created.stdout
+    fail_msg: "{{ lc_name }}: the repeat changed the stored resource"
 - name: Update the tag
   action: "{{ lc_module }}"
   args: "{{ lc_key | combine(lc_present, {'tags': {'stage': 'updated'}}) }}"
@@ -28,6 +36,8 @@
   ansible.builtin.assert:
     that: [lc_step is not skipped, lc_step is changed]
     fail_msg: "{{ lc_name }}: the update was skipped or reported no change"
+- name: Read what the update stored
+  ansible.builtin.command: python /fixtures/arm.py tag {{ lc_id }} {{ lc_api }} updated
 - name: Read with the info module
   action: "{{ lc_info }}"
   args: "{{ lc_read }}"
@@ -52,6 +62,10 @@
       ansible.builtin.assert:
         that: [lc_step is not skipped, lc_step is failed, "'ScopeLocked' in lc_step.msg | default('')"]
         fail_msg: "{{ lc_name }}: the locked delete was not refused with ScopeLocked"
+    - name: Require the refused delete to report no change
+      ansible.builtin.assert:
+        that: lc_step is not changed
+        fail_msg: "{{ lc_name }}: the refused delete reported a change"
     - name: Read the resource that survived
       ansible.builtin.command: python /fixtures/arm.py tag {{ lc_id }} {{ lc_api }} updated
   always:

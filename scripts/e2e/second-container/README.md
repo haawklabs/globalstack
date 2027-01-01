@@ -113,7 +113,7 @@ management request that succeeds with the emulator certificate.
 - `arm.py` reads, locks and cleans up through the management API, without the client under test.
 - `lifecycle.yml` is the lifecycle each Ansible resource goes through.
 - `negatives.sh` has `refused`, which requires a command to fail with a given message, and
-  the broken isolation cases. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
+  the broken isolation cases. Their outside host is a listener on a test network of its own. `ansible-negative.sh` adds the ones for the pins and the lifecycle.
 
 The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs the Ansible
 preparation, rehearsal and negative checks: weekly, before each release, on pull requests

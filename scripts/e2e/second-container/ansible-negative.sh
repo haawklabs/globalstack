@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Breaks one safeguard of the Ansible check at a time and requires the run to fail for that reason.
-# Needs docker, the emulator image, a kit from prepare-ansible.sh and, for the open network, internet access.
+# Needs docker, the emulator image, a kit from prepare-ansible.sh and, for the changed pins, the package sources.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 e2e=$(dirname "$here")
@@ -13,7 +13,7 @@ run="gsn-$$"
 work=$(mktemp -d -p "$kit")
 cleanup() {
   docker ps -aq --filter "name=^$run-" | xargs -r docker rm -f >/dev/null 2>&1 || true
-  docker network rm "$run-open" "$run-second" >/dev/null 2>&1 || true
+  docker network rm "$run-open" "$run-second" "$run-outside" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -47,17 +47,31 @@ refused "a certificate bundle without the emulator's certificate" "CERTIFICATE_V
   client "$here" -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
   "$image" bash /fixtures/ansible.sh /fixtures/group.yml
 
-# broken_step <what> <sed expression on lifecycle.yml> <expected text>: the first lifecycle in ansible.yml is the storage account's.
+# broken_step <what> <sed script> <expected text> [file]: the first lifecycle in ansible.yml is the storage account's.
 broken_step() {
+  local file=${4:-lifecycle.yml}
   rm -rf "$work/broken"
   cp -r "$here" "$work/broken"
-  sed -i "$2" "$work/broken/lifecycle.yml"
-  if cmp -s "$here/lifecycle.yml" "$work/broken/lifecycle.yml"; then echo "No step was broken for: $1" >&2; exit 1; fi
+  sed -i "$2" "$work/broken/$file"
+  if cmp -s "$here/$file" "$work/broken/$file"; then echo "No step was broken for: $1" >&2; exit 1; fi
   refused "$1" "$3" client "$work/broken" "$image" bash /fixtures/ansible.sh /fixtures/ansible.yml
 }
 # Check mode reports a change and does nothing.
 broken_step "a create that did nothing" '/^- name: Create$/a\  check_mode: true' "storageAccounts/gsansstore01?api-version=2023-05-01 answered 404, expected 200"
 broken_step "a skipped repeat" '/^- name: Repeat the create$/a\  when: false' "storage account: the repeat was skipped or reported a change"
+# Each broken repeat claims no change, so only reading the stored resource can tell.
+repeat='/^- name: Repeat the create$/,/register: lc_step/'
+silent='/^- name: Repeat the create$/a\  changed_when: false'
+broken_step "a repeat that deletes" "$repeat s/'initial'}}/'initial'}, 'state': 'absent'}/
+$silent" "storageAccounts/gsansstore01?api-version=2023-05-01 answered 404, expected 200"
+broken_step "a repeat that changes the resource" "$repeat s/'initial'}}/'initial', 'drift': 'yes'}}/
+$silent" "storage account: the repeat changed the stored resource"
+broken_step "an update that did nothing" '/^- name: Update the tag$/a\  check_mode: true' "has stage initial, expected updated"
+broken_step "a refused delete that reports a change" '/^    - name: Try to delete$/a\      changed_when: true' "storage account: the refused delete reported a change"
+broken_step "a skipped resource group create" '/- name: Create the resource group$/a\          when: false' \
+  "resource group: the create was skipped or reported no change" ansible.yml
+broken_step "a resource group create that did nothing" '/- name: Create the resource group$/a\          check_mode: true' \
+  "resourceGroups/rg-gs-ansible?api-version=2022-09-01 answered 404, expected 200" ansible.yml
 broken_step "a skipped delete" '/^- name: Delete$/a\  when: false' "storage account: the delete was skipped or reported no change"
 broken_step "a delete without its lock" '/- name: Lock against deletion$/,+1d' "storage account: the locked delete was not refused with ScopeLocked"
 broken_step "a skipped read" '/^- name: Check the state after the delete$/a\  when: false' "A step was skipped in /fixtures/ansible.yml"

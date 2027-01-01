@@ -17,7 +17,17 @@
           azure.azcollection.azure_rm_resourcegroup:
             name: "{{ group }}"
             location: "{{ location }}"
+            tags: {stage: initial}
             auth_source: env
+          register: group_step
+
+        - name: Require the resource group create to report a change
+          ansible.builtin.assert:
+            that: [group_step is not skipped, group_step is changed]
+            fail_msg: "resource group: the create was skipped or reported no change"
+
+        - name: Read the resource group that was stored
+          ansible.builtin.command: python /fixtures/arm.py tag {{ group_id }} 2022-09-01 initial
 
         - name: Run the storage account lifecycle
           ansible.builtin.include_tasks: lifecycle.yml

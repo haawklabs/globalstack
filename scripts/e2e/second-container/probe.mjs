@@ -1,4 +1,5 @@
 // Runs in a container next to the emulator, with the client's environment and certificate. Arguments name the probes; none runs all.
+// `direct=host` and `proxy=host` aim those two at another outside host than the default.
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
@@ -24,18 +25,18 @@ const probes = {
     for (const name of ['SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE']) require(process.env[name] === '/tmp/globalstack-ca.crt', `${name} is not the emulator certificate`);
   },
 
-  direct() {
+  direct(host = '1.1.1.1') {
     return new Promise((resolve, reject) => {
-      const socket = connect({ host: '1.1.1.1', port: 443, timeout: 5_000 });
+      const socket = connect({ host, port: 443, timeout: 5_000 });
       const done = error => { socket.destroy(); error ? reject(error) : resolve(); };
-      socket.on('connect', () => done(Error('A direct connection to 1.1.1.1:443 succeeded')));
+      socket.on('connect', () => done(Error(`A direct connection to ${host}:443 succeeded`)));
       socket.on('timeout', () => done());
       socket.on('error', error => done(['ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT'].includes(error.code) ? null : error));
     });
   },
 
-  async proxy() {
-    const { status, socket } = await tunnel('example.com');
+  async proxy(host = 'example.com') {
+    const { status, socket } = await tunnel(host);
     socket.destroy();
     require(status === 403, `CONNECT to an outside host answered ${status}, not 403`);
     // The outbound policy refuses the same way, so the mode is read too. From loopback, only strict mode refuses by itself.
@@ -58,10 +59,11 @@ const probes = {
 };
 
 const names = process.argv.slice(2);
-for (const name of names.length ? names : Object.keys(probes)) {
+for (const argument of names.length ? names : Object.keys(probes)) {
+  const [name, target] = argument.split('=');
   try {
     require(Object.hasOwn(probes, name), 'Unknown probe');
-    await probes[name]();
+    await probes[name](target);
     console.log(`probe ${name}: ok`);
   } catch (error) {
     console.error(`probe ${name}: FAILED: ${error.message}`);

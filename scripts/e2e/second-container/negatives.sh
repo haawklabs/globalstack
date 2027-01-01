@@ -1,5 +1,4 @@
-# Sourced by a client's negative checks, after isolation.sh. Needs $here, $run and GSC_EMULATOR_IMAGE,
-# and internet access for the open network.
+# Sourced by a client's negative checks, after isolation.sh. Needs $here, $run and GSC_EMULATOR_IMAGE.
 
 # refused <what> <expected text> <command...>
 refused() {
@@ -24,6 +23,14 @@ refuse_broken_isolation() {
   local mode emulator=$run-strict
   docker network create "$run-open" >/dev/null
   docker network create --internal "$run-second" >/dev/null
+  # Stands for an outside host: our own listener on a test network of its own, so no check depends on the internet.
+  docker network create --internal "$run-outside" >/dev/null
+  docker run --detach --pull never --name "$run-listener" --network "$run-outside" --network-alias outside.test "$GSC_EMULATOR_IMAGE" \
+    node -e "require('node:net').createServer(socket => socket.on('error', () => {})).listen(443)" >/dev/null
+  for _ in $(seq 30); do
+    docker exec "$run-listener" node -e "require('node:net').connect(443,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))" 2>/dev/null && break
+    sleep 1
+  done
   # start <name> <proxy mode> <docker run arguments...>
   start() {
     docker run --detach --pull never --name "$run-$1" --network "$run-open" \
@@ -37,17 +44,19 @@ refuse_broken_isolation() {
   }
   start strict strict --network-alias globalstack
   start pass on
+  docker network connect "$run-outside" "$run-pass"
   start denied on -e GLOBALSTACK_OUTBOUND=deny
   probe() {
     docker run --rm --pull never --name "$run-probe" -v "$here/probe.mjs:/probe.mjs:ro" "${@:2}" "$GSC_EMULATOR_IMAGE" node /probe.mjs "$1"
   }
-  loopback() { probe proxy --network "container:$run-$1" -e HTTPS_PROXY=http://127.0.0.1:4770; }
+  loopback() { probe proxy=outside.test --network "container:$run-$1" -e HTTPS_PROXY=http://127.0.0.1:4770; }
   # The two proxy refusals below differ from this passing probe only in the proxy mode, and then the outbound policy.
   loopback strict
   refused "a network with egress" "Network $run-open is not internal with an isolated gateway." require_isolated_network "$run-open"
   refused "a client with the wrong environment" "probe environment: FAILED: HTTPS_PROXY is not the emulator proxy" \
     probe environment --network "$run-open"
-  refused "a direct connection out" "probe direct: FAILED: A direct connection to 1.1.1.1:443 succeeded" probe direct --network "$run-open"
+  refused "a direct connection out" "probe direct: FAILED: A direct connection to outside.test:443 succeeded" \
+    probe direct=outside.test --network "$run-outside"
   refused "a proxy that passes outside hosts through" "probe proxy: FAILED: CONNECT to an outside host answered 200, not 403" loopback pass
   refused "pass-through hidden by the outbound policy" "probe proxy: FAILED: The proxy is in pass-through mode" loopback denied
   refused "a management request without the certificate" "probe https: FAILED: unable to verify the first certificate" \

@@ -51,9 +51,11 @@ def main(command, *args):
         call('GET', f'{args[0]}?api-version={args[1]}', (404,))
     elif command == 'tag':
         resource, version, expected = args
-        found = call('GET', f'{resource}?api-version={version}')[0].get('tags', {}).get('stage')
+        stored = call('GET', f'{resource}?api-version={version}')[0]
+        found = stored.get('tags', {}).get('stage')
         if found != expected:
             sys.exit(f'arm: {resource} has stage {found}, expected {expected}')
+        print(json.dumps(stored, sort_keys=True))
     elif command == 'lock':
         call('PUT', lock(args[0]), (200, 201), {'properties': {'level': 'CanNotDelete'}})
     elif command == 'unlock':
