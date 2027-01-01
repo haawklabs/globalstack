@@ -12,7 +12,7 @@ export GSC_EMULATOR_IMAGE=globalstack-rehearsal:local
 docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
 f=$PWD/scripts/e2e/second-container
 k=$GSC_CLIENT_KIT
-mkdir -p "$k"/{bin,ans,net,java,pulumi}
+mkdir -p "$k"/{bin,net,java,pulumi}
 ```
 
 Stage only the rows you plan to run. Pull the named images before disconnecting.
@@ -28,7 +28,7 @@ use the image strings in powershell.sh and ../client-rehearsal.sh with docker pu
 | terraform | Terraform 1.17.1 and AzAPI 2.14.0 | Version rejection, repair, drift and destroy |
 | tofu | OpenTofu 1.11.5 and AzAPI 2.14.0 | Same scenario with the OpenTofu registry mirror |
 | pulumi | Pulumi 3.281.0, YAML 1.39.2, Azure Native 3.18.0 | Stack output, refresh, repair and clean preview |
-| ans | Ansible Core 2.21.6 and azure.azcollection 4.3.0 | Repeat without changes, update, independent read and removal |
+| ans | Ansible Core 2.21.6 and azure.azcollection 4.3.0 | Resource group, storage account, Key Vault and virtual network: repeat without changes, update, read, refused delete under a lock, retry and removal |
 | azd | Place the executable Bicep 0.29.47 at $k/bin/bicep | Project outputs, invalid template, changed parameter and teardown |
 | ps | Azure PowerShell image in powershell.sh | Group tags, storage operations, Key Vault and removal |
 
@@ -57,11 +57,16 @@ Extract the Pulumi distribution so the executable is $k/pulumi/cli/pulumi.
 export PULUMI_HOME="$k/pulumi"
 "$PULUMI_HOME/cli/pulumi" plugin install resource azure-native 3.18.0
 "$PULUMI_HOME/cli/pulumi" plugin install language yaml 1.39.2
-docker run --rm -u "$(id -u):$(id -g)" -e HOME=/setup -v "$k/ans:/setup" python:3.13-slim-bookworm bash -ec '
-  pip install --target /setup/tools ansible-core==2.21.6
-  PYTHONPATH=/setup/tools python /setup/tools/bin/ansible-galaxy collection install azure.azcollection:4.3.0 -p /setup/collections
-  pip install --target /setup/lib ansible-core==2.21.6 -r /setup/collections/ansible_collections/azure/azcollection/requirements.txt
-  PYTHONPATH=/setup/lib python -m pip check'
+```
+
+## Prepare Ansible
+
+The script needs Docker, curl and jq. It takes the image, the collection archive and
+every Python package from `clients.lock.json` and `ansible-requirements.lock`, checks
+their SHA-256 hashes and installs without network access. `$k/ans` must not exist yet.
+
+```bash
+bash "$f/prepare-ansible.sh" "$k"
 ```
 
 ## Run
@@ -78,3 +83,24 @@ A nonzero exit means the rehearsal failed or a prerequisite was missing. The run
 discards the emulator and client on exit, including after a failed assertion. Keep
 diagnostic output private. These checks cover the specified workflows with local
 state. They do not establish Azure parity, real tenant access, quotas or billing.
+
+## Isolation checks
+
+Before a client starts, the runner (except for PowerShell) requires an internal network with an isolated gateway
+that holds only the emulator and the client, and runs `probe.mjs` on it. The probes
+require a direct connection out to fail, the proxy to answer 403 for an outside host
+and an HTTPS management request to succeed with the emulator certificate.
+
+`ansible-negative.sh` breaks these safeguards and the Ansible pins one at a time and
+requires each run to fail for that reason. It needs the kit, `GSC_EMULATOR_IMAGE` and
+internet access for its open network.
+
+## Continuous integration
+
+The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs the Ansible
+preparation, the rehearsal and the negative checks. It runs weekly, on pull requests
+that change these files and by hand:
+
+```bash
+gh workflow run client-checks.yml
+```

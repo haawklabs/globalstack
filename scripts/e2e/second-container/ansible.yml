@@ -64,7 +64,7 @@
                   - storage_changes.results | map(attribute='changed') | list == [true, false, true]
                   - storage_read.storageaccounts | length == 1
                   - storage_read.storageaccounts[0].kind == 'StorageV2'
-                  - storage_read.storageaccounts[0].sku_name == 'Standard_LRS'
+                  - storage_read.storageaccounts[0].account_type == 'Standard_LRS'
                   - storage_read.storageaccounts[0].tags.stage == 'updated'
             - name: Lock the storage account against deletion
               ansible.builtin.uri:
@@ -184,6 +184,7 @@
                 vault_name: "{{ vault_name }}"
                 auth_source: env
                 state: absent
+                is_purge_deleted: false
               register: vault_refused
               ignore_errors: true
             - name: Require the vault delete to be refused
@@ -213,6 +214,7 @@
                 vault_name: "{{ vault_name }}"
                 auth_source: env
                 state: absent
+                is_purge_deleted: false
               register: vault_deleted
             - name: List vaults after deletion
               azure.azcollection.azure_rm_keyvault_info:
@@ -295,7 +297,7 @@
                 that:
                   - vnet_changes.results | map(attribute='changed') | list == [true, false, true]
                   - vnet_read.virtualnetworks | length == 1
-                  - vnet_read.virtualnetworks[0].properties.addressSpace.addressPrefixes == ['10.42.0.0/16']
+                  - vnet_read.virtualnetworks[0].address_prefixes == ['10.42.0.0/16']
                   - vnet_read.virtualnetworks[0].tags.stage == 'updated'
             - name: Lock the virtual network against deletion
               ansible.builtin.uri:
