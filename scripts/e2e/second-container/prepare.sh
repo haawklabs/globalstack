@@ -66,8 +66,8 @@ net)
   mkdir "$kit/net"
   cp dotnet/{Client.csproj,Program.cs,packages.lock.json} "$kit/net/"
   jq -e '.dependencies | .[] | (length > 0 and all(.[]; .contentHash | test("^[A-Za-z0-9+/=]+$")))' "$manifest" >/dev/null
-  stage -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/kit/net/packages -e NuGetAudit=false "$(image net)" dotnet restore /kit/net/Client.csproj --locked-mode
-  stage --network none -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/kit/net/packages "$(image net)" dotnet publish /kit/net/Client.csproj --no-restore -o /kit/net/out ;;
+  stage -e DOTNET_CLI_HOME=/tmp/home -e NUGET_PACKAGES=/kit/net/packages -e NuGetAudit=false "$(image net)" dotnet restore /kit/net/Client.csproj --locked-mode
+  stage --network none -e DOTNET_CLI_HOME=/tmp/home -e NUGET_PACKAGES=/kit/net/packages "$(image net)" dotnet publish /kit/net/Client.csproj --no-restore -o /kit/net/out ;;
 java)
   mkdir -p "$kit/java/lib"
   while read -r hash jar; do

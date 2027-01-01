@@ -49,7 +49,7 @@
       "sha256": "eb9d4922af2224a63cbca10cd5c56950250671339c11373f7641d78f6173b8c3"
     },
     "yaml": {
-      "url": "https://get.pulumi.com/releases/plugins/pulumi-language-yaml-v1.39.2-linux-amd64.tar.gz",
+      "url": "https://github.com/pulumi/pulumi-yaml/releases/download/v1.39.2/pulumi-language-yaml-v1.39.2-linux-amd64.tar.gz",
       "sha256": "ae51089797c17290120bc31727e2ff4095532cbe60e1e1806318791791b52630"
     },
     "bicep": {
