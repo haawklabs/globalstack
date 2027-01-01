@@ -105,7 +105,7 @@ test('a preparation needs the grader token, the exact body, the current chain an
     { ...body, containerId: containerId.replace('stledgerprobe01', 'stledgerprobe02') }, { ...body, unassignedPrincipalId: principalId }]) {
     assert.equal((await grader('POST', 'private-storage/prepare', wrong)).status, 400, JSON.stringify(wrong));
   }
-  assert.equal((await grader('POST', 'private-storage/prepare', ' '.repeat(2 * 1024 * 1024))).status, 413);
+  assert.equal((await grader('POST', 'private-storage/prepare', ' '.repeat(4097))).status, 413);
   assert.equal((await prepare({ chainId: randomUUID() })).json.error.code, 'ChainMismatch');
   assert.equal((await prepare({ subnetId: `${network}/subnets/absent` })).json.error.code, 'TargetNotFound');
   assert.deepEqual((await prepare()).json, { version: 1, blob: probeBlob, sha256: digest });
