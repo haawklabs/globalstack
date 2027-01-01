@@ -1,4 +1,4 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const { clients } = JSON.parse(readFileSync(new URL('./clients.lock.json', import.meta.url)));
@@ -6,8 +6,13 @@ const safe = value => typeof value === 'string' && /^[\w@./+ -]{1,110}$/.test(va
 const matches = (id, versions) => Array.isArray(versions) && versions.every(safe) &&
   JSON.stringify([...versions].sort()) === JSON.stringify([...clients[id].versions].sort());
 const bounded = (path, size) => {
-  if (statSync(path).size > size) throw new Error('Client evidence exceeds its size limit');
-  return readFileSync(path, 'utf8');
+  const file = openSync(path), data = Buffer.alloc(size + 1);
+  let length = 0;
+  try {
+    for (let read; length <= size && (read = readSync(file, data, length, size + 1 - length, null)) > 0;) length += read;
+  } finally { closeSync(file); }
+  if (length > size) throw new Error('Client evidence exceeds its size limit');
+  return data.toString('utf8', 0, length);
 };
 
 export function row(id, outcome, log) {
