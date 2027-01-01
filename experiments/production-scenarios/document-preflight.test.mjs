@@ -62,6 +62,12 @@ test('failure texts are fixed and an unknown code is only named', () => {
   assert.equal(failureText({ stage: 'open-ingress' }), 'stage open-ingress');
 });
 
+test('an app that stopped or never got ready names the setting that keeps its output', async () => {
+  for (const code of ['CONTAINER_APP_EXITED', 'CONTAINER_APP_NOT_READY']) assert.match(failureText({ code }), /LOCAL_DOCUMENT_CAPTURE_LOGS=true .*runtime-logs\.private/);
+  const runner = await readFile(new URL('./document-combined-local.mjs', import.meta.url), 'utf8');
+  assert.match(runner, /captureRuntimeLogs: process\.env\.LOCAL_DOCUMENT_CAPTURE_LOGS === 'true'/);
+});
+
 test('a workload that failed to start keeps its recognized code and private cause', () => {
   const secret = randomBytes(12).toString('hex');
   const lifecycle = cause => ({ status: () => 'failed', error: () => secret, failure: () => cause });

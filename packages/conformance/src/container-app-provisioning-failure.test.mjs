@@ -16,7 +16,7 @@ const resource = { id: '/subscriptions/s/resourceGroups/rg/providers/Microsoft.A
   template: { scale: { minReplicas: 1, maxReplicas: 1 }, containers: [{ image: 'app:1', resources: { cpu: 0.5, memory: '1Gi' },
     probes: [{ type: 'Readiness', httpGet: { path: '/health', port: 8080 } }] }] } } };
 
-async function provision(t, { failing, exited = false, bridge, cleanupFails = false, stderr = '' }) {
+async function provision(t, { failing, exited = false, bridge, cleanupFails = false, stderr = '', retainLogs = false }) {
   const directory = await mkdtemp(join(tmpdir(), 'gs-provision-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const calls = [];
@@ -33,7 +33,7 @@ async function provision(t, { failing, exited = false, bridge, cleanupFails = fa
   };
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('connection refused'); });
   const provisioner = createDockerContainerAppProvisioner({ images: new Map([['app:1', image]]), directory, dockerWorkloads: true,
-    startupTimeoutMs: 1000, execute, checkBridge: async () => { if (bridge) throw bridge; } });
+    retainLogs: retainLogs ? async () => { calls.push('logs'); } : undefined, startupTimeoutMs: 1000, execute, checkBridge: async () => { if (bridge) throw bridge; } });
   const error = await provisioner({ resource, signal: new AbortController().signal }).then(() => assert.fail('expected a failure'), value => value);
   return { error, calls };
 }
@@ -58,6 +58,7 @@ test('an app that stops right after its start is not reported as an inspection o
   const { error, calls } = await provision(t, { exited: true });
   assert.equal(error.code, 'CONTAINER_APP_EXITED');
   assert.deepEqual(calls.slice(-2), ['rm', 'network rm']);
+  assert.deepEqual((await provision(t, { exited: true, retainLogs: true })).calls.slice(-3), ['logs', 'rm', 'network rm']);
 });
 
 test('a host refusal keeps its code and fixed text, also when cleanup fails', async t => {

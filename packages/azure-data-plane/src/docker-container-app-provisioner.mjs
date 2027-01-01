@@ -14,10 +14,10 @@ const digest = /^sha256:[a-f0-9]{64}$/;
 
 export const containerAppFailures = {
   CONTAINER_APP_IMAGE_UNAVAILABLE: 'The approved app image is not in the local Docker store. Build or pull the image, then run again.',
-  CONTAINER_APP_EXITED: 'The app container stopped right after its start. Inspect the private run diagnostics and the app logs.',
+  CONTAINER_APP_EXITED: 'The app container stopped right after its start. The private run diagnostics hold its exit code.',
   CONTAINER_APP_INSPECT_FAILED: 'The app container was started, but Docker did not describe it. Inspect the private run diagnostics and the Docker daemon.',
   CONTAINER_APP_START_FAILED: 'The app container could not be started. Inspect the private run diagnostics and the Docker daemon.',
-  CONTAINER_APP_NOT_READY: 'The app did not pass its HTTP readiness probe before the deadline. Inspect the private run diagnostics and the app logs.',
+  CONTAINER_APP_NOT_READY: 'The app did not pass its HTTP readiness probe before the deadline.',
 };
 
 export function containerAppRuntimeSpec(resource, images) {

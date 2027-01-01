@@ -34,7 +34,10 @@ const prerequisiteMessages = {
   DOCUMENT_BROKER_IMAGE_REQUIRED: `The durable queue broker image is missing. Run: docker pull ${durableServiceBusImage}`,
   SCENARIO_DISK_SPACE: 'Not enough free disk for the scenario images and volumes. Free space, then run again.',
 };
-const failureMessages = { ...prerequisiteMessages, ...hostPolicyMessages, ...containerAppFailures };
+// The cleanup removes the container and its output, unless the run keeps the logs.
+const keepLogs = 'To keep the output of the app, run again with LOCAL_DOCUMENT_CAPTURE_LOGS=true and read runtime-logs.private in the output directory.';
+const failureMessages = { ...prerequisiteMessages, ...hostPolicyMessages, ...containerAppFailures,
+  ...Object.fromEntries(['CONTAINER_APP_EXITED', 'CONTAINER_APP_NOT_READY'].map(code => [code, `${containerAppFailures[code]} ${keepLogs}`])) };
 
 export const refusal = (code, cause) => Object.assign(new Error(failureMessages[code], { cause }), { code });
 
