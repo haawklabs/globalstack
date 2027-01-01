@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { hostname as localHostname } from 'node:os';
@@ -571,11 +571,15 @@ export class AksClusterManager {
     throw new Error(`Timed out waiting for container '${name}' to be removed.`);
   }
 
+  // The filter is checked again on each answer: nothing is removed on the word of the filter alone.
+  async listContainersLabelled(label, value) {
+    const containers = await this.docker.listContainers({ all: true, filters: { label: [`${label}=${value}`] } });
+    return containers.filter(container => container.Labels?.[label] === value);
+  }
+
   async removeContainersForResource(resourceId) {
-    const containers = await this.docker.listContainers({
-      all: true,
-      filters: { label: [`io.globalstack.resource-id=${resourceId}`] },
-    });
+    if (!resourceId) return;
+    const containers = await this.listContainersLabelled('io.globalstack.resource-id', resourceId);
     containers.sort((left, right) => {
       const leftRole = left.Labels?.['io.globalstack.aks.role'] === 'server' ? 1 : 0;
       const rightRole = right.Labels?.['io.globalstack.aks.role'] === 'server' ? 1 : 0;
@@ -620,7 +624,11 @@ export class AksClusterManager {
   async removeNetwork(name, { owned = true } = {}) {
     if (!owned || !name) return;
     try {
-      await this.docker.getNetwork(name).remove();
+      // The name is derived from the cluster's resource ID, which the network must carry as a label.
+      const found = await this.docker.getNetwork(name).inspect();
+      const owner = found?.Labels?.['io.globalstack.resource-id'];
+      if (!owner || clusterNetworkName({ id: owner }) !== name) return;
+      await this.docker.getNetwork(found.Id).remove();
     } catch (error) {
       if (!isNotFoundError(error)) throw error;
     }
@@ -822,6 +830,7 @@ export class AksClusterManager {
     const nodeName = poolNodeName(resourceShape, pool.name ?? 'userpool', ordinal);
     const agentContainerName = clusterAgentContainerName(resourceShape, pool.name ?? 'userpool', ordinal);
     let agentContainer = null;
+    const attempt = randomUUID();
     const agentBody = {
       name: agentContainerName,
       Image: entry.image,
@@ -855,6 +864,7 @@ export class AksClusterManager {
       Labels: {
         ...entry.commonLabels,
         'io.globalstack.aks.role': 'agent',
+        'io.globalstack.aks.attempt': attempt,
       },
       HostConfig: {
         Privileged: true,
@@ -892,8 +902,10 @@ export class AksClusterManager {
       delete entry.nodeAssignments[nodeName];
       entry.agentContainerNames = entry.agentContainerNames.filter(name => name !== agentContainerName);
       if (agentContainer?.id) entry.agentContainerIds = entry.agentContainerIds.filter(id => id !== agentContainer.id);
-      // Only what this attempt created: a refused name belongs to an existing container.
-      if (agentContainer) await this.removeContainer(agentContainer.id).catch(() => {});
+      // Only what this attempt created, also when the answer with its ID was lost. A refused name belongs to another container.
+      const created = agentContainer ? [agentContainer.id]
+        : (await this.listContainersLabelled('io.globalstack.aks.attempt', attempt).catch(() => [])).map(container => container.Id);
+      for (const id of created) await this.removeContainer(id).catch(() => {});
       throw error;
     }
   }

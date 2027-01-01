@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,8 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAksClusterManager } from '../../azure-data-plane/src/aks-cluster-manager.mjs';
 import { DockerClient } from '../../azure-data-plane/src/docker-socket.mjs';
+
+const newId = () => randomBytes(32).toString('hex');
 
 async function directory(t) {
   const path = await mkdtemp(join(tmpdir(), 'gs-docker-'));
@@ -58,13 +61,14 @@ function manager(docker) {
 }
 
 test('each call sends the method, path, query and body that the Engine expects', async t => {
-  const { docker, requests } = await engine(t, ({ url }, response) => reply(response, 200, url.startsWith('/containers/json') ? [] : { Id: 'abc' }));
+  const id = newId();
+  const { docker, requests } = await engine(t, ({ url }, response) => reply(response, 200, url.startsWith('/containers/json') ? [] : { Id: id }));
   await docker.ping();
   await docker.getImage('registry.local:5000/rancher/k3s:v1@sha256:00').inspect();
   await docker.getImage('a b?c#d').inspect();
   await docker.listContainers({ all: true, filters: { label: ['io.globalstack.resource-id=/a b&c'] } });
   const container = await docker.createContainer({ name: 'gs one&two', Image: 'k3s', Env: ['K3S_TOKEN=t'] });
-  assert.equal(container.id, 'abc');
+  assert.equal(container.id, id);
   await container.start();
   await container.inspect();
   await docker.getContainer('a/b?c').remove({ force: true, v: true });
@@ -80,11 +84,11 @@ test('each call sends the method, path, query and body that the Engine expects',
     ['GET', '/images/a%20b%3Fc%23d/json', undefined, ''],
     ['GET', `/containers/json?all=true&filters=${encodeURIComponent('{"label":["io.globalstack.resource-id=/a b&c"]}')}`, undefined, ''],
     ['POST', '/containers/create?name=gs%20one%26two', json, { name: 'gs one&two', Image: 'k3s', Env: ['K3S_TOKEN=t'] }],
-    ['POST', '/containers/abc/start', undefined, ''],
-    ['GET', '/containers/abc/json', undefined, ''],
+    ['POST', `/containers/${id}/start`, undefined, ''],
+    ['GET', `/containers/${id}/json`, undefined, ''],
     ['DELETE', '/containers/a%2Fb%3Fc?force=true&v=true', undefined, ''],
-    ['POST', '/containers/abc/exec', json, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd: ['true'] }],
-    ['GET', '/exec/abc/json', undefined, ''],
+    ['POST', `/containers/${id}/exec`, json, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd: ['true'] }],
+    ['GET', `/exec/${id}/json`, undefined, ''],
     ['POST', '/networks/create', json, { Name: 'net', Driver: 'bridge' }],
     ['GET', '/networks/a%23b', undefined, ''],
     ['DELETE', '/networks/net', undefined, ''],
@@ -109,9 +113,10 @@ test('a refused call carries the status code and the message of the Engine', asy
 test('each call succeeds only on the statuses the Engine answers it with', async t => {
   let status;
   let plain = false;
+  const id = newId();
   const { docker } = await engine(t, (_request, response) => (plain
     ? response.writeHead(status).end('OK\n')
-    : reply(response, status, status === 204 ? undefined : { Id: 'abc' })));
+    : reply(response, status, status === 204 ? undefined : { Id: id })));
   const container = docker.getContainer('one');
   const table = [
     ['ping', [200], () => docker.ping()],
@@ -139,10 +144,10 @@ test('each call succeeds only on the statuses the Engine answers it with', async
   await assert.rejects(manager(docker).ensureImage('k3s'), { statusCode: 204 });
   // A proxy can answer a success with plain text. It fails only a call that reads the answer.
   plain = true;
-  const reading = ['pull', 'container list', 'container create', 'container inspect', 'exec create', 'exec inspect'];
+  const reading = ['pull', 'container list', 'container create', 'container inspect', 'exec create', 'exec inspect', 'network inspect'];
   for (const [name, [success], operation] of table) {
     status = success;
-    if (reading.includes(name)) await assert.rejects(operation(), name === 'pull' ? undefined : SyntaxError, name);
+    if (reading.includes(name)) await assert.rejects(operation(), name === 'pull' ? undefined : /not valid JSON/, name);
     else await assert.doesNotReject(operation(), name);
   }
 });
@@ -151,7 +156,7 @@ test('the AKS runtime pulls a missing image, creates a missing network and ignor
   const { docker, requests } = await engine(t, ({ method, url }, response) => {
     if (method === 'GET' || method === 'DELETE') return reply(response, 404, { message: 'No such object' });
     // The Engine answers a pull with 200 and a creation with 201.
-    return reply(response, url.startsWith('/images/create') ? 200 : 201, url.startsWith('/images/create') ? undefined : { Id: 'new' });
+    return reply(response, url.startsWith('/images/create') ? 200 : 201, url.startsWith('/images/create') ? undefined : { Id: newId() });
   });
   const clusters = manager(docker);
   await clusters.ensureImage('rancher/k3s:v1');
@@ -176,8 +181,10 @@ const agentEntry = () => ({ id: '/clusters/one', name: 'one', image: 'k3s', serv
 
 test('a failed agent node removes only the container that the attempt created', async t => {
   let taken = true;
+  const id = newId();
   const { docker, requests } = await engine(t, ({ url }, response) => {
-    if (url.startsWith('/containers/create')) return taken ? reply(response, 409, { message: 'name in use' }) : reply(response, 201, { Id: 'fresh' });
+    if (url.startsWith('/containers/json')) return reply(response, 200, []);
+    if (url.startsWith('/containers/create')) return taken ? reply(response, 409, { message: 'name in use' }) : reply(response, 201, { Id: id });
     if (url.endsWith('/start')) return reply(response, 500, { message: 'no start' });
     return reply(response, 204);
   });
@@ -186,13 +193,14 @@ test('a failed agent node removes only the container that the attempt created', 
   assert.deepEqual(removed(), []);
   taken = false;
   await assert.rejects(manager(docker).createAgentNode(agentEntry(), { name: 'user' }, 0), { statusCode: 500 });
-  assert.deepEqual(removed(), ['/containers/fresh?force=true&v=true']);
+  assert.deepEqual(removed(), [`/containers/${id}?force=true&v=true`]);
 });
 
 test('containers are removed by ID, and by name only when the cluster owns them', async t => {
   let owner = '/clusters/other';
   const { docker, requests } = await engine(t, ({ method, url }, response) => {
-    if (url.startsWith('/containers/json')) return reply(response, 200, [{ Id: 'listed', Names: ['/reused'] }]);
+    // The second one stands for an answer that ignored the label filter.
+    if (url.startsWith('/containers/json')) return reply(response, 200, [{ Id: 'listed', Names: ['/reused'], Labels: { 'io.globalstack.resource-id': '/clusters/one' } }, { Id: 'stranger', Labels: {} }]);
     if (method === 'GET') return reply(response, 200, { Id: 'found', Config: { Labels: { 'io.globalstack.resource-id': owner } } });
     return reply(response, 204);
   });
@@ -206,7 +214,74 @@ test('containers are removed by ID, and by name only when the cluster owns them'
   owner = '/clusters/one';
   await remove();
   await clusters.removeContainersForResource('/clusters/one');
+  await clusters.removeContainersForResource(undefined);
   assert.deepEqual(removed(), ['/containers/found?force=true&v=true', '/containers/listed?force=true&v=true']);
+});
+
+test('a creation answered without a valid ID gives no handle', async t => {
+  let answer;
+  const { docker, requests } = await engine(t, ({ url }, response) => {
+    if (url.startsWith('/containers/json')) return reply(response, 200, []);
+    if (url.endsWith('/start')) return reply(response, 304);
+    return reply(response, 201, answer);
+  });
+  for (answer of [{}, { Id: '' }, { Id: 'undefined' }, { Id: 'abc' }, { Id: `${newId()}/..` }, undefined]) {
+    await assert.rejects(docker.createContainer({ name: 'one' }), /valid ID/);
+    await assert.rejects(docker.getContainer('one').exec({ Cmd: ['true'] }), /valid ID/);
+    await assert.rejects(manager(docker).createAgentNode(agentEntry(), { name: 'user' }, 0), /valid ID/);
+  }
+  assert.deepEqual(requests.filter(({ method, url }) => method === 'DELETE' || url.endsWith('/start')), []);
+});
+
+test('an empty or dot name is refused before a request is sent', async t => {
+  const { docker, requests } = await engine(t, (_request, response) => reply(response, 200, {}));
+  for (const name of [undefined, '', '.', '..']) {
+    for (const call of [() => docker.getContainer(name), () => docker.getExec(name), () => docker.getNetwork(name),
+      () => docker.getImage(name).inspect(), () => docker.pull(name), () => docker.createContainer({ name })]) {
+      await assert.rejects(async () => call(), /name or ID/, String(name));
+    }
+  }
+  assert.deepEqual(requests, []);
+});
+
+test('an agent whose creation answer is lost is found by its attempt and removed', async t => {
+  const [ours, stranger] = [newId(), newId()];
+  const attempts = [];
+  const { docker, requests } = await engine(t, ({ url, body }, response) => {
+    if (url.startsWith('/containers/create')) {
+      attempts.push(JSON.parse(body).Labels['io.globalstack.aks.attempt']);
+      return response.socket.destroy();
+    }
+    if (url.startsWith('/containers/json')) {
+      return reply(response, 200, [{ Id: stranger, Labels: {} }, { Id: ours, Labels: { 'io.globalstack.aks.attempt': attempts.at(-1) } }]);
+    }
+    return reply(response, 204);
+  });
+  for (let run = 0; run < 2; run += 1) await assert.rejects(manager(docker).createAgentNode(agentEntry(), { name: 'user' }, 0), { code: 'ECONNRESET' });
+  assert.notEqual(attempts[0], attempts[1]);
+  const listed = requests.filter(({ url }) => url.startsWith('/containers/json'));
+  assert.ok(listed.every(({ url }, run) => decodeURIComponent(url).includes(`io.globalstack.aks.attempt=${attempts[run]}`)));
+  assert.deepEqual(requests.filter(({ method }) => method === 'DELETE').map(({ url }) => url), Array(2).fill(`/containers/${ours}?force=true&v=true`));
+});
+
+test('a network is removed only when its labels say it is the cluster network of that name', async t => {
+  const resource = { id: '/clusters/one' };
+  let labels;
+  const { docker, requests } = await engine(t, ({ method }, response) => (method === 'GET'
+    ? reply(response, 200, { Id: 'network-id', Labels: labels })
+    : reply(response, 204)));
+  const clusters = manager(docker);
+  const { networkName } = await clusters.ensureNetwork(resource);
+  for (labels of [undefined, {}, { 'io.globalstack.resource-id': '/clusters/other' }]) await clusters.removeNetwork(networkName);
+  labels = { 'io.globalstack.resource-id': resource.id };
+  await clusters.removeNetwork(networkName);
+  assert.deepEqual(requests.filter(({ method }) => method === 'DELETE').map(({ url }) => url), ['/networks/network-id']);
+});
+
+test('an unreadable answer is not quoted in the error', async t => {
+  const secret = newId();
+  const { docker } = await engine(t, (_request, response) => response.end(`{"Env":["K3S_TOKEN=${secret}" oops`));
+  await assert.rejects(docker.getContainer('one').inspect(), error => !error.message.includes(secret.slice(0, 8)) && !error.message.includes('K3S') && /not valid JSON/.test(error.message));
 });
 
 test('a pull does not scan an unfinished progress line again with every piece', async t => {
@@ -263,9 +338,10 @@ test('a pull ends when its progress ends and fails on an error inside it', async
 });
 
 function execEngine(t, chunks, result = { ExitCode: 0 }) {
+  const run = 'e'.repeat(64);
   return engine(t, async ({ url }, response) => {
-    if (url === '/containers/one/exec') return reply(response, 201, { Id: 'run' });
-    if (url === '/exec/run/json') return reply(response, 200, result);
+    if (url === '/containers/one/exec') return reply(response, 201, { Id: run });
+    if (url === `/exec/${run}/json`) return reply(response, 200, result);
     return rawStream(response, chunks);
   });
 }

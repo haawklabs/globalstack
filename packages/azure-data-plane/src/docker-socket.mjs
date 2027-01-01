@@ -6,7 +6,11 @@ const OK = [200];
 const CREATED = [200, 201];
 const DONE = [200, 204];
 
-const segment = encodeURIComponent;
+// An empty or dot segment would address something else than the caller named.
+function segment(value) {
+  if (typeof value !== 'string' || /^\.{0,2}$/.test(value)) throw new Error('A Docker call needs a name or ID.');
+  return encodeURIComponent(value);
+}
 // The Engine takes the separators of an image name literally in the path.
 const imageSegment = name => segment(name).replace(/%2F|%3A|%40/g, decodeURIComponent);
 
@@ -16,7 +20,13 @@ async function read(response) {
   return Buffer.concat(chunks);
 }
 
+function createdId(answer) {
+  if (!/^[0-9a-f]{64}$/.test(answer?.Id)) throw new Error('Docker answered a creation without a valid ID.');
+  return answer.Id;
+}
+
 function repositoryTag(image) {
+  segment(image);
   const digest = image.indexOf('@');
   const at = digest < 0 ? image.lastIndexOf(':') : digest;
   const tag = image.slice(at + 1);
@@ -58,12 +68,13 @@ export class DockerClient {
 
   // For a call whose answer nothing reads: the status alone says that it succeeded.
   async send(expected, method, path, body) {
-    await read(await this.open(expected, method, path, body));
+    for await (const _ of await this.open(expected, method, path, body)); // Nothing is kept.
   }
 
   async call(expected, method, path, body) {
     const text = String(await read(await this.open(expected, method, path, body)));
-    return text ? JSON.parse(text) : null;
+    // The parser's own message would quote the answer, which can hold the join token.
+    try { return text ? JSON.parse(text) : null; } catch { throw new Error('The answer of Docker is not valid JSON.'); }
   }
 
   async ping() {
@@ -95,8 +106,7 @@ export class DockerClient {
   }
 
   async createContainer(options) {
-    const { Id } = await this.call(CREATED, 'POST', `/containers/create?${stringify({ name: options.name })}`, options);
-    return this.getContainer(Id);
+    return this.getContainer(createdId(await this.call(CREATED, 'POST', `/containers/create?name=${segment(options.name)}`, options)));
   }
 
   getContainer(id) {
@@ -107,7 +117,7 @@ export class DockerClient {
       start: () => this.send(DONE, 'POST', `${path}/start`),
       remove: ({ force, v }) => this.send(DONE, 'DELETE', `${path}?${stringify({ force, v })}`),
       // Always with a terminal, so that the output is one unframed stream with stderr in it.
-      exec: async ({ Cmd }) => this.getExec((await this.call(CREATED, 'POST', `${path}/exec`, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd })).Id),
+      exec: async ({ Cmd }) => this.getExec(createdId(await this.call(CREATED, 'POST', `${path}/exec`, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd }))),
     };
   }
 
@@ -127,7 +137,7 @@ export class DockerClient {
   getNetwork(name) {
     const path = `/networks/${segment(name)}`;
     return {
-      inspect: () => this.send(OK, 'GET', path),
+      inspect: () => this.call(OK, 'GET', path),
       remove: () => this.send(DONE, 'DELETE', path),
     };
   }

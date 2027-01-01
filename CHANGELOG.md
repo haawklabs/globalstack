@@ -43,6 +43,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 - Deleting an AKS cluster left the anonymous volumes of its containers in Docker. They are now removed.
 - An AKS agent node that failed to start could remove a container of the same name that it had not created.
+- An AKS agent node whose creation answer was lost stayed in Docker and blocked the next scale up. It is now removed.
 - `globalstack check` reports a secret that stands inside an invalid `@Microsoft.KeyVault(...)` or `@Microsoft.AppConfiguration(...)` text. It took every such text for a reference.
 - PostgreSQL and MySQL flexible servers and Service Bus namespaces refuse any SKU name that cannot be valid, a tier that does not belong to the size, and a Premium Service Bus capacity other than 1, 2, 4, 8 or 16 for each partition, in a `PUT` and a template deployment, and in a `PATCH` of a flexible server. Such requests were accepted before. Service Bus and Event Hubs namespaces refuse an unknown tier. See [Service Scope](https://github.com/haawklabs/globalstack/blob/main/docs/SERVICE-SCOPE.md#postgresql-flexible-server).
 - The error for a missing role definition names the requested ID.
