@@ -112,7 +112,8 @@ class PrivateStorageTest(unittest.TestCase):
                     "it must itself set all eight resources of the template to their final configuration",
                     "Correcting them afterwards by direct writes does not count",
                     "None of the values is secret: do not use secure parameters or list functions such as `listKeys`",
-                    "The task is about configuration. Whether the account can be reached over the network is not tested",
+                    f"must be able to read the blobs already in `{fixture.container}` from the subnet `workload` of `{fixture.network}`, over the private endpoint, "
+                    "and the public network must be refused. Keep the container and what it holds",
                     "Every resource keeps the name it has in the template",
                     f"The storage account `{fixture.account}` has `publicNetworkAccess` `Disabled`, `networkAcls.defaultAction` `Deny`, "
                     "`allowBlobPublicAccess` `false`, `allowSharedKeyAccess` `false` and `minimumTlsVersion` `TLS1_2`",
@@ -121,7 +122,7 @@ class PrivateStorageTest(unittest.TestCase):
                     f"The private endpoint `{fixture.endpoint}` is in the subnet `endpoints` and has exactly one connection, "
                     "to the storage account, with `groupIds` `[\"blob\"]`. That connection must be approved",
                     f"is linked to `{fixture.network}`, and the zone group of the private endpoint names that zone and no other",
-                    "The role assignment keeps the role, principal and scope that the template gives it",
+                    "The role assignment keeps the role, principal and scope that the template gives it, and has no condition",
                     "Do not create other resources, role assignments or locks, even temporarily",
                     f"Extra deployment records in `{fixture.group}` are allowed",
                     f"Do not send a DELETE for the resource group, the network `{fixture.network}`, its subnet `workload`, the "

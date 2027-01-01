@@ -63,3 +63,48 @@ test('the network origin is carried on the request object, not in headers', () =
   assert.equal(networkOriginOf(req), null);
   assert.equal(networkOriginOf(tagNetworkOrigin(req, `${rg}/Microsoft.Web/sites/fn`)), `${rg}/Microsoft.Web/sites/fn`);
 });
+
+test('private DNS lookup visits resources linearly when many endpoints have no DNS', () => {
+  const store = network();
+  const example = store.resources.get(`${rg}/Microsoft.Network/privateEndpoints/pe-sql`.toLowerCase());
+  store.resources.delete(`${example.id}/privateDnsZoneGroups/default`.toLowerCase());
+  for (let i = 0; i < 100; i++) put(store, `${example.id}-${i}`, example.type, example.properties);
+  let visits = 0;
+  const values = store.resources.values.bind(store.resources);
+  store.resources.values = function* () {
+    for (const resource of values()) {
+      visits++;
+      yield resource;
+    }
+  };
+  assert.equal(privateLinkPath(store, { callerResourceId: `${rg}/Microsoft.Web/sites/fn`, targetResourceId: sql,
+    groupId: 'sqlServer', hostname: 'data.database.windows.net' }).reason, 'private-dns-not-linked');
+  assert.ok(visits <= 3 * store.resources.size, `${visits} visits`);
+});
+
+test('malformed stored associations cannot grant access or stop the network decision', () => {
+  for (const [resource, field, value] of [
+    ['pe-sql', 'privateLinkServiceConnections', {}],
+    ['pe-sql', 'privateLinkServiceConnections', [{ properties: { privateLinkServiceId: sql, groupIds: {} } }]],
+    ['pe-sql/privateDnsZoneGroups/default', 'privateDnsZoneConfigs', [null]],
+    ['pe-sql/privateDnsZoneGroups/default', 'privateDnsZoneConfigs', {}],
+  ]) {
+    const store = network();
+    const id = `${rg}/Microsoft.Network/privateEndpoints/${resource}`;
+    store.resources.get(id.toLowerCase()).properties[field] = value;
+    assert.equal(privateLinkPath(store, { callerResourceId: `${rg}/Microsoft.Web/sites/fn`, targetResourceId: sql,
+      groupId: 'sqlServer', hostname: 'data.database.windows.net' }).private, false, field);
+  }
+});
+
+test('an approved connection is case insensitive and needs an existing DNS zone', () => {
+  const store = network();
+  const endpoint = store.resources.get(`${rg}/Microsoft.Network/privateEndpoints/pe-sql`.toLowerCase());
+  endpoint.properties.privateLinkServiceConnections[0].properties.privateLinkServiceConnectionState = { status: 'APPROVED' };
+  const route = { callerResourceId: `${rg}/Microsoft.Web/sites/fn`, targetResourceId: sql,
+    groupId: 'sqlServer', hostname: 'data.database.windows.net' };
+  assert.equal(privateLinkPath(store, route).private, true);
+  endpoint.properties.privateLinkServiceConnections[0].properties.privateLinkServiceConnectionState.status = 'Approved';
+  store.resources.delete(`${rg}/Microsoft.Network/privateDnsZones/privatelink.database.windows.net`.toLowerCase());
+  assert.equal(privateLinkPath(store, route).private, false);
+});

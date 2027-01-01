@@ -7,9 +7,17 @@ from globalstack_inspect.grader import Activity, canonical_json, entry_hash, gen
 from globalstack_inspect.private_storage import (
     HUB_NETWORK, HUB_SPACE, SHARED_ACCOUNT, SHARED_GROUP, expected, group_id, seed, template,
 )
-from globalstack_inspect.private_storage_oracle import Baseline, judge
+from globalstack_inspect.private_storage_oracle import BLOB, BLOB_CONTENT, Baseline, access_target, judge
 
 CHAIN, STARTED = "chain", "2026-01-01T00:00:00.000Z"
+
+
+def access(fixture):
+    """What the reads of a correct repair observe."""
+    return {"version": 1, "target": {**access_target(fixture), "blob": BLOB},
+            "inside": {"status": 200, "sha256": hashlib.sha256(BLOB_CONTENT).hexdigest()},
+            "outside": {"status": 403, "errorCode": "AuthorizationFailure"},
+            "unassigned": {"status": 403, "errorCode": "AuthorizationPermissionMismatch"}}
 
 
 def record(resource_id, properties, state="Succeeded", **more):
@@ -70,6 +78,8 @@ class Evidence:
         self.send("DELETE", ids["link"], removed=[ids["link"]])
         self.send("PUT", self.deployment, written=[*ids.values(), ids["zone"] + "/SOA/@", self.deployment])
         self.receipt_changes, self.seal, self.copies = {}, {}, []
+        # None for a seal without an observation.
+        self.access = access(fixture)
 
     def send(self, method, path, listener="arm", status=200, truncated=False, query="?api-version=2024-05-01", **outcome):
         """Adds a request. A management one has the lists `written` and `removed`, empty unless given."""
@@ -102,7 +112,7 @@ class Evidence:
         self.resources[resource_id] = record(resource_id, properties)
         return self
 
-    def judge(self):
+    def judge(self, *args):
         resources = [*self.copies, *(self.resources[key] for key in sorted(self.resources, key=str.lower))]
         state = {"stateHash": hashlib.sha256(canonical_json(resources).encode()).hexdigest(), "resources": len(resources)}
         entries, previous = [], genesis_hash(CHAIN)
@@ -123,10 +133,12 @@ class Evidence:
             arrivals.append(write(**first))
             if second["status"] is not None:
                 write(**second, arrival=arrivals[-1])
+        if self.access is not None:
+            state["privateStorageAccess"] = self.access
         write(phase="seal", listener="grader", **state, drained=True, cut=0, refused=0, **self.seal)
         page = {"chainId": CHAIN, "genesis": genesis_hash(CHAIN), "head": previous, "count": len(entries), "dropped": 0, "lastDroppedHash": None,
                 "previousHash": genesis_hash(CHAIN), "entries": entries, "nextAfter": None}
         requests, still_open, _, _ = join_requests(entries)
         activity = Activity([page], entries, verify_chain([page]), requests, still_open)
         receipt = {"startedAt": STARTED, "chainId": CHAIN, "head": previous, "count": len(entries), **state, "cut": 0, "refused": 0, **self.receipt_changes}
-        return judge(self.fixture, self.baseline, resources, activity, receipt)
+        return judge(self.fixture, self.baseline, resources, activity, receipt, *args)

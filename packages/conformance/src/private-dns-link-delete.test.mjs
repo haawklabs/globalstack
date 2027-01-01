@@ -568,6 +568,7 @@ test('a private endpoint stops resolving through a link when its delete ends', (
   put(app, 'Microsoft.Web/sites', { virtualNetworkSubnetId: `${vnet}/subnets/apps` });
   put(endpoint, 'Microsoft.Network/privateEndpoints', { subnet: { id: `${vnet}/subnets/pe` }, privateLinkServiceConnections: [{ properties: { privateLinkServiceId: account, groupIds: ['blob'] } }] });
   put(`${endpoint}/privateDnsZoneGroups/default`, 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups', { privateDnsZoneConfigs: [{ properties: { privateDnsZoneId: blobZone } }] });
+  put(blobZone, 'Microsoft.Network/privateDnsZones', {});
   put(blobLink, 'Microsoft.Network/privateDnsZones/virtualNetworkLinks', { virtualNetwork: { id: vnet } });
   const route = { subscriptionId: group.split('/')[2], resourceGroupName: 'rg-links', providerNamespace: 'Microsoft.Network', typePath: blobLink.split('Microsoft.Network/')[1] };
   store.holdDeletion(route, { until: clock.now() + 1000, remove: () => store.deleteResource(route) });

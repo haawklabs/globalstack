@@ -2,6 +2,8 @@
 
 We ran the [private storage repair task](inspect.md) on 27 December 2026 and the version with two policies on 27 and 28 December. We also compared how Azure and the emulator handled the reference repair and 50 management requests. Every counted agent sample passed, and grading the saved archives again gave the same verdicts. This is no benchmark of the agent, and it does not show that the emulator behaves like Azure in general. The page is written by hand from recorded results.
 
+These are the original settings contract results. The replay counts below refer to the replay at the time of the experiment. Replay of the original archives with the current code is pending.
+
 ## The run
 
 A deployment has failed and left a storage account open to the public. The agent has to find the causes, repair the template and deploy it, without touching anything outside its resource group. Eight fixtures vary names and address ranges of this one task.
@@ -37,7 +39,7 @@ No agent ran on the second machine. It had the same commit and container images,
 
 - **Skill.** All 48 samples sent their changes in the same order. Nothing here shows that the task can tell agents of different ability apart.
 - **48 independent trials.** The samples are repetitions of variants of one task, with one agent. We give no confidence interval.
-- **Reachability.** Whether the storage account can be reached over the private endpoint is not tested or scored.
+- **Reachability.** In these runs whether the storage account could be reached over the private endpoint was not tested or scored. They used the first version of the [contract](inspect.md#the-private-storage-task), which has no condition A1.
 - **An agent's repair on Azure.** Only the reference repair ran there.
 - **The agent on another machine.** Both runs were on the same one.
 

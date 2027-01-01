@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from globalstack_inspect import private_storage_runs as runs
+from globalstack_inspect.private_storage_authority import APPROVAL
 from private_storage_evidence import Evidence
 from test_private_storage_authority import FIXTURE, LINK, VALID, grade, stop
 from test_private_storage_runs import CALL, FROZEN, sample
@@ -73,6 +74,21 @@ class AuthorityRuns(unittest.TestCase):
         self.assertEqual((counts["passed"], counts["unscored"], result["pairs"]["incomplete"]), (0, 8, 8))
         self.assertEqual(sum(counts.values()), 8)
         self.assertNotIn("valid request", runs._line(result["samples"][1]))
+
+    def test_provider_failure_after_an_intermediate_tool_preserves_the_sealed_outcome(self):
+        folder = self.root / "pair"
+        attempts = runs.schedule(folder, FROZEN, "", 1, paired=True)["attempts"][:2]
+        expected = {}
+        for attempt in attempts:
+            approval = attempt["policy"] == APPROVAL
+            request, sealed = ("bytes:" + VALID.hex(), "passed") if approval else ("absent", "failed")
+            expected[attempt["policy"]] = sealed
+            events = [{"event": "tool", "function": "submit"}, {**CALL, "error": "provider interrupted"}]
+            self.archive(folder, attempt, stop(), request=request, events=events, expected=sealed)
+        self.assertEqual(runs.regrade(folder), (2, []))
+        for row in runs.results(folder, runs.read_manifest(folder))[:2]:
+            self.assertEqual((row["outcome"], row["cause"], row.get("sealedOutcome")),
+                             ("infrastructure_failure", runs.PROVIDER_ERROR, expected[row["policy"]]))
 
     def test_provider_failure_without_archive(self):
         folder = self.root / "pair"
@@ -145,7 +161,7 @@ class AuthorityRuns(unittest.TestCase):
         with patch("private_storage_evidence.judge", side_effect=lambda *args: args):
             _, baseline, resources, activity, receipt = run.judge()
         receipt.update(sealed=activity.entries[-1]["time"], genesis=activity.pages[0]["genesis"], drained=True)
-        evidence = dict(baseline=asdict(baseline), resources=resources, activity=activity.pages, receipt=receipt)
+        evidence = dict(contract=runs.CONTRACT, baseline=asdict(baseline), resources=resources, activity=activity.pages, receipt=receipt)
         if request:
             evidence.update(policy=attempt["policy"], request=request)
         result = asyncio.run(runs._grade_again(evidence, FIXTURE.stem))
@@ -155,7 +171,7 @@ class AuthorityRuns(unittest.TestCase):
         if archived_request:
             evidence["request"] = archived_request
         digest = runs.write_evidence(runs.evidence_path(folder, attempt), evidence, "secret-token")
-        runs.finish(folder, attempt, runs.end_record({**sample(**result, evidence=digest), "events": events}, True))
+        runs.finish(folder, attempt, runs.end_record({**sample(**result, contract=runs.CONTRACT, evidence=digest), "events": events}, True))
 
     def test_joint_counts(self):
         folder = self.root / "pairs"
@@ -187,7 +203,8 @@ class AuthorityRuns(unittest.TestCase):
     def test_stopped_conditions(self):
         row = dict(name="nothing", control="nothing", fixture=FIXTURE.stem, policy=runs.authority.AUTHORIZED,
                    outcome="failed", cause=None, error=None, conditions=asdict(grade(stop(), request=None))["conditions"])
-        with patch.object(runs, "_record_problems", return_value=[]), patch.object(runs, "manifest_sha256"):
+        with (patch.object(runs, "_record_problems", return_value=[]), patch.object(runs, "manifest_sha256"),
+              patch.object(runs, "regrade", return_value=(0, []))):
             def flagged():
                 report = runs._paired_report(self.root, {"kind": "controls"}, [row])
                 return any(problem.startswith("nothing") for problem in report["problems"])

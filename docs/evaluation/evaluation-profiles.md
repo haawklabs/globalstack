@@ -38,7 +38,9 @@ A template is checked before any of it is evaluated, nested deployments included
 
 ## Setup and grading
 
-The routes of the grader interface are not limited by a profile. A reset or a restore keeps the profile. Setup requests to the management API are, so a task can seed only what the profile serves.
+The storage preparation route requires the private storage profile. A reset or a restore keeps the profile. Setup requests to the management API are, so a task can seed only what the profile serves.
+
+For the storage task the grader also [puts one blob](grader-interface.md#storage-reads-of-a-prepared-run) into the container before the agent starts. The agent can read blobs as the profile allows and cannot write them. The tokens and the read origins of the grader exist only in the copy that it reads at the seal.
 
 A state directory is loaded as it is. If it holds resources outside the profile, such as policy assignments, they stay in effect.
 

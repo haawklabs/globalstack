@@ -1,6 +1,6 @@
 import { createWorkloadTokenVerifier } from './workload-token-auth.mjs';
 
-const lower = value => String(value ?? '').toLowerCase();
+const lower = value => typeof value === 'string' ? value.toLowerCase() : '';
 export const blobDataRoles = Object.freeze({
   reader: '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1',
   contributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe',
@@ -60,7 +60,7 @@ export function storageTokenAuthorizer({ store, trusts = [] } = {}) {
     for (const assignment of store?.resources.values() ?? []) {
       if (lower(assignment.type) !== 'microsoft.authorization/roleassignments') continue;
       const properties = assignment.properties ?? {}, scope = lower(properties.scope);
-      const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft.Authorization\/roleDefinitions\/([^/]+)$/i.exec(properties.roleDefinitionId ?? '');
+      const role = /^\/subscriptions\/([^/]+)\/providers\/Microsoft\.Authorization\/roleDefinitions\/([^/]+)$/i.exec(typeof properties.roleDefinitionId === 'string' ? properties.roleDefinitionId : '');
       if (!scope || !(target === scope || target.startsWith(`${scope}/`)) || lower(properties.principalId) !== principal
         || properties.condition || properties.conditionVersion || lower(role?.[1]) !== lower(subscription)) continue;
       if ((service === 'blob' && lower(role?.[2]) === blobDataRoles.reader && read) || contributorRoles.includes(lower(role?.[2]))) return { ok: true };

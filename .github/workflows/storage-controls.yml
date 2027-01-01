@@ -1,0 +1,202 @@
+name: Storage controls
+# Runs every control of the private storage task in containers and grades each archive again. It takes too long for
+# every pull request, so it runs when the task, the grader or this file changes, and by hand before a release.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/storage-controls.yml
+      - apps/emulator/grader.mjs
+      - apps/emulator/private-storage-probe.mjs
+      - apps/emulator/write-evidence.mjs
+      - integrations/inspect/**
+      - packages/azure-control-plane/src/arm-authorization.mjs
+      - packages/azure-data-plane/src/private-link-access.mjs
+      - packages/azure-data-plane/src/storage-*.mjs
+      - packages/azure-data-plane/src/workload-token-auth.mjs
+      - packages/core/src/storage-endpoints.mjs
+      - templates/emulator/Dockerfile
+  workflow_dispatch:
+concurrency:
+  group: storage-controls-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  private-storage-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [schedule, schedule-pair]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the two local images
+        run: |
+          docker build -t globalstack:local -f templates/emulator/Dockerfile .
+          docker build -t globalstack-inspect-agent:local integrations/inspect/agent
+      - name: Score and replay a repair at the seal limits
+        working-directory: integrations/inspect
+        env:
+          GLOBALSTACK_BOUNDARY_CONTAINER: "1"
+          PYTHONPATH: ".:tests"
+        run: |
+          set -o pipefail
+          python3 -B -u -m unittest \
+            test_private_storage_runs.ArchiveTest.test_near_limit_seal_scores_and_replays \
+            test_private_storage_runs.ArchiveTest.test_a_proven_rule_violation_survives_a_read_timeout_and_replay \
+            | tee "$RUNNER_TEMP/storage-boundary.tap"
+      - name: Run and regrade every storage control
+        working-directory: integrations/inspect
+        env:
+          CONTROL_MODE: ${{ matrix.mode }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/inspect"
+          python="$RUNNER_TEMP/inspect/bin/python"
+          "$python" -m pip install inspect-ai==0.3.297
+          "$python" -B - <<'PY'
+          import gzip
+          import json
+          import os
+          import platform
+          import re
+          import secrets
+          import signal
+          import subprocess
+          import sys
+          import time
+          from collections import Counter
+          from importlib.metadata import version
+          from pathlib import Path
+          from globalstack_inspect.private_storage_authority import POLICY, REPORT_ONLY
+          from globalstack_inspect.private_storage_authority_controls import FAILURES
+          from globalstack_inspect.private_storage_controls import EXPECTED, FAILURES as DEATHS, RUNNER_KILLED
+          from globalstack_inspect.private_storage_runs import RUNNER_DEATH, evidence_path, project_path, read_manifest, report, results
+
+          os.environ["GLOBALSTACK_GRADER_TOKEN"] = secrets.token_hex(32)
+          cli = [sys.executable, "-B", "private_storage_repair.py"]
+          mode = os.environ["CONTROL_MODE"]
+          folder = Path(os.environ["RUNNER_TEMP"], mode)
+          started = time.monotonic()
+          subprocess.run([*cli, mode, folder, "controls"], check=True)
+          run = subprocess.run([*cli, "run", folder])
+          if mode == "schedule" and run.returncode == -signal.SIGKILL:
+              dead = [row for row in results(folder, read_manifest(folder)) if row["cause"] == RUNNER_DEATH]
+              if len(dead) != 1 or dead[0]["control"] != RUNNER_KILLED or not dead[0]["setupFinished"]:
+                  sys.exit("Runner exited outside the scheduled death control")
+              project = project_path(folder, dead[0]).read_text(encoding="utf-8")
+              subprocess.run(["docker", "compose", "-f", "compose.yaml", "-p", project, "down"], check=True)
+              subprocess.run([*cli, "run", folder], check=True)
+          else:
+              run.check_returncode()
+          result = report(folder)
+          if result["problems"]:
+              sys.exit("\n".join(result["problems"]))
+          samples = result["samples"]
+          replay = result["replay"]
+          expected = sum(not row["cause"] for row in samples)
+          if replay != {"count": expected, "differences": []}:
+              sys.exit("Missing or inconsistent control replay")
+          expected_counts = Counter()
+          for row in samples:
+              if "policy" in row:
+                  policy = row["policy"]
+                  failed = FAILURES[row["control"]][POLICY.index(policy)] - REPORT_ONLY[policy]
+                  want = "failed" if failed else "passed"
+              elif row["control"] in DEATHS:
+                  want = "infrastructure_failure"
+              else:
+                  want = "failed" if EXPECTED[row["control"]] else "passed"
+              expected_counts[want] += 1
+              if row["outcome"] != want:
+                  sys.exit(f"{row['name']} expected {want}, got {row['outcome']}")
+
+          def digest(value, pattern=r"[0-9a-f]{64}"):
+              if not isinstance(value, str) or not re.fullmatch(pattern, value):
+                  sys.exit("Invalid acceptance digest")
+              return value
+
+          lines = Path(os.environ["RUNNER_TEMP"], "storage-boundary.tap").read_text().splitlines()
+          boundary, = [json.loads(line[2:]) for line in lines if line.startswith('# {"prepareMs":')]
+          timing_fields = ("prepareMs", "freezeAndDrainMs", "copyMs", "readMs", "sealMs", "verifiedMs")
+          if (any(type(boundary[key]) not in (float, int) or not 0 <= boundary[key] <= 180000 for key in timing_fields)
+                  or not 0 < boundary["peakRssKiB"] < 512 * 1024
+                  or not boundary["freezeAndDrainMs"] + boundary["copyMs"] < 8000
+                  or not boundary["readMs"] < 5000 or not boundary["sealMs"] < 15000
+                  or not 0 <= boundary["maxRecordBytes"] - boundary["storedBytes"] < 500000
+                  or not 31 * 1024 * 1024 < boundary["activityBytes"] <= 32 * 1024 * 1024
+                  or boundary["rejectedStatus"] != 413):
+              sys.exit("Invalid boundary measurements")
+          acceptance, = [json.loads(line) for line in lines if line.startswith('{"boundaryArchiveSha256":')]
+          violation, = [json.loads(line) for line in lines if line.startswith('{"violationOutcome":')]
+          if (acceptance != {"boundaryArchiveSha256": digest(acceptance["boundaryArchiveSha256"]), "outcome": "passed", "replayed": 1}
+                  or violation != {"violationOutcome": "failed", "violationReplayed": 1}):
+              sys.exit("Invalid boundary replay")
+          boundary.update(acceptance, **violation)
+          observations = {}
+          from hashlib import sha256
+          from globalstack_inspect.private_storage_oracle import BLOB_CONTENT
+          refusal = {"status": 403, "errorCode": "AuthorizationPermissionMismatch"}
+          for name, inside in (("reference", {"status": 200, "sha256": sha256(BLOB_CONTENT).hexdigest()}),
+                               ("conditioned role", refusal)):
+              row = next((row for row in samples if row["control"] == name and row["fixture"] == "ledger" and not row.get("policy")), None)
+              if row is None:
+                  if mode == "schedule":
+                      sys.exit(f"Missing control {name}")
+                  continue
+              with gzip.open(evidence_path(folder, row), "rt") as archive:
+                  access = json.load(archive)["receipt"]["privateStorageAccess"]
+              expected_reads = {"inside": inside, "outside": {"status": 403, "errorCode": "AuthorizationFailure"}, "unassigned": refusal}
+              if {key: access.get(key) for key in expected_reads} != expected_reads or "error" in access:
+                  sys.exit(f"Unexpected sealed reads for {name}")
+              observations[name] = expected_reads
+
+          manifest = result["manifest"]
+          summary = {
+              "commit": digest(manifest["frozen"]["commit"], r"[0-9a-f]{40}"),
+              "workflowRun": int(os.environ["GITHUB_RUN_ID"]),
+              "runner": "ubuntu-24.04",
+              "python": platform.python_version(),
+              "inspect": version("inspect-ai"),
+              "docker": subprocess.check_output(["docker", "version", "--format", "{{.Server.Version}}"], text=True).strip(),
+              "node": subprocess.check_output(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+                                               "--entrypoint", "node", "globalstack:local", "--version"], text=True).strip(),
+              "images": {key: digest(value, r"sha256:[0-9a-f]{64}") for key, value in manifest["frozen"]["images"].items()},
+              "contract": manifest["contract"],
+              "manifestSha256": digest(result["manifestSha256"]),
+              "fixtures": len({row["fixture"] for row in samples}),
+              "policies": len({row["policy"] for row in samples if "policy" in row}),
+              "controls": len({row["control"] for row in samples}),
+              "expected": expected_counts,
+              "observed": Counter(row["outcome"] for row in samples),
+              "unscored": Counter(row["cause"] for row in samples if row["cause"]),
+              "archiveSha256": [digest(row["evidence"]) for row in samples if row["evidence"]],
+              "conditionDiscrepancies": [],
+              "replay": replay,
+              "boundary": boundary,
+              "elapsedSeconds": round(time.monotonic() - started, 3),
+              "observations": observations,
+          }
+          Path(os.environ["RUNNER_TEMP"], "storage-acceptance.json").write_text(json.dumps(summary, indent=2) + "\n")
+          PY
+      - name: Clean up storage control containers
+        if: always()
+        working-directory: integrations/inspect
+        env:
+          CONTROL_MODE: ${{ matrix.mode }}
+        run: |
+          shopt -s nullglob
+          for file in "$RUNNER_TEMP/$CONTROL_MODE"/attempts/*.project; do
+            project=$(cat "$file")
+            [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
+            docker compose -f compose.yaml -p "$project" down
+          done
+      - name: Retain storage acceptance summary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: storage-acceptance-${{ matrix.mode }}
+          path: ${{ runner.temp }}/storage-acceptance.json
+          if-no-files-found: error

@@ -20,6 +20,7 @@ import { configuredHost, configuredPort, endpointDefinition, endpointDefinitions
 import { installCrashRecord } from './crash.mjs';
 import { evaluationProfile } from './evaluation-profile.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
+import { createPrivateStorageProbe } from './private-storage-probe.mjs';
 import { createRequestGate, gateSettings } from './request-gate.mjs';
 import { replaceState } from '../../packages/azure-control-plane/src/state-endpoint.mjs';
 import { restoreVaultRecovery, serializePrivateState } from '../../packages/core/src/state-directory.mjs';
@@ -120,6 +121,7 @@ async function restore(data, restartLog, keep) {
 // Optional grader interface for evaluations: a listener agents cannot reach that reads what the agent-facing listeners did.
 const grader = graderConfig ? createGrader({
   settings: graderConfig, profile: profile?.name ?? null, store: () => world.store, version: globalstackVersion, outbound: () => outboundPolicy.summary(),
+  probe: createPrivateStorageProbe({ store: () => world.store, router: () => world.runtime.storageRouter }),
   closeIdle: () => { for (const server of [...Object.values(world.servers), world.tlsServer]) server?.closeIdleConnections?.(); },
   features: () => ({ dockerWorkloads: dockerWorkloadsEnabled(), statePersistence: Boolean(world.stateDirectory), tls: Boolean(tlsListener), azureProxy: Boolean(tlsListener?.proxy),
     cosmos: Boolean(cosmosItems), entraDataPlaneTrust: Boolean(world.directory) || process.env.GLOBALSTACK_ENTRA_DATA_PLANE_TRUST === 'true', agentAdmin: graderConfig.allowAgentAdmin }),

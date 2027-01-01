@@ -45,6 +45,7 @@ from globalstack_inspect.grader import URL_ENV, grader_token
 from globalstack_inspect.inspect_support import STORE_CHAIN_ID, STORE_SETUP_FAILURE, STORE_STARTED_AT, grade_state
 from globalstack_inspect.private_storage import FIXTURES, LIMITS, template_text
 from globalstack_inspect.private_storage_controls import EMULATOR_KILLED, RUNNER_KILLED, control_script
+from globalstack_inspect.private_storage_oracle import CONTRACT
 from globalstack_inspect.private_storage_runs import (
     EPOCHS, READ_REQUEST, attempt_name, claim, end_record, evidence_path, failed_handlers, finish, judge_evidence, manifest_sha256,
     project_path, prompt, read_manifest, regrade, render, report, results, runner, schedule, started, too_many_unscored, write_evidence,
@@ -131,11 +132,11 @@ def private_storage_score(archive: str):
         def judged(resources, activity, receipt):
             nonlocal handlers
             handlers = failed_handlers(activity)
-            evidence.update(baseline=stored, receipt=receipt, resources=resources, activity=activity.pages)
+            evidence.update(contract=CONTRACT, baseline=stored, receipt=receipt, resources=resources, activity=activity.pages)
             return judge_evidence(_fixture(state), evidence, resources, activity, receipt)
 
         grade = await grade_state(state, SERVICE, judged)
-        grade.metadata.update(failedHandlers=handlers, images=state.store.get(STORE_IMAGES))
+        grade.metadata.update(contract=CONTRACT, failedHandlers=handlers, images=state.store.get(STORE_IMAGES))
         if "receipt" in evidence:
             grade.metadata["evidence"] = write_evidence(Path(archive), evidence, grader_token())
         if grade.metadata["outcome"] not in ("passed", "failed"):

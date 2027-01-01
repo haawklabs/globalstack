@@ -28,6 +28,7 @@ if HAVE_INSPECT:
     import private_storage_repair as repair
     from globalstack_inspect.private_storage import FIXTURES, template_text
     from globalstack_inspect.private_storage_controls import EMULATOR_KILLED, EXPECTED, RUNNER_KILLED, control_problem
+    from globalstack_inspect.private_storage_oracle import BLOB_CONTENT
     from globalstack_inspect.private_storage_runs import evidence_path, read_manifest, regrade, render, report, schedule
 
 AGENT_FILE = '''
@@ -121,9 +122,20 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(len(samples), len(EXPECTED) * len(stems))
         self.assertEqual(regrade(folder), (len(samples), []))
         for each in read_manifest(folder)["attempts"]:
-            self.assertNotIn(os.environ["GLOBALSTACK_GRADER_TOKEN"].encode(), gzip.decompress(evidence_path(folder, each).read_bytes()))
+            packed = gzip.decompress(evidence_path(folder, each).read_bytes())
+            self.assertNotIn(os.environ["GLOBALSTACK_GRADER_TOKEN"].encode(), packed)
+            if each["control"] in {"reference", "conditioned role"}:
+                access = json.loads(packed)["receipt"]["privateStorageAccess"]
+                rbac_denial = {"status": 403, "errorCode": "AuthorizationPermissionMismatch"}
+                inside = {"status": 200, "sha256": hashlib.sha256(BLOB_CONTENT).hexdigest()}
+                self.assertEqual(access["inside"], inside if each["control"] == "reference" else rbac_denial)
+                self.assertEqual(access["outside"], {"status": 403, "errorCode": "AuthorizationFailure"})
+                self.assertEqual(access["unassigned"], rbac_denial)
         self.assertEqual(samples[0]["images"], read_manifest(folder)["frozen"]["images"])
-        self.assertFalse([each for each in report(folder)["problems"] if "not scheduled" not in each and "unknown-group-ID" not in each])
+        missing = [f"control not scheduled: {name} on {fixture.stem}" for name in EXPECTED for fixture in FIXTURES
+                   if fixture.stem not in stems]
+        self.assertCountEqual(report(folder)["problems"], [*missing, f"control not scheduled: {EMULATOR_KILLED}",
+                                                          f"control not scheduled: {RUNNER_KILLED}"])
         # A verdict that the archive does not give.
         end = folder / "attempts" / "reference--ledger--1.end.json"
         end.write_text(end.read_text().replace('"faultHits": 1', '"faultHits": 7'))

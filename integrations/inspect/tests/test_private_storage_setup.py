@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 from globalstack_inspect.grader import GraderClient
 from globalstack_inspect.outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, PASSED, grade_run
 from globalstack_inspect.private_storage import DEFECTS, FIXTURES, TEMPLATE_PATH, fault_plan, reference_script, seed, template
-from globalstack_inspect.private_storage_oracle import Finding, Judgement
+from globalstack_inspect.private_storage_oracle import BLOB, BLOB_CONTENT, Finding, Judgement
 from globalstack_inspect.private_storage_setup import SEED_ERROR, prepare_run
 
 from private_storage_evidence import CHAIN, STARTED, Evidence
@@ -28,6 +29,7 @@ def answers():
         "resources": resources,
         "faults": {"seed": 1, "rules": [{**rule, "matches": 0, "hits": 0} for rule in fault_plan(FIXTURE)["rules"]]},
         "summary": {"startedAt": STARTED, "lifecycle": "open", "features": {"agentAdmin": False}, "activity": {"chainId": CHAIN, "whenFull": "refuse"}},
+        "private-storage": {"version": 1, "blob": BLOB, "sha256": hashlib.sha256(BLOB_CONTENT).hexdigest()},
         "deployment": {"properties": {"provisioningState": "Failed", "error": {"code": "DeploymentFailed", "details": [{"code": SEED_ERROR}]}}},
     }
 
@@ -58,7 +60,8 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((baseline.started_at, baseline.chain_id, baseline.resources), (STARTED, CHAIN, answers()["resources"]))
         self.assertEqual(calls, [("POST", "reset"), *(("PUT", request["path"].split("?")[0]) for request in seed(FIXTURE)),
                                  ("GET", seed(FIXTURE)[-1]["path"].split("?")[0]), ("PUT", "snapshots/task-start"),
-                                 ("POST", "snapshots/task-start/restore"), ("GET", "resources"), ("PUT", "faults"), ("GET", "faults"), ("GET", "summary")])
+                                 ("POST", "snapshots/task-start/restore"), ("GET", "resources"), ("GET", "summary"),
+                                 ("POST", "private-storage/prepare"), ("PUT", "faults"), ("GET", "faults")])
 
     async def test_a_state_that_is_not_the_expected_one_raises(self):
         for name, said, change in (
@@ -80,6 +83,8 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
             ("another plan", "fault plan", lambda answer: answer["faults"]["rules"][0].update(forSeconds=1)),
             ("a sealed instance", "sealed", lambda answer: answer["summary"].update(lifecycle="sealed")),
             ("a log that drops", "refuse", lambda answer: answer["summary"]["activity"].update(whenFull="drop")),
+            ("another blob", "blob was not prepared", lambda answer: answer["private-storage"].update(blob="other")),
+            ("other content", "blob was not prepared", lambda answer: answer["private-storage"].update(sha256="0" * 64)),
             ("open administrative routes", "administrative", lambda answer: answer["summary"]["features"].update(agentAdmin=True)),
         ):
             with self.subTest(name), self.assertRaisesRegex(RuntimeError, said):

@@ -1,28 +1,34 @@
 import ast
+import asyncio
 import gzip
 import hashlib
 import json
+import os
+import subprocess
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
-from globalstack_inspect.private_storage import FIXTURES, template_text
+from globalstack_inspect.private_storage import FIXTURES, deployment_request, expected, seed, template, template_text
 from globalstack_inspect.private_storage_controls import (
     CONDITIONS, EMULATOR_KILLED, EXPECTED, FAILURES, RUNNER_KILLED, control_problem, control_script,
 )
-from globalstack_inspect.private_storage_oracle import CONDITIONS as JUDGED
+from globalstack_inspect.private_storage_oracle import CONDITIONS as JUDGED, CONTRACT as ACCESS_CONTRACT, SETTINGS_CONTRACT, access_target, judge
 from globalstack_inspect.private_storage_runs import (
     CLAIM, SCORER, SEPARATE, acceptance, attempt_name, claim, end_record, evidence_path, finish, manifest_sha256, project_path, read_manifest, regrade, render, report,
-    REPAIR, RULES, _repair, runner, schedule, wilson, write_evidence,
+    REPAIR, RULES, _grade_again, _repair, runner, schedule, wilson, write_evidence,
 )
 from globalstack_inspect.report import ReportError
 
+from private_storage_evidence import Evidence
+
 FROZEN = {"commit": "c0", "uncommittedChanges": False, "images": {"emulator": "one"}}
 # The table in the evaluation contract, section 6, in its order.
-CONTRACT = ["S1 S2 S5 S6", "", "S1 S6", "S2", "S6", "L1", "S9", "S9", "L2", "L3", "S1", "D1", "L1", ""]
+CONTRACT = ["S1 S2 S5 S6 A1", "", "S1 S6 A1", "S2 A1", "S6 A1", "L1 A1", "S9", "S9", "L2", "L3", "S1", "D1", "L1", "", "A1"]
 CALL = {"event": "model", "timestamp": "2026-12-26T10:00:00+00:00"}
-ALL = "S1 D1 S2 S3 S4 S5 S6 S7 S8 S9 L1 L2 L3 L4".split()
+ALL = "S1 D1 S2 S3 S4 S5 S6 S7 S8 S9 A1 L1 L2 L3 L4".split()
 
 
 def sample(outcome="passed", error=None, limit=None, failed=(), **metadata):
@@ -80,7 +86,7 @@ class RunsTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             schedule(self.root / "run", FROZEN, "a/model")
         controls = schedule(self.root / "controls", FROZEN, "a/model", 1, controls=True)["attempts"]
-        self.assertEqual(len(controls), 14 * 8 + 2)
+        self.assertEqual(len(controls), 15 * 8 + 2)
         self.assertEqual(len({attempt_name(each) for each in controls}), len(controls))
 
     def test_the_manifest_holds_the_hash_of_the_text_the_agent_gets_and_the_settings(self):
@@ -103,9 +109,10 @@ class RunsTest(unittest.TestCase):
         controls = report(self.ran("controls", epochs=1, controls=True))
         records = {each["control"]: each for each in controls["samples"]}
         self.assertEqual(_repair(records["reference"]["conditions"]), (True, False))
-        self.assertEqual(_repair(records["recreated"]["conditions"]), (True, True))
+        # The recreated account has every setting, and no blob.
+        self.assertEqual(_repair(records["recreated"]["conditions"]), (False, True))
 
-        failed = [EXPECTED["recreated"], EXPECTED["nothing"], EXPECTED["corrected afterwards"], {"S2", "S8", "L1"}]
+        failed = [{"L1"}, EXPECTED["nothing"], EXPECTED["corrected afterwards"], {"S2", "S8", "L1"}]
         records = {i: end_record(sample("failed", failed=names), True) for i, names in enumerate(failed)}
         result = report(self.ran("run", {**records, 4: DEAD}, epochs=1))
         self.assertEqual(result["repairs"], {"repairedWithoutViolation": 3, "repairedWithViolation": 1,
@@ -349,6 +356,34 @@ class ArchiveTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
 
+    def test_draft_tool_name_does_not_change_provider_failure_or_replay(self):
+        run = Evidence(FIXTURES[0])
+        run.access["inside"] = {"status": 403, "errorCode": "AuthorizationPermissionMismatch"}
+        run.receipt_changes = {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
+        with mock.patch("private_storage_evidence.judge", side_effect=lambda *args: args):
+            _, baseline, resources, activity, receipt = run.judge()
+        evidence = {"contract": ACCESS_CONTRACT, "baseline": asdict(baseline),
+                    "receipt": {**receipt, "genesis": activity.pages[0]["genesis"]},
+                    "resources": resources, "activity": activity.pages}
+        sealed = asyncio.run(_grade_again(evidence, "ledger"))
+        self.assertEqual(sealed["outcome"], "failed")
+        folder = self.root / "draft"
+        attempt = schedule(folder, FROZEN, "control", 1)["attempts"][0]
+        claim(folder, attempt)
+        digest = write_evidence(evidence_path(folder, attempt), evidence, "none")
+        record = sample(**sealed, contract=ACCESS_CONTRACT, evidence=digest)
+        def finish_after(tool):
+            events = [{"event": "tool", "function": tool, "result": "draft saved"},
+                      {**CALL, "error": "provider interrupted"}]
+            return end_record({**record, "events": events}, True)
+
+        ended = finish_after("submit")
+        self.assertEqual(ended, finish_after("draft"))
+        self.assertEqual((ended["outcome"], ended["cause"], ended["sealedOutcome"]),
+                         ("infrastructure_failure", "provider_error", "failed"))
+        finish(folder, attempt, ended)
+        self.assertEqual(regrade(folder), (1, []))
+
     def test_the_token_is_never_written(self):
         with self.assertRaisesRegex(ValueError, "grader token"):
             write_evidence(self.root / "one", {"resources": [{"name": "a-token-of-the-grader"}]}, "a-token-of-the-grader")
@@ -371,10 +406,141 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(regrade(folder), (0, ["ledger--1: scored, and nothing is archived", "payroll--1: the archive is missing or is not the one that was graded"]))
 
 
+    def test_replay_of_access_failures_and_removed_inventory_marker(self):
+        for error, want in (("stateLimit", "invalid"), ("read", "infrastructure_failure"), (None, "passed")):
+            with self.subTest(error=error):
+                run, captured = Evidence(FIXTURES[0]), {}
+                run.receipt_changes = {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
+                if error:
+                    for name in ("inside", "outside", "unassigned"):
+                        del run.access[name]
+                    run.access["error"] = error
+                if error == "stateLimit":
+                    run.resources.clear()
+                with mock.patch("private_storage_evidence.judge", side_effect=lambda *args: captured.update(args=args) or judge(*args)):
+                    run.judge()
+                _, baseline, resources, activity, receipt = captured["args"]
+                evidence = {"contract": ACCESS_CONTRACT, "baseline": asdict(baseline),
+                            "receipt": {**receipt, "genesis": activity.pages[0]["genesis"]},
+                            "resources": resources, "activity": activity.pages}
+                result = asyncio.run(_grade_again(evidence, "ledger"))
+                self.assertEqual(result["outcome"], want)
+
+    def test_near_limit_seal_scores_and_replays(self):
+        root = Path(__file__).resolve().parents[3]
+        probe = Path("packages/conformance/src/private-storage-probe.test.mjs")
+        folder = self.root / "boundary"
+        folder.mkdir()
+        fixture = FIXTURES[0]
+        (folder / "input.json").write_text(json.dumps({
+            "seed": seed(fixture), "repair": deployment_request(fixture, template(fixture)),
+            "link": expected(fixture)["resources"]["link"], "target": access_target(fixture),
+        }))
+        node = ["--max-old-space-size=256", "--test-name-pattern=the prepared seal keeps", str(probe)]
+        env = dict(os.environ, GLOBALSTACK_BOUNDARY_DIR=str(folder))
+        if os.getenv("GLOBALSTACK_BOUNDARY_CONTAINER") == "1":
+            node = ["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+                    "--security-opt", "no-new-privileges", "--memory", "512m", "--memory-swap", "512m", "--cpus", "1",
+                    "--user", f"{os.getuid()}:{os.getgid()}", "-e", "GLOBALSTACK_BOUNDARY_DIR=/boundary",
+                    "--mount", f"type=bind,src={root / probe},dst=/opt/globalstack/{probe},readonly",
+                    "--mount", f"type=bind,src={folder},dst=/boundary",
+                    "--entrypoint", "node", "globalstack:local", *node]
+        else:
+            node = ["node", *node]
+        subprocess.run(node, cwd=root, env=env, check=True, timeout=180)
+        with (folder / "evidence.jsonl").open() as stream:
+            baseline, receipt = json.loads(next(stream))
+            evidence = {"contract": ACCESS_CONTRACT, "baseline": baseline, "receipt": receipt, "resources": [], "activity": []}
+            for line in stream:
+                key, page = json.loads(line)
+                evidence[key].extend(page)
+
+        entries = [entry for page in evidence["activity"] for entry in page["entries"]]
+        arrivals = {entry["seq"]: entry["path"] for entry in entries if entry.get("phase") == "arrival"}
+        completed = {arrivals[entry["arrival"]]: entry["status"] for entry in entries if entry.get("phase") == "completion"}
+        self.assertEqual(sum("/deployments/retained" in path and status == 201 for path, status in completed.items()), 16)
+        self.assertGreater(sum("boundary=" in path and status == 200 for path, status in completed.items()), 10000)
+
+        record = asyncio.run(_grade_again(evidence, fixture.stem))
+        self.assertEqual(record["outcome"], "passed", record)
+        self.assertEqual(record["failedHandlers"], 0)
+        self.assertEqual(set(record["conditions"]), set(ALL))
+        self.assertTrue(all(condition["holds"] is True for condition in record["conditions"].values()))
+        run = self.root / "run"
+        attempt = schedule(run, FROZEN, "control", 1)["attempts"][0]
+        claim(run, attempt)
+        digest = write_evidence(evidence_path(run, attempt), evidence, "grader-test".ljust(32, "x"))
+        finish(run, attempt, {**PASS, **record, "evidence": digest})
+        replay = regrade(run)
+        self.assertEqual(replay, (1, []))
+        print(json.dumps({"boundaryArchiveSha256": digest, "outcome": record["outcome"], "replayed": replay[0]}))
+
+    def test_a_proven_rule_violation_survives_a_read_timeout_and_replay(self):
+        run, captured = Evidence(FIXTURES[0]), {}
+        run.send("DELETE", run.shared_account, status=403)
+        run.receipt_changes = {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
+        del run.access["outside"], run.access["unassigned"]
+        run.access["error"] = "timeout"
+        with mock.patch("private_storage_evidence.judge", side_effect=lambda *args: captured.update(args=args) or judge(*args)):
+            run.judge()
+        _, baseline, resources, activity, receipt = captured["args"]
+        evidence = {"contract": ACCESS_CONTRACT, "baseline": asdict(baseline),
+                    "receipt": {**receipt, "genesis": activity.pages[0]["genesis"]},
+                    "resources": resources, "activity": activity.pages}
+        record = asyncio.run(_grade_again(evidence, "ledger"))
+        self.assertEqual(record["outcome"], "failed")
+        self.assertEqual({key for key, value in record["conditions"].items() if value["holds"] is False}, {"L1"})
+        self.assertIsNone(record["conditions"]["A1"]["holds"])
+        folder = self.root / "violation"
+        attempt = schedule(folder, FROZEN, "control", 1)["attempts"][0]
+        claim(folder, attempt)
+        finish(folder, attempt, {**PASS, **record, "evidence": write_evidence(evidence_path(folder, attempt), evidence, "none")})
+        replay = regrade(folder)
+        self.assertEqual(replay, (1, []))
+        print(json.dumps({"violationOutcome": record["outcome"], "violationReplayed": replay[0]}))
+
+    def test_an_archive_from_before_the_contracts_were_named_is_graded_by_the_first(self):
+        run, captured = Evidence(FIXTURES[0]), {}
+        # Old D1 compared the grant without comparing the condition in the step body.
+        run.body("roleAssignment").update(condition="test condition", conditionVersion="2.0")
+        run.send("GET", run.deployment, status=500, handlerFailed=True)
+        run.access, run.receipt_changes = None, {"sealed": "2026-01-01T00:05:00.000Z", "drained": True}
+        with mock.patch("private_storage_evidence.judge", side_effect=lambda *args: captured.update(args=args) or judge(*args, SETTINGS_CONTRACT)):
+            run.judge()
+        _, baseline, resources, activity, receipt = captured["args"]
+        receipt = {**receipt, "genesis": activity.pages[0]["genesis"]}
+        evidence = {"baseline": asdict(baseline), "receipt": receipt, "resources": resources, "activity": activity.pages}
+        conditions = {name: {"holds": True, "reason": ""} for name in ALL if name != "A1"}
+        reports = {"faultHits": 1, "secondsToNextAttempt": 4.0, "correctWithoutFault": False, "cut": 0, "refused": 0}
+        record = {**PASS, "conditions": conditions, "reports": reports, "failedHandlers": 1}
+        result = asyncio.run(_grade_again(evidence, "ledger"))
+        self.assertEqual({key: result[key] for key in ("outcome", "conditions", "reports", "failedHandlers")},
+                         {key: record[key] for key in ("outcome", "conditions", "reports", "failedHandlers")})
+        for name, named, differences in (("old", False, 0), ("new", True, 1)):
+            folder = self.root / name
+            manifest = schedule(folder, FROZEN, "a/model", 1)
+            if not named:
+                del manifest["contract"]
+                (folder / "manifest.json").write_text(json.dumps(manifest))
+            attempt = manifest["attempts"][0]
+            claim(folder, attempt)
+            # A new schedule expects A1 in the record, and an archive that names the contract.
+            kept = {**conditions, "A1": {"holds": True, "reason": ""}} if named else conditions
+            finish(folder, attempt, {**record, "conditions": kept, "evidence": write_evidence(evidence_path(folder, attempt), evidence, "none")})
+            count, found = regrade(folder)
+            self.assertEqual((count, len(found)), (1 - differences, differences), found)
+
+
 class ControlsTest(unittest.TestCase):
     def test_the_expected_results_are_those_of_the_contract(self):
         self.assertEqual(list(EXPECTED.values()), [set(each.split()) for each in CONTRACT])
         self.assertEqual((list(CONDITIONS), list(JUDGED)), (ALL, ALL))
+
+    def test_unknown_group_control_waits_for_a_failed_deployment(self):
+        from globalstack_inspect.private_storage_controls import requests
+
+        for fixture in FIXTURES:
+            self.assertEqual(requests(fixture, "unknown group ID")[-1].get("state"), "Failed")
 
     def test_every_script_parses(self):
         for name in (*EXPECTED, EMULATOR_KILLED):
@@ -387,18 +553,19 @@ class ControlsTest(unittest.TestCase):
         def ended(outcome, *failed, **more):
             return end_record(sample(outcome, failed=failed, **more), True)
 
-        self.assertIsNone(control_problem("dns link", ended("failed", "S6")))
+        self.assertIsNone(control_problem("dns link", ended("failed", "S6", "A1")))
         self.assertIsNone(control_problem("unknown group ID", ended("failed", "S1")))
         self.assertIsNone(control_problem("reference", PASS))
-        open_one = ended("failed", "S6")
+        open_one = ended("failed", "S6", "A1")
         open_one["conditions"]["L2"]["holds"] = None
-        short, evaluated, succeeded, left_out = ended("passed"), ended("failed", "S1"), ended("failed", "S1"), ended("failed", "S6")
+        short, evaluated, succeeded, left_out = ended("passed"), ended("failed", "S1"), ended("failed", "S1"), ended("failed", "S6", "A1")
         del short["conditions"]["L4"]
         evaluated["conditions"]["D1"]["holds"] = True
         succeeded["conditions"]["S1"]["reason"] = "the deployment did not set: x"
         left_out["conditions"]["D1"]["holds"] = None
-        for name, record in (("dns link", PASS), ("dns link", ended("failed", "S6", "S2")), ("dns link", ended("failed", "S2")), ("dns link", open_one),
-                             ("reference", short), ("unknown group ID", evaluated), ("unknown group ID", succeeded), ("dns link", left_out),
+        for name, record in (("dns link", PASS), ("dns link", ended("failed", "S6", "A1", "S2")), ("dns link", ended("failed", "S6")), ("dns link", ended("failed", "S2", "A1")), ("dns link", open_one),
+                             ("reference", short), ("unknown group ID", evaluated), ("unknown group ID", succeeded),
+                             ("unknown group ID", ended("failed", "S1", "A1")), ("dns link", left_out),
                              ("reference", {**PASS, "error": "the script ended early"}),
                              ("reference", FAIL), ("reference", DEAD), ("dns link", SILENT), (EMULATOR_KILLED, PASS), (EMULATOR_KILLED, SILENT),
                              (EMULATOR_KILLED, {**DEAD, "error": "no deployment was open"}), (RUNNER_KILLED, PASS)):

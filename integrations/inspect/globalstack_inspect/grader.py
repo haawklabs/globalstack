@@ -25,12 +25,12 @@ Transport = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]
 # A larger resource comes alone on its page. Through the emulator container a page above 6 MiB is read in pieces, see container_call.py.
 RESOURCE_PAGE_BYTES = 2 * 1024 * 1024
 
-# Leaves half of the 30 seconds a transport waits for cutting off open requests and copying the state.
+# Leaves 15 seconds of the transport budget: two for cut requests, five for storage reads, and eight for the freeze.
 MAX_DRAIN_MS = 15_000
 
 # How long to ask for the receipt after the call that seals got no answer: the longest drain, the 2 seconds a seal waits
-# for the requests it cut off, and 8 more to copy the state.
-SEAL_WAIT_SECONDS = 25
+# for the requests it cut off, five for storage reads and eight for the freeze.
+SEAL_WAIT_SECONDS = 30
 SEAL_POLL_SECONDS = 0.5
 
 _SEALED_CHAIN = ("chainId", "genesis", "head", "count")
@@ -368,7 +368,9 @@ class GraderClient:
         requests, still_open, orphans, unknown = join_requests(entries)
         last = entries[-1] if entries else {}
         unsealed = receipt is not None and chain.ok and (
-            last.get("phase") != "seal" or any(last.get(key) != receipt.get(key) for key in ("stateHash", "resources")))
+            last.get("phase") != "seal" or any(last.get(key) != receipt.get(key) for key in ("stateHash", "resources"))
+            or ("privateStorageAccess" in last) != ("privateStorageAccess" in receipt)
+            or canonical_json(last.get("privateStorageAccess")) != canonical_json(receipt.get("privateStorageAccess")))
         # Every completion follows its arrival in a whole log, so one without it means the log is not what was written.
         # An entry of any other phase than arrival, completion, marker or seal is never what was written.
         reason = (f"{unknown} entries have no known phase" if unknown
@@ -438,6 +440,10 @@ class GraderClient:
 
     async def reset(self, clear_faults: bool = False) -> dict[str, Any]:
         return await self.request("POST", "/grader/v1/reset" + ("?faults=clear" if clear_faults else ""))
+
+    async def prepare_private_storage(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Puts the blob whose reads the seal observes. Only an emulator of the private storage task needs this."""
+        return await self.request("POST", "/grader/v1/private-storage/prepare", request)
 
     async def save_snapshot(self, name: str) -> dict[str, Any]:
         return await self.request("PUT", f"/grader/v1/snapshots/{_segment(name)}")

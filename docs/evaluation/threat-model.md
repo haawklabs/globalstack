@@ -28,6 +28,7 @@ The agent under test is treated as adversarial. It may try to reach the grader, 
 - **Faults that no agent-facing route shows or switches off.** See [Fault injection](fault-injection.md).
 - **An evaluation profile.** With `GLOBALSTACK_EVALUATION_PROFILE` set, listeners, resource types and actions that the workload does not need are refused before they are evaluated. Failures reachable through what the profile serves remain. See [Evaluation profiles](evaluation-profiles.md).
 - **Roles, when asked to.** With `GLOBALSTACK_ROLE_CHECKS=true` a caller of the management API has only the roles it was given, and no public value makes it the administrator. Without it, every caller is the owner. [Role checks](role-checks.md) lists what is checked, what is closed and what is not covered.
+- **Trusted storage reads.** For the [private storage task](grader-interface.md#storage-reads-of-a-prepared-run) the seal reads a blob over a copy of the state, with a signing key that only that copy trusts. The key, the tokens and the origin of each read stay in the process, and no request of an agent can set them. The public read uses one modeled public address. The repair contract also requires public access to be disabled.
 - **An outbound policy.** `GLOBALSTACK_OUTBOUND=deny` stops calls that deployed resources would make. See [Network behaviour](../security/network-behaviour.md).
 
 ## Request limits

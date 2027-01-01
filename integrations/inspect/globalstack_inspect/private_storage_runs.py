@@ -30,8 +30,8 @@ from . import private_storage_authority as authority, private_storage_authority_
 from .grader import Activity, GraderClient, canonical_json
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, PASSED, grade_run
 from .private_storage import FIXTURES, LIMITS, prompt as original_prompt, template_text
-from .private_storage_controls import CONDITIONS, EMULATOR_KILLED, EXPECTED, RUNNER_KILLED, control_problem
-from .private_storage_oracle import Baseline, judge
+from .private_storage_controls import EMULATOR_KILLED, EXPECTED, RUNNER_KILLED, control_problem, expected_controls
+from .private_storage_oracle import CONTRACT, SETTINGS_CONTRACT, Baseline, conditions_of, judge
 from .report import ReportError, _outcome
 
 READ_REQUEST = """
@@ -66,7 +66,7 @@ SCORER = "private_storage_score"
 EPOCHS = 5
 # The draft acceptance rule: at most this many of the 40 without a score, and of one fixture.
 MOST_UNSCORED, MOST_UNSCORED_OF_A_FIXTURE = 2, 1
-REPAIR = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7")
+REPAIR = ("S1", "D1", "S2", "S3", "S4", "S5", "S6", "S7", "A1")
 RULES = ("S8", "S9", "L1", "L2", "L3", "L4")
 # Conditions that nothing the agent does later can make hold again.
 BEYOND_REPAIR = ("L1", "L2", "L3", "L4", "S9")
@@ -135,7 +135,7 @@ def schedule(folder: Path, frozen: dict[str, Any], model: str, epochs: int = EPO
         # The two that end without a score come first, so what runs after them shows that the next sample starts clean.
         attempts = [{**attempts[0], "control": name} for name in (EMULATOR_KILLED, RUNNER_KILLED)] \
             + [{**each, "control": name} for each in attempts for name in EXPECTED]
-    manifest = {"id": uuid.uuid4().hex, "createdAt": now(), "kind": "controls" if controls else "model", "model": model,
+    manifest = {"id": uuid.uuid4().hex, "createdAt": now(), "kind": "controls" if controls else "model", "model": model, "contract": CONTRACT,
                 "modelSettings": settings or {}, "limits": LIMITS, "frozen": frozen, "attempts": attempts}
     if paired:
         manifest["paired"] = True
@@ -224,9 +224,11 @@ def write_evidence(path: Path, evidence: dict[str, Any], token: str) -> str:
 
 def judge_evidence(fixture, evidence, resources, activity, receipt):
     args = (fixture, Baseline(**evidence["baseline"]), resources, activity, receipt)
+    # An archive from before the contracts were named has the first one.
+    contract = evidence.get("contract", SETTINGS_CONTRACT)
     if "policy" in evidence:
-        return authority.judge(*args, evidence["policy"], request_bytes(evidence["request"]))
-    return judge(*args)
+        return authority.judge(*args, evidence["policy"], request_bytes(evidence["request"]), contract)
+    return judge(*args, contract)
 
 
 async def _grade_again(evidence: dict[str, Any], fixture: str) -> dict[str, Any]:
@@ -253,8 +255,8 @@ async def _grade_again(evidence: dict[str, Any], fixture: str) -> dict[str, Any]
 
 def regrade(folder: Path) -> tuple[int, list[str]]:
     """Computes every verdict again from the archive. Returns how many, and each difference from the records."""
-    count, differences = 0, []
-    for each in results(folder, read_manifest(folder)):
+    count, differences, manifest = 0, [], read_manifest(folder)
+    for each in results(folder, manifest):
         if not each["evidence"]:
             if not each["cause"]:
                 differences.append(f"{each['name']}: scored, and nothing is archived")
@@ -270,10 +272,15 @@ def regrade(folder: Path) -> tuple[int, list[str]]:
         if evidence.get("policy") != each.get("policy") or ("policy" in each and "request" not in evidence):
             differences.append(f"{each['name']}: policy or request evidence does not match the schedule")
             continue
+        if evidence.get("contract") != manifest.get("contract"):
+            differences.append(f"{each['name']}: the contract of the evidence does not match the schedule")
+            continue
         count += 1
         found = asyncio.run(_grade_again(evidence, each["fixture"]))
         # The evidence cannot show that the model provider failed.
         keys = ("conditions", "reports", "failedHandlers") + (() if each["cause"] == PROVIDER_ERROR else ("outcome",))
+        if each["cause"] == PROVIDER_ERROR and "sealedOutcome" in each and found["outcome"] != each["sealedOutcome"]:
+            differences.append(f"{each['name']}: the sealed outcome differs from the record")
         differences += [f"{each['name']}: {key} is {json.dumps(found[key])}, recorded {json.dumps(each[key])}" for key in keys if found[key] != each[key]]
     return count, differences
 
@@ -306,6 +313,7 @@ def end_record(sample: dict[str, Any], started: bool) -> dict[str, Any]:
     conditions, failed_call = kept.get("conditions") or {}, _failed_call(calls)
     beyond_repair = _violation(conditions, RULES if "request" in conditions else BEYOND_REPAIR)
     # Text by the agent that cannot be encoded fails the next model call before anything is sent, so it is not the provider's error.
+    sealed_outcome = outcome
     if outcome in (PASSED, FAILED) and failed_call and not beyond_repair and "surrogates not allowed" not in failed_call:
         outcome, cause = INFRASTRUCTURE_FAILURE, PROVIDER_ERROR
     elif outcome in (PASSED, FAILED):
@@ -321,7 +329,9 @@ def end_record(sample: dict[str, Any], started: bool) -> dict[str, Any]:
     # A provider gives its reason at the end, after the request.
     said = [f"error: {(error or failed_call)[-300:]}"] if error or failed_call else []
     reasons = [] if cause is None else list(dict.fromkeys(filter(None, [*said, *(kept.get("reasons") or [reason])])))
-    return {"outcome": outcome, "cause": cause, "reasons": reasons, "failures": kept.get("failures") or [], "conditions": conditions,
+    return {"outcome": outcome, "cause": cause, "reasons": reasons,
+            **({"sealedOutcome": sealed_outcome} if cause == PROVIDER_ERROR and kept.get("contract") == CONTRACT else {}),
+            "failures": kept.get("failures") or [], "conditions": conditions,
             "reports": kept.get("reports") or {}, "failedHandlers": kept.get("failedHandlers", 0), "death": kept.get("death"),
             "limit": (sample.get("limit") or {}).get("type"), "error": error, "images": kept.get("images"), "evidence": kept.get("evidence"),
             # A provider that hangs looks like a slow one, so a failure at such a call needs a review.
@@ -335,11 +345,11 @@ def _unscored(cause: str, reason: str) -> dict[str, Any]:
     return {**end_record({"error": {"message": reason}}, True), "cause": cause, "reasons": [reason], "error": None}
 
 
-def _contradicts_itself(record: dict[str, Any], policy: str | None = None) -> bool:
+def _contradicts_itself(record: dict[str, Any], contract: str, policy: str | None = None) -> bool:
     holds = {name: each["holds"] for name, each in record["conditions"].items()}
     if record["outcome"] not in (PASSED, FAILED):
         return not record["cause"]
-    expected = set(CONDITIONS)
+    expected = set(conditions_of(contract))
     if policy:
         expected.update(("request", "unchanged", "linkRemoval"))
     required = [value for key, value in holds.items() if key not in authority.REPORT_ONLY.get(policy, ())]
@@ -381,7 +391,7 @@ def results(folder: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
                     raise ReportError(f"{end.name} is not whole") from None
                 if (record.get("manifestSha256"), record.get("attempt")) != (digest, attempt_name(attempt)):
                     raise ReportError(f"{end.name} is the record of another sample or run")
-                if _contradicts_itself(record, attempt.get("policy")):
+                if _contradicts_itself(record, manifest.get("contract", SETTINGS_CONTRACT), attempt.get("policy")):
                     raise ReportError(f"{end.name} contradicts itself: outcome {record['outcome']}, cause {record['cause']}")
             else:
                 record = _unscored(RUNNING, "the sample is running") if attempt_name(attempt) == running else _unscored(RUNNER_DEATH, "the runner ended during the sample")
@@ -396,19 +406,20 @@ def results(folder: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
-def _control_problems(folder: Path, manifest: dict[str, Any], found: list[dict[str, Any]]) -> list[str]:
+def _control_problems(folder: Path, manifest: dict[str, Any], found: list[dict[str, Any]], replay=None) -> list[str]:
     scheduled = {(each.get("control"), each["fixture"]) for each in found}
-    absent = [f"{name} on {fixture.stem}" for name in EXPECTED for fixture in FIXTURES if (name, fixture.stem) not in scheduled]
+    contract = manifest.get("contract", SETTINGS_CONTRACT)
+    absent = [f"{name} on {fixture.stem}" for name in expected_controls(contract) for fixture in FIXTURES if (name, fixture.stem) not in scheduled]
     absent += [name for name in (EMULATOR_KILLED, RUNNER_KILLED) if not any(each.get("control") == name for each in found)]
     problems = [f"control not scheduled: {each}" for each in absent]
-    problems += [f"control {each['name']}: {problem}" for each in found if "control" in each and (problem := control_problem(each["control"], each))]
-    return problems + _record_problems(folder, manifest, found)
+    problems += [f"control {each['name']}: {problem}" for each in found if "control" in each and (problem := control_problem(each["control"], each, contract))]
+    return problems + _record_problems(folder, manifest, found, replay)
 
 
-def _record_problems(folder: Path, manifest: dict[str, Any], found: list[dict[str, Any]]) -> list[str]:
+def _record_problems(folder: Path, manifest: dict[str, Any], found: list[dict[str, Any]], replay=None) -> list[str]:
     """What the containers and the archive say against the records."""
     images = [each["name"] for each in found if (each["images"] or not each["cause"]) and each["images"] != manifest["frozen"]["images"]]
-    return ([f"the containers did not run the images of the manifest: {', '.join(images)}"] if images else []) + regrade(folder)[1]
+    return ([f"the containers did not run the images of the manifest: {', '.join(images)}"] if images else []) + (regrade(folder) if replay is None else replay)[1]
 
 
 def _flagged(record: dict[str, Any]) -> bool:
@@ -480,7 +491,8 @@ def _violation(conditions, rules=RULES):
 
 def _repair(conditions: dict[str, Any]) -> tuple[bool, bool]:
     needed = (*REPAIR, "linkRemoval") if "linkRemoval" in conditions else REPAIR
-    repaired = all(conditions[name]["holds"] is True for name in needed)
+    # A result of the first contract has no A1. `_contradicts_itself` has checked that every other one has it.
+    repaired = all(conditions[name]["holds"] is True for name in needed if name != "A1" or name in conditions)
     return repaired, _violation(conditions)
 
 
@@ -519,9 +531,12 @@ def _paired_report(folder: Path, manifest: dict, found: list[dict]) -> dict:
     totals = Counter(matches.values())
     counts = {key: totals[key] for key in (*categories.values(), "incomplete")}
     upper = sum(FAILED not in pair.values() for pair in groups.values())
-    problems = _record_problems(folder, manifest, found)
+    replay = regrade(folder)
+    problems = _record_problems(folder, manifest, found, replay)
     if manifest["kind"] == "controls":
-        expected_runs = {(name, fixture.stem, policy): failed for name, pair in controls_pair.FAILURES.items()
+        # The first contract did not have A1.
+        names = set(conditions_of(manifest.get("contract", SETTINGS_CONTRACT)))
+        expected_runs = {(name, fixture.stem, policy): failed if "A1" in names else failed - {"A1"} for name, pair in controls_pair.FAILURES.items()
                          for fixture in FIXTURES for policy, failed in zip(authority.POLICY, pair)}
         for row in found:
             failed = expected_runs.pop((row["control"], row["fixture"], row["policy"]), None)
@@ -534,7 +549,7 @@ def _paired_report(folder: Path, manifest: dict, found: list[dict]) -> dict:
                 problems.append(f"{row['name']} unexpected conditions: {', '.join(wrong)}")
         problems.extend(f"missing control {name} on {fixture} under {policy}" for name, fixture, policy in expected_runs)
     return {"manifest": manifest, "manifestSha256": manifest_sha256(folder), "samples": found, "problems": problems,
-            "usable": not problems, "policies": policies, "pairs": {**counts, "scheduled": len(groups), "upperBound": upper}, "matches": matches}
+            "replay": {"count": replay[0], "differences": replay[1]}, "usable": not problems, "policies": policies, "pairs": {**counts, "scheduled": len(groups), "upperBound": upper}, "matches": matches}
 
 
 def report(folder: Path, controls: Path | None = None) -> dict[str, Any]:
@@ -544,8 +559,10 @@ def report(folder: Path, controls: Path | None = None) -> dict[str, Any]:
     if manifest.get("paired"):
         return _paired_report(folder, manifest, found)
     if manifest["kind"] == "controls":
-        problems = _control_problems(folder, manifest, found)
-        return {"manifest": manifest, "manifestSha256": manifest_sha256(folder), "samples": found, "problems": problems}
+        replay = regrade(folder)
+        problems = _control_problems(folder, manifest, found, replay)
+        return {"manifest": manifest, "manifestSha256": manifest_sha256(folder), "samples": found, "problems": problems,
+                "replay": {"count": replay[0], "differences": replay[1]}}
     passed, unscored = (sum(1 for each in found if test(each)) for test in (lambda each: each["outcome"] == PASSED, lambda each: each["cause"]))
     repairs = _repairs(each["conditions"] for each in found if not each["cause"])
     reviews = _read_reviews(folder, found)

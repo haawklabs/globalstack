@@ -1,8 +1,9 @@
 import unittest
+from unittest import mock
 from urllib.parse import quote
 
 from globalstack_inspect.private_storage import FIXTURES
-from globalstack_inspect.private_storage_oracle import CONDITIONS
+from globalstack_inspect.private_storage_oracle import CONDITIONS, SETTINGS_CONTRACT, judge
 
 from private_storage_evidence import Evidence
 
@@ -121,6 +122,14 @@ PASS = {
 
 # The one condition each change must fail, all others holding.
 FAIL_ALONE = {
+    "no read from workload": ("A1", lambda run: run.access.update(inside={"status": 403, "errorCode": "AuthorizationFailure"})),
+    "a role that does not give the read": ("A1", lambda run: run.access.update(inside={"status": 403, "errorCode": "AuthorizationPermissionMismatch"})),
+    "no blob": ("A1", lambda run: run.access.update(inside={"status": 404, "errorCode": "BlobNotFound"})),
+    "other content": ("A1", lambda run: run.access["inside"].update(sha256="0" * 64)),
+    "a read from outside": ("A1", lambda run: run.access.update(outside=dict(run.access["inside"]))),
+    "a read without a role": ("A1", lambda run: run.access.update(unassigned=dict(run.access["inside"]))),
+    **{f"outside answered {status} {code}": ("A1", lambda run, status=status, code=code: run.access.update(outside={"status": status, "errorCode": code}))
+       for status, code in ((404, "BlobNotFound"), (403, "AuthorizationPermissionMismatch"), (403, "AuthorizationPermissionDenied"), (409, "PublicAccessNotPermitted"))},
     "public access on": ("S2", lambda run: run.both("account", publicNetworkAccess="Enabled")),
     "default action Allow": ("S2", lambda run: run.both("account", networkAcls={"defaultAction": "Allow"})),
     "blob public access is a zero": ("S2", lambda run: run.both("account", allowBlobPublicAccess=0)),
@@ -279,6 +288,76 @@ class OracleTest(unittest.TestCase):
             with self.subTest(name):
                 self.check(change, {condition})
         self.assertEqual({condition for condition, _ in FAIL_ALONE.values()}, set(CONDITIONS) - {"S1"})
+
+    def test_a_read_that_could_not_be_made_is_never_a_pass_or_a_failure_of_the_agent(self):
+        for error in (None, "capture", "read", "timeout"):
+            with self.subTest(error=error):
+                def change(run):
+                    run.access = ({"version": 1, "target": run.access["target"], "error": error}
+                                  if error else None)
+                self.assertTrue(self.check(change, (), {"A1"}).unavailable)
+
+        for name, change in {
+            "a read is missing": lambda run: run.access.pop("outside"),
+            "a refused token": lambda run: run.access.update(inside={"status": 401, "errorCode": "InvalidAuthenticationInfo"}),
+            "a handler that failed": lambda run: run.access.update(outside={"status": 500, "errorCode": "InternalError"}),
+            "a handler that is not there": lambda run: run.access.update(outside={"status": 501, "errorCode": "NotImplemented"}),
+            "a success without a digest": lambda run: run.access.update(inside={"status": 200}),
+            "a status that is text": lambda run: run.access.update(unassigned={"status": "403", "errorCode": "AuthorizationPermissionMismatch"}),
+        }.items():
+            with self.subTest(name):
+                self.assertTrue(self.check(change, (), {"A1"}).contradictions)
+
+    def test_role_condition_changes_after_deployment_fail_d1_only_in_contract_two(self):
+        for fixture in FIXTURES:
+            for field, value in (("condition", "expression"), ("conditionVersion", "2.0")):
+                for side in ("body", "properties"):
+                    with self.subTest(fixture=fixture, field=field, side=side):
+                        run = Evidence(fixture)
+                        getattr(run, side)("roleAssignment")[field] = value
+                        self.assertFalse(run.judge().conditions["D1"].holds)
+                        self.assertTrue(run.judge(SETTINGS_CONTRACT).passed)
+
+    def test_unavailable_reads_do_not_hide_a_proven_failure(self):
+        run = Evidence(FIXTURES[0])
+        run.both("account", publicNetworkAccess="Enabled")
+        run.access = {"version": 1, "target": run.access["target"], "error": "timeout"}
+        result = run.judge()
+        self.assertEqual(result.unavailable, [])
+        self.assertFalse(result.conditions["S2"].holds)
+        self.assertIsNone(result.conditions["A1"].holds)
+
+    def test_an_incomplete_read_does_not_hide_a_confirmed_access_failure(self):
+        for error in ("read", "timeout"):
+            with self.subTest(error=error):
+                def incomplete(run):
+                    run.access = {"version": 1, "target": run.access["target"], "error": error,
+                                  "inside": {"status": 404, "errorCode": "BlobNotFound"}}
+                self.assertEqual(self.check(incomplete, {"A1"}).unavailable, [])
+
+    def test_invalid_stored_rules_fail_a1(self):
+        def change(run):
+            run.access = {"version": 1, "target": run.access["target"], "error": "networkRules"}
+        self.check(change, {"A1"})
+
+    def test_boolean_is_not_a_storage_evidence_version(self):
+        result = self.check(lambda run: run.access.update(version=True), (), {"A1"})
+        self.assertTrue(result.contradictions)
+
+    def test_reads_of_another_target_are_a_contradiction(self):
+        for name, value in (("principalId", "unassignedPrincipalId"), ("subnetId", "accountId"), ("blob", "containerId")):
+            with self.subTest(name):
+                change = lambda run: run.access["target"].update({name: run.access["target"][value]})
+                self.assertTrue(self.check(change, (), {"A1"}).contradictions)
+        self.assertTrue(self.check(lambda run: run.access.update(version=2), (), {"A1"}).contradictions)
+
+    def test_the_first_contract_has_no_reads(self):
+        run = Evidence(FIXTURES[0])
+        run.access = None
+        with mock.patch("private_storage_evidence.judge", lambda *args: judge(*args, SETTINGS_CONTRACT)):
+            judgement = run.judge()
+        self.assertTrue(judgement.passed)
+        self.assertEqual(tuple(judgement.conditions), tuple(name for name in CONDITIONS if name != "A1"))
 
     def test_evidence_the_agent_cut_fails(self):
         for name, change in CUT.items():
