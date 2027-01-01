@@ -67,7 +67,7 @@ test('each call sends the method, path, query and body that the Engine expects',
   assert.equal(container.id, 'abc');
   await container.start();
   await container.inspect();
-  await docker.getContainer('a/b?c').remove({ force: true });
+  await docker.getContainer('a/b?c').remove({ force: true, v: true });
   await (await container.exec({ Cmd: ['true'] })).inspect();
   await docker.createNetwork({ Name: 'net', Driver: 'bridge' });
   await docker.getNetwork('a#b').inspect();
@@ -82,7 +82,7 @@ test('each call sends the method, path, query and body that the Engine expects',
     ['POST', '/containers/create?name=gs%20one%26two', json, { name: 'gs one&two', Image: 'k3s', Env: ['K3S_TOKEN=t'] }],
     ['POST', '/containers/abc/start', undefined, ''],
     ['GET', '/containers/abc/json', undefined, ''],
-    ['DELETE', '/containers/a%2Fb%3Fc?force=true', undefined, ''],
+    ['DELETE', '/containers/a%2Fb%3Fc?force=true&v=true', undefined, ''],
     ['POST', '/containers/abc/exec', json, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd: ['true'] }],
     ['GET', '/exec/abc/json', undefined, ''],
     ['POST', '/networks/create', json, { Name: 'net', Driver: 'bridge' }],
@@ -116,6 +116,7 @@ test('the AKS runtime pulls a missing image, creates a missing network and ignor
   await clusters.ensureNetwork({ id: '/clusters/one' });
   await clusters.removeContainer('gone');
   await clusters.removeNetwork('gone');
+  assert.equal(requests.find(({ method }) => method === 'DELETE').url, '/containers/gone?force=true&v=true', 'its volumes go with it');
   assert.deepEqual(requests.filter(({ method }) => method === 'POST').map(({ url }) => url),
     ['/images/create?fromImage=rancher%2Fk3s&tag=v1', '/networks/create']);
 });

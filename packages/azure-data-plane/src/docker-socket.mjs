@@ -95,7 +95,7 @@ export class DockerClient {
       id,
       inspect: () => this.call('GET', `${path}/json`),
       start: () => this.call('POST', `${path}/start`),
-      remove: ({ force }) => this.call('DELETE', `${path}?${stringify({ force })}`),
+      remove: ({ force, v }) => this.call('DELETE', `${path}?${stringify({ force, v })}`),
       // Always with a terminal, so that the output is one unframed stream with stderr in it.
       exec: async ({ Cmd }) => this.getExec((await this.call('POST', `${path}/exec`, { AttachStdout: true, AttachStderr: true, Tty: true, Cmd })).Id),
     };

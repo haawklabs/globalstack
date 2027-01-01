@@ -541,7 +541,8 @@ export class AksClusterManager {
   async removeContainer(name) {
     try {
       const container = this.docker.getContainer(name);
-      await container.remove({ force: true });
+      // v removes the anonymous volumes that the image declares.
+      await container.remove({ force: true, v: true });
     } catch (error) {
       if (/already in progress/i.test(String(error?.message ?? error))) {
         await this.waitForContainerGone(name);
