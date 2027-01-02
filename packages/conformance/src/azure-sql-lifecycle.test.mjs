@@ -5,6 +5,9 @@ import { duplexPair } from 'node:stream';
 import test from 'node:test';
 import { checkServerIdentity, connect as tlsConnect } from 'node:tls';
 import { configuredHost, configuredPort, sqlEndpoint, sqlSettings } from '../../../apps/emulator/endpoints.mjs';
+import { replaceState } from '../../azure-control-plane/src/state-endpoint.mjs';
+import { ResourceStore } from '../../core/src/resource-store.mjs';
+import { serializeState } from '../../core/src/state-format.mjs';
 import { createLocalCertificate, sqlCertificateNames } from '../../core/src/local-certificate.mjs';
 import { AzureSqlEngines, createAzureSqlGateway, sqlServerState } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
 
@@ -194,6 +197,38 @@ test('a failed drop cannot make old rows visible on recreation', async () => {
   await engines.dispose();
 });
 
+test('SQL refuses a connection after engine removal while reset still holds the old server', { timeout: 2000 }, async t => {
+  const store = new ResourceStore();
+  const id = `/subscriptions/${store.subscriptionId}/resourcegroups/reset/providers/microsoft.sql/servers/demo`;
+  const resource = { ...server, id };
+  store.resources.set(id, resource);
+  const { engines, running } = memoryEngine();
+  t.after(() => engines.dispose());
+  const gateway = createAzureSqlGateway({ store, engines, tls: createLocalCertificate({ names: sqlCertificateNames }),
+    trust: { jwks: { keys: [] } } });
+  function connect() {
+    const [client, raw] = duplexPair();
+    t.after(() => { client.destroy(); raw.destroy(); });
+    raw.setNoDelay = () => {};
+    gateway.emit('connection', raw);
+    return raw.destroyed;
+  }
+  assert.equal(connect(), false);
+  await engines.engine(id);
+  assert.equal(running.size, 1);
+  let refused;
+  const { warnings } = await replaceState({ store, document: serializeState(new ResourceStore()), onResourceDelete: async () => {
+    await engines.unsync(resource);
+    if (store.resources.has(id)) refused = connect();
+  } });
+  assert.deepEqual(warnings, []);
+  assert.equal(refused, true);
+  assert.equal(running.size, 0);
+  assert.equal(store.resources.size, 0);
+  store.resources.set(id, resource);
+  assert.equal(connect(), false);
+});
+
 test('encrypted logins on the local alias and IP apply sign in rules before using the engine', async () => {
   const serverId = server.id.toLowerCase(), firewall = serverId + '/firewallrules/local';
   const stored = { ...server, properties: { administratorLogin: 'admin', administratorLoginPassword: 'temporary' } };
@@ -226,6 +261,8 @@ test('encrypted logins on the local alias and IP apply sign in rules before usin
     properties: { startIpAddress: '127.0.0.1', endIpAddress: '127.0.0.1' } });
   assert.equal((await refusal(alias, 'admin')).number, 18456);
   stored.properties.publicNetworkAccess = 'Disabled';
+  assert.equal((await refusal(alias, 'admin')).number, 47073);
+  stored.properties.publicNetworkAccess = {};
   assert.equal((await refusal(alias, 'admin')).number, 47073);
   stored.properties.publicNetworkAccess = 'Enabled';
   resources.set(serverId + '/azureadonlyauthentications/default', { properties: { azureADOnlyAuthentication: true } });

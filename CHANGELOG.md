@@ -36,6 +36,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - `getFullUrl` returns the full webhook address of an event subscription, as on Azure.
 - The scenario gate refuses a host that is not ready for the document profiles before it starts anything, and a failed run names its stage and reason. See [Host prerequisites](https://github.com/haawklabs/globalstack/blob/main/experiments/production-scenarios/README.md#host-prerequisites-for-document-processing).
 - A generated repair problem can be a one-step episode with four prepared repairs, and an optional CPU trainer trains a small local model on the grader's reward, with a shuffled-reward control and a report that refuses an incomplete record. See [Train a repair choice](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/repair-training.md).
+- Classic Redis caches can serve TLS connections with access keys on an optional local port.
 
 ### Changed
 

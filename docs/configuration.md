@@ -257,6 +257,20 @@ Replace `demo`, `orders` and `sqladmin` with the deployed names. If your system 
 
 State files and snapshots hold management resources. They omit SQL tables and rows. A restore opens empty databases for the restored resources. A reset removes the databases and their rows. Restarting the process also discards the rows.
 
+## Connect to Azure Cache for Redis
+
+Set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` and `GLOBALSTACK_REDIS_PORT=6380`. Use `0` for a free port and read it from `globalstack status`. The listener binds to `127.0.0.1`. An unset port or `off` leaves it disabled.
+
+Prepare the `local-redis` image pinned in `packages/core/src/azure-tier1-capabilities.mjs`. Deploy a classic cache with public network access and access key authentication enabled. If the cache has firewall rules, allow `127.0.0.1`. Read either key with `listKeys` and provide it privately through `REDISCLI_AUTH`.
+
+```sh
+redis-cli --tls --cacert ~/.globalstack/tls/globalstack-local.crt --sni demo.redis.localhost -h 127.0.0.1 -p 6380 PING
+```
+
+Replace `demo` with the cache name. Use the certificate path printed by `globalstack start` if you set `GLOBALSTACK_TLS_DIR`. Leave the user unset or use `default`. The first connection starts the cache container. Reconnect after key rotation. The listener serves TLS only, even when the cache enables its non-TLS port.
+
+Cache values live in memory. State files and snapshots omit them. Cache deletion, reset and shutdown discard the values and remove the affected containers.
+
 ## Backends for data planes
 
 | Variable | Default | Effect |

@@ -39,13 +39,21 @@ export function graderEnabled(env = process.env) {
 }
 
 export const sqlEndpoint = { name: 'sql', label: 'Azure SQL', env: 'GLOBALSTACK_SQL_PORT', port: 1433, scheme: 'tds' };
-export const listenerDefinitions = [...endpointDefinitions, sqlEndpoint];
+export const redisEndpoint = { name: 'redis', label: 'Azure Cache for Redis', env: 'GLOBALSTACK_REDIS_PORT', port: 6380, scheme: 'rediss' };
+export const listenerDefinitions = [...endpointDefinitions, sqlEndpoint, redisEndpoint];
+
+function engineSettings({ env: variable, label }, env) {
+  const port = env[variable];
+  if ([undefined, '', 'off'].includes(port)) return false;
+  if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error(`${variable} must be a port number or "off".`);
+  if (!dockerWorkloadsEnabled(env)) throw new Error(`${label} requires ${DOCKER_WORKLOADS_ENV}=1.`);
+  return true;
+}
+
+export const redisSettings = (env = process.env) => engineSettings(redisEndpoint, env);
 
 export function sqlSettings(env = process.env) {
-  const port = env[sqlEndpoint.env];
-  if ([undefined, '', 'off'].includes(port)) return false;
-  if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error('GLOBALSTACK_SQL_PORT must be a port number or "off".');
-  if (!dockerWorkloadsEnabled(env)) throw new Error(`Azure SQL requires ${DOCKER_WORKLOADS_ENV}=1.`);
+  if (!engineSettings(sqlEndpoint, env)) return false;
   requireMicrosoftEula([microsoftEulas.sqlServer], env);
   return true;
 }
@@ -68,7 +76,7 @@ export function configuredPort(name, env = process.env) {
 /** Host a listener binds, from its own variable, GLOBALSTACK_HOST or loopback. */
 export function configuredHost(name, env = process.env) {
   const { hostEnv } = endpointDefinition(name);
-  if (name === sqlEndpoint.name) return '127.0.0.1';
+  if (name === sqlEndpoint.name || name === redisEndpoint.name) return '127.0.0.1';
   if (name === graderEndpoint.name) return env[hostEnv] || '127.0.0.1';
   return (hostEnv && env[hostEnv]) || env.GLOBALSTACK_HOST || '127.0.0.1';
 }

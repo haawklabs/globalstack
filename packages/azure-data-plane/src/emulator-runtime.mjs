@@ -231,7 +231,7 @@ function logAsyncRuntimeFailure(surface, error) {
 }
 
 export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
-  apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null, sqlActive = () => true,
+  apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null, sqlActive = () => true, redis = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
   // Limits on Data Factory runs and firewall rules that Azure does not have. For a graded evaluation, where they keep the grader answering.
@@ -711,6 +711,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'write' });
     if (eventHostTypes.test(resourceType)) storageEventDelivery.cover(resource.id, { ...resource, type: resourceType });
     messaging?.sync({ providerRoute, resource });
+    if (redis && /^Microsoft\.Cache\/redis(?:\/firewallRules)?$/i.test(resourceType)) redis.refresh();
 
     if (resourceType === 'Microsoft.Storage/storageAccounts') {
       storageRouter.registerStorageAccount({
@@ -1231,6 +1232,11 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     emitActivityLog({ providerRoute, resourceType, resource, verb: 'delete' });
     if (eventHostTypes.test(resourceType)) storageEventDelivery.cover(resource?.id ?? resourcePath(providerRoute));
     messaging?.unsync({ providerRoute, resource });
+    if (redis && resourceType === 'Microsoft.Cache/redis') {
+      return redis.remove(resource?.id ?? resourcePath(providerRoute))
+        .catch(error => logAsyncRuntimeFailure(`drop-redis:${resourcePath(providerRoute)}`, error));
+    }
+    if (redis && resourceType === 'Microsoft.Cache/redis/firewallRules') redis.refresh();
 
     if (resourceType === 'Microsoft.Storage/storageAccounts') {
       storageRouter.unregisterStorageAccount(resource?.name ?? providerRoute.typePath.split('/')[1]);
@@ -1371,8 +1377,9 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType.startsWith('Microsoft.Sql/servers')) {
-      void azureSqlEngines?.unsync({ type: resourceType, id: resource?.id ?? resourcePath(providerRoute) })
+      const pending = azureSqlEngines?.unsync({ type: resourceType, id: resource?.id ?? resourcePath(providerRoute) })
         .catch(error => logAsyncRuntimeFailure(`drop-azure-sql:${resourcePath(providerRoute)}`, error));
+      if (store.stateReplacements) return pending;
       return;
     }
 
@@ -1670,6 +1677,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       Promise.resolve().then(() => containerGroupRuntime?.dispose()),
       Promise.resolve().then(() => messaging?.dispose()),
       Promise.resolve().then(() => azureSqlEngines?.dispose()),
+      Promise.resolve().then(() => redis?.dispose()),
     ]);
     const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
     if (failures.length) throw new AggregateError(failures, 'Runtime cleanup is incomplete');

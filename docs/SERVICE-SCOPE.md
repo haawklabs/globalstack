@@ -203,8 +203,8 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 
 ### redis-cache
 
-- Local Redis covers Redis protocol behavior only.
-- No Azure Cache clustering, patching, persistence or firewall parity; Managed Redis reachability follows public network access and private endpoints, without a local Redis data plane.
+- Classic caches can use a local TLS listener with access keys and IPv4 firewall rules.
+- Classic caches omit clustering, patching and persistence. Managed Redis has no local Redis data plane.
 
 ### logic-workflows
 
