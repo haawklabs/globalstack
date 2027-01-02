@@ -33,7 +33,11 @@ const searchService = ['Search Service Contributor'], searchIndexes = [...search
 const cognitive = ['Cognitive Services User', 'Cognitive Services Data Contributor (Preview)', 'Foundry User'], safety = [...cognitive, 'Azure AI Developer'];
 const openAi = [...safety, 'Cognitive Services OpenAI Contributor', 'Cognitive Services OpenAI User'], cognitiveReader = 'Cognitive Services Data Reader';
 const insights = [...readers, 'Data Purger'];
+const twinsOwner = ['Azure Digital Twins Data Owner'], twinsReaders = [...twinsOwner, 'Azure Digital Twins Data Reader'];
 const expected = {
+  ...Object.fromEntries(['models', 'digitaltwins', 'digitaltwins/relationships'].flatMap(collection =>
+    ['read', 'write', 'delete'].map(verb => [`twins.${collection}.${verb}`, verb === 'read' ? twinsReaders : twinsOwner]))),
+  'twins.query': twinsReaders,
   'eventhub.send': ['Azure Event Hubs Data Owner', 'Azure Event Hubs Data Sender'],
   'databricks.workspace.admit': [...everything, 'Defender Databricks Operator'],
   'durable.hello': ['Durable Task Data Contributor', 'Durable Task Data Reader', 'Durable Task Worker'],
@@ -101,7 +105,7 @@ const blobData = ['Storage Blob Data Contributor', 'Storage Blob Data Owner'], b
   if (operation.startsWith('secret.')) return ['secret.list', 'secret.get'].includes(operation) ? ['Key Vault Secrets Officer', 'Key Vault Certificate User', 'Key Vault Secrets User'] : ['Key Vault Secrets Officer'];
   if (operation.startsWith('search.document.')) return operation.endsWith('read') ? [...documents, 'Search Index Data Reader'] : documents;
   if (operation.startsWith('search.')) return searchService;
-  if (operation.startsWith('servicebus.')) return expected[operation];
+  if (operation.startsWith('servicebus.') || operation.startsWith('twins.')) return expected[operation];
   if (operation.startsWith('openai.')) return ['Cognitive Services OpenAI Contributor', 'Cognitive Services OpenAI User', 'Cognitive Services User'];
   return operation === 'language.analyze' ? ['Cognitive Services User', 'Cognitive Services Language Owner', 'Cognitive Services Language Reader', 'Cognitive Services Language Writer'] : ['Cognitive Services User'];
 };

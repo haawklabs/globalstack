@@ -221,13 +221,20 @@ test('ARM facade exposes health, capabilities, and generated support state', asy
     assert.ok(capabilities.body.officialEmulators.some(item => item.id === 'azurite'));
 
     const coverage = await httpJson(port, 'GET', '/_globalstack/coverage');
-    for (const id of ['azure-files', 'synapse-warehouse']) {
-      const capability = capabilities.body.all.find(item => item.id === id);
-      assert.deepEqual([capability.implementationKind, capability.backingEngines], ['metadata-only-control-plane', []]);
-      const names = Object.keys(coverage.body.operations[id]);
-      assert.equal(names.length, capability.implementedOperationCount);
-      assert.deepEqual(names.filter(name => /^(Files|Queries)\./.test(name)), []);
-    }
+    const files = capabilities.body.all.find(item => item.id === 'azure-files');
+    assert.deepEqual([files.implementationKind, files.backingEngines], ['facade-plus-local-runtime', ['globalstack-file-storage-router']]);
+    const fileNames = Object.keys(coverage.body.operations['azure-files']);
+    assert.equal(fileNames.length, files.implementedOperationCount);
+    assert.deepEqual(fileNames.filter(name => name.startsWith('FileREST.')), [
+      'FileREST.GetShareProperties', 'FileREST.CreateDirectory', 'FileREST.GetDirectoryProperties',
+      'FileREST.ListDirectoriesAndFiles', 'FileREST.DeleteDirectory', 'FileREST.CreateFile',
+      'FileREST.PutRange', 'FileREST.GetFile', 'FileREST.GetFileProperties', 'FileREST.DeleteFile',
+    ]);
+    const synapse = capabilities.body.all.find(item => item.id === 'synapse-warehouse');
+    assert.deepEqual([synapse.implementationKind, synapse.backingEngines], ['metadata-only-control-plane', []]);
+    const synapseNames = Object.keys(coverage.body.operations['synapse-warehouse']);
+    assert.equal(synapseNames.length, synapse.implementedOperationCount);
+    assert.deepEqual(synapseNames.filter(name => /^(Files|Queries)\./.test(name)), []);
     assert.deepEqual(capabilities.body.all.find(item => item.id === 'container-registry').backingEngines, ['globalstack-registry-router']);
     assert.deepEqual(Object.keys(coverage.body.operations['container-registry']).filter(name => /^(Oci|Acr)\./.test(name)),
       ['Oci.BlobUploadDownloadLocal', 'Oci.ManifestPutGetLocal', 'Oci.TagsListLocal']);

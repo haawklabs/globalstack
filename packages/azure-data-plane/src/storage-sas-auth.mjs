@@ -40,10 +40,11 @@ function addressInRange(address, value) {
 }
 
 /** Authorizes a Blob request by the shared access signature in its query, or gives null without one. level is s, c or o: service, container or object. */
-export function authorizeSas({ req, url, account, level, containerName, blobName, now }) {
+export function authorizeSas({ req, url, account, level, containerName, blobName, now, filePermission }) {
   if (!url.searchParams.get('sig')) return null;
   const params = url.searchParams, value = name => params.get(name) ?? '', names = [...params.keys()];
   const service = !accountParameters.some(name => params.has(name));
+  if (service && filePermission !== undefined) return notImplemented('Only account shared access signatures are implemented for Azure Files.');
   // A parameter left unread could be a restriction, so anything unknown is refused.
   const known = [...operationParameters, ...signedParameters, ...(service ? serviceParameters : accountParameters)];
   const unknown = names.find((name, index) => !known.includes(name) || names.indexOf(name) !== index);
@@ -75,8 +76,9 @@ export function authorizeSas({ req, url, account, level, containerName, blobName
   if (params.has('sip') && !addressInRange(client, value('sip'))) return mismatch('AuthorizationSourceIPMismatch', `source IP ${client}`);
   if (value('spr') === 'https' && !req.socket?.encrypted) return mismatch('AuthorizationProtocolMismatch', 'protocol');
 
-  if (!service && !value('ss').includes('b')) return mismatch('AuthorizationServiceMismatch', 'service');
-  const operation = operationOf(req.method, params, level);
+  if (!service && !value('ss').includes(filePermission === undefined ? 'b' : 'f')) return mismatch('AuthorizationServiceMismatch', 'service');
+  const operation = filePermission === undefined ? operationOf(req.method, params, level)
+    : filePermission && { permission: filePermission };
   if (!operation || operation.list && listsHistory(params)) return notImplemented('This operation is not implemented with a shared access signature.');
   if (service && level === 'c' && !operation.list) return notImplemented('With a container shared access signature, only listing is implemented for the container itself.');
   if (!service && !value('srt').includes(level)) return mismatch('AuthorizationResourceTypeMismatch', 'resource type');

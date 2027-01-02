@@ -759,6 +759,17 @@ test('a path rule takes a backslash before a literal wildcard and is refused whe
   }
 });
 
+test('file fault rules follow the trailing dot option', () => {
+  const plan = createFaultPlan(parseFaultPlan({ rules: [
+    { id: 'plain', match: { listener: 'file', path: '/share/dir/report' }, effect: { type: 'delay', ms: 1 } },
+    { id: 'dotted', match: { listener: 'file', path: '/share/dir./report.' }, effect: { type: 'delay', ms: 1 } },
+  ] }, ['file']), { store: () => ({}) });
+  const request = { listener: 'file', method: 'GET', pathname: '/share/Dir./Report%2e' };
+  assert.equal(plan.request(request)?.rule, 'plain');
+  assert.equal(plan.request({ ...request, allowTrailingDot: 'false' })?.rule, 'plain');
+  assert.equal(plan.request({ ...request, allowTrailingDot: 'true' })?.rule, 'dotted');
+});
+
 test('a pattern with several wildcards is matched against a long path without delay', () => {
   const plan = createFaultPlan(parseFaultPlan({ rules: [{ match: { path: '*/providers/*/providers/*/locks/x' }, effect: { type: 'delay', ms: 1 } }] }, ['arm']), { store: () => ({}) });
   const started = performance.now();
@@ -961,13 +972,13 @@ test('a request routed by Host on the management port meets the rules of the lis
   assert.equal((await proxied('GET', `${group}?api-version=2021-04-01`, { headers: { ...bearer, host: 'management.azure.com' } })).status, 200);
   assert.equal((await emulator.activity()).at(-1).listener, 'arm');
 
-  for (const [listener, path] of [['file', '/share'], ['dfs', '/data']]) {
+  for (const [listener, path, status] of [['file', '/share', 401], ['dfs', '/data', 404]]) {
     const host = `${name}.${listener}.localhost`;
     await emulator.plan({ rules: [
       { id: 'management', match: { listener: 'arm', path }, effect: { type: 'delay', ms: 1 } },
       { id: 'service', match: { listener, path }, effect: { type: 'delay', ms: 1 } },
     ] });
-    assert.equal((await plain('GET', path, { headers: { host } })).status, 404, host);
+    assert.equal((await plain('GET', path, { headers: { host } })).status, status, host);
     assert.deepEqual(await emulator.hits(), { management: [0, 0], service: [1, 1] }, host);
     assert.equal((await emulator.activity()).at(-1).listener, listener, host);
   }

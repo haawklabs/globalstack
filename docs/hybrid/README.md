@@ -59,7 +59,7 @@ Unknown Azure resource types and incomplete ARM requests must fail closed rather
 | front-door-cdn | CloudFront | Azure Front Door / Azure CDN | facade-plus-local-runtime | no | 2 |
 | waf-policy | WAF | Azure Web Application Firewall policy | facade-plus-local-runtime | no | 2 |
 | activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | facade-plus-local-runtime | no | 3 |
-| azure-files | EFS | Azure Files / Azure NetApp Files | metadata-only-control-plane | no | 3 |
+| azure-files | EFS | Azure Files / Azure NetApp Files | facade-plus-local-runtime | no | 3 |
 | event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | facade-plus-local-runtime | no | 5 |
 | synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | metadata-only-control-plane | no | 2 |
 | app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | facade-plus-local-runtime | no | 3 |

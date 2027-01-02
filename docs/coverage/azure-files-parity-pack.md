@@ -33,6 +33,6 @@ The pack verifies:
 
 ## Claim Boundary
 
-File shares are management records only. GlobalStack has no Azure Files data plane, so directories and files cannot be created, read or listed.
+Deployed shares support [FileREST](../services/README.md#azure-files). The parity pack covers ARM. The in-memory router tests cover file operations, authentication, limits and snapshot restore. The process test exercises a deployed share over HTTP. The isolated CLI runner checks that a downloaded file matches the upload.
 
 Passing this pack means GlobalStack handles the listed Azure Files share control-plane lifecycle, local parameter rejection cases, unsupported route boundaries, explicit Azure NetApp gap behavior, ARM-template deployment path, and representative platform deployment paths correctly in the local emulator. It does not mean Azure Files is `cloudValidated` for SMB/NFS protocol behavior, Shared Key signature validation, identity-based mount, snapshots, leases, backup/restore, quota enforcement, Azure NetApp Files lifecycle, RBAC, private link, throttling, or exact Azure service runtime behavior.

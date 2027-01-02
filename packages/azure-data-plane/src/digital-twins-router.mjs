@@ -1,12 +1,16 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { forwardedHost, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { forwardedHost, hostnameFromHeader, withHostAllowlist } from '../../core/src/host-allowlist.mjs';
+import { localIdentity } from '../../azure-control-plane/src/server-support.mjs';
+import { isSecret } from '../../core/src/local-keys.mjs';
 import { URL } from 'node:url';
 import { invalidRequest } from './service-errors.mjs';
 import { checkJsonShape, readRequestBody } from '../../core/src/json-limits.mjs';
 
-async function readBody(req) {
-  const text = (await readRequestBody(req)).toString('utf8');
+const maxTwinBytes = 32 * 1024;
+
+async function readBody(req, maxBytes) {
+  const text = (await readRequestBody(req, maxBytes)).toString('utf8');
   if (!text) return null;
   checkJsonShape(text);
   try {
@@ -34,11 +38,7 @@ function instanceKey(instanceName) {
   return String(instanceName ?? '').toLowerCase();
 }
 
-function instanceFromHost(host) {
-  const hostname = String(host ?? '').split(':')[0];
-  if (!hostname.endsWith('.digitaltwins.azure.net')) return null;
-  return hostname.split('.')[0] ?? null;
-}
+export const isDigitalTwinsHost = host => hostnameFromHeader(host).endsWith('.digitaltwins.azure.net');
 
 function requireApiVersion(url) {
   const apiVersion = url.searchParams.get('api-version');
@@ -50,15 +50,10 @@ function requireApiVersion(url) {
 }
 
 function requireAuth(req) {
-  const auth = String(req.headers.authorization ?? '');
-  if (!auth.match(/^Bearer\s+.+/i)) {
-    return { status: 401, code: 'Unauthorized', message: 'Request is missing a Bearer authorization token.' };
-  }
-  return null;
-}
-
-function requestHost(req) {
-  return forwardedHost(req.headers) ?? req.headers.host;
+  const token = /^Bearer[ \t]+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
+  if (isSecret(token, localIdentity.accessToken) ||
+      (!process.env.GLOBALSTACK_AZURE_ACCESS_TOKEN && token === 'globalstack-local-token')) return null;
+  return { status: 401, code: 'Unauthorized', message: 'The access token is invalid or missing.' };
 }
 
 function etagFor(value) {
@@ -87,26 +82,28 @@ function patchParts(path) {
   return parts;
 }
 
-function setPath(target, path, value) {
+function patchPath(target, { op, path, value }) {
   const parts = patchParts(path);
+  const key = parts.pop();
+  const missing = () => invalidRequest('JsonPatchInvalid', `JSON Patch path '${path}' does not exist.`);
   let cursor = target;
-  for (const part of parts.slice(0, -1)) {
-    if (!Object.hasOwn(cursor, part) || !cursor[part] || typeof cursor[part] !== 'object') cursor[part] = {};
+  for (const part of parts) {
+    if (!Object.hasOwn(cursor, part) || !cursor[part] || typeof cursor[part] !== 'object') throw missing();
     cursor = cursor[part];
   }
-  cursor[parts.at(-1)] = value;
-}
-
-function removePath(target, path) {
-  const parts = patchParts(path);
-  let cursor = target;
-  for (const part of parts.slice(0, -1)) {
-    cursor = cursor && Object.hasOwn(cursor, part) ? cursor[part] : undefined;
+  if (op !== 'add' && !Object.hasOwn(cursor, key)) throw missing();
+  if (Array.isArray(cursor)) {
+    const index = op === 'add' && key === '-' ? cursor.length : /^(0|[1-9]\d*)$/.test(key) ? Number(key) : -1;
+    if (index < 0 || index > cursor.length) {
+      throw invalidRequest('JsonPatchInvalid', 'JSON Patch array index is invalid.');
+    }
+    if (op === 'add') cursor.splice(index, 0, value);
+    else if (op === 'remove') cursor.splice(index, 1);
+    else cursor[index] = value;
+    return;
   }
-  if (!cursor || !Object.hasOwn(cursor, parts.at(-1))) {
-    throw invalidRequest('JsonPatchInvalid', `JSON Patch path '${path}' does not exist.`);
-  }
-  delete cursor[parts.at(-1)];
+  if (op === 'remove') delete cursor[key];
+  else cursor[key] = value;
 }
 
 function applyPatch(twin, patch) {
@@ -117,8 +114,7 @@ function applyPatch(twin, patch) {
     if (!['add', 'replace', 'remove'].includes(operation?.op)) {
       throw invalidRequest('JsonPatchInvalid', `JSON Patch operation '${operation?.op}' is not supported.`);
     }
-    if (operation.op === 'remove') removePath(twin, operation.path);
-    else setPath(twin, operation.path, operation.value);
+    patchPath(twin, operation);
   }
 }
 
@@ -127,54 +123,68 @@ export class DigitalTwinsRouter {
     this.instances = new Map();
   }
 
-  registerInstance({ instanceName, hostName, id }) {
-    const name = String(instanceName);
-    const current = this.instances.get(instanceKey(name));
-    const existing = id != null && current?.id?.toLowerCase() === id.toLowerCase() ? current : undefined;
-    this.instances.set(instanceKey(name), {
-      instanceName: name, id,
-      hostName: hostName ?? `${name}.api.eastus.digitaltwins.azure.net`,
-      models: existing?.models ?? new Map(),
-      twins: existing?.twins ?? new Map(),
-      relationships: existing?.relationships ?? new Map(),
-    });
+  registerInstance({ instanceName, hostName, id, publicNetworkAccess }) {
+    const key = instanceKey(id?.startsWith('/') ? id : instanceName);
+    const current = this.instances.get(key);
+    const instance = id && current?.id?.toLowerCase() === id.toLowerCase() ? current
+      : { models: new Map(), twins: new Map(), relationships: new Map() };
+    this.instances.set(key, Object.assign(instance, {
+      instanceName, id, hostName: hostnameFromHeader(hostName ?? `${instanceName}.api.eastus.digitaltwins.azure.net`), publicNetworkAccess,
+    }));
   }
 
-  unregisterInstance(instanceName) {
-    this.instances.delete(instanceKey(instanceName));
+  unregisterInstance(key) {
+    this.instances.delete(instanceKey(key));
   }
 
   instanceForHost(host) {
-    const hostname = String(host ?? '').split(':')[0].toLowerCase();
-    const byHost = [...this.instances.values()].find(instance => String(instance.hostName).toLowerCase() === hostname);
-    if (byHost) return byHost;
-    const byName = instanceFromHost(host);
-    return this.instances.get(instanceKey(byName));
+    const name = hostnameFromHeader(host);
+    let match;
+    for (const instance of this.instances.values()) {
+      if (instance.hostName !== name) continue;
+      if (match) return null;
+      match = instance;
+    }
+    return match;
   }
 
-  handler() {
+  handler({ authorize = null } = {}) {
     return async (req, res) => {
-      const url = new URL(req.url, 'http://localhost');
+      let url;
+      try { url = new URL(req.url, 'http://localhost'); }
+      catch { return sendError(res, 400, 'InvalidRequest', 'Invalid request target.'); }
       const method = req.method.toUpperCase();
+      const host = forwardedHost(req.headers) ?? req.headers.host;
+      const instance = this.instanceForHost(host);
+      if (!instance) return sendError(res, 404, 'DigitalTwinsInstanceNotFound', 'The Digital Twins instance host was not found.');
       const versionError = requireApiVersion(url);
       if (versionError) return sendError(res, versionError.status, versionError.code, versionError.message);
-      const authError = requireAuth(req);
-      if (authError) return sendError(res, authError.status, authError.code, authError.message);
-
-      const instance = this.instanceForHost(requestHost(req));
-      if (!instance) return sendError(res, 404, 'DigitalTwinsInstanceNotFound', 'The Digital Twins instance host was not found.');
       let parts;
       try { parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); }
       catch { return sendError(res, 400, 'InvalidRequest', 'Malformed percent-encoding in request path.'); }
+      const authError = authorize ? await authorize(req, instance, parts, requireAuth) : requireAuth(req);
+      if (authError) return sendError(res, authError.status, authError.code, authError.message);
+      const checkInstance = () => {
+        if (this.instanceForHost(host) !== instance) throw invalidRequest('DigitalTwinsInstanceNotFound', 'The instance has changed.', 404);
+        if (instance.publicNetworkAccess === 'Disabled') throw invalidRequest('Forbidden', 'Public network access is disabled.', 403);
+      };
+      const read = async maxBytes => {
+        const body = await readBody(req, maxBytes);
+        checkInstance();
+        return body;
+      };
       try {
+        checkInstance();
         if (parts[0] === 'models') {
           if (method === 'POST' && parts.length === 1) {
-            const body = await readBody(req);
+            const body = await read();
             if (!Array.isArray(body) || body.length === 0) return sendError(res, 400, 'DTDLParserError', 'Models body must be a non-empty array.');
+            const ids = new Set();
             for (const model of body) {
               const id = modelId(model);
-              if (!id) return sendError(res, 400, 'InvalidArgument', 'Each model requires @id.');
-              if (instance.models.has(id)) return sendError(res, 409, 'ModelAlreadyExists', `Model '${id}' already exists.`);
+              if (typeof id !== 'string' || !id) return sendError(res, 400, 'InvalidArgument', 'Each model requires @id.');
+              if (ids.has(id) || instance.models.has(id)) return sendError(res, 409, 'ModelAlreadyExists', `Model '${id}' already exists.`);
+              ids.add(id);
             }
             const created = body.map(model => {
               const id = modelId(model);
@@ -185,9 +195,15 @@ export class DigitalTwinsRouter {
             return sendJson(res, 201, { value: created });
           }
           if (method === 'GET' && parts.length === 1) return sendJson(res, 200, { value: [...instance.models.values()] });
-          if (method === 'GET' && parts.length === 2) {
+          if (['GET', 'DELETE'].includes(method) && parts.length === 2) {
             const model = instance.models.get(parts[1]);
             if (!model) return sendError(res, 404, 'ModelNotFound', `Model '${parts[1]}' was not found.`);
+            if (method === 'DELETE') {
+              const used = instance.twins.values().some(twin => twin.$metadata?.$model === model.id);
+              if (used) return sendError(res, 409, 'ModelInUse', 'The model is in use.');
+              instance.models.delete(parts[1]);
+              return sendJson(res, 204);
+            }
             return sendJson(res, 200, model);
           }
         }
@@ -197,7 +213,7 @@ export class DigitalTwinsRouter {
           if (!twinId) return sendError(res, 400, 'InvalidArgument', 'Digital twin id is required.');
 
           if (method === 'PUT' && parts.length === 2) {
-            const body = ensureObject(await readBody(req), 'ValidationFailed', 'Digital twin payload must be an object.');
+            const body = ensureObject(await read(maxTwinBytes), 'ValidationFailed', 'Digital twin payload must be an object.');
             const model = body.$metadata?.$model;
             if (model && !instance.models.has(model)) return sendError(res, 400, 'ValidationFailed', `Model '${model}' has not been uploaded.`);
             const twin = { ...structuredClone(body), $dtId: twinId, $etag: etagFor(body) };
@@ -210,10 +226,23 @@ export class DigitalTwinsRouter {
             return sendJson(res, 200, twin);
           }
           if (method === 'PATCH' && parts.length === 2) {
+            const patch = await read(maxTwinBytes);
             const twin = instance.twins.get(twinId);
             if (!twin) return sendError(res, 404, 'DigitalTwinNotFound', `Digital twin '${twinId}' was not found.`);
-            applyPatch(twin, await readBody(req));
-            twin.$etag = etagFor(twin);
+            const updated = structuredClone(twin);
+            applyPatch(updated, patch);
+            const model = updated.$metadata?.$model;
+            if (updated.$dtId !== twinId || (model && !instance.models.has(model))) {
+              return sendError(res, 400, 'ValidationFailed', 'The twin ID or model is invalid.');
+            }
+            checkJsonShape(JSON.stringify(updated));
+            // Without the two fields that a PUT adds, so a twin that a PUT accepted can still be patched.
+            const { $dtId, $etag, ...content } = updated;
+            if (Buffer.byteLength(JSON.stringify(content)) > maxTwinBytes) {
+              return sendError(res, 413, 'RequestBodyTooLarge', `The patched twin exceeds the local limit of ${maxTwinBytes} bytes.`);
+            }
+            updated.$etag = etagFor(updated);
+            instance.twins.set(twinId, updated);
             return sendJson(res, 204);
           }
           if (method === 'DELETE' && parts.length === 2) {
@@ -223,17 +252,18 @@ export class DigitalTwinsRouter {
             const incoming = [...instance.relationships.values()].flatMap(map => [...map.values()]).some(rel => rel.$targetId === twinId);
             if ((outgoing?.size ?? 0) > 0 || incoming) return sendError(res, 400, 'RelationshipsNotDeleted', `Digital twin '${twinId}' has relationships.`);
             instance.twins.delete(twinId);
+            instance.relationships.delete(twinId);
             return sendJson(res, 204);
           }
 
-          if (parts[2] === 'relationships') {
+          if (parts[2] === 'relationships' && (parts.length === 3 || parts.length === 4)) {
+            const relationshipId = parts[3];
+            const body = method === 'PUT' && relationshipId
+              ? ensureObject(await read(), 'InvalidArgument', 'Relationship payload must be an object.') : null;
             const twin = instance.twins.get(twinId);
             if (!twin) return sendError(res, 404, 'DigitalTwinNotFound', `Digital twin '${twinId}' was not found.`);
-            const relationshipId = parts[3];
             const relationships = instance.relationships.get(twinId) ?? new Map();
-            instance.relationships.set(twinId, relationships);
             if (method === 'PUT' && relationshipId) {
-              const body = ensureObject(await readBody(req), 'InvalidArgument', 'Relationship payload must be an object.');
               if (!instance.twins.has(body.$targetId)) return sendError(res, 404, 'DigitalTwinNotFound', `Target digital twin '${body.$targetId}' was not found.`);
               const relationship = {
                 ...structuredClone(body),
@@ -242,6 +272,7 @@ export class DigitalTwinsRouter {
                 $etag: etagFor(body),
               };
               relationships.set(relationshipId, relationship);
+              instance.relationships.set(twinId, relationships);
               return sendJson(res, 200, relationship);
             }
             if (method === 'GET' && !relationshipId) {
@@ -262,10 +293,10 @@ export class DigitalTwinsRouter {
           }
         }
 
-        if (parts[0] === 'query' && method === 'POST') {
-          const body = ensureObject(await readBody(req), 'InvalidArgument', 'Query payload must be an object.');
-          const query = String(body.query ?? '').trim();
-          if (!/^SELECT\s+\*\s+FROM\s+DIGITALTWINS/i.test(query)) return sendError(res, 400, 'InvalidQuery', 'Only SELECT * FROM DIGITALTWINS queries are supported locally.');
+        if (parts[0] === 'query' && parts.length === 1 && method === 'POST') {
+          const body = ensureObject(await read(), 'InvalidArgument', 'Query payload must be an object.');
+          const query = typeof body.query === 'string' ? body.query.trim() : '';
+          if (!/^SELECT\s+\*\s+FROM\s+DIGITALTWINS$/i.test(query)) return sendError(res, 400, 'InvalidQuery', 'Only SELECT * FROM DIGITALTWINS queries are supported locally.');
           return sendJson(res, 200, { value: [...instance.twins.values()] });
         }
       } catch (cause) {
