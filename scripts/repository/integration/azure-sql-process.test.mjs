@@ -118,6 +118,42 @@ test('the running emulator serves encrypted Azure SQL queries and cleans up its 
   await assert.rejects(query(), /Deny Public Network Access/);
   await arm('PUT', server, serverBody);
 
+  const workspace = `${group}/providers/Microsoft.Synapse/workspaces/${name}`;
+  const pool = workspace + '/sqlPools/orders', rules = workspace + '/firewallRules';
+  const synapse = (method, path, body) => arm(method, path, body, '2021-06-01');
+  const dedicated = { server: `${name}.synapse.localhost` };
+  await synapse('PUT', workspace, { location, identity: { type: 'SystemAssigned' }, properties: {
+    sqlAdministratorLogin: 'sqladmin', sqlAdministratorLoginPassword: password,
+    defaultDataLakeStorage: { accountUrl: 'https://sqllake.dfs.core.windows.net', filesystem: 'data' },
+  } });
+  await arm('GET', '/_globalstack/state');
+  await synapse('PUT', pool, { location, sku: { name: 'DW100c' } });
+  await assert.rejects(query(undefined, dedicated), /Client with IP address.*is not allowed/);
+  await synapse('PUT', rules + '/local', { properties: { startIpAddress: '127.0.0.1', endIpAddress: '127.0.0.1' } });
+  assert.equal((await synapse('GET', rules + '/local')).properties.startIpAddress, '127.0.0.1');
+  assert.deepEqual((await synapse('GET', rules)).value.map(rule => rule.name.split('/').at(-1)), ['local']);
+  await query('CREATE TABLE dbo.orders (id int NOT NULL); INSERT dbo.orders VALUES (27);', dedicated);
+  await synapse('PUT', pool, { location, sku: { name: 'DW200c' } });
+  assert.deepEqual(await query('SELECT id FROM dbo.orders', dedicated), [{ id: 27 }]);
+  assert.deepEqual(await query('SELECT id FROM dbo.orders'), [{ id: 42 }]);
+  await query('DROP TABLE dbo.orders; CREATE TABLE dbo.before_delete (id int);', dedicated);
+  await synapse('DELETE', pool);
+  await assert.rejects(query(undefined, dedicated), /Cannot open database "orders"/);
+  await synapse('PUT', pool, { location, sku: { name: 'DW100c' } });
+  assert.deepEqual(await query("SELECT OBJECT_ID('dbo.before_delete') AS id", dedicated), [{ id: null }]);
+  await synapse('DELETE', rules + '/local');
+  await assert.rejects(query(undefined, dedicated), /Client with IP address.*is not allowed/);
+  await synapse('DELETE', workspace);
+  await assert.rejects(query(undefined, dedicated), /Cannot open server requested by the login/);
+  const cleanupDeadline = Date.now() + 30000;
+  const active = async () => (await objects('ps')).split('\n').filter(id => id && !before[0].split('\n').includes(id));
+  let remaining = await active();
+  while (remaining.length > running.length && Date.now() < cleanupDeadline) {
+    await delay(200);
+    remaining = await active();
+  }
+  assert.deepEqual(remaining, running);
+
   await arm('PUT', snapshot);
   await arm('POST', snapshot + '/restore');
   await absent();

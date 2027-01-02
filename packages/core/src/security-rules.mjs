@@ -109,7 +109,8 @@ export const securityRules = [
     fix: 'Limit the source to known addresses, or remove the rule and use Azure Bastion.',
     check: ({ properties }) => (properties.securityRules ?? []).filter(opensManagement).map(rule => `properties.securityRules[${rule.name}]`) },
   { id: 'database.open-firewall', severity: 'high',
-    types: ['Microsoft.Sql/servers/firewallRules', 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/firewallRules'],
+    types: ['Microsoft.Sql/servers/firewallRules', 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules', 'Microsoft.DBforMySQL/flexibleServers/firewallRules',
+      'Microsoft.Synapse/workspaces/firewallRules'],
     fix: 'Limit startIpAddress and endIpAddress to known addresses, or use a private endpoint.',
     check: ({ properties }) => faults(coversInternet(properties), 'properties.endIpAddress') },
 ];

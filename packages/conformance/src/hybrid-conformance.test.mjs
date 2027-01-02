@@ -221,12 +221,16 @@ test('ARM facade exposes health, capabilities, and generated support state', asy
     assert.ok(capabilities.body.officialEmulators.some(item => item.id === 'azurite'));
 
     const coverage = await httpJson(port, 'GET', '/_globalstack/coverage');
-    for (const id of ['azure-files', 'synapse-warehouse']) {
+    for (const [id, kind, engines] of [
+      ['azure-files', 'metadata-only-control-plane', []],
+      ['synapse-warehouse', 'facade-plus-local-runtime', ['local-sql-server']],
+    ]) {
       const capability = capabilities.body.all.find(item => item.id === id);
-      assert.deepEqual([capability.implementationKind, capability.backingEngines], ['metadata-only-control-plane', []]);
+      assert.deepEqual([capability.implementationKind, capability.backingEngines], [kind, engines]);
       const names = Object.keys(coverage.body.operations[id]);
       assert.equal(names.length, capability.implementedOperationCount);
       assert.deepEqual(names.filter(name => /^(Files|Queries)\./.test(name)), []);
+      if (id === 'synapse-warehouse') assert.ok(names.includes('SqlPools.Connect'));
     }
     assert.deepEqual(capabilities.body.all.find(item => item.id === 'container-registry').backingEngines, ['globalstack-registry-router']);
     assert.deepEqual(Object.keys(coverage.body.operations['container-registry']).filter(name => /^(Oci|Acr)\./.test(name)),
