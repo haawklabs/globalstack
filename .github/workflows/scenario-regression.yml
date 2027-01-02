@@ -74,12 +74,15 @@ jobs:
           javac -version
           broker=$(node --input-type=module -e "import { durableServiceBusImage } from './experiments/production-scenarios/service-bus-durable-native-backend.mjs'; console.log(durableServiceBusImage)")
           docker pull "$broker"
-      - name: Prepare the support application backends
-        if: matrix.scenario == 'support-agent' && inputs.accept_microsoft_eula
+      - name: Prepare the Durable Task Scheduler backend
+        if: matrix.scenario == 'support-agent'
         run: |
           scheduler=$(node --input-type=module -e "import { durableTaskSchedulerImage } from './packages/azure-data-plane/src/durable-task-scheduler.mjs'; console.log(durableTaskSchedulerImage)")
-          sql=$(node --input-type=module -e "import { sqlServerImage } from './packages/azure-data-plane/src/sql-server-image.mjs'; console.log(sqlServerImage)")
           docker pull "$scheduler"
+      - name: Prepare the support application database
+        if: matrix.scenario == 'support-agent' && inputs.accept_microsoft_eula
+        run: |
+          sql=$(node --input-type=module -e "import { sqlServerImage } from './packages/azure-data-plane/src/sql-server-image.mjs'; console.log(sqlServerImage)")
           docker pull "$sql"
       # Before the policy is installed: the gate must refuse for the named reason
       # and build or start nothing.
@@ -132,6 +135,18 @@ jobs:
           node --test scripts/repository/integration/redis-process.test.mjs | tee "$RUNNER_TEMP/redis-process.tap"
           grep -Fx '# pass 1' "$RUNNER_TEMP/redis-process.tap"
           grep -Fx '# skipped 0' "$RUNNER_TEMP/redis-process.tap"
+      - name: Verify Durable Task Scheduler with deployed Function Apps
+        if: matrix.scenario == 'support-agent'
+        env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
+          GLOBALSTACK_TEST_DOCKER: '1'
+          GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1'
+        run: |
+          set -o pipefail
+          sudo tee /sys/fs/cgroup/globalstack/cgroup.procs <<<"$$" >/dev/null
+          node --test --test-reporter=tap packages/conformance/src/durable-task-scheduler-docker.test.mjs | tee "$RUNNER_TEMP/dts-tests.tap"
+          grep -Fx '# pass 2' "$RUNNER_TEMP/dts-tests.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/dts-tests.tap"
       - name: Run the scenario against GlobalStack
         env:
           GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo

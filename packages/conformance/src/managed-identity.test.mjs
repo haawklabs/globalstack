@@ -143,3 +143,34 @@ test('explicit application audiences issue app-only v2 audience claims without o
   assert.equal(payload.azp, response.body.client_id);
   assert.equal((await f.request({ params: 'resource=api%3A%2F%2Funlisted&api-version=2019-08-01' })).status, 501);
 });
+
+test('scheduler token audiences are available only to the selected identity of the bound worker', async t => {
+  const store = new ResourceStore();
+  const principalId = '22222222-2222-4222-8222-222222222222';
+  const clientId = '44444444-4444-4444-8444-444444444444';
+  const identity = { type: 'SystemAssigned, UserAssigned', tenantId: tenant, principalId, userAssignedIdentities: { [userId]: {} } };
+  const site = { id: siteId, type: 'Microsoft.Web/sites', identity };
+  store.resources.set(siteId.toLowerCase(), site);
+  store.resources.set(userId.toLowerCase(), { type: 'Microsoft.ManagedIdentity/userAssignedIdentities',
+    properties: { tenantId: tenant, principalId, clientId } });
+  const service = await createManagedIdentityService({ store, tenantId: tenant, subscriptionIds: [sub] });
+  t.after(() => service.dispose());
+  async function status(binding, audience, selector = '') {
+    let code;
+    await binding.handler({ method: 'GET', url: `/MSI/token?api-version=2019-08-01&resource=${encodeURIComponent(audience)}${selector}`,
+      headers: { 'x-identity-header': binding.identityHeader } }, { writeHead(value) { code = value; return this; }, end() {} });
+    return code;
+  }
+  for (const audience of ['https://durabletask.io', 'https://durabletask.io/']) {
+    assert.equal(await status(service.bind(siteId), audience), 501);
+    const bound = service.bind(siteId, { allowsAudience: (_site, requested, selected) => requested === audience && selected?.clientId === clientId });
+    assert.equal(await status(bound, audience), 501);
+    assert.equal(await status(bound, audience, `&client_id=${clientId}`), 200);
+    assert.equal(await status(bound, 'https://storage.azure.com'), 200);
+    const system = service.bind(siteId, { allowsAudience: (_site, requested, selected) => requested === audience && selected && !selected.resourceId });
+    assert.equal(await status(system, audience, `&client_id=${clientId}`), 501);
+    assert.equal(await status(system, audience), 200);
+    await assert.rejects(service.issueSystemAssigned(siteId, audience), /is not supported/);
+    assert.equal(await status(bound, audience, `&client_id=${clientId}`), 403);
+  }
+});
