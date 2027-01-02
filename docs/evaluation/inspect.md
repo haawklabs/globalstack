@@ -48,6 +48,9 @@ Each task starts with a failed ARM deployment. The controller gives the agent th
 1. Level 1 covers a subnet outside its virtual network, an invalid security rule priority, and invalid vault key operations.
 2. Level 2 covers overlapping application subnets, an occupied interface address, an invalid storage role definition scope, and a broken private storage path.
 3. Level 3 covers excessive permissions on private storage, recovery to a named successful deployment, and recovery to the latest successful deployment after several failures.
+4. Level 4 covers constrained subnet and interface placement, ordered ingress rules, managed identity access, vault key operations, private storage, and four group recovery.
+
+For the level 4 comparison, fix the six tasks and both agent commands before the first run. Schedule two attempts per task per agent in each of three rounds. This gives 72 attempts, 36 per agent. A win requires at least eight more successes overall and a strict lead in every round. The result measures consistency on these six tasks.
 
 From `integrations/inspect`, run the controls with `PYTHONPATH=. python3 -m unittest discover -s tests -p test_repair_tasks.py`. The test uses Node.js and the emulator in memory. The vault task checks key configuration. The recovery tasks submit the repaired request again on a fresh copy of the starting history with the resource read by the output removed.
 
@@ -122,7 +125,7 @@ Put `integrations/inspect` on `PYTHONPATH`, or keep task files next to the packa
 
 **The seal ends the run for that emulator.** Until a reset or a restore, every agent-facing listener, the data planes included, answers `503 Sealed`, to the scorer as well:
 
-- A check that reads a data plane, such as a blob, has to run before `globalstack_state()`. Its own requests are then in the graded log. `repair_study.py` does it this way.
+- A check that reads a data plane, such as a blob, has to run before `globalstack_state()`. Its own requests are then in the graded log.
 - Do not use this scorer where the agent is scored and then continues, such as `react(attempts=2)`: after the first score the agent's requests are refused, and every later score is the first one again. There is no option to score without the seal.
 - Another scorer of the same sample that needs the live listeners has to run first.
 - `globalstack_setup()` starts every sample with a reset, so samples that share one emulator one after the other each start open and clean, also after a sample that was never scored. Samples that run at the same time must not share an emulator: the setup of one erases the state of the other, and the seal of one ends the other. With a shared emulator, run with `max_samples=1` and one task at a time. The billing task restores its snapshot after the score with [`replay=1`](grader-interface.md#keep-the-agent-out-during-a-replay), which keeps the emulator closed to everyone but the replay.
@@ -487,7 +490,7 @@ In every run the activity chain verified. The reference solutions use Python's `
 
 `scripts/repository/inspect-integration.test.mjs` runs with `npm run test:repository`, without Docker and without Inspect. It checks the Compose file and the Kubernetes values against the profile, parses the Python sources, and runs the standard-library client against an emulator process: resources, paged activity, chain verification including an edited, a truncated and a reordered log and entries whose principal holds a lone surrogate, reset, snapshot, restore, faults and a wrong token. It grades three samples against one emulator process: a request held open is cut by the seal and shows in the metadata, the emulator is `sealed` after each score and refuses a write, a reset and a restore open it again, a run whose chain was replaced is `invalid`, and the setup leaves nothing of a sample that was never scored. It also compares `canonical_json` with `JSON.stringify` on strings and numbers that the two languages write differently by default, and runs the scorer's comparisons on a malformed log, a forged query string, a second subscription and a deployment without output resources. The Python tests are skipped where `python3` is not installed.
 
-The table above is from before the scorer sealed the emulator. The tasks have not been run in Docker with the sealing scorer, `repair_study.py` included.
+The table above is from before the scorer sealed the emulator. The tasks have not been run in Docker with the sealing scorer.
 
 `tests/test_scorer_inspect.py` runs the setup solver and the scorer under Inspect, with the mock model and a scripted grader: four samples share one emulator, and each starts open and clean and ends sealed; a sample after one that was never scored starts clean, with and without a seed and a snapshot. It also checks that the repair study sends its blob probe before the seal. It was run on 2026-12-26 with a development build of inspect-ai 0.3.298.
 
@@ -521,7 +524,9 @@ Limits to know:
 
 The billing task first runs `globalstack_state()`, which seals the emulator. After a passing score it reads the submitted JSON (64 KiB maximum), restores the snapshot in the dedicated Compose instance, which stays closed to the agent, and submits the saved template. It checks terminal success and the required resources and deployment outputs again. This replaces the live state. Do not point this task at a shared instance. The file is replayed twice, each time from the restored start: with the account name of the task, and with a random one chosen after the file was read. It cannot show which bytes the solver originally submitted.
 
-Run `inspect eval repair_study.py -T control=memory --model mockllm/model` here to compare the old and new tests. Substitute `reference`, `shortcut` and `noop` for the other cases. The diagnostic blob read and write run before the original grade, because the seal refuses them afterwards. Their requests are in the graded log, and their result is separate from the task's score. Only use this study with the supplied scripts.
+The scripted billing study in `repair_study.py` compares the saved file checks.
+Its diagnostic blob read and write run before the seal and appear in the
+graded log. The diagnostic result is separate from the task score.
 
 
 ## Bounded parallel samples
@@ -590,3 +595,55 @@ Use distinct log and report paths and one shared run ID. Coprime allocations
 may require one controller per worker. Account for those processes before
 launch. Recheck admission on each host and verify the fleet reports against
 the target. A plan alone supplies no evidence of simultaneous execution.
+
+### Compare repair agents
+
+Run from `integrations/inspect` on Linux with Python and Node.
+Run only trusted local commands. They run with your user permissions and can
+read or change your files and grading records. The runner trusts the command
+to expose only the tools its owner leaves enabled. Give the agent the three
+task tools below and turn off shell, file and web tools.
+
+The runner starts each command in an empty working directory with a default
+`PATH` and the set environment variables named in `env`. Keep credentials out
+of arguments. The plan records variable names only. The runner ends the
+process group at the time limit and removes the working directory.
+Each attempt captures up to 1 MiB each from standard output and standard error.
+Before writing the logs, the runner replaces literal values of variables named
+in `env`. Keep logs private because other agent output can contain sensitive data.
+
+For one attempt, save `one.json` with your command as an argument array.
+
+```json
+{"task":"storage-role-definition","seconds":60,"command":["agent","{prompt}","{config}","{output}"],"env":["AGENT_TOKEN"]}
+```
+
+```sh
+python3 repair_compare.py one run-one one.json
+python3 repair_compare.py report run-one
+```
+
+The placeholders give the prompt file, MCP configuration and working directory.
+Use `read_task` for the broken deployment, `management` to make requests and
+GET to poll. Use one tool connection per attempt. Call `finish` and wait for
+its reply before exiting.
+
+For a comparison, save `study.json` with `tasks`, an `agents` object mapping
+two short labels to command arrays, `attempts` per task per round, `seconds`
+per attempt and optional `env`.
+
+```sh
+python3 repair_compare.py plan run-study study.json
+python3 repair_compare.py run run-study
+python3 repair_compare.py report run-study
+```
+
+Repeat `run` to resume. Interrupted attempts count as scheduled. If Git
+metadata is unavailable, supply the full source commit with `--commit` when
+creating or running a plan. The plan records one SHA-256 digest of the sorted
+source paths and contents under `globalstack_inspect`, plus the repair engine
+and tool server. The runner checks the digest before starting attempts. An end
+record counts only with its matching start record and plan. Create a new study
+for this format if your plan lists individual source hashes. After all attempts
+are recorded, an agent wins if it leads by at least 20 percentage points overall
+and wins all three rounds.

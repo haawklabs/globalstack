@@ -99,6 +99,8 @@ class RunsTest(unittest.TestCase):
     def test_a_sample_starts_once(self):
         attempt = schedule(self.root / "run", FROZEN, "a/model")["attempts"][0]
         self.assertEqual([claim(self.root / "run", attempt), claim(self.root / "run", attempt)], [True, False])
+        start = self.root / "run" / "attempts" / f"{attempt_name(attempt)}.start.json"
+        self.assertEqual(json.loads(start.read_text()).keys(), {"startedAt", "manifestSha256"})
         finish(self.root / "run", attempt, PASS)
         with self.assertRaises(FileExistsError):
             finish(self.root / "run", attempt, FAIL)

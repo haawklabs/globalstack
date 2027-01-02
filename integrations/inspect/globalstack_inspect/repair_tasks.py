@@ -8,7 +8,7 @@ from typing import Callable
 
 from .private_storage_oracle import (
     BLOB, BLOB_CONTENT, _deployment_steps, _last_writes, _matches_write, _observations,
-    _properties, _successful_step, _text,
+    _lower, _properties, _role, _successful_step, _text,
 )
 
 CONTROLS = ("reference", "noop", "wrong", "excess")
@@ -30,6 +30,8 @@ class Task:
     probe: dict | None = None
     challenge: dict | None = None
     allow_partial: bool = False
+    baseline_state: Callable | None = None
+    allowed_grants: Callable | None = None
 
     @property
     def public(self):
@@ -100,7 +102,7 @@ def _recovery(challenge, replay, deployment, targets):
     recovered = after.get(recovered_id, {}).get("properties", {})
     steps = record.get("globalstackDeploymentSteps", ())
     writes = {step["id"].lower() for step in steps if step.get("operation") == "PUT" and step["status"] < 300}
-    new_deployments = {key for key in after.keys() - before.keys()
+    new_deployments = {key for key in after.keys() - before.keys() - {deployment}
                        if after[key]["type"] == "Microsoft.Resources/deployments"}
     success = (record.get("provisioningState") == "Failed"
                and record.get("error", {}).get("code") == "DeploymentFailed"
@@ -127,9 +129,15 @@ def grade(task: Task, evidence: dict) -> list[str]:
     failures = []
     if not _deployment_ok(task, before, after, output, targets):
         failures.append("deployment")
-    if not task.state(after):
+    if not (task.baseline_state(before, after) if task.baseline_state else task.state(after)):
         failures.append("state")
     preserved = _same_outside(before, after, changes) and task.preserve(after)
+    if task.allowed_grants:
+        grants = evidence.get("grants")
+        allowed = task.allowed_grants(before)
+        preserved &= grants is not None and all(
+            (_lower(scope), _lower(principal), _role(role)) in allowed for scope, principal, role in grants
+        )
     if task.probe:
         read, isolated = _reads(task.probe, evidence.get("access"))
         if not read:

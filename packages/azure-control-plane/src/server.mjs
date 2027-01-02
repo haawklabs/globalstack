@@ -6,7 +6,7 @@ import { lockedOperation, managementLock } from './management-locks.mjs';
 import { deploymentPreviews, isPrivateSiteConfig, previewRefusal, privateSiteConfigMessage } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
 import { exceededTemplateLimit, isTemplateLimit, passing, rememberingLookup, startTemplateWrites, withRemediationMeter, withRequestBudget, withTemplateMeter, writtenPart } from './arm-expression-meter.mjs';
-import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
+import { rememberDeployment, recoveryName, recoveryTarget, recoveryLimit } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
 import { cognitiveAccountKinds, cognitiveModel, deploymentModel, deploymentModelNotSupported } from '../../core/src/cognitive-models.mjs';
@@ -2469,6 +2469,13 @@ export function createArmRequestHandler({
     return null;
   }
 
+  function unsupportedRecovery(scope, properties) {
+    const limit = recoveryLimit(scope, properties);
+    const message = limit ? `Recovery is not supported for this deployment: ${limit}.`
+      : 'Recovery requires a supported saved deployment in this resource group.';
+    return envelopedError(501, 'GlobalStackDeploymentNotImplemented', message);
+  }
+
   function validateTemplate(caller, scope, body, generated = new Map()) {
     const guard = templateGuard(caller);
     let roles = false;
@@ -2532,12 +2539,8 @@ export function createArmRequestHandler({
   function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null, inspect = null, previewVersions, deploymentMode = body.properties?.mode, generated }, outermost, releaseRecordRoom) {
     const originalTemplate = JSON.stringify(body.properties?.template);
     body = withInlineTemplate(body);
-    const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
-      ? recoveryTarget(store, { subscriptionId, resourceGroupName, deploymentName: body.name ?? 'deployment' }, body.properties) : null;
-    if (!recovery && body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')) {
-      return { status: 501, body: { error: { code: 'GlobalStackDeploymentNotImplemented',
-        message: 'Recovery requires a supported, saved network deployment in this resource group. No resources were deployed.' } } };
-    }
+    const wantsRecovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment');
+    let recovery;
     const refusedTemplate = (error, details = []) => {
       if (detached && isTemplateLimit(error)) throw error;
       return { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message, ...(details && { details }) } } };
@@ -3024,6 +3027,22 @@ export function createArmRequestHandler({
     }
     const rejected = preflight(expanded.operations);
     if (rejected) return rejected;
+    if (wantsRecovery) {
+      const scope = { subscriptionId, resourceGroupName, deploymentName };
+      recovery = recoveryTarget(store, scope, body.properties);
+      if (!recovery) {
+        // A known API version error can be reported without applying an unsupported recovery request.
+        for (const operation of expanded.operations) {
+          if (operation.kind !== 'resource') continue;
+          const result = apiVersionError(operation, operation.body);
+          const error = result?.body.error;
+          if (error?.code !== 'NoRegisteredProviderFound' && error?.code !== 'InvalidResourceType') continue;
+          recordStep({ operation: 'PUT', id: operationId(operation), status: result.status, error }, startedAt);
+          return resourceFailed(result, !existingDeployment);
+        }
+        return unsupportedRecovery(scope, body.properties);
+      }
+    }
     if (outermost) startTemplateWrites();
     const { stop } = applyOperations(expanded.operations);
     if (stop) return failed(stop);
