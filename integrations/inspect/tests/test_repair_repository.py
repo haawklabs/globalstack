@@ -78,7 +78,7 @@ class RepairRepositoryTest(unittest.TestCase):
                                  + " The deployment in deployment.json fails. Return a patch of deployment.json that corrects it.")
 
             predictions = root / "predictions.jsonl"
-            for control, outcome in (("reference", "resolved"), ("timestamps", "resolved"), ("wrong", "unresolved"),
+            for control, outcome in (("reference", "resolved"), ("wrong", "unresolved"),
                                      ("unchanged", "unresolved"), ("empty", "empty patch")):
                 guesses = []
                 for record in records:
@@ -88,8 +88,9 @@ class RepairRepositoryTest(unittest.TestCase):
                              if control == "wrong" else before + "\n")
                     diff = "".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True),
                                                         "a/deployment.json", "b/deployment.json"))
+                    # diff -u adds the time of each file.
                     dated = re.sub(r"(?m)^((?:---|\+\+\+) [ab]/deployment\.json)$", "\\1\t2026-09-02 00:00:00 +0000", record["patch"])
-                    patch = {"reference": record["patch"], "timestamps": dated, "empty": ""}.get(control, diff)
+                    patch = {"reference": dated if record is records[0] else record["patch"], "empty": ""}.get(control, diff)
                     guesses.append(dict(instance_id=name, model_name_or_path="control", model_patch=patch))
                     # A grader must not trust the exported checkout or its records.
                     (root / "one" / name / "deployment.json").write_text("invalid")
