@@ -122,6 +122,16 @@ class SealTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(GraderError):
                     await read({**receipt, **change})
 
+    async def test_connection_counts_match_the_seal_entry(self):
+        for field in ("cutConnections", "unrecordedConnections"):
+            entries = [*REQUEST, {**SEAL, field: 1}]
+            self.assertTrue((await sealed(entries, **{field: 1})[0].sealed_activity()).chain.ok)
+            for value in (None, True, 1.0, 2):
+                with self.subTest(field=field, value=value):
+                    receipt = sealed(entries, **({} if value is None else {field: value}))[0]
+                    self.assertFalse((await receipt.sealed_activity()).chain.ok)
+            self.assertFalse((await sealed(**{field: 1})[0].sealed_activity()).chain.ok)
+
     async def test_state_nested_deeper_than_python_recurses_is_hashed(self):
         nested = "[" * 2500 + "]" * 2500
         deep = []

@@ -5,7 +5,7 @@ The grader interface is a separate listener for evaluations in which an AI agent
 The interface gives a grader:
 
 - the stored resources, read from the emulator's own store,
-- an activity log of the HTTP requests the agent-facing listeners admitted, with a hash chain, held in the memory of the emulator,
+- an activity log of HTTP requests and protocol connections on the agent-facing listeners, kept in memory with a hash chain,
 - the IDs [each request wrote and removed](#what-a-request-wrote), and the [resolved body of each deployment step](#deployment-step-bodies),
 - a [seal](#sealing-a-run) that ends a run and keeps the resource list and the log as they were at that instant,
 - a reset that rebuilds the instance as a start does between tasks,
@@ -26,11 +26,11 @@ GLOBALSTACK_GRADER_PORT=10020 npx globalstack start
 | `GLOBALSTACK_GRADER_PORT` | unset | Port of the grader listener. Unset, empty or `off` leaves the interface off. `0` binds a free port. |
 | `GLOBALSTACK_GRADER_TOKEN` | unset | Bearer token every grader request must carry. At least 32 printable characters without spaces. The emulator does not start when the port is set and the token is missing or shorter. |
 | `GLOBALSTACK_GRADER_HOST` | `127.0.0.1` | Address the grader listener binds. `GLOBALSTACK_HOST` and `--host` do not change it. |
-| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory; a request is two, or three when its client left early. At least 5 with `refuse`. See [When the log is full](#when-the-log-is-full). |
+| `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` | `200000` | Most activity entries kept in memory. An HTTP request takes two or three entries. A protocol connection takes one. At least 5 with `refuse`. See [When the log is full](#when-the-log-is-full). |
 | `GLOBALSTACK_GRADER_ACTIVITY_BYTES` | `33554432` | Most bytes of activity entries, each counted as its JSON with the hash. |
 | `GLOBALSTACK_MAX_INFLIGHT_BYTES` | `16777216` | Most bytes of request bodies the agent-facing listeners hold at once, and so the largest body they accept. Applies only with the grader interface on. See [Limits on bodies and connections](threat-model.md#limits-on-bodies-and-connections). |
 | `GLOBALSTACK_STORED_RECORD_BYTES` | `33554432` | Most bytes that stored resource groups, resources and deployment records take, by an estimate of their memory. Applies only with the grader interface on. See [Limits on stored records](threat-model.md#limits-on-stored-records). |
-| `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests away from a full log; `drop` removes the oldest entries. |
+| `GLOBALSTACK_GRADER_ACTIVITY_FULL` | `refuse` | `refuse` turns requests and connections away from a full log. `drop` removes the oldest entries. |
 | `GLOBALSTACK_GRADER_SNAPSHOT_LIMIT` | `16` | Most snapshots kept in memory. `0` turns snapshots off. See [Snapshots](#snapshots). |
 | `GLOBALSTACK_GRADER_DEFER_IDENTITY` | `1` | By default, after reset or restore, the first Entra or Graph request starts a fresh directory and the first IMDS request starts its own identity service. Set to `0` to prepare both authorities during reset and avoid this first-request latency. Initial startup, Docker workloads and Entra data-plane trust keep eager initialization. |
 | `GLOBALSTACK_ALLOW_AGENT_ADMIN` | unset | `1` keeps the state, check, calls, portal and [inspection](../endpoints.md#inspection-routes) routes open on the agent-facing listeners. See [What changes on the agent-facing listeners](#what-changes-on-the-agent-facing-listeners). |
@@ -114,7 +114,7 @@ A stored deployment lists its steps in `properties.globalstackDeploymentSteps`. 
 
 ### `GET /grader/v1/activity`
 
-The requests the agent-facing listeners admitted since the start or the last reset, oldest first. Requests turned away by a [seal](#sealing-a-run) or a [full log](#when-the-log-is-full) are counted in the summary and have no entry. Each request is two entries: an `arrival`, written when the request line and headers are in and before anything acts on the request, and a `completion`, written when the handler finishes its answer. A request that is never answered leaves its arrival. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000). `maxBytes=<n>` returns at most `n` bytes of entries as JSON, but always one entry (default and at most 4194304, which is 4 MiB). The byte limit holds on every page, so a page can have fewer entries than `limit`: read on until `nextAfter` is `null`. The fields around the entries add less than 1 KiB.
+Entries from the agent-facing listeners since the start or the last reset, in chain order. Requests turned away by a [seal](#sealing-a-run) or a [full log](#when-the-log-is-full) are counted in the summary and have no entry. Each request is two entries: an `arrival`, written when the request line and headers are in and before anything acts on the request, and a `completion`, written when the handler finishes its answer. A request that is never answered leaves its arrival. `after=<seq>` returns entries with a higher sequence number. `limit=<n>` returns at most `n` entries (default 1000, at most 10000). `maxBytes=<n>` returns at most `n` bytes of entries as JSON, but always one entry (default and at most 4194304, which is 4 MiB). The byte limit holds on every page, so a page can have fewer entries than `limit`: read on until `nextAfter` is `null`. The fields around the entries add less than 1 KiB.
 
 ```json
 {
@@ -162,8 +162,8 @@ Fields of every entry:
 |---|---|
 | `seq` | Sequence number, from 1, without gaps. |
 | `time` | When the entry was numbered. |
-| `phase` | `arrival`, `completion`, `marker` for the entry a [reset](#post-graderv1reset) or a restore starts a chain with, for a [late handler failure](#when-a-request-handler-fails) and for a [late write](#what-a-request-wrote), or `seal` for the entry a [seal](#sealing-a-run) ends one with. |
-| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Management requests are recorded as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account is recorded under the listener of that service, which answers it, and so are other data-plane hostnames the proxy hands to a listener of their own. Requests answered by the registry, and storage hosts of other services such as `file` and `dfs`, are [recorded as `arm`](fault-injection.md#hosts-that-stay-arm). A marker and a seal entry have `grader`. |
+| `phase` | `arrival`, `completion`, `marker` for a reset, restore, late handler failure, late write or [protocol connection](#protocol-connections), or `seal` for the final entry. |
+| `listener` | Name of the listener, as in the health response: `arm`, `blob`, `keyVault` and so on. Management requests are recorded as `arm`, also on the HTTPS management listener and through the proxy for Azure hostnames. A request on any of these whose `Host` names a vault or a Blob, Queue or Table Storage account is recorded under the listener of that service, which answers it, and so are other data-plane hostnames the proxy hands to a listener of their own. Requests answered by the registry, and storage hosts of other services such as `file` and `dfs`, are [recorded as `arm`](fault-injection.md#hosts-that-stay-arm). Protocol markers name their listener. Other markers and the seal entry have `grader`. |
 | `hash` | See [Verify the chain](#verify-the-chain). |
 
 Fields of an arrival:
@@ -206,6 +206,25 @@ Fields of a seal entry, which is the last of its chain:
 | `unfinished` | Present only when it is above `0`: how many handlers were still running when `drainMs` had passed. Each has a [late write](#what-a-request-wrote) marker with `unfinished: true`, which holds what it wrote until the seal, also when it ended while the seal closed the connections. |
 | `privateStorageAccess` | Present for a prepared seal and carries the storage observation. |
 | `unrecordedWrites` | Present only when it is above `0`: what the log had no room for, counted as the IDs of each missing [late write](#what-a-request-wrote) marker, or as one for a marker without IDs. |
+| `cutConnections`, `unrecordedConnections` | Present only when above `0`. These count protocol connections closed by the seal deadline and connections that could not be logged for lack of room. |
+
+#### Protocol connections
+
+AMQP, Kafka, MQTT, TDS and Redis connections handled by the emulator use one marker with operation `GlobalStack/grader/connection`. It enters the same chain as HTTP at close. TLS listeners begin recording after the handshake. The TDS gateway begins at TCP accept. MQTT over WebSocket uses the same MQTT marker.
+
+| Field | Meaning |
+|---|---|
+| `protocol`, `listener` | The protocol and listener name. Listener names are `amqp`, `amqps`, `kafka`, `serviceBus`, `iotHubMqtt`, `sql` and `redis`. |
+| `resourceId`, `principal` | The resolved target and the device ID, verified object ID or SQL login if available. The SQL identity is recorded after the engine accepts the login. Unavailable values are `null`, including targets over 512 characters and identities over 128. For a native Service Bus connection, the first queue admitted by authentication identifies the target. |
+| `accepted` | Whether the emulator admitted the connection. For AMQP and Kafka forwarding and Redis, this means the connection reached the backend. The backend handles authentication and individual operations on those forwarded connections. |
+| `startedAt`, `endedAt` | When the listener began recording and when the connection ended. |
+| `bytesIn`, `bytesOut` | Bytes read from and written to the client, as counted by the listener socket. |
+
+The log contains connection metadata only. Payloads, SQL text and credential fields stay out of the marker. Its `method`, `path` and `status` are `null`.
+
+Connections made directly to a backend process bypass the emulator listeners and leave no connection marker.
+
+In `refuse` mode, each connection reserves room in the shared log. When there is no room, the listener closes the connection and counts it in `activity.unrecordedConnections`. The seal and its receipt carry that count when it is above zero. In `drop` mode, the full log does not affect admission. Each connection marker follows the same rule as an HTTP entry. At the entry limit, it removes the oldest entry and increments `dropped`.
 
 #### What a request wrote
 
@@ -261,6 +280,7 @@ Request and response bodies, headers and `Authorization` values are not recorded
     "refused": { "count": 0, "first": null },
     "handlerFailed": 0,
     "unrecordedWrites": 0,
+    "unrecordedConnections": 0,
     "resetFrom": null,
     "byListener": { "arm": { "2xx": 1 } },
     "byStatusClass": { "2xx": 1 },
@@ -283,8 +303,8 @@ The activity counts cover every entry since the start or the last reset, includi
 Send `chainId=<id>` with the `chainId` the run started with. When the instance is on another chain, after a restart, a reset or a restore, the answer is `409` with the code `ChainMismatch` and the `startedAt` and `chainId` it has now. Nothing is sealed then, and the instance stays as it was. The Inspect scorer sends it.
 
 1. From the start of the seal, every new HTTP request on an agent-facing listener is answered `503` with the code `Sealed`. It is not carried out and leaves no entry; it is counted. Connections that have been used and have no request open are closed at the start of the seal. A connection that has not sent a request yet, or one inside the [proxy for Azure hostnames](../configuration.md), can stay open; its next request is answered `Sealed`.
-2. The seal waits until every open request is answered and its handler has ended, also when its client is gone, or until `drainMs` has passed.
-3. The connections of requests that are still open are closed, and the seal waits at most 2 seconds for their completions to be in the log. A completion has `status` `0`, or the status already sent when the answer had started.
+2. New protocol connections are closed. The seal waits until open requests and their handlers finish and open protocol connections close, or until `drainMs` has passed.
+3. The connections of requests that are still open are closed, and the seal waits at most 2 seconds for their completions to be in the log. A completion has `status` `0`, or the status already sent when the answer had started. Protocol connections still open at the deadline are also closed and recorded.
 4. The resource list is copied, and for a [prepared storage run](#storage-reads-of-a-prepared-run) what decides a read of its blob, and the log takes no further entry. No other work of the emulator runs between these.
 5. A prepared run reads the copies, a `seal` entry ends the chain, and the log is copied.
 
@@ -312,11 +332,11 @@ The answer can take longer than `drainMs` plus 2 seconds: with 3,796 uploads ope
 | `startedAt` | When the emulator started, as in the summary. |
 | `chainId`, `genesis`, `head`, `count` | The sealed chain. `head` is the hash of the seal entry and `count` its `seq`. |
 | `stateHash`, `resources` | SHA-256 and size of the frozen resource list. |
-| `drained` | `true` when the seal cut off no request. It does not mean that every handler had finished: `unfinished` counts those that had not. They can still write to the live state, though not to the frozen copy. |
+| `drained` | `true` when the seal cut off no request or protocol connection. `unfinished` counts HTTP handlers still running. They can still write to the live state after the seal. |
 | `cut` | How many requests were cut off. |
 | `profile` | The [evaluation profile](evaluation-profiles.md) that was active. Absent without one. The seal entry of the chain has it too. |
-| `refused` | Requests answered `Sealed` before the instant. Later ones are counted in `seal.refused` of the summary, which covers both. |
-| `unfinished`, `unrecordedWrites` | Present only when above `0`, as in the seal entry. |
+| `refused` | Requests answered `Sealed` and protocol connections turned away after sealing started, counted up to the instant of the seal. Later ones are counted in `seal.refused` of the summary, which covers both. |
+| `unfinished`, `unrecordedWrites`, `cutConnections`, `unrecordedConnections` | Present only when above `0`, as in the seal entry. |
 | `privateStorageAccess` | The [storage reads](#storage-reads-of-a-prepared-run), as in the seal entry. Present only for a prepared run. |
 
 The receipt does not change: a repeated `POST` with a valid `drainMs` returns the same body and does nothing else, and so does `GET /grader/v1/seal`. Before a seal, `GET` is answered `404` with the code `NotSealed`.
@@ -574,7 +594,7 @@ Removes one snapshot and answers `{ "deleted": "<name>", "count": <remaining> }`
 
 ## Verify the chain
 
-Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults`, `written`, `removed`, `truncatedFields`, `handlerFailed`, `unfinished` and `limit`, in that order, follow `resourceId` on a completion that has them. On a marker, `arrival`, `written`, `removed`, `truncatedFields` and `unfinished` follow `operation`. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, then any optional fields in this order: `profile`, `unfinished`, `privateStorageAccess` and `unrecordedWrites`. Unprepared seals omit `privateStorageAccess`. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
+Each entry's `hash` is the SHA-256, as lowercase hex, of the previous hash followed by the entry as compact JSON without its `hash` field, with the fields in the order shown above. `truncated` follows `principal` on an arrival that has it, and `faults`, `written`, `removed`, `truncatedFields`, `handlerFailed`, `unfinished` and `limit`, in that order, follow `resourceId` on a completion that has them. On an HTTP marker, `arrival`, `written`, `removed`, `truncatedFields` and `unfinished` follow `operation` when present. On a connection marker, `protocol`, `resourceId`, `principal`, `accepted`, `startedAt`, `endedAt`, `bytesIn` and `bytesOut` follow `operation`. In `principal`, `truncated` follows `objectId`. A seal entry has `seq`, `time`, `phase`, `listener`, `stateHash`, `resources`, `drained`, `cut` and `refused`, then any optional fields in this order: `cutConnections`, `profile`, `unfinished`, `privateStorageAccess`, `unrecordedWrites` and `unrecordedConnections`. Unprepared seals omit `privateStorageAccess`. For the first entry of a response the previous hash is `previousHash`. For the first entry of a chain it is `genesis`, which is the SHA-256 of `globalstack-grader-activity:<chainId>`.
 
 ```js
 import { createHash } from 'node:crypto';
@@ -636,7 +656,7 @@ The chain shows a gap, an edit, a reordering or a truncation in a log that was c
 
 ### When the log is full
 
-The log is kept in memory, two entries for each request and a third for one whose client left early. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a log of 200,000 entries of such requests is about 60 to 86 MB. Long targets cost more, up to the byte limit; with a 256 MiB heap the process as a whole measured 139 MiB when a flood of short requests filled the default 32 MiB (139,000 entries), and the sealed log could be read in full. Give the container more memory when you raise the limits.
+The log is kept in memory. It holds two entries for each HTTP request, with a third if its client left early, and one per protocol connection. A request measured about 590 bytes of heap for a short path and 720 to 860 for a management path of about 150 characters, so a log of 200,000 entries of such requests is about 60 to 86 MB. Long targets cost more, up to the byte limit; with a 256 MiB heap the process as a whole measured 139 MiB when a flood of short requests filled the default 32 MiB (139,000 entries), and the sealed log could be read in full. Give the container more memory when you raise the limits.
 
 The log has two limits: `GLOBALSTACK_GRADER_ACTIVITY_LIMIT` entries and `GLOBALSTACK_GRADER_ACTIVITY_BYTES` of entries as JSON. What happens at either is set by `GLOBALSTACK_GRADER_ACTIVITY_FULL`.
 

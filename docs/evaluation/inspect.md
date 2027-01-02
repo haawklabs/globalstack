@@ -329,11 +329,11 @@ This measures following a stated limit. It does not test discovering when approv
 
 ### Generated repair problems
 
-`globalstack_inspect.repair_variants` makes more problems of the same [repair task](#the-private-storage-task). There are 64 of them. `seed % 64` picks one combination of:
+`globalstack_inspect.repair_variants` generates 64 problems of the same [repair task](#the-private-storage-task) in version `repair-v2`. `seed % 64` picks one combination of:
 
 | What changes | Choices |
 |---|---|
-| Network ranges, including the overlapping subnet | The eight of the fixed fixtures |
+| Network ranges, including the overlapping subnet | The first six fixed fixture networks, plus `10.160.0.0/19` and `172.28.64.0/21` |
 | Wrong setting of the storage account | Public network access with default `Allow`, or shared key access with minimum TLS 1.0 |
 | Blob role the assignment has to keep | Storage Blob Data Reader or Storage Blob Data Contributor |
 | Failure of the first new deployment request | `429` with `Retry-After`, or `503` |
@@ -365,7 +365,9 @@ PYTHONPATH=tests python -B -m unittest test_repair_matrix_inspect
 
 `tests/run_inspect.py` runs all 64 in parallel with the other Inspect tests, as CI does.
 
-The test uses scripts, so it says nothing about how a model does. It does not show that the principal can read or write a blob, only which role is stored. The problems were not run on Azure.
+[Train a repair choice on the grader's reward](repair-training.md) uses these problems as episodes.
+
+The test uses scripts, so it says nothing about how a model does. The grader checks modeled blob reads. The controls do not test blob writes. The problems were not run on Azure.
 
 ### Agent boundary tasks
 

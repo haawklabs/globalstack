@@ -114,9 +114,10 @@ function requestId(topic) {
 
 // One device connection speaking the MQTT 3.1.1 subset IoT Hub supports.
 export class IotHubMqttSession {
-  constructor({ router, transport, connectTimeoutMs = 10_000 }) {
+  constructor({ router, transport, connectTimeoutMs = 10_000, record }) {
     this.router = router;
     this.transport = transport;
+    this.record = record;
     this.buffer = Buffer.alloc(0);
     this.connected = false;
     this.closed = false;
@@ -196,8 +197,9 @@ export class IotHubMqttSession {
     const sasToken = flags & 0x40 ? reader.binary().toString('utf8') : undefined;
     if (flags & 0x01) return this.close();
     if (protocol !== 'MQTT' || level !== 4) return this.refuse(1);
-    const auth = this.router.authenticateDevice({ clientId, username, sasToken });
+    const auth = this.router.authenticateDevice({ clientId, username, sasToken }, this.record);
     if (auth.returnCode) return this.refuse(auth.returnCode);
+    this.record?.(null, null, true);
     this.connected = true;
     this.hub = auth.hub;
     this.deviceId = auth.deviceId;
@@ -487,17 +489,24 @@ function upgradeWebSocket(socket, initial, createSession, isAllowed) {
   tryUpgrade();
 }
 
-export function createIotHubMqttServer({ router, tls, connectTimeoutMs = 10_000 }) {
+export function createIotHubMqttServer({ router, tls, connectTimeoutMs = 10_000, recordConnection }) {
   const server = createTlsServer({ key: tls.key, cert: tls.cert, ALPNProtocols: ['mqtt', 'http/1.1'] });
   const isAllowedHost = createHostAllowlist(), isAllowedOrigin = createOriginAllowlist();
   const isAllowed = ({ host, origin }) => isAllowedHost(host) && isAllowedOrigin(origin, host);
+  if (recordConnection) server.maxConnections = 256;
   server.on('secureConnection', socket => {
+    const record = recordConnection?.(socket, 'mqtt', 'iotHubMqtt');
+    if (record === null) return socket.destroy();
     socket.setNoDelay(true);
     socket.on('error', () => {});
-    const createSession = transport => new IotHubMqttSession({ router, transport, connectTimeoutMs });
     const idle = setTimeout(() => socket.destroy(), connectTimeoutMs);
+    if (record) socket.once('close', () => clearTimeout(idle));
+    const createSession = transport => {
+      if (record) clearTimeout(idle);
+      return new IotHubMqttSession({ router, transport, connectTimeoutMs, record });
+    };
     socket.once('data', first => {
-      clearTimeout(idle);
+      if (!record) clearTimeout(idle);
       if (first[0] === 0x10) {
         const session = createSession({ write: data => { if (!socket.destroyed) socket.write(data); }, close: () => socket.destroy() });
         socket.on('data', chunk => session.feed(chunk));

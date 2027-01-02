@@ -15,12 +15,13 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createModelStub } from './model-stub.mjs';
 import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
-import { scenarios } from './scenarios.mjs';
+import { fullApplication, scenarios } from './scenarios.mjs';
 import { buildScenarioImages } from './images.mjs';
 import { checkDocumentPrerequisites, checkDocumentSettings, describeDocumentFailure, documentMinFreeGiB, needsDurableQueue, scenarioMinFreeGiB } from '../document-preflight.mjs';
 import { retainPrivateRunFailure } from '../private-run-failure.mjs';
 import { safeRunFailure } from '../run-failure.mjs';
-import { requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
+import { MicrosoftEulaNotAcceptedError, requireMicrosoftEula } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
+import { reclaimOrphanedWorkloads, workloadOwnerLabel } from '../../../packages/azure-data-plane/src/workload-owner.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const scenarioRoot = resolve(here, '..');
@@ -34,11 +35,12 @@ const portalOnly = args['portal-only'] === 'true';
 const portalTargets = new Map([['ai-gateway', 'GW'], ['insights', 'INS']]);
 if (portalOnly && (args.only || args['update-baseline'])) throw new Error('Portal checks require both scenarios and cannot update the main baseline.');
 const only = portalOnly ? portalTargets : args.only ? new Set(args.only.split(',')) : null;
-const selected = scenarios.filter(item => !only || only.has(item.name));
+const available = [...scenarios, fullApplication];
+const selected = (only ? available : scenarios).filter(item => !only || only.has(item.name));
 if (portalOnly && selected.length !== portalTargets.size) throw new Error('Missing Portal scenario');
 if (only && !portalOnly) {
-  const unknown = [...only].filter(name => !scenarios.some(item => item.name === name));
-  if (unknown.length) throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${scenarios.map(item => item.name).join(', ')}`);
+  const unknown = [...only].filter(name => !available.some(item => item.name === name));
+  if (unknown.length) throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${available.map(item => item.name).join(', ')}`);
 }
 function numberArg(name, fallback, allowed, wanted) {
   const text = args[name] ?? String(fallback), value = Number(text);
@@ -47,8 +49,10 @@ function numberArg(name, fallback, allowed, wanted) {
 }
 const timeoutMs = numberArg('timeout-minutes', 60, value => value > 0, 'a number of minutes above 0') * 60000;
 const requestedFreeGiB = numberArg('min-free-gib', 40, value => value >= 0, 'a number of GiB, 0 or more');
-const documents = selected.filter(item => item.images === 'document')
-  .map(item => ({ name: item.name, env: { ...process.env, ...item.env(''), GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' } }));
+const isDocument = item => item.script === 'document-combined-local.mjs';
+const scenarioEnv = (item, out) => ({ ...process.env, ...item.env(out),
+  ...(item === fullApplication ? {} : { GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' }) });
+const documents = selected.filter(isDocument).map(item => ({ name: item.name, env: scenarioEnv(item, '') }));
 // Matches the floors of the native worker and the queue broker; the host must never drop below it.
 const requiredGiB = scenario => {
   const document = documents.find(item => item.name === scenario.name);
@@ -89,7 +93,7 @@ async function freeGiB(path) {
 // Workload containers the emulator starts. Only ones that appear during a run count as
 // leftovers, so stopped containers from earlier, unrelated runs never block the gate.
 function workloadContainers() {
-  return new Set(execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}'], { encoding: 'utf8' })
+  return new Set(execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}'], { encoding: 'utf8', timeout: 15000 })
     .split('\n').filter(name => /^gs-(container-app|functions|native|document|combined-db)-/.test(name)));
 }
 
@@ -117,38 +121,59 @@ async function writeReport(outRoot, report) {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(report));
 }
 
-async function refuse(outRoot, { error, failure }) {
+async function refuse(outRoot, report, { error, failure }) {
   const preflightFailure = explained(failure);
   console.error(preflightFailure.message);
   if (error) await retainPrivateRunFailure(outRoot, error, preflightFailure.stage, 'globalstack').catch(() => {});
-  await writeReport(outRoot, { startedAt: new Date().toISOString(), scenarios: {}, preflightFailure, ok: false });
+  await writeReport(outRoot, { ...report, preflightFailure, ok: false });
   process.exitCode = 1;
 }
 
 function runScenario(scenario, out, modelsUrl) {
   return new Promise(done => {
-    const started = Date.now();
+    const started = Date.now(), full = scenario === fullApplication;
     const child = spawn(process.execPath, [resolve(scenarioRoot, scenario.script), ...scenario.args(out)], {
       cwd: scenarioRoot,
       // The scenarios run real Functions and Container Apps workloads, which GlobalStack only
       // starts with this explicit opt-in. Run the gate on a disposable host or CI runner.
-      env: { ...process.env, ...scenario.env(out),
+      env: { ...scenarioEnv(scenario, out),
         ...(portalOnly ? { PORTAL_RECORD_DIR: join(out, 'media'), ONLY: 'GW.lifecycle.portal,GW.lifecycle.recording,INS.lifecycle.portal,INS.lifecycle.recording' } : {}),
-        GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1', GLOBALSTACK_LOCAL_MODELS_URL: modelsUrl },
+        GLOBALSTACK_LOCAL_MODELS_URL: modelsUrl },
+      // Keep terminal signals away from the child's Docker commands while it cleans up.
+      detached: full,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    const owner = full && child.pid ? workloadOwnerLabel(child.pid) : null;
     const log = [];
     const keep = chunk => { log.push(chunk); if (log.length > 4000) log.shift(); };
     child.stdout.on('data', keep);
     child.stderr.on('data', keep);
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeoutMs);
+    let timedOut = false, interrupted = false, stopTimer;
+    const stop = () => {
+      if (stopTimer || child.exitCode !== null || child.signalCode) return;
+      child.kill('SIGTERM');
+      if (full) stopTimer = setTimeout(() => child.kill('SIGKILL'), 240000);
+    };
+    const interrupt = () => { interrupted = true; stop(); };
+    if (full) for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, interrupt);
+    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
     child.on('exit', async (code, signal) => {
       clearTimeout(timer);
-      await writeFile(join(out, 'runner.log'), Buffer.concat(log), { mode: 0o600 }).catch(() => {});
+      clearTimeout(stopTimer);
+      const leftovers = [];
+      let reclaimFailed = full && !owner;
+      if (owner) {
+        try {
+          const recovered = await reclaimOrphanedWorkloads({ onlyOwner: owner, log: ({ id }) => leftovers.push(id) });
+          leftovers.push(...recovered.containers, ...recovered.networks);
+        } catch { reclaimFailed = true; }
+      }
+      for (const event of ['SIGINT', 'SIGTERM']) process.off(event, interrupt);
+      const output = Buffer.concat(log);
+      await writeFile(join(out, 'runner.log'), output, { mode: 0o600 }).catch(() => {});
       // Document runners report bounded evidence; their raw output lines stay in runner.log.
-      const reason = scenario.images === 'document' ? undefined : Buffer.concat(log).toString('utf8').match(/^(?:\w*Error(?: \[\w+\])?): .+$/m)?.[0]?.slice(0, 300);
-      done({ code, signal, reason, ms: Date.now() - started, timedOut });
+      const reason = isDocument(scenario) ? undefined : output.toString('utf8').match(/^(?:\w*Error(?: \[\w+\])?): .+$/m)?.[0]?.slice(0, 300);
+      done({ leftovers, reclaimFailed, interrupted, exit: { code: interrupted && code === 0 ? 1 : code, signal, reason, ms: Date.now() - started, timedOut } });
     });
   });
 }
@@ -156,19 +181,26 @@ function runScenario(scenario, out, modelsUrl) {
 async function main() {
   const eulas = [...new Set(selected.flatMap(item => item.microsoftEulas ?? []))];
   if (eulas.length) requireMicrosoftEula(eulas);
+  const licenseNotice = selected.includes(fullApplication) && fullApplication.licenseNotice(process.env);
   const outRoot = resolve(args.out ?? await mkdtemp(join(tmpdir(), 'globalstack-scenarios-')));
   await mkdir(outRoot, { recursive: true, mode: 0o700 });
+  const report = { startedAt: new Date().toISOString(), scenarios: {} };
+  if (licenseNotice) {
+    console.log(licenseNotice);
+    report.omitted = fullApplication.omitted;
+  }
   const unready = dockerPreflight() ?? await documentPreflight() ?? await diskPreflight(outRoot);
-  if (unready) return refuse(outRoot, unready);
+  if (unready) return refuse(outRoot, report, unready);
   const preexisting = workloadContainers();
 
   await buildScenarioImages(selected.map(item => item.images), { rebuild: args['rebuild-images'] === 'true' });
   const filled = await diskPreflight(outRoot);
-  if (filled) return refuse(outRoot, filled);
+  if (filled) return refuse(outRoot, report, filled);
   const baseline = JSON.parse(await readFile(baselinePath, 'utf8').catch(() => '{"schemaVersion":1,"scenarios":{}}'));
   const stub = createModelStub();
   const modelsUrl = await stub.start();
-  const report = { ...(portalOnly ? { scope: 'globalstack-local-portal' } : {}), startedAt: new Date().toISOString(), modelsUrl: 'stub', scenarios: {} };
+  if (portalOnly) report.scope = 'globalstack-local-portal';
+  report.modelsUrl = 'stub';
   let failed = false;
   try {
     for (const scenario of selected) {
@@ -182,19 +214,19 @@ async function main() {
       const out = resolve(outRoot, scenario.name);
       await mkdir(out, { recursive: true, mode: 0o700 });
       console.log(`\n=== ${scenario.title}`);
-      const exit = await runScenario(scenario, out, modelsUrl);
+      const { leftovers: reclaimed, reclaimFailed, interrupted, exit } = await runScenario(scenario, out, modelsUrl);
       let run;
       try { run = await scenario.read(out); }
       catch (error) {
-        run = { results: [], crashed: scenario.images === 'document' ? 'no readable result.json; see runner.log'
+        run = { results: [], crashed: isDocument(scenario) ? 'no readable result.json; see runner.log'
           : exit.reason ?? `no results (${error.code ?? error.message})` };
       }
       run.crashed = runnerFailure(exit, run.crashed);
-      const leftovers = [...workloadContainers()].filter(name => !preexisting.has(name));
-      if (leftovers.length) run.cleanupVerified = false;
+      const leftovers = [...workloadContainers()].filter(name => !preexisting.has(name)).concat(reclaimed);
+      if (leftovers.length || reclaimFailed) run.cleanupVerified = false;
       const states = checkStates(run.results);
       const required = portalOnly ? { mustPass: ['portal', 'recording', 'cleanup'].map(name => `${portalTargets.get(scenario.name)}.lifecycle.${name}`) }
-        : baseline.scenarios?.[scenario.name];
+        : scenario.required?.(process.env) ?? baseline.scenarios?.[scenario.name];
       const comparison = compareScenario(required, { states, crashed: run.crashed, cleanupVerified: run.cleanupVerified });
       if (portalOnly && (comparison.counts.fail || comparison.counts.blocked)) comparison.ok = false;
       report.scenarios[scenario.name] = { title: scenario.title, exit, leftovers, ...comparison, states: Object.fromEntries(states) };
@@ -204,7 +236,8 @@ async function main() {
       if (!portalOnly && comparison.newlyPassing.length) console.log(`  newly passing: ${comparison.newlyPassing.length} (run with --update-baseline to lock them in)`);
       if (!comparison.ok) failed = true;
       // A scenario that leaves containers behind would contaminate the next one.
-      if (leftovers.length) { console.log(`  stopping: leftover containers ${leftovers.join(', ')}`); break; }
+      if (leftovers.length) console.log(`  stopping: leftover workloads ${leftovers.join(', ')}`);
+      if (leftovers.length || reclaimFailed || interrupted) break;
     }
   } finally {
     await stub.stop();
@@ -245,4 +278,9 @@ function summaryMarkdown(report) {
     ...rows, '', ...(details.length ? ['### Regressions', '', ...details, ''] : [])].join('\n') + '\n';
 }
 
-await main();
+try { await main(); }
+catch (error) {
+  if (!(error instanceof MicrosoftEulaNotAcceptedError)) throw error;
+  console.error(error.message);
+  process.exitCode = 1;
+}

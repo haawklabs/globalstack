@@ -304,7 +304,8 @@ async function negotiateLegacyTls(raw, reader, secureContext) {
 // TDS gateway for {server}.database.windows.net. It terminates TLS, enforces Azure network and Entra-only rules,
 // validates FEDAUTH access tokens, and logs in to the server's local engine as the mapped login.
 // caller: the workload a per-app gateway serves; its connections bypass the public checks when it has a Private Link path.
-export function createAzureSqlGateway({ store, engines, tls, trust, trusts = trust ? [trust] : [], accepting = () => true, access = 'public', observe = () => {}, hostOverride = null, azureServices = false, caller = null }) {
+export function createAzureSqlGateway({ store, engines, tls, trust, trusts = trust ? [trust] : [], accepting = () => true, access = 'public',
+  observe = () => {}, hostOverride = null, azureServices = false, caller = null, recordConnection, openSession = openEngineSession }) {
   assert.ok(store?.resources instanceof Map && engines && tls?.key && tls?.cert && trusts.length && trusts.every(item => item.jwks));
   assert.ok(['public', 'private'].includes(access));
   const legacyContext = createSecureContext({ ...tls, maxVersion: 'TLSv1.2' });
@@ -325,7 +326,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     throw new Error('Invalid SQL access token.');
   }
 
-  async function handle(raw, loginTimer) {
+  async function handle(raw, loginTimer, record) {
     const peek = await new Promise(resolve => { raw.once('readable', () => resolve(raw.read(1))); raw.once('close', () => resolve(null)); });
     if (!peek) throw new Error('Connection closed');
     raw.unshift(peek);
@@ -365,6 +366,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
       return fail({ ...sqlErrors.serverMissing(), message: 'The Synapse serverless SQL endpoint is unavailable.' }, 'serverless-endpoint');
     }
     const state = resolveSqlTarget(store, host, workspaceName);
+    record?.(state?.server.id);
     if (!state) return fail(sqlErrors.serverMissing(), 'server-missing');
     const networkAllowed = (settings = state) => {
       const privatePath = !synapse && access === 'public' && caller
@@ -411,6 +413,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     const poolAvailable = () => lower(resource?.type) === synapsePool && !systemDatabases.has(lower(database))
       && resource.properties?.status === 'Online' && resource.properties?.provisioningState === 'Succeeded'
       && !store.isDeleting?.(databaseId) && !store.isDeleting?.(state.id);
+    record?.(resource?.id ?? (master ? databaseId : null));
     if (!master && (!resource || (synapse && !poolAvailable()))) return fail(sqlErrors.databaseMissing(database), 'database-missing');
     const userName = !synapse && suffix && lower(suffix) === lower(state.name) && login.userName === `${user}@${suffix}` ? user : login.userName;
     const loginField = synapse ? 'sqlAdministratorLogin' : 'administratorLogin';
@@ -457,7 +460,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     } else {
       credentials = templateAdmin ? { user: engine.user, password: engine.password } : { user: userName, password: login.password };
     }
-    const session = await openEngineSession({ host: engine.host, port: engine.port,
+    const session = await openSession({ host: engine.host, port: engine.port,
       login: buildLogin7(login, { userName: credentials.user, password: credentials.password, database }) });
     raw.once('close', () => session.socket.destroy());
     const current = resolveSqlTarget(store, host, workspaceName);
@@ -483,6 +486,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     }
     const packetSize = negotiatedPacketSize(session.tokens);
     stream.write(packets(packetType.response, login.fedAuth ? withFedAuthAck(session.response.payload) : session.response.payload, packetSize));
+    record?.(null, principal?.objectId ?? login.userName, true);
     observe({ surface: 'azure-sql', outcome: 'connected', database, principal: principal?.objectId ?? null });
     pipeSession({ client: stream, clientReader: reader, session, state, engines, store, packetSize, canConnect, synapse });
     stream.resume();
@@ -490,13 +494,15 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
 
   const server = createServer(async raw => {
     try {
+      const record = recordConnection?.(raw, 'tds', 'sql');
+      if (record === null) return raw.destroy();
       if (!canConnect()) return raw.destroy();
       sockets.add(raw);
       const loginTimer = setTimeout(() => raw.destroy(), 30000);
       raw.once('close', () => { sockets.delete(raw); clearTimeout(loginTimer); });
       raw.setNoDelay(true);
       raw.on('error', () => {});
-      await handle(raw, loginTimer);
+      await handle(raw, loginTimer, record);
     } catch (error) {
       raw.destroy();
       observe({ surface: 'azure-sql', outcome: 'rejected', reason: error.message });

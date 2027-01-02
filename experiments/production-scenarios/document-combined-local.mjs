@@ -55,7 +55,16 @@ import { documentWorkerDatabaseSettings, documentWorkerSettings } from './docume
 import { verifyDocumentPublicationRecovery } from './document-publication-recovery.mjs';
 import { verifyDocumentFilterDenial } from './document-filter-denial.mjs';
 import { startPortalRecording } from './portal-recording.mjs';
+import { probeDocumentInference } from './document-inference.mjs';
+import { microsoftEulaAccepted } from '../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
+const inferenceEnabled = process.env.LOCAL_DOCUMENT_INFERENCE === 'true';
+const licensed = inferenceEnabled && microsoftEulaAccepted();
+const stopping = new AbortController();
+if (inferenceEnabled) {
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => stopping.abort(refusal('DOCUMENT_RUN_STOPPED')));
+}
+const checkStopped = () => stopping.signal.throwIfAborted();
 const roleRequiredAttempt = process.env.LOCAL_DOCUMENT_ROLE_REQUIRED_ATTEMPT;
 const ids = count => Array.from({ length: count }, randomUUID);
 const manifest = { subscription: '00000000-0000-0000-0000-000000000000', publisher: randomUUID(),
@@ -115,9 +124,11 @@ try {
     subscriptionIds: [manifest.subscription],
     jwks: { keys: [{ ...await exportJWK(ingressKeys.publicKey), kid: 'local-ingress', alg: 'RS256', use: 'sig' }] } };
   setupStage = 'native-initialization';
+  checkStopped();
   environment = await createDocumentNativeEnvironment({ manifest, config, directory, images, publisherTrust, ingressTrust,
     captureRuntimeLogs: process.env.LOCAL_DOCUMENT_CAPTURE_LOGS === 'true',
     enableDurableServiceBus: needsDurableQueue(process.env),
+    licensed,
     observeQueueTiming: process.env.LOCAL_DOCUMENT_QUEUE_TIMING === 'true' ? event => {
       if (queueTiming.length < 100000) queueTiming.push(event); else queueTimingOverflow = true;
     } : undefined,
@@ -129,6 +140,7 @@ try {
   const deploy = createDocumentDeploymentAdapter({ manifest, requests: { globalstack: environment.request } });
   const results = {};
   for (const step of documentDeploymentPlan(manifest, config)) {
+    checkStopped();
     setupStage = documentRunStage('deployment', step.stage);
     const template = JSON.parse(await readFile(new URL(`./document-infra/compiled/${step.file}.json`, import.meta.url)));
     const result = await deploy({ target: 'globalstack', step,
@@ -153,6 +165,7 @@ try {
   setupStage = 'workload-network';
   evidence.workloadNetwork = await environment.configureWorkloadNetwork();
   setupStage = 'open-ingress';
+  checkStopped();
   const ingress = await environment.openIngress();
   recordedData = results.data?.accountId?.value ?? null;
   await recording?.mark('created');
@@ -173,6 +186,13 @@ try {
   setupStage = 'public-document-lifecycle';
   const baselineStartedAt = new Date().toISOString();
   evidence.publicFlow = await verifyDocumentPublicFlow({ request,
+    verifyInference: inferenceEnabled ? async snippet => {
+      checkStopped();
+      setupStage = 'document-inference';
+      evidence.inference = await probeDocumentInference({ environment, group: combinedDocumentScope(manifest).group,
+        runId: manifest.runId, location: config.location, snippet });
+      setupStage = 'public-document-lifecycle';
+    } : undefined,
     correlateRequests: process.env.LOCAL_DOCUMENT_TRACE === 'true',
     replayStaleEvent: process.env.LOCAL_DOCUMENT_STALE_EVENT === 'true',
     readCleanEvidence: probe => environment.readEngineEvidence(probe),
@@ -200,6 +220,7 @@ try {
     assert.equal(evidence.latency.succeeded, true, 'Registered latency targets were not met');
   }
   if (manifest.keyVaultRead) {
+    checkStopped();
     setupStage = 'document-key-vault';
     const scope = combinedDocumentScope(manifest), deadline = Date.now() + 120000, restorationDeadline = deadline + 60000;
     const identity = await environment.request('GET', `${scope.w.identity}?api-version=2023-01-31`);
@@ -844,6 +865,7 @@ try {
     }
   }
   setupStage = 'filter-denial';
+  checkStopped();
   const scope = combinedDocumentScope(manifest), filterDeadline = Date.now() + 180000;
   evidence.filterObservations = [];
   evidence.filterDenial = await verifyDocumentFilterDenial({ deadline: filterDeadline,
@@ -859,6 +881,7 @@ try {
     observe: event => { setupStage = `filter-${event.phase}`; evidence.filterObservations.push(event); },
   });
   setupStage = 'document-formats';
+  checkStopped();
   const formats = await loadDocumentFormatFixtures();
   evidence.formatFixtureManifestSha256 = formats.manifestSha256;
   evidence.formatFixtureGeneratorImageConfigId = formats.generatorImageConfigId;
@@ -872,6 +895,11 @@ try {
     assert.equal(quarantined.bodySha256, probe.sha256, 'Quarantined bytes differ from the uploaded fixture');
     const engineEvidence = await environment.readEngineEvidence({ ...probe, kind });
     evidence.detectionProbes[kind] = { ...probe, ...engineEvidence, quarantineVerified: true, quarantineReadStatus: quarantined.status };
+  }
+  if (licensed) {
+    checkStopped();
+    setupStage = 'document-licensed-services';
+    evidence.licensed = await environment.licensedProbe({ subscription: manifest.subscription, runId: manifest.runId, location: 'eastus', signal: stopping.signal });
   }
   if (recording) {
     await recording.mark('flow');

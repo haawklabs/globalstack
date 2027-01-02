@@ -21,8 +21,13 @@ from .private_storage_oracle import _lookup, _lower, _prefixes, _properties, _ra
 from .repair_tasks import Task
 
 # A change to what a seed gives, the networks and their order included, needs a new version.
-VERSION = "repair-v1"
-_NETWORKS = tuple((each.address_space, each.workload, each.broken_range, each.replacement) for each in FIXTURES)
+VERSION = "repair-v2"
+HELD_OUT_NETWORKS = (6, 7)
+_NETWORKS = (
+    *((each.address_space, each.workload, each.broken_range, each.replacement) for each in FIXTURES[:6]),
+    ("10.160.0.0/19", "10.160.8.0/22", "10.160.10.0/24", "10.160.12.0/24"),
+    ("172.28.64.0/21", "172.28.64.0/24", "172.28.64.128/25", "172.28.65.0/25"),
+)
 
 
 @dataclass(frozen=True)

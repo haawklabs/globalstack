@@ -12,7 +12,13 @@ function startTicks(pid) {
   catch { return null; }
 }
 
-const owner = `${hostname()}/${process.pid}/${startTicks(process.pid) ?? '0'}`;
+export function workloadOwnerLabel(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return null;
+  const ticks = startTicks(pid);
+  return ticks === null ? null : `${hostname()}/${pid}/${ticks}`;
+}
+
+const owner = workloadOwnerLabel(process.pid) ?? `${hostname()}/${process.pid}/0`;
 
 // Docker arguments that tag a container or network with this runtime process.
 export const workloadOwnerArgs = () => ['--label', `globalstack.owner=${owner}`];
@@ -39,16 +45,18 @@ function ownerAlive(label) {
  * Removes containers and networks labelled by a GlobalStack process on this host that no longer runs.
  * Resources without the owner label, or owned by a live process, are never touched.
  */
-export async function reclaimOrphanedWorkloads({ exec = run, log = () => {} } = {}) {
+export async function reclaimOrphanedWorkloads({ exec = run, log = () => {}, onlyOwner } = {}) {
   const reclaimed = { containers: [], networks: [] };
+  const eligible = label => (onlyOwner === undefined || label === onlyOwner) && !ownerAlive(label);
+  const filter = onlyOwner === undefined ? 'label=globalstack.owner' : `label=globalstack.owner=${onlyOwner}`;
   const list = async args => (await exec('docker', args, { timeout: 20000 })).stdout.split('\n').map(line => line.trim()).filter(Boolean)
     .map(line => { const [id, ...rest] = line.split(' '); return { id, label: rest.join(' ') }; });
-  for (const item of await list(['ps', '-a', '--filter', 'label=globalstack.owner', '--format', '{{.ID}} {{.Label "globalstack.owner"}}'])) {
-    if (ownerAlive(item.label)) continue;
+  for (const item of await list(['ps', '-a', '--filter', filter, '--format', '{{.ID}} {{.Label "globalstack.owner"}}'])) {
+    if (!eligible(item.label)) continue;
     await exec('docker', ['rm', '-f', item.id], { timeout: 30000 }).then(() => reclaimed.containers.push(item.id), error => log({ surface: 'workload-reclaim', id: item.id, error: error.message }));
   }
-  for (const item of await list(['network', 'ls', '--filter', 'label=globalstack.owner', '--format', '{{.ID}} {{.Label "globalstack.owner"}}'])) {
-    if (ownerAlive(item.label)) continue;
+  for (const item of await list(['network', 'ls', '--filter', filter, '--format', '{{.ID}} {{.Label "globalstack.owner"}}'])) {
+    if (!eligible(item.label)) continue;
     await exec('docker', ['network', 'rm', item.id], { timeout: 30000 }).then(() => reclaimed.networks.push(item.id), error => log({ surface: 'workload-reclaim', id: item.id, error: error.message }));
   }
   return reclaimed;
