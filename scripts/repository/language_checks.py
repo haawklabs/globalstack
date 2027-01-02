@@ -17,7 +17,7 @@ GROUPS = {
     "terraform": ".tf",
     "bicep": ".bicep",
     "sql": ".sql",
-    "data": ".json .jsonl .yaml .yml .cff .toml",
+    "data": ".json .jsonl .yaml .yml .cff .toml .env",
     "yara": ".yar",
     "docker": "",
     "nftables": ".nft",
