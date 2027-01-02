@@ -1,11 +1,327 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parseEnv } from 'node:util';
+import { DOCKER_WORKLOADS_ENV, dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../../packages/azure-data-plane/src/docker-workloads.mjs';
+import { outboundSettings } from '../../../packages/azure-data-plane/src/outbound-policy.mjs';
+import { microsoftEulas } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 import { runnerFailure, checkStates, compareScenario, nextBaseline } from './compare.mjs';
 import { chatReply, createModelStub, embed, fromPattern, guardReply, isAttack, stubEmbeddingDimensions, valueFor } from './model-stub.mjs';
-import { documentChecks, documentProfiles, scenarios } from './scenarios.mjs';
+import { documentChecks, documentProfiles, fullApplication, scenarios } from './scenarios.mjs';
+import { safeRunFailure } from '../run-failure.mjs';
+import { describeDocumentFailure } from '../document-preflight.mjs';
+import { verifyDocumentInference } from '../document-inference.mjs';
+
+async function runConsentTest(directory, only, env = { PATH: '' }) {
+  const log = join(directory, 'output');
+  const output = await open(log, 'w', 0o600);
+  let child;
+  try {
+    child = spawnSync(process.execPath, [
+      new URL('./run.mjs', import.meta.url).pathname, `--only=${only}`, `--out=${directory}/scenario`,
+    ], { env, stdio: ['ignore', output.fd, output.fd], timeout: 5000 });
+  } finally { await output.close(); }
+  assert.ifError(child.error);
+  assert.equal(child.status, 1);
+  return readFile(log, 'utf8');
+}
+
+test('full application reaches host preflight with and without consent', async t => {
+  const directory = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'gs-consent-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  for (const consent of [undefined, 'N', 'Y']) {
+    const env = { PATH: '' };
+    if (consent !== undefined) env.GLOBALSTACK_ACCEPT_MICROSOFT_EULA = consent;
+    const text = await runConsentTest(directory, 'full-application', env);
+    const report = JSON.parse(await readFile(join(directory, 'scenario/regression-report.json'), 'utf8'));
+    assert.deepEqual(report.scenarios, {});
+    assert.match(text, /WORKLOAD_DOCKER_UNAVAILABLE/);
+    assert.equal(report.preflightFailure.code, 'WORKLOAD_DOCKER_UNAVAILABLE');
+    if (consent === 'Y') {
+      assert.doesNotMatch(text, /left out/);
+      assert.equal(report.omitted, undefined);
+      continue;
+    }
+    const lines = text.split('\n').filter(line => line.includes("Microsoft's license terms"));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /Service Bus, Event Hubs and Azure SQL.*GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y/);
+    for (const { url } of Object.values(microsoftEulas)) assert.ok(lines[0].includes(url));
+    assert.match(lines[0], /left out/i);
+    assert.deepEqual(report.omitted, {
+      'DOC.full.licensed.serviceBus': 'license-consent-required',
+      'DOC.full.licensed.eventHubs': 'license-consent-required',
+      'DOC.full.licensed.azureSql': 'license-consent-required',
+    });
+  }
+});
+
+test('support agent still refuses without consent, including in a combined selection', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gs-support-consent-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  for (const only of ['support-agent', 'full-application,support-agent']) {
+    const text = await runConsentTest(directory, only);
+    assert.ok(text.includes(microsoftEulas.sqlServer.url));
+    assert.doesNotMatch(text, /left out|WORKLOAD_DOCKER_UNAVAILABLE/);
+  }
+});
+
+test('the emulator reads every setting in the shared file and the file never sets consent', async () => {
+  const settings = parseEnv(await readFile(new URL('../../../templates/full-application.env', import.meta.url), 'utf8'));
+  const readers = {
+    [DOCKER_WORKLOADS_ENV]: env => assert.equal(dockerWorkloadsEnabled(env), true),
+    GLOBALSTACK_OUTBOUND: env => assert.equal(outboundSettings(env).defaulted, false),
+    GLOBALSTACK_MIN_FREE_DISK_GIB: env => assert.equal(minimumFreeDiskBytes(env), Number(env.GLOBALSTACK_MIN_FREE_DISK_GIB) * 2 ** 30),
+  };
+  assert.equal(settings.GLOBALSTACK_ACCEPT_MICROSOFT_EULA, undefined);
+  for (const [key, value] of Object.entries(settings)) {
+    assert.ok(Object.hasOwn(readers, key), `No emulator setting reader for ${key}`);
+    readers[key]({ [key]: value });
+    assert.equal(fullApplication.env('run', {})[key], value);
+  }
+});
+
+test('importing the scenario list does not read the full application settings', async t => {
+  for (const [obj, key] of [[fs, 'readFileSync'], [fs.promises, 'readFile']]) {
+    const read = obj[key];
+    t.mock.method(obj, key, (path, ...args) => {
+      assert.ok(!String(path).endsWith('/full-application.env'), 'Unexpected settings read');
+      return read(path, ...args);
+    });
+  }
+  syncBuiltinESMExports();
+  try {
+    const { scenarios } = await import('./scenarios.mjs?without-full-application');
+    for (const scenario of scenarios) scenario.env('run', {});
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
+test('the guide runs each command with the host policy and names the two SQL containers', async () => {
+  const page = await readFile(new URL('../../../docs/getting-started/full-application.md', import.meta.url), 'utf8');
+  const commands = [...page.matchAll(/```bash\n([\s\S]*?)```/g)].map(match => match[1]);
+  assert.equal(commands.length, 3);
+  assert.match(commands[0], /GLOBALSTACK_WORKLOAD_GATEWAY=verify-sudo exec npm /);
+  assert.doesNotMatch(commands[0], /GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y/);
+  assert.match(commands[1], /GLOBALSTACK_WORKLOAD_GATEWAY=verify-sudo GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y exec npm /);
+  assert.match(commands[2], /GLOBALSTACK_WORKLOAD_GATEWAY=verify-sudo GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y GLOBALSTACK_SQL_PORT=1433 exec node /);
+  for (const command of commands) {
+    assert.match(command, /pid=\$BASHPID\n *sudo tee \/sys\/fs\/cgroup\/globalstack\/cgroup.procs <<<"\$pid" >\/dev\/null \|\| exit 1/);
+  }
+  assert.match(page, /starts its own emulator with `templates\/full-application\.env`/i);
+  assert.match(page, /at least 40 GiB of free disk space after the images are prepared/i);
+  assert.match(page, /two SQL Server containers.*one for Service Bus and one for Azure SQL/);
+});
+
+test('full application settings yield to explicit values and keep consent out of the preset', () => {
+  const defaults = fullApplication.env('run', {});
+  assert.equal(defaults.LOCAL_DOCUMENT_KEY_VAULT, 'true');
+  assert.equal(defaults.GLOBALSTACK_ENABLE_DOCKER_WORKLOADS, '1');
+  assert.equal(defaults.GLOBALSTACK_ACCEPT_MICROSOFT_EULA, undefined);
+  assert.equal(fullApplication.licenseNotice({ GLOBALSTACK_ACCEPT_MICROSOFT_EULA: 'Y' }), undefined);
+  for (const env of [{}, { GLOBALSTACK_ACCEPT_MICROSOFT_EULA: 'N' }]) {
+    const notice = fullApplication.licenseNotice(env);
+    assert.match(notice, /^Service Bus, Event Hubs and Azure SQL.*GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y.*$/);
+    for (const { url } of Object.values(microsoftEulas)) assert.ok(notice.includes(url));
+  }
+  assert.deepEqual(fullApplication.env('run', {
+    LOCAL_DOCUMENT_KEY_VAULT: 'false', GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '0',
+  }), { ...defaults, LOCAL_DOCUMENT_KEY_VAULT: 'false', GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '0' });
+});
+
+test('full application evidence requires the actual checks and verified cleanup', async t => {
+  const out = await mkdtemp(join(tmpdir(), 'gs-full-evidence-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const evidence = {
+    uploadAuthentication: { rejectionVerified: true, backendAbsenceVerified: true },
+    publicFlow: { matchingSearchResults: 1, durableEvidence: { directlyObserved: true } },
+    keyVault: { succeeded: true }, inference: { succeeded: true },
+    cleanup: { resourcesAbsent: true, groupEmpty: true }, nativeCleanup: true,
+  };
+  const read = async (data, env = {}) => {
+    await writeFile(join(out, 'result.json'), JSON.stringify(data));
+    const result = await fullApplication.read(out, env);
+    return compareScenario(fullApplication.required(env), { ...result, states: checkStates(result.results) }).ok;
+  };
+  assert.equal(await read(evidence), true);
+  for (const key of Object.keys(evidence)) assert.equal(await read({ ...evidence, [key]: undefined }), false, key);
+  assert.equal(await read({ ...evidence, stages: [{ stage: 'database', succeeded: false }] }), false);
+  const licensed = { GLOBALSTACK_ACCEPT_MICROSOFT_EULA: 'Y' };
+  const checks = { serviceBus: true, eventHubs: true, azureSql: true };
+  assert.equal(await read(evidence, licensed), false);
+  assert.equal(await read({ ...evidence, licensed: checks }, licensed), true);
+  assert.equal(await read({ ...evidence, licensed: checks }), false);
+  for (const key of Object.keys(checks)) {
+    assert.equal(await read({ ...evidence, licensed: { ...checks, [key]: false } }, licensed), false, key);
+  }
+});
+
+test('the licensed probes provision isolated resources and require each round trip', { timeout: 40000 }, async () => {
+  const { probeDocumentLicensedServices, scopeDocumentMessaging } = await import('../document-licensed-services.mjs');
+  const { createArmServer } = await import('../../../packages/azure-control-plane/src/server.mjs');
+  const { sendArmInMemory } = await import('../../../packages/azure-control-plane/src/arm-memory-transport.mjs');
+  const { createEmulatorRuntime } = await import('../../../packages/azure-data-plane/src/emulator-runtime.mjs');
+  const { ResourceStore } = await import('../../../packages/core/src/resource-store.mjs');
+  const { sqlFirewallAllows, sqlServerState } = await import('../../../packages/azure-data-plane/src/azure-sql-gateway.mjs');
+  const subscription = '00000000-0000-0000-0000-000000000000';
+  const runId = '123456789abc', location = 'eastus';
+  for (const refused of [undefined, 'existing-group', 'serviceBus', 'eventHubs', 'azureSql']) {
+    const store = new ResourceStore(), seen = [];
+    const active = new Set();
+    const messaging = scopeDocumentMessaging({
+      sync: ({ resource }) => active.add(resource.id.toLowerCase()),
+      unsync: ({ resource }) => active.delete(resource.id.toLowerCase()),
+      dispose: () => active.clear(),
+    }, { subscription, runId });
+    const runtime = createEmulatorRuntime({ store, messaging });
+    const arm = createArmServer({ store, onResourcePut: runtime.syncResource,
+      onResourceDelete: runtime.unsyncResource, functionsRouter: runtime.functionsRouter });
+    const [handle] = arm.listeners('request');
+    const request = (method, path, body) => sendArmInMemory(handle, method, path, body, { authorization: 'Bearer globalstack-local-token' });
+    if (refused === 'existing-group') {
+      const group = `/subscriptions/${subscription}/resourceGroups/gs-licensed-${runId}?api-version=2021-04-01`;
+      assert.equal((await request('PUT', group, { location })).status, 201);
+    }
+    const run = () => probeDocumentLicensedServices({ request, subscription, runId, location,
+      async exchange({ kind, namespaceId, child, message }) {
+        assert.ok(store.resources.has(`${namespaceId}/${child}`.toLowerCase()));
+        assert.ok(active.has(namespaceId.toLowerCase()));
+        assert.ok(active.has(`${namespaceId}/${child}`.toLowerCase()));
+        seen.push(kind);
+        return refused === kind ? undefined : message;
+      },
+      async query({ name, database, statement }) {
+        seen.push('azureSql');
+        const { server } = sqlServerState(store, `${name}.sql.localhost`);
+        assert.ok(store.resources.has(`${server.id}/databases/${database}`.toLowerCase()));
+        assert.equal(sqlFirewallAllows(store, server.id, '127.0.0.1'), true);
+        assert.equal(sqlFirewallAllows(store, server.id, '192.0.2.1'), false);
+        assert.equal(statement, 'SELECT 42 AS value');
+        return refused === 'azureSql' ? [] : [{ value: 42 }];
+      },
+    });
+    try {
+      const check = { serviceBus: 'service-bus-round-trip', eventHubs: 'event-hubs-round-trip', azureSql: 'sql-query' }[refused];
+      if (check) await assert.rejects(run(), error => error.name === 'AssertionError' && safeRunFailure(error).check === check);
+      else assert.deepEqual(await run(), { serviceBus: true, eventHubs: true, azureSql: true });
+    } finally {
+      await runtime.dispose();
+    }
+    assert.equal(active.size, 0);
+    assert.equal(seen.at(-1), refused === 'existing-group' ? 'azureSql' : refused ?? 'azureSql');
+    assert.ok([...store.resources.values()].every(entry => entry.id.toLowerCase().includes(`/resourcegroups/gs-licensed-${runId}`)));
+  }
+});
+
+test('licensed failures name the check in the report and log without including credentials', async t => {
+  const { probeDocumentLicensedServices } = await import('../document-licensed-services.mjs');
+  const out = await mkdtemp(join(tmpdir(), 'gs-licensed-evidence-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const stage = 'document-licensed-services';
+  const secret = 'Endpoint=sb://private;SharedAccessKey=secret;Password=private';
+  for (const [failed, check, message] of [
+    ['group', 'resource-group', 'Could not provision the resource group (HTTP 403).'],
+    ['exchange', 'service-bus-round-trip', 'Service Bus round trip failed.'],
+    ['query', 'sql-query', 'The SQL query did not return the expected row.'],
+    ['driver', 'sql-query', 'The SQL query failed.'],
+  ]) {
+    let failure;
+    await assert.rejects(probeDocumentLicensedServices({
+      subscription: '00000000-0000-0000-0000-000000000000', runId: '123456789abc', location: 'eastus',
+      request: method => ({ status: method === 'GET' ? 200 : failed === 'group' ? 403 : 201,
+        body: { error: { message: secret }, properties: { provisioningState: 'Succeeded' } } }),
+      exchange: ({ message }) => failed === 'exchange' ? secret : message,
+      query({ password }) {
+        if (failed === 'driver') throw new Error(`${secret} ${password}`);
+        return failed === 'query' ? [{ value: secret }] : [{ value: 42 }];
+      },
+    }), error => {
+      assert.equal(error.message, message);
+      failure = safeRunFailure(error, stage);
+      return true;
+    });
+    await writeFile(join(out, 'result.json'), JSON.stringify({ failure }));
+    const report = await fullApplication.read(out);
+    const text = `stage ${stage} (ERR_ASSERTION), check ${check}. ${message}`;
+    assert.equal(report.crashed, text);
+    assert.equal(describeDocumentFailure('Document scenario', failure), `Document scenario failed at ${text}`);
+    assert.ok(!JSON.stringify(failure).includes(secret));
+  }
+});
+
+test('licensed messaging receives only the two probe namespaces and their children', async () => {
+  const { scopeDocumentMessaging } = await import('../document-licensed-services.mjs');
+  const subscription = '00000000-0000-0000-0000-000000000000', runId = '123456789abc';
+  const group = `/subscriptions/${subscription}/resourceGroups/gs-licensed-${runId}/providers`;
+  const seen = [];
+  const engine = { sync: input => seen.push(input), unsync: input => seen.push(input), dispose: () => seen.push('disposed') };
+  const messaging = scopeDocumentMessaging(engine, { subscription, runId });
+  const bus = `${group}/Microsoft.ServiceBus/namespaces/gs-licensed-${runId}-bus`;
+  const hub = `${group}/Microsoft.EventHub/namespaces/gs-licensed-${runId}-events`;
+  for (const id of [bus.replace('/gs-licensed-', '/document-'), hub + '-other', bus.replace(subscription, runId)]) {
+    const input = { resource: { id, properties: { disableLocalAuth: true } } };
+    messaging.sync(input);
+    messaging.unsync(input);
+  }
+  const allowed = [{ resource: { id: bus.toUpperCase() } }, { resource: { id: hub + '/eventhubs/work' } },
+    { providerRoute: { subscriptionId: subscription, resourceGroupName: `gs-licensed-${runId}`, providerNamespace: 'Microsoft.ServiceBus',
+      typePath: `namespaces/gs-licensed-${runId}-bus/queues/work` } }];
+  for (const input of allowed) { messaging.sync(input); messaging.unsync(input); }
+  messaging.dispose();
+  assert.deepEqual(seen, [...allowed.flatMap(input => [input, input]), 'disposed']);
+});
+
+test('interrupting a licensed check rejects immediately and never starts the next operation', { timeout: 2000 }, async () => {
+  const { probeDocumentLicensedServices } = await import('../document-licensed-services.mjs');
+  for (const stage of ['request', 'exchange', 'query']) {
+    const stop = new AbortController(), reason = new Error('Interrupted');
+    const calls = [];
+    let finish;
+    const step = (name, value) => {
+      calls.push(name);
+      if (name !== stage) return value;
+      stop.abort(reason);
+      return new Promise(resolve => { finish = () => resolve(value); });
+    };
+    await assert.rejects(probeDocumentLicensedServices({
+      subscription: '00000000-0000-0000-0000-000000000000', runId: '123456789abc', location: 'eastus', signal: stop.signal,
+      request(method) {
+        return method === 'GET' ? { status: 200, body: { properties: { provisioningState: 'Succeeded' } } } : step('request', { status: 201 });
+      },
+      exchange: ({ message }) => step('exchange', message),
+      query: () => step('query', [{ value: 42 }]),
+    }), error => error === reason);
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.at(-1), stage);
+    assert.equal(calls.filter(call => call === stage).length, 1);
+  }
+});
+
+test('full application inference sends only the matched search text and requires both credentials', async () => {
+  const snippet = 'A verified document.';
+  const run = request => verifyDocumentInference({ snippet, request, gatewayKey: 'gateway-key', aiKey: 'ai-key' });
+  const request = async ({ headers, body }) => {
+    if (!headers['ocp-apim-subscription-key']) return { status: 401, headers: { 'www-authenticate': 'AzureApiManagementKey' } };
+    if (!headers['api-key']) return { status: 401, body: { error: { code: '401' } } };
+    return { status: 200, body: { choices: [{ message: chatReply(body) }] } };
+  };
+  assert.deepEqual(await run(request), { succeeded: true });
+  await assert.rejects(run(async options => ({ ...await request(options), status: 200 })), /Gateway/);
+  await assert.rejects(run(async options => options.headers['api-key'] ? request(options) : { status: 200 }), /AI endpoint/);
+  await assert.rejects(run(async options => options.headers['api-key'] ? request(options) : { status: 401 }), /AI endpoint/);
+  await assert.rejects(run(async options => {
+    const response = await request(options);
+    if (response.status === 200) response.body.choices[0].message.content = 'Unrelated answer';
+    return response;
+  }), /indexed text/);
+});
 
 const states = entries => new Map(Object.entries(entries));
 

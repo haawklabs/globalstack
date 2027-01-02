@@ -3,7 +3,7 @@ import { createDurableNativeServiceBusBackend } from './service-bus-durable-nati
 import { verifyDurableInstanceResponse } from './document-durable-response.mjs';
 import { readDocumentDurableHistory } from './document-durable-history.mjs';
 import { createNativeRuntimeLogCapture } from './document-native-log-capture.mjs';
-import { assertWorkloadRunning, documentTenant } from './document-preflight.mjs';
+import { assertWorkloadRunning, documentPostgresImage, documentTenant } from './document-preflight.mjs';
 import { readDocumentFailureState } from './document-failure-inputs.mjs';
 import { waitForNativePostgres } from './native-postgres-readiness.mjs';
 import assert from 'node:assert/strict';
@@ -28,6 +28,7 @@ import { createNativeFunctionsPlatform } from '../../packages/azure-data-plane/s
 import { createDockerContainerAppProvisioner } from '../../packages/azure-data-plane/src/docker-container-app-provisioner.mjs';
 import { createNativeContainerAppPlatform } from '../../packages/azure-data-plane/src/native-container-app-platform.mjs';
 import { createFlowRecorder } from '../../packages/azure-data-plane/src/flow-recorder.mjs';
+import { workloadOwnerArgs } from '../../packages/azure-data-plane/src/workload-owner.mjs';
 import { createPortalServer } from '../../packages/azure-data-plane/src/portal-router.mjs';
 import { installLocalPostgresPrincipalCatalog, createLocalPostgresAdministrator,
   createLocalPostgresPrincipalResolver } from '../../packages/azure-data-plane/src/local-postgres-principals.mjs';
@@ -47,7 +48,7 @@ import { createExcludedBlobOperations } from './document-excluded-blob.mjs';
 // Runtime adaptation belongs outside the deployment templates. The same ARM
 // settings and registry digests can then be supplied to Azure and this runtime.
 export async function createDocumentNativeEnvironment({ manifest, config, directory, images,
-  publisherTrust, ingressTrust, observeQueueTiming, captureRuntimeLogs = false, enableDurableServiceBus = false, observe = () => {} }) {
+  publisherTrust, ingressTrust, observeQueueTiming, captureRuntimeLogs = false, enableDurableServiceBus = false, licensed = false, observe = () => {} }) {
   const logCapture = captureRuntimeLogs ? createNativeRuntimeLogCapture({ directory: resolve(directory, 'runtime-logs.private') }) : undefined;
   const setupStage = stage => observe({ surface: 'native-setup', stage });
   setupStage('native-identity');
@@ -104,7 +105,8 @@ export async function createDocumentNativeEnvironment({ manifest, config, direct
           durableBus = await durableBusStart; return durableBus;
         } } : {}),
       containerAppEndpoints: ['SCANNER_ENDPOINT'], flow, observe });
-    runtime = createEmulatorRuntime({ store, flow, observeQueueTiming, keyVaultTokenTrusts: scope.keyVault ? [identity.trust] : [], storageTokenTrusts: [identity.trust, ...(publisherTrust ? [publisherTrust] : [])],
+    const licensedServices = licensed ? (await import('./document-licensed-services.mjs')).createDocumentLicensedServices({ store, directory, manifest, trust: identity.trust }) : null;
+    runtime = createEmulatorRuntime({ store, flow, messaging: licensedServices?.messaging, azureSqlEngines: licensedServices?.azureSqlEngines, observeQueueTiming, keyVaultTokenTrusts: scope.keyVault ? [identity.trust] : [], storageTokenTrusts: [identity.trust, ...(publisherTrust ? [publisherTrust] : [])],
       searchTokenTrusts: [identity.trust, ...(publisherTrust ? [publisherTrust] : [])],
       containerAppTokenTrusts: [{ ...identity.trust,
         configurationIssuer: `https://login.microsoftonline.com/${config.tenantId}/v2.0` },
@@ -140,9 +142,9 @@ export async function createDocumentNativeEnvironment({ manifest, config, direct
     const password = randomBytes(32).toString('hex');
     setupStage('native-database-start');
     execFileSync('docker', ['run', '-d', '--rm', '--name', containerName,
-      '--label', 'globalstack.experiment=document-combined', '--memory', '512m', '--cpus', '2', '--pids-limit', '128',
+      '--label', 'globalstack.experiment=document-combined', ...workloadOwnerArgs(), '--memory', '512m', '--cpus', '2', '--pids-limit', '128',
       '--tmpfs', '/var/lib/postgresql/data:rw,size=268435456', '-p', '127.0.0.1::5432',
-      '-e', 'POSTGRES_PASSWORD', '-e', 'POSTGRES_USER=pilot', '-e', 'POSTGRES_DB=documents', 'postgres:16-alpine'],
+      '-e', 'POSTGRES_PASSWORD', '-e', 'POSTGRES_USER=pilot', '-e', 'POSTGRES_DB=documents', documentPostgresImage],
     { env: { ...process.env, POSTGRES_PASSWORD: password }, stdio: 'ignore', timeout: 30000 });
     databaseContainer = containerName;
     const info = JSON.parse(execFileSync('docker', ['inspect', databaseContainer], { encoding: 'utf8' }))[0];
@@ -156,7 +158,7 @@ export async function createDocumentNativeEnvironment({ manifest, config, direct
     delegated = await createLocalPostgresAdministrator(backend, {
       user: 'pilot-admin', password: randomBytes(32).toString('hex'), database: 'documents' });
     setupStage('native-ready');
-    return { request, runtime, identity, store, origins, dispose, flow, portalUrl: `http://127.0.0.1:${portal.address().port}/`, runtimeLogCaptures: logCapture?.captures,
+    return { request, runtime, licensedProbe: licensedServices && (options => licensedServices.probe({ ...options, request })), identity, store, origins, dispose, flow, portalUrl: `http://127.0.0.1:${portal.address().port}/`, runtimeLogCaptures: logCapture?.captures,
       get serviceBusBackendReport() { return durableBus?.report; },
       async readServiceBusDeadLetter(options) { assert.ok(durableBus); return durableBus.readDeadLetter(options); },
       async requestDurableReplay(path, options, deadline) {

@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       accept_microsoft_eula:
-        description: Accept the Microsoft SQL Server license terms that the support-agent scenario needs
+        description: Accept the Microsoft license terms for the licensed scenario checks
         type: boolean
         default: false
 concurrency:
@@ -132,6 +132,26 @@ jobs:
           node --test scripts/repository/integration/redis-process.test.mjs | tee "$RUNNER_TEMP/redis-process.tap"
           grep -Fx '# pass 1' "$RUNNER_TEMP/redis-process.tap"
           grep -Fx '# skipped 0' "$RUNNER_TEMP/redis-process.tap"
+      - name: Verify the full document application
+        if: matrix.scenario == 'document-recovery'
+        timeout-minutes: 30
+        env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
+          GLOBALSTACK_ACCEPT_MICROSOFT_EULA: ${{ inputs.accept_microsoft_eula && 'Y' || 'N' }}
+        run: |
+          sudo tee /sys/fs/cgroup/globalstack/cgroup.procs <<<"$$" >/dev/null
+          exec npm run e2e:scenarios -- --only=full-application "--out=$RUNNER_TEMP/full-application" --timeout-minutes=20
+      - name: Check the full application consent report
+        if: matrix.scenario == 'document-recovery'
+        env:
+          GLOBALSTACK_ACCEPT_MICROSOFT_EULA: ${{ inputs.accept_microsoft_eula && 'Y' || 'N' }}
+        run: |
+          jq -e --arg consent "$GLOBALSTACK_ACCEPT_MICROSOFT_EULA" '
+            . as $report | .ok and (.scenarios["full-application"].states as $states |
+              all(["serviceBus", "eventHubs", "azureSql"][]; ("DOC.full.licensed." + .) as $id |
+                if $consent == "Y" then $states[$id] == "pass" and $report.omitted == null
+                else $states[$id] == null and $report.omitted[$id] == "license-consent-required" end))
+          ' "$RUNNER_TEMP/full-application/regression-report.json"
       - name: Run the scenario against GlobalStack
         env:
           GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
@@ -147,6 +167,7 @@ jobs:
           name: scenario-${{ matrix.scenario }}
           path: |
             ${{ runner.temp }}/scenario-run/regression-report.json
+            ${{ runner.temp }}/full-application/regression-report.json
             ${{ runner.temp }}/refused-*/regression-report.json
           retention-days: 14
           if-no-files-found: warn

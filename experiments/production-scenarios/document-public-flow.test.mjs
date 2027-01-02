@@ -80,6 +80,26 @@ test('an unsuccessful Durable callback cannot permit lifecycle mutation', async 
   assert.ok(!methods.includes('PUT') && !methods.includes('DELETE'));
 });
 
+test('inference receives the matching indexed text before a document mutation', async () => {
+  let bytes;
+  const methods = [];
+  await assert.rejects(verifyDocumentPublicFlow({
+    request: async (path, options) => {
+      methods.push(options.method);
+      if (options.method === 'POST') bytes = options.body;
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      if (options.method === 'POST') return { status: 202, body: { documentId: 'document', sha256 } };
+      if (path.startsWith('/search')) return { status: 200, body: { results: [{ documentId: 'document', snippet: bytes.toString() }] } };
+      return { status: 200, body: { scan_status: 'CLEAN', content_sha256: sha256 } };
+    },
+    verifyInference: async snippet => {
+      assert.equal(snippet, bytes.toString());
+      throw new Error('Inference unavailable');
+    },
+  }), /Inference unavailable/);
+  assert.deepEqual(methods, ['POST', 'GET', 'GET', 'GET']);
+});
+
 test('an expired control never starts an upload', async () => {
   let calls = 0;
   await assert.rejects(verifyDocumentPublicFlow({ hardDeadline: 10, now: () => 10,

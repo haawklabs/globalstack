@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { bicepImage, insightsCompiler } from '../bicep-check.mjs';
+import { documentPostgresImage } from '../document-preflight.mjs';
+import { microsoftEulaAccepted } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -17,12 +19,16 @@ const eicarSignature = 'Eicar-Test-Signature:0:*:'
 
 const app = (tag, directory, file = 'Dockerfile', buildArgs = {}) => ({ tag, context: resolve(root, directory), file, buildArgs });
 
+const documentImages = [
+  app('ghcr.io/haawklabs/globalstack/document-scanner:local', 'document-app/scanner'),
+  { tag: regressionScannerImage, after: 'ghcr.io/haawklabs/globalstack/document-scanner:local', regressionScanner: true },
+  app('ghcr.io/haawklabs/globalstack/document-functions:local', 'document-app'),
+  app('ghcr.io/haawklabs/globalstack/document-ingress:local', 'document-app', 'Dockerfile.ingress'),
+];
+
 export const scenarioImages = {
-  document: [
-    app('ghcr.io/haawklabs/globalstack/document-scanner:local', 'document-app/scanner'),
-    { tag: regressionScannerImage, after: 'ghcr.io/haawklabs/globalstack/document-scanner:local', regressionScanner: true },
-    app('ghcr.io/haawklabs/globalstack/document-functions:local', 'document-app'),
-    app('ghcr.io/haawklabs/globalstack/document-ingress:local', 'document-app', 'Dockerfile.ingress'),
+  'full-application': documentImages,
+  document: [...documentImages,
     app('ghcr.io/haawklabs/globalstack/document-functions:rollback-bad-v1', 'document-app', 'Dockerfile.bad-revision', { BASE_IMAGE: 'ghcr.io/haawklabs/globalstack/document-functions:local' }),
   ],
   financial: [
@@ -60,7 +66,19 @@ async function buildRegressionScanner() {
 }
 
 export async function buildScenarioImages(groups, { rebuild = false, log = console.log } = {}) {
-  const wanted = [...new Set(groups)].flatMap(group => scenarioImages[group] ?? []);
+  if (groups.includes('full-application')) {
+    const backends = [documentPostgresImage];
+    if (microsoftEulaAccepted()) {
+      const { messagingEmulatorImages } = await import('../../../packages/azure-data-plane/src/messaging-emulators.mjs');
+      backends.push(...Object.values(messagingEmulatorImages));
+    }
+    for (const image of backends) {
+      if (exists(image)) continue;
+      log(`pulling ${image}`);
+      execFileSync('docker', ['pull', image], { stdio: 'inherit', timeout: 300000 });
+    }
+  }
+  const wanted = [...new Set(groups.flatMap(group => scenarioImages[group] ?? []))];
   for (const image of wanted) {
     if (!rebuild && exists(image.tag)) { log(`image ${image.tag} present`); continue; }
     log(`building ${image.tag}`);
