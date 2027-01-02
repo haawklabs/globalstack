@@ -118,17 +118,18 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const servers = {};
   // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
   const functionsOrigin = () => servers.functions?.listening ? `http://${loopbackHost(env.GLOBALSTACK_HOST)}:${servers.functions.address().port}` : null;
-  const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
+  const recordConnection = grader?.recordConnection;
+  const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow, recordConnection });
   // Microsoft's Service Bus and Event Hubs emulators, started per namespace when one is created. The AMQPS listener signs with the local certificate.
   const messaging = createMessagingEngine({ store, directory: workloadDirectory ? join(workloadDirectory, 'messaging') : null, host: configuredHost('amqps'),
-    signingKey: () => tlsListener()?.material.key ?? null });
+    signingKey: () => tlsListener()?.material.key ?? null, recordConnection });
   const sql = sqlTls && (!profile || profile.listens('sql')) ? await import('../../packages/azure-data-plane/src/azure-sql-gateway.mjs') : null;
   const azureSqlEngines = sql ? new sql.AzureSqlEngines({ directory: workloadDirectory }) : null;
   const sqlActive = () => started() && !replacing?.();
-  if (sql) servers.sql = sql.createAzureSqlGateway({ store, engines: azureSqlEngines, tls: sqlTls, accepting: sqlActive,
+  if (sql) servers.sql = sql.createAzureSqlGateway({ store, engines: azureSqlEngines, tls: sqlTls, accepting: sqlActive, recordConnection,
     trusts: checksRoles ? entraTrust([]) : [...entraTrust([]), imdsIdentity.trust] });
   const redis = redisTls && (!profile || profile.listens('redis'))
-    ? (await import('../../packages/azure-data-plane/src/redis-gateway.mjs')).createRedisGateway({ store, directory: workloadDirectory, tls: redisTls, accepting: sqlActive }) : null;
+    ? (await import('../../packages/azure-data-plane/src/redis-gateway.mjs')).createRedisGateway({ store, directory: workloadDirectory, tls: redisTls, accepting: sqlActive, recordConnection }) : null;
   if (redis) servers.redis = redis.server;
   const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, azureSqlEngines,
     sqlActive, redis, storageTokenTrusts: workloads && !checksRoles ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
@@ -304,7 +305,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   // Container Apps ingress, routed by the app's ingress FQDN. Apps run only with Docker workloads, so it opens only then.
   if (workloads) servers.containerApps = createServer(withHostAllowlist(runtime.containerAppRouter.handler(), { allowedHosts: ['.globalstack.local'] }));
   // Device MQTT (and MQTT over WebSockets) on one TLS listener. GLOBALSTACK_IOTHUB_MQTT_PORT=off disables it.
-  if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls });
+  if (iotHubTls) servers.iotHubMqtt = createIotHubMqttServer({ router: runtime.iotHubRouter, tls: iotHubTls, recordConnection });
   // AMQP over TLS by Azure host name needs the local certificate, so it opens only with the HTTPS listener. GLOBALSTACK_AMQPS_PORT=off turns it off.
   if (messaging.amqpsServer && tlsRequested && env[endpointDefinition('amqps').env] !== 'off') servers.amqps = messaging.amqpsServer;
   if (profile) for (const name of Object.keys(servers)) if (!profile.listens(name)) delete servers[name];
@@ -337,7 +338,14 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     if (localRoutesClosed) closeLocalRoutes(name, server, localRouteRefusal);
     guardRequests(server, gate, { listener: name, rethrow: Boolean(grader), replacing });
     if (explained) explainErrors(server, () => servers.portal.listening && `http://${loopbackHost(configuredHost('portal', env))}:${servers.portal.address().port}/explain`);
-    grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
+    if (grader && (name === 'amqps' || name === 'iotHubMqtt')) {
+      const [handshake] = server.listeners('connection');
+      server.off('connection', handshake);
+      server.on('connection', socket => {
+        if (grader.allowConnection()) handshake.call(server, socket);
+        else socket.destroy();
+      });
+    } else if (name !== 'redis' && name !== 'sql') grader?.instrument(name, server, name === 'arm' ? hostedListener : undefined);
     gate?.track(server);
   }
 

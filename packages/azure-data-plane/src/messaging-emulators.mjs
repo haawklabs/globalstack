@@ -151,6 +151,7 @@ async function defaultProbe({ address }) {
  * With either opt-in missing, nothing is started and every namespace stays a management record.
  */
 export function createMessagingEngine({ store, directory, host = '127.0.0.1', signingKey = () => null, env = process.env,
+  recordConnection,
   docker = defaultDocker, probe = defaultProbe, backendPorts = { amqp: 5672, kafka: 9092 }, startTimeoutMs = 300000, debounceMs = 750,
   log = message => console.log(message), report = message => console.error(message), checkBridge = checkBridgePolicy, checkDisk = requireFreeDisk } = {}) {
   const enabled = messagingEngineEnabled(env);
@@ -176,7 +177,7 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
 
   function track(set, socket) { set.add(socket); socket.once('close', () => set.delete(socket)); }
 
-  async function forward(record, socket, protocol) {
+  async function forward(record, socket, protocol, evidence) {
     socket.pause();
     track(sockets, socket);
     socket.on('error', () => socket.destroy());
@@ -196,11 +197,21 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
     upstream.on('error', () => { upstream.destroy(); socket.destroy(); });
     socket.on('close', () => upstream.destroy());
     upstream.on('close', () => socket.destroy());
-    upstream.once('connect', () => { socket.pipe(upstream).pipe(socket); socket.resume(); });
+    upstream.once('connect', () => {
+      if (socket.destroyed) return upstream.destroy();
+      evidence?.(null, null, true);
+      socket.pipe(upstream).pipe(socket);
+      socket.resume();
+    });
   }
 
   async function listener(record, protocol) {
-    const server = createServer(socket => { track(record.clients, socket); forward(record, socket, protocol); });
+    const server = createServer(socket => {
+      const evidence = recordConnection?.(socket, protocol, protocol, record.id);
+      if (evidence === null) return socket.destroy();
+      track(record.clients, socket);
+      forward(record, socket, protocol, evidence);
+    });
     server.maxConnections = 64;
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, host, () => { server.off('error', reject); resolve(); }); });
     return server;
@@ -220,6 +231,8 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
       callback(null, contexts.get(known));
     },
   }, socket => {
+    const evidence = recordConnection?.(socket, 'amqp', 'amqps');
+    if (evidence === null) return socket.destroy();
     socket.on('error', () => socket.destroy());
     const name = String(socket.servername ?? '').toLowerCase().replace(/\.servicebus\.windows\.net$/, '');
     const matches = [...namespaces.values()].filter(record => record.name === name);
@@ -228,7 +241,8 @@ export function createMessagingEngine({ store, directory, host = '127.0.0.1', si
         : `No Service Bus or Event Hubs namespace named ${name} is deployed in GlobalStack.`);
       return;
     }
-    forward(matches[0], socket, 'amqp');
+    evidence?.(matches[0].id);
+    forward(matches[0], socket, 'amqp', evidence);
   }) : null;
   if (amqpsServer) amqpsServer.maxConnections = 256;
 

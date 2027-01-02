@@ -35,7 +35,7 @@ SEAL_POLL_SECONDS = 0.5
 
 SEAL_DISAGREEMENT = "the last entry is not the seal the receipt describes"
 _SEAL_FIELDS = ("stateHash", "resources", "drained", "cut", "refused")
-_OPTIONAL_SEAL_FIELDS = ("profile", "unfinished", "unrecordedWrites", "privateStorageAccess")
+_OPTIONAL_SEAL_FIELDS = ("profile", "unfinished", "unrecordedWrites", "privateStorageAccess", "cutConnections", "unrecordedConnections")
 _SEALED_CHAIN = ("chainId", "genesis", "head", "count")
 
 

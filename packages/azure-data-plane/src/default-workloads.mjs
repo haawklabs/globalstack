@@ -50,7 +50,7 @@ export function deployedBlobEndpointSettings(settings, { router, resourceId }) {
  * as local containers. Returns null unless Docker workloads are enabled, so records stay metadata-only by default.
  * runtime is a getter because the provisioners are created before the emulator runtime that calls them.
  */
-export function createDefaultWorkloads({ store, identityService, runtime, directory, flow = null, dockerWorkloads = dockerWorkloadsEnabled(),
+export function createDefaultWorkloads({ store, identityService, runtime, directory, flow = null, recordConnection, dockerWorkloads = dockerWorkloadsEnabled(),
   checkBridge = checkBridgePolicy, exec = promisify(execFile), report = message => console.error(message),
   factories = { functions: createDockerFunctionsProvisioner, containerApps: createDockerContainerAppProvisioner, appService: createDockerAppServiceProvisioner } }) {
   if (!dockerWorkloads) return null;
@@ -84,7 +84,7 @@ export function createDefaultWorkloads({ store, identityService, runtime, direct
     nativeFunctionsProvisioner: reporting('Function App', async ({ resource, signal }) => {
       const reference = String(resource.properties?.siteConfig?.linuxFxVersion ?? '').replace(/^DOCKER\|/i, '');
       const image = await resolveLocalImage(reference, { exec, signal });
-      const preparePlatform = createNativeFunctionsPlatform({ identityService, store, ...routers, flow, dockerWorkloads,
+      const preparePlatform = createNativeFunctionsPlatform({ identityService, store, ...routers, flow, dockerWorkloads, recordConnection,
         keyVaultRouter: () => runtime().keyVaultRouter, containerAppRouter: () => runtime().containerAppRouter,
         blobEndpoints: deployedBlobEndpointSettings(resource.properties?.siteConfig?.appSettings ?? [], { router: runtime().storageRouter, resourceId: resource.id }) });
       const worker = await factories.functions({ images: new Map([[reference, image]]), directory: join(directory, 'functions'), preparePlatform, dockerWorkloads })({ resource, signal });
