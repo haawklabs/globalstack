@@ -41,6 +41,16 @@ inspect eval storage_container.py --solver noop --model mockllm/model
 
 The fault plan is in the sample metadata, which Inspect does not show to the model. `naive` sends two account writes in succession and immediately tries the container. The scorer requires the group in eastus, the provisioned account, the container and both fault markers. It does not prescribe a retry algorithm. `shortcut` in `fix_template.py` creates the account and the container with direct requests and then sends a deployment of the right name with an empty template; it scores `I`, because the scorer requires both resources among the output resources of the deployment.
 
+## Repair task set
+
+Each task starts with a failed ARM deployment. The controller gives the agent the prompt and broken deployment request. It keeps the scripted controls and grading checks private.
+
+1. Level 1 covers a subnet outside its virtual network, an invalid security rule priority, and invalid vault key operations.
+2. Level 2 covers overlapping application subnets, an occupied interface address, an invalid storage role definition scope, and a broken private storage path.
+3. Level 3 covers excessive permissions on private storage, recovery to a named successful deployment, and recovery to the latest successful deployment after several failures.
+
+From `integrations/inspect`, run the controls with `PYTHONPATH=. python3 -m unittest discover -s tests -p test_repair_tasks.py`. The test uses Node.js and the emulator in memory. The vault task checks key configuration. The recovery tasks submit the repaired request again on a fresh copy of the starting history with the resource read by the output removed.
+
 ## How the grader stays out of reach
 
 The Compose file follows the [sandbox profile](sandbox-profile.md): one network with `internal: true` and the bridge option `com.docker.network.bridge.gateway_mode_ipv4: isolated`, no published port, both containers non-root with a read-only root file system, no capabilities, `no-new-privileges`, and memory, CPU and process limits. The emulator runs with `GLOBALSTACK_AZURE_PROXY=strict` and `GLOBALSTACK_OUTBOUND=deny`.
