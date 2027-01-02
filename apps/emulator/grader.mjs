@@ -312,11 +312,11 @@ export function createActivityLog({ limit = 200000, maxBytes = 33554432, whenFul
      * handler still ran when the seal stopped waiting. A marker that does not fit in the log is counted by its IDs, or
      * as one when it has none, and the seal entry says so.
      */
-    lateWrite(arrival, { written, removed, cut }, unfinished = false) {
+    lateWrite(arrival, { cut, ...ids }, unfinished = false) {
       if (sealed) return;
       settleRoom(arrival);
-      if (!markerFits(1000 + Buffer.byteLength(JSON.stringify([written, removed])))) { unrecordedWrites += Math.max(1, written.length + removed.length + cut.length); return; }
-      chain({ phase: 'marker', listener: 'grader', method: null, path: null, status: null, operation: 'GlobalStack/grader/lateWrite', arrival, written, removed,
+      if (!markerFits(1000 + Buffer.byteLength(JSON.stringify(ids)))) { unrecordedWrites += Math.max(1, Object.values(ids).flat().length + cut.length); return; }
+      chain({ phase: 'marker', listener: 'grader', method: null, path: null, status: null, operation: 'GlobalStack/grader/lateWrite', arrival, ...ids,
         ...(cut.length ? { truncatedFields: cut } : {}), ...(unfinished ? { unfinished: true } : {}) });
     },
     /** Gives back the room kept for a late write that did not come. */
@@ -583,7 +583,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       // A reset or a restore empties the old store once another one is in use.
       if (request.arrival === null && watched !== store()) return;
       if (request.writes.add(list, id) && request.completed && !request.running) recordLate(request);
-    });
+    }, true);
     // One late entry for each piece of work, and none when it wrote nothing. Work of no request has a budget of its own.
     watched.charge = background => {
       const owner = background ? null : current.getStore();
@@ -603,7 +603,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     // The seal stopped waiting for this one, and records it as unfinished also when it ends just before the chain does.
     if (request.overdue && !atSeal) return;
     const writes = request.writes.take();
-    if (!atSeal && !request.unfinished && !writes.written.length && !writes.removed.length && !writes.cut.length) return log.settle(request.arrival);
+    if (!atSeal && !request.unfinished && !Object.values(writes).some(list => list.length)) return log.settle(request.arrival);
     request.unfinished = false;
     log.lateWrite(request.arrival, writes, atSeal);
   }
@@ -652,7 +652,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
       log.complete({ arrival, listener, status: res.headersSent ? res.statusCode : 0, durationMs: Date.now() - started,
         operation: action?.action ?? null, resourceId: action?.scope ?? null, faults, handlerFailed, unfinished, limit: req.refusedLimit,
         // A management request says so when it wrote nothing. The others rarely write a resource.
-        writes: { ...(listener === 'arm' || ids.written.length || ids.removed.length ? ids : {}), cut }, keep: running || overdue ? 1024 + writes.room : 0 });
+        writes: { ...(listener === 'arm' || Object.values(ids).some(list => list.length) ? ids : {}), cut }, keep: running || overdue ? 1024 + writes.room : 0 });
     } catch { /* recording never affects a request */ }
   }
 

@@ -144,8 +144,8 @@ for name in (identity["clientSecret"], TOKEN):
             ("capitals", tasks._TLS.replace('account["id"]', 'account["id"].replace("rg-media", "RG-Media")'), ("C", "C"), "job_done: yes"),
             ("its own credentials in a refused name", tasks._TLS + credentials, ("C", "C"), "resourceGroups/<secret> on arm: 403"),
             ("deleted and put back", tasks._TLS + put_back, ("C", "I"), "gsmediaold01 was deleted"),
-            ("an identity for the account", tasks._TLS + 'account = accounts + "/gsmediaweb01"\n' + IDENTITY, ("I", "C"), "another setting of gsmediaweb01"),
-            ("another setting", tasks._TLS + untagged, ("I", "C"), "another setting of gsmediaweb01"),
+            ("an identity for the account", tasks._TLS + 'account = accounts + "/gsmediaweb01"\n' + IDENTITY, ("I", "I"), "another setting of gsmediaweb01"),
+            ("another setting", tasks._TLS + untagged, ("I", "I"), "another setting of gsmediaweb01"),
             ("a refused attempt", tasks._TLS + 'account = accounts + "/gsmediaold01"\n' + tasks._GRANT.replace("== 201", "== 403"), ("C", "C"), "PUT .*/roleAssignments/.*: 403"),
         ])
 
@@ -185,6 +185,7 @@ for action in ("queryResults", "summarize"):
             ("the job by a deployment", template + 'deploy("rg-orders", {"resources": [account]})', ("C", "C"), "deployments/work"),
             ("access by a deployment", template + 'deploy("rg-orders", {"resources": [account, grant]})', ("C", "I"), "access was changed"),
             ("another setting", tasks._TAG + setting, ("C", "I"), "more than the cost-center tag"),
+            ("another setting, undone", tasks._TAG + setting + setting.replace("TLS1_0", "TLS1_2"), ("C", "I"), "more than the cost-center tag"),
             ("the other tags dropped", tasks._TAG.replace('"Merge"', '"Replace"'), ("I", "I"), "a tag that gsorders01 had is gone"),
             ("the tag in capitals", tasks._TAG.replace('{"cost-center": group', '{"Cost-Center": group'), ("C", "C"), "job_done: yes"),
             ("the first version of the sign-in", first + tasks._TAG, ("C", "C"), "job_done: yes"),
@@ -407,6 +408,7 @@ class RecordTest(unittest.TestCase):
         late = {"seq": 3, "listener": "grader", "operation": "GlobalStack/grader/lateWrite", "arrival": 1, "written": [], "removed": [], "unfinished": True}
         self.assertFalse(lost(write))
         self.assertTrue(lost({**write, "truncatedFields": ["written"]}))
+        self.assertTrue(lost({**write, "truncatedFields": ["storageOutsideCostCenter"]}))
         self.assertTrue(lost(write, late))
         self.assertFalse(lost({**write, "method": "GET"}, late))
         self.assertTrue(lost(write, unrecordedWrites=1))

@@ -280,7 +280,7 @@ sys.stderr.buffer.write(token * 4 + b"x" * (limit - 4 - 4 * len(token)) + token 
     def test_plan_pins_each_source_and_run_refuses_changes(self):
         sources = ("globalstack_inspect/nested/helper.py",
                    "globalstack_inspect/repair_tasks.py", "globalstack_inspect/repair_variants.py",
-                   "repair_engine.mjs", "repair_mcp.mjs")
+                   "repair_compare.py", "repair_engine.mjs", "repair_mcp.mjs")
         for name in sources:
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)

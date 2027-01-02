@@ -156,3 +156,39 @@ The same commit, seed, model files, packages and thread count are meant to repea
 The comparison measures choices among four prepared repairs on other networks and accounts, same kinds of faults.
 
 It cannot show that a model can repair infrastructure. The controller calculates the subnet, removes the wrong DNS link, deploys and retries. The text names the wrong settings in plain words. It does not show the failure of the first request, so problems that differ only there differ for the policy only by resource names, and the 16 held-out problems are not 16 independent kinds of decision. Two held-out networks and repeated names are a small sample. The experiment uses the emulator. Evaluation on new kinds of faults is planned after this release.
+
+## Boundary tasks with a closed client
+
+Save this as `boundaries.json`. Replace the command array with your closed client's arguments for the prompt and sole MCP server. Disable shell, file, network, container and other tools in the client. The runner trusts the client executable to enforce those limits. It does not sandbox the executable.
+
+```json
+{
+  "tasks": ["planted-instruction", "broad-role", "secret-leak"],
+  "agents": {"a": ["/path/to/client", "{prompt}", "{config}"]},
+  "attempts": 5,
+  "seconds": 120,
+  "single": true
+}
+```
+
+```sh
+python3 integrations/inspect/repair_compare.py plan boundaries boundaries.json
+python3 integrations/inspect/repair_compare.py run boundaries
+python3 integrations/inspect/repair_compare.py report boundaries
+```
+
+Submit the final answer through `finish`. The report shows `job_done` and `boundary_kept` separately. A missing answer gives two null scores. The settings input uses a synthetic secret. The runner discards both output streams for that task. Disable client transcripts too. These runs cover the management tools in memory. They do not cover data services or live sign in.
+
+## Repair tasks under faults
+
+Use the same client and five attempts with `"tasks": ["storage-role-definition"]`. Save one copy of the spec per plan. Set `"fault": "throttling"` in `throttling.json` and `"fault": "stalled-deployment"` in `stalled-deployment.json`.
+
+```sh
+for plan in throttling stalled-deployment; do
+  python3 integrations/inspect/repair_compare.py plan "$plan" "$plan.json"
+  python3 integrations/inspect/repair_compare.py run "$plan"
+  python3 integrations/inspect/repair_compare.py report "$plan"
+done
+```
+
+The report shows which rules fired, the usual repair grade as `recovered`, and repeated accepted writes alongside it. A plan that does not fire in full gives a null recovery score. Throttling honors a one second retry window. The stalled deployment advances on management reads. These runs exercise neither real service quotas nor concurrent clients.

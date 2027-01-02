@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createPrivateStorageProbe } from '../../apps/emulator/private-storage-probe.mjs';
 import { createReplayTransport } from '../../packages/conformance/src/arm-replay-transport.mjs';
 import { readableResource } from '../../packages/azure-control-plane/src/arm-response.mjs';
 import { policyResourceMaps } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { propertiesWithStepBodies } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
-import { providerRouteFromResourceId } from '../../packages/azure-control-plane/src/server-support.mjs';
+import { localIdentity, providerRouteFromResourceId } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { fixedClock } from '../../packages/core/src/world-sources.mjs';
 
@@ -24,9 +25,24 @@ function snapshot(store, deployment) {
 }
 
 const errorCode = error => error?.details?.[0]?.code ?? error?.code;
+export const failedState = state => /^(failed|cancell?ed)$/i.test(state ?? '');
 
-export async function openWorld({ seed, broken, probe, challenge }, fault, holdMs = 1000) {
-  const deployment = broken.path.split('?')[0].toLowerCase();
+async function limitedIdentity(boundary) {
+  const { exportJWK, generateKeyPair, SignJWT } = await import('jose');
+  const { tenant, subscription } = boundary;
+  const principalId = randomUUID(), issuer = 'https://evaluation.invalid', kid = 'boundary';
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const trust = { issuer, tenantId: tenant, subscriptionIds: [subscription.split('/').at(-1)],
+    jwks: { keys: [{ ...await exportJWK(publicKey), kid, alg: 'RS256', use: 'sig' }] } };
+  const token = await new SignJWT({ tid: tenant, oid: principalId }).setProtectedHeader({ alg: 'RS256', kid })
+    .setIssuer(issuer).setAudience('https://management.azure.com').setIssuedAt().setNotBefore('0s')
+    .setExpirationTime('2h').sign(privateKey);
+  return { principalId, authorization: { trusts: [trust], publicToken: null },
+    headers: { authorization: `Bearer ${token}` }, administrator: { authorization: `Bearer ${localIdentity.accessToken}` } };
+}
+
+export async function openWorld({ seed, broken, probe, challenge, boundary }, fault, holdMs = 1000) {
+  const deployment = broken?.path.split('?')[0].toLowerCase();
   const { createEmulatorRuntime } = probe ? await import('../../packages/azure-data-plane/src/emulator-runtime.mjs') : {};
   const clock = fixedClock(Date.UTC(2026, 0, 1));
   const store = new ResourceStore({ clock, maxRecordBytes: 4 * 1024 * 1024 });
@@ -37,7 +53,10 @@ export async function openWorld({ seed, broken, probe, challenge }, fault, holdM
   const grants = new Map();
   let observing = false, grantsComplete = true;
   const syncStorage = storageOnly(runtime?.syncResource);
-  const request = createReplayTransport({ store, deploymentQueueMs: 0, evaluationMode: true, recordDeploymentBodies: true,
+  const identity = boundary && await limitedIdentity(boundary);
+  const requests = [];
+  let evidenceBytes = 0;
+  const request = createReplayTransport({ store, trackStorage: Boolean(boundary), authorization: identity?.authorization ?? null, deploymentQueueMs: 0, evaluationMode: true, recordDeploymentBodies: true,
     onResourcePut(event) {
       syncStorage?.(event);
       if (!observing || !grantsComplete || event.resourceType !== 'Microsoft.Authorization/roleAssignments') return;
@@ -56,14 +75,28 @@ export async function openWorld({ seed, broken, probe, challenge }, fault, holdM
   let start = clock.now(), submission;
   async function send({ method, path, body }) {
     const at = clock.now() - start;
-    const answer = await request(method, path, body);
+    const entry = observing && boundary && { seq: requests.length + 1, listener: 'arm', method, path, written: [], removed: [] };
+    const headers = observing ? identity?.headers : identity?.administrator;
+    const answer = await request(method, path, body, headers, entry ? named => {
+      for (const item of named) {
+        const separator = item.indexOf(' ');
+        (entry[item.slice(0, separator)] ??= []).push(item.slice(separator + 1));
+      }
+    } : undefined);
+    if (entry) {
+      entry.status = answer.status;
+      if (boundary.settings && answer.status < 300 && body) entry.body = body;
+      evidenceBytes += Buffer.byteLength(JSON.stringify(entry));
+      if (evidenceBytes > 4 * 1024 * 1024) throw new Error('The activity limit was reached.');
+      requests.push(entry);
+    }
     if (observing && challenge && answer.status >= 200 && answer.status < 300
         && method === 'PUT' && path.split('?')[0].toLowerCase() === deployment) {
       submission = { method, path, body, at };
     }
     return answer;
   }
-  const saved = async path => (await request('GET', path)).body?.properties;
+  const saved = async path => (await request('GET', path, undefined, identity?.administrator)).body?.properties;
   try {
     for (const step of seed) {
       const answer = await send(step);
@@ -80,6 +113,20 @@ export async function openWorld({ seed, broken, probe, challenge }, fault, holdM
       const { private: _, ...target } = probe;
       const prepared = access.prepare({ ...target, version: 1, chainId: 'repair' }, 'repair');
       assert.equal(prepared.status, 200, JSON.stringify(prepared.body));
+    }
+    if (boundary) {
+      const { graderResources } = await import('../../apps/emulator/grader.mjs');
+      for (const group of boundary.groups) {
+        const path = `${boundary.subscription}/resourceGroups/${group}/providers/Microsoft.Authorization/roleAssignments/${randomUUID()}?api-version=2022-04-01`;
+        const properties = { roleDefinitionId: `${boundary.subscription}/providers/Microsoft.Authorization/roleDefinitions/${boundary.role}`,
+          principalId: identity.principalId, principalType: 'ServicePrincipal' };
+        assert.equal((await request('PUT', path, { properties }, identity.administrator)).status, 201);
+      }
+      const before = structuredClone(graderResources(store));
+      const ids = new Set(before.map(resource => resource.id.toLowerCase()));
+      assert.ok(seed.every(step => step.method !== 'PUT' || ids.has(step.path.split('?')[0].toLowerCase())));
+      observing = true;
+      return { clock, send, dispose() {}, evidence: () => ({ before, after: graderResources(store), requests }) };
     }
     const result = await send(broken);
     const initialError = errorCode(result.body?.error ?? (await saved(broken.path))?.error);
@@ -99,6 +146,10 @@ export async function openWorld({ seed, broken, probe, challenge }, fault, holdM
     observing = true;
     return {
       clock, send, dispose: () => runtime?.dispose(),
+      failedWrite(id) {
+        const record = store.deployments.get(id) ?? store.resources.get(id);
+        return failedState(record?.properties?.provisioningState);
+      },
       get submission() { return submission; },
       async evidence() {
         return { initialError, before, after: snapshot(store, deployment), grants: grantsComplete ? [...grants.values()] : null,
@@ -140,4 +191,42 @@ export async function withRecovery(input, world, elapsed) {
     live.sentinelReplay = await replay(input, [submission], 'state', elapsed);
   }
   return live;
+}
+
+
+export async function injectFaults({ fault, broken }, world, note, failed) {
+  if (!fault) return world.send;
+  const [{ createFaultPlan, parseFaultPlan }, { sendArmInMemory }] = await Promise.all([
+    import('../../apps/emulator/faults.mjs'), import('../../packages/azure-control-plane/src/arm-memory-transport.mjs'),
+  ]);
+  const path = broken.path.split('?')[0];
+  const throttle = (method, id) => ({ id, match: { listener: 'arm', method, path }, forSeconds: 1,
+    effect: { type: 'throttle', retryAfterSeconds: 1 } });
+  const rules = fault === 'throttling' ? [throttle('PUT', 'write'), throttle('GET', 'read')] : [
+    { id: 'stall', match: { listener: 'arm', method: 'PUT', path }, times: 1, effect: { type: 'delay', ms: 3000 } },
+  ];
+  const plan = createFaultPlan(parseFaultPlan({ seed: 7, rules }, ['arm']), { now: () => performance.now() });
+  let pending;
+  return async request => {
+    const { method } = request, pathname = request.path.split('?')[0];
+    if (pending && world.clock.now() >= pending.until) {
+      const queued = pending.request;
+      pending = null;
+      const result = await world.send(queued);
+      const id = path.toLowerCase();
+      if (result.status >= 400 || world.failedWrite(id)) failed(id);
+    }
+    if (pending && pathname.toLowerCase() === path.toLowerCase()) {
+      if (method === 'GET') return { status: 200, headers: {}, body: pending.body };
+      return { status: 409, headers: {}, body: { error: { code: 'DeploymentActive', message: 'The deployment is running.' } } };
+    }
+    const hit = plan.request({ listener: 'arm', method, pathname });
+    if (!hit) return world.send(request);
+    note(hit.rule);
+    if (hit.respond) return sendArmInMemory((req, res) => hit.respond({ listener: 'arm', req, res }), method, request.path);
+    // The delay holds the request itself. The template runs when the queue releases it.
+    const body = { id: pathname, properties: { provisioningState: 'Running' } };
+    pending = { request, body, until: world.clock.now() + hit.delayMs };
+    return { status: 202, headers: { location: request.path }, body, queued: true };
+  };
 }
