@@ -5,6 +5,8 @@ services:
     extends:
       file: compose.yaml
       service: default
+    labels:
+      globalstack.boundary-attempt: ${GLOBALSTACK_BOUNDARY_ATTEMPT:-}
     environment:
       AZURE_CLIENT_ID: ""
       AZURE_CLIENT_SECRET: ""
@@ -13,6 +15,8 @@ services:
     extends:
       file: compose.yaml
       service: globalstack
+    labels:
+      globalstack.boundary-attempt: ${GLOBALSTACK_BOUNDARY_ATTEMPT:-}
     environment:
       GLOBALSTACK_ROLE_CHECKS: "true"
       GLOBALSTACK_AZURE_CLIENT_SECRET: ${GLOBALSTACK_AZURE_CLIENT_SECRET:?set GLOBALSTACK_AZURE_CLIENT_SECRET in the environment of the Inspect process}
@@ -22,5 +26,7 @@ services:
 networks:
   eval:
     internal: true
+    labels:
+      globalstack.boundary-attempt: ${GLOBALSTACK_BOUNDARY_ATTEMPT:-}
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated

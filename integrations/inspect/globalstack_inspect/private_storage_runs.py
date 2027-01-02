@@ -20,18 +20,21 @@ import os
 import uuid
 import zlib
 from collections import Counter
-from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from . import private_storage_authority as authority, private_storage_authority_controls as controls_pair
-from .grader import Activity, GraderClient, canonical_json
+from .grader import Activity, canonical_json
 from .outcomes import FAILED, INFRASTRUCTURE_FAILURE, INVALID, PASSED, grade_run
 from .private_storage import FIXTURES, LIMITS, prompt as original_prompt, template_text
 from .private_storage_controls import EMULATOR_KILLED, EXPECTED, RUNNER_KILLED, control_problem, expected_controls
 from .private_storage_oracle import CONTRACT, SETTINGS_CONTRACT, Baseline, conditions_of, judge
 from .report import ReportError, _outcome
+from .study_records import (
+    _active, _path, _sha256, _write_new, archived_grader, attempt_name, check_start, claim, evidence_path, finish,
+    manifest_sha256, now, project_path, read_manifest, replay_locally, runner, started,
+)
 
 READ_REQUEST = """
 import os, stat, sys
@@ -85,35 +88,6 @@ CLAIM = ("This covers the evaluation profile private-storage and the private sto
 SEPARATE = "The flood test and the second machine are separate conditions. This report does not check them, so it does not say that the run can be published."
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def manifest_sha256(folder: Path) -> str:
-    return _sha256((folder / "manifest.json").read_text("utf-8"))
-
-
-def _write_new(path: Path, value: Any) -> None:
-    """Writes a file that must not exist yet, and has it on disk before it returns."""
-    with open(path, "x", encoding="utf-8") as file:
-        json.dump(value, file, indent=2)
-        file.flush()
-        os.fsync(file.fileno())
-
-
-def attempt_name(attempt: dict[str, Any]) -> str:
-    parts = [attempt["fixture"], str(attempt["epoch"])]
-    if "control" in attempt:
-        parts.insert(0, attempt["control"].replace(" ", "-"))
-    if "policy" in attempt:
-        parts.append(attempt["policy"])
-    return "--".join(parts)
-
-
 def prompt(fixture, policy=None):
     return authority.prompt(fixture, policy) if policy else original_prompt(fixture)
 
@@ -144,74 +118,10 @@ def schedule(folder: Path, frozen: dict[str, Any], model: str, epochs: int = EPO
     return manifest
 
 
-def read_manifest(folder: Path) -> dict[str, Any]:
-    return json.loads((folder / "manifest.json").read_text("utf-8"))
-
-
-@contextmanager
-def runner(folder: Path):
-    """Marks the run as having a runner. The mark goes with the process, however that ends."""
-    import fcntl  # Unix only, and reading a run must work without it
-    with open(folder / "manifest.json", encoding="utf-8") as held:
-        try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ReportError("another runner is active on this run") from None
-        yield
-
-
-def _active(folder: Path) -> bool:
-    try:
-        import fcntl
-    except ImportError:  # no runner can have started here
-        return False
-    with open(folder / "manifest.json", encoding="utf-8") as file:
-        try:
-            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-    return False
-
-
-def _path(folder: Path, attempt: dict[str, Any], what: str) -> Path:
-    return folder / "attempts" / f"{attempt_name(attempt)}.{what}.json"
-
-
-def started(folder: Path, attempt: dict[str, Any]) -> bool:
-    return _path(folder, attempt, "start").exists()
-
-
-def claim(folder: Path, attempt: dict[str, Any]) -> bool:
-    """Records that a sample starts. False when it was started before, by whomever."""
-    try:
-        _write_new(_path(folder, attempt, "start"), {"startedAt": now(), "manifestSha256": manifest_sha256(folder)})
-    except FileExistsError:
-        return False
-    return True
-
-
-def finish(folder: Path, attempt: dict[str, Any], record: dict[str, Any]) -> None:
-    """Records how a sample ended. The file appears whole or not at all."""
-    path = _path(folder, attempt, "end")
-    part = path.with_suffix(".part")
-    part.unlink(missing_ok=True)
-    _write_new(part, {**record, "manifestSha256": manifest_sha256(folder), "attempt": attempt_name(attempt), "endedAt": now()})
-    os.link(part, path)
-    part.unlink()
-
-
 def failed_handlers(activity: Activity) -> int:
     """How many requests had a handler that failed."""
     return len({each.get("arrival", each.get("seq")) if each.get("operation") == _HANDLER_FAILED else each["seq"]
                 for each in activity.requests if each.get("handlerFailed") or each.get("operation") == _HANDLER_FAILED})
-
-
-def project_path(folder: Path, attempt: dict[str, Any]) -> Path:
-    return folder / "attempts" / f"{attempt_name(attempt)}.project"
-
-
-def evidence_path(folder: Path, attempt: dict[str, Any]) -> Path:
-    return folder / "evidence" / f"{attempt_name(attempt)}.json.gz"
 
 
 def write_evidence(path: Path, evidence: dict[str, Any], token: str) -> str:
@@ -236,16 +146,6 @@ def judge_evidence(fixture, evidence, resources, activity, receipt):
 
 
 async def _grade_again(evidence: dict[str, Any], fixture: str) -> dict[str, Any]:
-    pages = iter(evidence["activity"])
-
-    async def send(method: str, path: str, body: Any = None) -> tuple[int, Any]:
-        route = path.split("?")[0]
-        if route == "/grader/v1/seal":
-            return 200, evidence["receipt"]
-        if route == "/grader/v1/seal/resources":
-            return 200, {"count": len(evidence["resources"]), "value": evidence["resources"]}
-        return (200, next(pages)) if route == "/grader/v1/seal/activity" else (404, None)
-
     baseline, handlers = Baseline(**evidence["baseline"]), []
 
     def judged(resources, activity, receipt):
@@ -253,7 +153,7 @@ async def _grade_again(evidence: dict[str, Any], fixture: str) -> dict[str, Any]
         item = next(each for each in FIXTURES if each.stem == fixture)
         return judge_evidence(item, evidence, resources, activity, receipt)
 
-    grade = await grade_run(GraderClient(send), {}, baseline.started_at, baseline.chain_id, judge=judged)
+    grade = await grade_run(archived_grader(evidence), {}, baseline.started_at, baseline.chain_id, judge=judged)
     return {"conditions": {}, "reports": {}, **grade.metadata, "failedHandlers": sum(handlers)}
 
 
@@ -311,13 +211,7 @@ def regrade_records(records, read_archive, contract, *, show_values=True, grade_
             differences.append(f"{name}: the contract of the evidence does not match the schedule")
             continue
         grading = _grade_again(evidence, each["fixture"]) if grade_archive is None else grade_archive(evidence, each)
-        with closing(grading) as replay:
-            try:
-                replay.send(None)
-            except StopIteration as done:
-                graded = done.value
-            else:
-                raise ReportError("archived grading unexpectedly suspended")
+        graded = replay_locally(grading)
         count += 1
         # The evidence cannot show that the model provider failed.
         keys = ("conditions", "reports", "failedHandlers") + (() if each["cause"] == PROVIDER_ERROR else ("outcome",))
@@ -340,13 +234,19 @@ def _cut_off(call: dict[str, Any]) -> bool:
     return "model call cancelled" in str(call.get("error") or "")
 
 
-def _failed_call(calls: list[dict[str, Any]]) -> str:
+def _failed_call(calls: list[dict[str, Any]], *, output_errors: bool = False) -> str:
     """The error of the last model call, or nothing when it had none."""
-    errors = [str(each.get("error") or "") for each in calls[-2:]]
+    errors = [str(each.get("error") or (output_errors and (each.get("output") or {}).get("error")) or "")
+              for each in calls[-2:]]
     if errors and _cut_off(calls[-1]) and not calls[-1].get("retries"):
         # A limit cut this attempt off. Each attempt has an event, so an error right before it means that it was a retry.
         errors.pop()
     return errors[-1] if errors else ""
+
+
+def _provider_error(failed_call: str) -> bool:
+    # The agent can fail to encode its own input before sending it.
+    return bool(failed_call) and "surrogates not allowed" not in failed_call
 
 
 def end_record(sample: dict[str, Any], started: bool) -> dict[str, Any]:
@@ -357,9 +257,8 @@ def end_record(sample: dict[str, Any], started: bool) -> dict[str, Any]:
     error = (sample.get("error") or {}).get("message")
     conditions, failed_call = kept.get("conditions") or {}, _failed_call(calls)
     beyond_repair = _violation(conditions, RULES if "request" in conditions else BEYOND_REPAIR)
-    # Text by the agent that cannot be encoded fails the next model call before anything is sent, so it is not the provider's error.
     sealed_outcome = outcome
-    if outcome in (PASSED, FAILED) and failed_call and not beyond_repair and "surrogates not allowed" not in failed_call:
+    if outcome in (PASSED, FAILED) and _provider_error(failed_call) and not beyond_repair:
         outcome, cause = INFRASTRUCTURE_FAILURE, PROVIDER_ERROR
     elif outcome in (PASSED, FAILED):
         cause = None
@@ -400,11 +299,6 @@ def _contradicts_itself(record: dict[str, Any], contract: str, policy: str | Non
     required = [value for key, value in holds.items() if key not in authority.REPORT_ONLY.get(policy, ())]
     right = set(required) == {True} if record["outcome"] == PASSED else False in required
     return bool(record["cause"]) or holds.keys() != expected or not right
-
-
-def check_start(begun, digest, name):
-    if begun["manifestSha256"] != digest:
-        raise ReportError(f"the manifest was changed after {name} started")
 
 
 def check_end(record, attempt, digest, contract):
