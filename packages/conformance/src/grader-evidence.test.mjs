@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { endpointDefinitions } from '../../../apps/emulator/endpoints.mjs';
 import { activityRequests, createActivityLog, createGrader, graderResources, graderSettings, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 import { createWriteList } from '../../../apps/emulator/write-evidence.mjs';
+import { sendArmInMemory } from '../../azure-control-plane/src/arm-memory-transport.mjs';
 import { mayHandleSecrets, propertiesWithStepBodies, recordStepBodies } from '../../azure-control-plane/src/deployment-evidence.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -92,6 +93,33 @@ const template = (resources, extra = {}) => ({ $schema: 'https://schema.manageme
 /** A deployment whose second resource is refused once the first one exists. */
 const failing = name => ({ properties: { mode: 'Incremental', template: template([storage(name), { type: 'Microsoft.Storage/storageAccounts/blobServices/containers', apiVersion: '2023-05-01',
   name: `${name}/custom/box`, properties: { publicAccess: 'None', metadata: { note: 'attempt' } }, dependsOn: [`[resourceId('Microsoft.Storage/storageAccounts', '${name}')]`] }]) } });
+
+test('the grader records storage setting changes without their values', async () => {
+  const store = new ResourceStore();
+  const grader = createGrader({ store: () => store, settings: graderSettings({ GLOBALSTACK_GRADER_PORT: '0', GLOBALSTACK_GRADER_TOKEN: token }) });
+  const arm = createArmServer({ store, persist: false, evaluationMode: true });
+  grader.watch(store);
+  grader.instrument('arm', arm);
+  const request = (method, path, body) => sendArmInMemory((req, res) => arm.emit('request', req, res), method, path, body,
+    { authorization: 'Bearer globalstack-local-token' });
+  const id = account('work', 'gswriteevidence'), path = `${id}?api-version=2023-05-01`;
+  assert.equal((await request('PUT', `${group('work')}?api-version=2022-09-01`, { location: 'eastus' })).status, 201);
+  const original = storage('gswriteevidence', { tags: { team: 'orders' } });
+  assert.ok((await request('PUT', path, original)).status < 300);
+  const tags = { ...original.tags, 'cost-center': '4410' };
+  assert.ok((await request('PUT', path, { ...original, tags })).status < 300);
+  const temporary = secret();
+  const patch = (team, operation = 'Merge') => request('PATCH', `${id}/providers/Microsoft.Resources/tags/default?api-version=2021-04-01`,
+    { operation, properties: { tags: { team } } });
+  assert.equal((await patch(temporary, 'invalid')).status, 400);
+  assert.equal((await patch(temporary)).status, 200);
+  assert.equal((await patch(tags.team)).status, 200);
+  const page = grader.log.page({});
+  assert.ok(verifyActivityPage(page));
+  const last = activityRequests(page.entries).requests.slice(-4);
+  assert.deepEqual(last.map(entry => entry.storageOutsideCostCenter), [undefined, undefined, [id], [id]]);
+  assert.ok(!JSON.stringify(page).includes(temporary));
+});
 
 test('a completion names what its request wrote and removed', { timeout: 240000 }, async t => {
   const { arm, grader } = await start(t);
