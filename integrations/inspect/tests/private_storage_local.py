@@ -47,9 +47,9 @@ def free_ports(count):
 
 def listener_ports(*more):
     """The environment that gives every listener a port of its own. A reset closes some of them and opens them again.
-    Azure SQL stays off: it needs Docker workloads."""
+    SQL and Redis stay off because they need Docker workloads."""
     names = sorted({*re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8")), *more})
-    return dict(zip(names, map(str, free_ports(len(names))))) | {"GLOBALSTACK_SQL_PORT": "off"}
+    return dict(zip(names, map(str, free_ports(len(names))))) | {"GLOBALSTACK_SQL_PORT": "off", "GLOBALSTACK_REDIS_PORT": "off"}
 
 
 def fetch(path):

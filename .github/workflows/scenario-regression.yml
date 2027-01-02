@@ -124,6 +124,17 @@ jobs:
           GLOBALSTACK_TEST_DOCKER=1 GLOBALSTACK_TEDIOUS="$driver" node --test \
             packages/conformance/src/azure-sql-gateway.test.mjs packages/conformance/src/azure-sql-azure-services.test.mjs | tee "$RUNNER_TEMP/sql-gateway.tap"
           test "$(grep -lFx '# skipped 0' "$RUNNER_TEMP"/sql-{process,gateway}.tap | wc -l)" -eq 2
+      - name: Verify Redis through the emulator process
+        if: matrix.scenario == 'support-agent'
+        env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
+        run: |
+          set -o pipefail
+          image=$(node --input-type=module -e "import { redisImage } from './packages/azure-data-plane/src/redis-gateway.mjs'; console.log(redisImage)")
+          docker pull "$image"
+          node --test scripts/repository/integration/redis-process.test.mjs | tee "$RUNNER_TEMP/redis-process.tap"
+          grep -Fx '# pass 1' "$RUNNER_TEMP/redis-process.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/redis-process.tap"
       - name: Verify Durable Task Scheduler with deployed Function Apps
         if: matrix.scenario == 'support-agent'
         env:

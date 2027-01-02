@@ -27,19 +27,24 @@ export function unaddressableGroups(store) {
 
 /** Replaces the store with a checked state document and keeps the local runtime in step: removed resources are unregistered, loaded ones registered. */
 export async function replaceState({ store, document, onResourcePut, onResourceDelete, contents = null }) {
-  const warnings = [];
-  const notify = async (hook, resource, extra = {}) => {
-    const providerRoute = parseProviderRoute(resource.id);
-    if (!providerRoute || typeof hook !== 'function') return;
-    try { await hook({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource), ...extra }); }
-    catch (error) { warnings.push(`${resource.id}: ${error.message}`); }
-  };
-  for (const resource of [...store.resources.values()].sort((a, b) => depth(b) - depth(a))) await notify(onResourceDelete, resource, { replacingState: true });
-  restoreState(store, document);
-  warnings.push(...unaddressableGroups(store));
-  for (const resource of [...store.resources.values()].sort((a, b) => depth(a) - depth(b))) await notify(onResourcePut, resource, { body: resource, apiVersion: resource.apiVersion });
-  contents?.import(document.dataPlanes);
-  return { resourceGroups: store.resourceGroups.size, resources: store.resources.size, warnings };
+  store.stateReplacements = (store.stateReplacements ?? 0) + 1;
+  try {
+    const warnings = [];
+    const notify = async (hook, resource, extra = {}) => {
+      const providerRoute = parseProviderRoute(resource.id);
+      if (!providerRoute || typeof hook !== 'function') return;
+      try { await hook({ store, providerRoute, resourceType: resource.type, resource: structuredClone(resource), ...extra }); }
+      catch (error) { warnings.push(`${resource.id}: ${error.message}`); }
+    };
+    for (const resource of [...store.resources.values()].sort((a, b) => depth(b) - depth(a))) await notify(onResourceDelete, resource, { replacingState: true });
+    restoreState(store, document);
+    warnings.push(...unaddressableGroups(store));
+    for (const resource of [...store.resources.values()].sort((a, b) => depth(a) - depth(b))) await notify(onResourcePut, resource, { body: resource, apiVersion: resource.apiVersion });
+    contents?.import(document.dataPlanes);
+    return { resourceGroups: store.resourceGroups.size, resources: store.resources.size, warnings };
+  } finally {
+    store.stateReplacements--;
+  }
 }
 
 /** True when a request carries the token of the local administrator. */

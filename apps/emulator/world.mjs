@@ -88,7 +88,7 @@ export class WorldStartError extends Error {}
  */
 export async function createWorld(context = {}, { initial = false } = {}) {
   const { env = {}, grader = null, localRoute = null, entraDomain = 'globalstack.onmicrosoft.com', externalIssuers = [], nativeFunctionsWorkers = [], workloadDirectory = null,
-    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, sqlTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
+    stateSaveSeconds = 30, stateGenerator = 'globalstack-azure/local', cosmosItems = null, iotHubTls = null, sqlTls = null, redisTls = null, tlsRequested = false, profile = null, gate = null, maxRecordBytes = null,
     tlsListener = () => null, tlsDescription = () => null, started = () => true, replacing } = context;
   let checksRoles;
   try { checksRoles = roleChecks(env); } catch (error) { throw new WorldStartError(error.message, { cause: error }); }
@@ -128,8 +128,11 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const sqlActive = () => started() && !replacing?.();
   if (sql) servers.sql = sql.createAzureSqlGateway({ store, engines: azureSqlEngines, tls: sqlTls, accepting: sqlActive,
     trusts: checksRoles ? entraTrust([]) : [...entraTrust([]), imdsIdentity.trust] });
+  const redis = redisTls && (!profile || profile.listens('redis'))
+    ? (await import('../../packages/azure-data-plane/src/redis-gateway.mjs')).createRedisGateway({ store, directory: workloadDirectory, tls: redisTls, accepting: sqlActive }) : null;
+  if (redis) servers.redis = redis.server;
   const runtime = createEmulatorRuntime({ store, nativeFunctionsWorkers, messaging, azureSqlEngines,
-    sqlActive, storageTokenTrusts: workloads && !checksRoles ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
+    sqlActive, redis, storageTokenTrusts: workloads && !checksRoles ? [...storageTokenTrusts, imdsIdentity.trust] : storageTokenTrusts,
     keyVaultTokenTrusts: entraTrust(trustFiles.keyVault), searchTokenTrusts: entraTrust(trustFiles.search), cognitiveTokenTrusts: entraTrust(trustFiles.cognitive),
     apiManagementOptions: {
       resolveBackend(target) {
@@ -241,6 +244,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
       }
       return cleanup;
     } : runtime.unsyncResource,
+    onRedisKeyChange: redis?.refresh,
     stateContents,
     localRoute,
     flow,

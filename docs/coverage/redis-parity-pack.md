@@ -25,9 +25,11 @@ The pack verifies:
 - Parameter rejection for invalid location, invalid name, invalid SKU name, invalid SKU family, invalid capacity, and invalid `enableNonSslPort`.
 - Redis endpoint metadata for host name, Redis port, and SSL port.
 - Local Redis backing-engine `PING`, string, counter, list, expiry, wrong-type rejection, unknown-command rejection, and cleanup behavior.
-- Firewall rules are stored without filtering local connections. Linked servers return `GlobalStackResourceTypeNotEmulated`.
+- This pack checks firewall rule storage. The optional TLS listener enforces those rules. Linked servers return `GlobalStackResourceTypeNotEmulated`.
 - ARM template deployment can create a Redis cache resource.
 - The platform runner matrix still deploys native IaC through the GlobalStack provider route.
+
+Run `node --test scripts/repository/integration/redis-process.test.mjs` on a Docker host with the pinned Redis image to exercise the optional TLS listener through the emulator.
 
 ## Claim Boundary
 
