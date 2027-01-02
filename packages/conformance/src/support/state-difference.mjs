@@ -16,9 +16,9 @@ function snapshot(store) {
  * Compares what the grader is told about a store with how the store really changed. Returns a function that runs some
  * work and gives `named`, the IDs the work was said to write and remove, and `missing`, the changes nobody named.
  */
-export function stateDifference(store) {
+export function stateDifference(store, trackStorage) {
   let named = new Set();
-  watchStore(store, (list, id) => named.add(`${list} ${id.toLowerCase()}`));
+  watchStore(store, (list, id) => named.add(`${list} ${id.toLowerCase()}`), trackStorage);
   return async run => {
     named = new Set();
     const before = snapshot(store), result = await run(), after = snapshot(store);
