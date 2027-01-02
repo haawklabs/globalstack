@@ -1,3 +1,6 @@
+import { dockerWorkloadsEnabled, DOCKER_WORKLOADS_ENV } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
+import { microsoftEulas, requireMicrosoftEula } from '../../packages/azure-data-plane/src/microsoft-eula.mjs';
+
 /** Every listener the emulator can open: ready-message key, port variable, default port and optional host variable. */
 export const endpointDefinitions = [
   { name: 'arm', label: 'Management API', env: 'GLOBALSTACK_ARM_PORT', port: 4770, hostEnv: 'GLOBALSTACK_ARM_HOST' },
@@ -35,7 +38,19 @@ export function graderEnabled(env = process.env) {
   return ![undefined, '', 'off'].includes(env[graderEndpoint.env]);
 }
 
-const byName = new Map([...endpointDefinitions, graderEndpoint].map(definition => [definition.name, definition]));
+export const sqlEndpoint = { name: 'sql', label: 'Azure SQL', env: 'GLOBALSTACK_SQL_PORT', port: 1433, scheme: 'tds' };
+export const listenerDefinitions = [...endpointDefinitions, sqlEndpoint];
+
+export function sqlSettings(env = process.env) {
+  const port = env[sqlEndpoint.env];
+  if ([undefined, '', 'off'].includes(port)) return false;
+  if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error('GLOBALSTACK_SQL_PORT must be a port number or "off".');
+  if (!dockerWorkloadsEnabled(env)) throw new Error(`Azure SQL requires ${DOCKER_WORKLOADS_ENV}=1.`);
+  requireMicrosoftEula([microsoftEulas.sqlServer], env);
+  return true;
+}
+
+const byName = new Map([...listenerDefinitions, graderEndpoint].map(definition => [definition.name, definition]));
 
 /** Definition for one listener name. */
 export function endpointDefinition(name) {
@@ -53,6 +68,7 @@ export function configuredPort(name, env = process.env) {
 /** Host a listener binds, from its own variable, GLOBALSTACK_HOST or loopback. */
 export function configuredHost(name, env = process.env) {
   const { hostEnv } = endpointDefinition(name);
+  if (name === sqlEndpoint.name) return '127.0.0.1';
   if (name === graderEndpoint.name) return env[hostEnv] || '127.0.0.1';
   return (hostEnv && env[hostEnv]) || env.GLOBALSTACK_HOST || '127.0.0.1';
 }
