@@ -15,6 +15,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - The management port and local HTTPS proxy serve Digital Twins models, twins, relationships and basic queries by instance hostname.
 
 - Custom roles at subscription and resource-group scope support ARM templates and role-aware data operations.
+- Connect to deployed Synapse dedicated pools through the SQL listener with workspace credentials and firewall rules.
 
 - Deployed Azure Files shares support file uploads, downloads and directory operations over FileREST.
 

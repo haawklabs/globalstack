@@ -308,8 +308,17 @@ async function runControlPlaneMatrix() {
       return { status: result.status, count: result.body.value.length };
     });
 
+    await record('workspace firewall rule can be created', async () => {
+      const path = providerPath(resourceGroup, 'Microsoft.Synapse', `workspaces/${workspaceName}/firewallRules/allow-${suffix}`);
+      const properties = { startIpAddress: '127.0.0.1', endIpAddress: '127.0.0.1' };
+      const result = await httpJson(armPort, 'PUT', path, { properties });
+      assert.equal(result.status, 201);
+      assert.equal(result.body.properties.startIpAddress, properties.startIpAddress);
+      assert.equal(result.body.properties.endIpAddress, properties.endIpAddress);
+      return { status: result.status };
+    });
+
     for (const [name, method, path] of [
-      ['unsupported workspace firewall rule route fails closed', 'PUT', providerPath(resourceGroup, 'Microsoft.Synapse', `workspaces/${workspaceName}/firewallRules/allow-${suffix}`)],
       ['unsupported workspace administrator route fails closed', 'PUT', providerPath(resourceGroup, 'Microsoft.Synapse', `workspaces/${workspaceName}/administrators/activeDirectory`)],
       ['unsupported sql pool pause action fails closed', 'POST', providerPath(resourceGroup, 'Microsoft.Synapse', `workspaces/${workspaceName}/sqlPools/${sqlPoolName}/pause`)],
     ]) {

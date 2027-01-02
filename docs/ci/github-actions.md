@@ -109,7 +109,7 @@ Each finding has a rule ID, a severity, the resource ID, the property at fault a
 | `key-vault.permission-model` | low | A vault that uses access policies in place of Azure roles, which is the default for a vault created with an API version before 2026-02-01 |
 | `app-settings.plain-secret` | high | An app setting or connection string of an App Service or Function App, or a container variable of a Container App or job, that looks like a secret and is not a reference to one. The value is never printed |
 | `network.open-management-port` | high | A network security group rule that lets any source reach port 22, 3389, 5985 or 5986, or all ports |
-| `database.open-firewall` | high | A SQL, PostgreSQL or MySQL server firewall rule that admits every address |
+| `database.open-firewall` | high | A SQL, PostgreSQL or MySQL server firewall rule or a Synapse workspace firewall rule that admits every address |
 | `resource.not-checked` | high | A resource whose properties have the wrong type, so that the rules cannot read them |
 
 Each resource and each network or firewall rule is judged on its own. A `Deny` rule with a higher priority, or a server with public access turned off, does not remove a finding. Two rules that only together admit every address are not reported.

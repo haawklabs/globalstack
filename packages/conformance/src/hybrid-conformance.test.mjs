@@ -231,10 +231,11 @@ test('ARM facade exposes health, capabilities, and generated support state', asy
       'FileREST.PutRange', 'FileREST.GetFile', 'FileREST.GetFileProperties', 'FileREST.DeleteFile',
     ]);
     const synapse = capabilities.body.all.find(item => item.id === 'synapse-warehouse');
-    assert.deepEqual([synapse.implementationKind, synapse.backingEngines], ['metadata-only-control-plane', []]);
+    assert.deepEqual([synapse.implementationKind, synapse.backingEngines], ['facade-plus-local-runtime', ['local-sql-server']]);
     const synapseNames = Object.keys(coverage.body.operations['synapse-warehouse']);
     assert.equal(synapseNames.length, synapse.implementedOperationCount);
     assert.deepEqual(synapseNames.filter(name => /^(Files|Queries)\./.test(name)), []);
+    assert.ok(synapseNames.includes('SqlPools.Connect'));
     assert.deepEqual(capabilities.body.all.find(item => item.id === 'container-registry').backingEngines, ['globalstack-registry-router']);
     assert.deepEqual(Object.keys(coverage.body.operations['container-registry']).filter(name => /^(Oci|Acr)\./.test(name)),
       ['Oci.BlobUploadDownloadLocal', 'Oci.ManifestPutGetLocal', 'Oci.TagsListLocal']);

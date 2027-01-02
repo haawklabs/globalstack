@@ -100,7 +100,7 @@ All registries of an emulator share a budget of 64 MiB and 4,096 entries, so use
 | Azure Database for MySQL flexible server | `Microsoft.DBforMySQL` | Needs a backend: a MySQL server at `GLOBALSTACK_MYSQL_ENDPOINT`. The Compose file includes one. |
 | Azure SQL Database | `Microsoft.Sql` | Needs Docker workloads, the accepted SQL Server image terms and `GLOBALSTACK_SQL_PORT`. See [Connect to Azure SQL](../configuration.md#connect-to-azure-sql). |
 | Azure Cache for Redis | `Microsoft.Cache/redis` | Optional local Redis over TLS. See [Connect to Azure Cache for Redis](../configuration.md#connect-to-azure-cache-for-redis). |
-| Synapse dedicated SQL pool | `Microsoft.Synapse` | Not yet verified |
+| Synapse dedicated SQL pool | `Microsoft.Synapse` | Uses SQL Server on the shared SQL listener. See [Connect to a Synapse dedicated SQL pool](../configuration.md#connect-to-a-synapse-dedicated-sql-pool) for setup and limits. |
 | Database Migration Service | `Microsoft.DataMigration` | No listener of its own. Runs against the PostgreSQL and MySQL backends. |
 
 ## Messaging and events

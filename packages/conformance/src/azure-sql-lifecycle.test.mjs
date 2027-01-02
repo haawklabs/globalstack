@@ -10,6 +10,7 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { serializeState } from '../../core/src/state-format.mjs';
 import { createLocalCertificate, sqlCertificateNames } from '../../core/src/local-certificate.mjs';
 import { AzureSqlEngines, createAzureSqlGateway, sqlServerState } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
+import { createEmulatorRuntime } from '../../azure-data-plane/src/emulator-runtime.mjs';
 
 import { buildPrelogin, clientLogin, MessageReader, packets, packetType, parseTokens, readErrorToken } from '../../azure-data-plane/src/tds-protocol.mjs';
 
@@ -52,6 +53,68 @@ function memoryEngine(started = Promise.resolve()) {
   };
   return { engines, running };
 }
+
+test('at most four SQL engines start at once, and a later login starts the rest', async () => {
+  let release;
+  const { engines, running } = memoryEngine(new Promise(resolve => { release = resolve; }));
+  const databases = Array.from({ length: 5 }, (_, index) => ({ id: `${server.id}${index}/databases/orders`, type: server.type + '/databases' }));
+  const started = databases.map(database => engines.sync(database));
+  await assert.rejects(started[4], /Too many SQL backends are starting/);
+  release();
+  await Promise.all(started.slice(0, 4));
+  await engines.ready(databases[4]);
+  assert.equal(running.size, 5);
+  await engines.dispose();
+});
+
+const workspace = { id: server.id.replace('Microsoft.Sql/servers', 'Microsoft.Synapse/workspaces'), type: 'Microsoft.Synapse/workspaces', name: 'demo' };
+const pool = { id: workspace.id + '/sqlPools/orders', type: workspace.type + '/sqlPools', properties: { status: 'Online', provisioningState: 'Succeeded' } };
+
+test('only online Synapse pools with workspace administrator credentials start an engine', async t => {
+  const login = { sqlAdministratorLogin: 'admin' }, password = { sqlAdministratorLoginPassword: 'temporary' };
+  for (const [name, properties, status, starts] of [
+    ['missing login', password, 'Online', false],
+    ['missing password', login, 'Online', false],
+    ['paused', { ...login, ...password }, 'Paused', false],
+    ['online', { ...login, ...password }, 'Online', true],
+  ]) {
+    await t.test(name, async t => {
+      const store = new ResourceStore();
+      const { engines, running } = memoryEngine();
+      const runtime = createEmulatorRuntime({ store, azureSqlEngines: engines });
+      t.after(async () => {
+        await runtime.dispose();
+        assert.equal(running.size, 0);
+      });
+      const resource = { ...pool, properties: { ...pool.properties, status } };
+      store.resources.set(workspace.id.toLowerCase(), { ...workspace, properties });
+      store.resources.set(resource.id.toLowerCase(), resource);
+      runtime.syncResource({ store, resourceType: resource.type, resource });
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(running.size, Number(starts));
+      if (starts) assert.deepEqual([...running][0].databases.get('orders'), []);
+    });
+  }
+});
+
+test('SQL databases and Synapse pools have separate engines and lifecycles', async t => {
+  const { engines, running } = memoryEngine();
+  t.after(() => engines.dispose());
+  const other = { ...pool, id: pool.id.replace('/demo/', '/other/') };
+  await Promise.all([engines.sync(database), engines.sync(pool), engines.sync(other)]);
+  assert.equal(running.size, 3);
+  const [sql, dedicated, second] = await Promise.all([server.id, workspace.id, other.id.split('/sqlPools/')[0]]
+    .map(id => engines.engine(id)));
+  dedicated.databases.get('orders').push(42);
+  await engines.sync({ ...pool, sku: { name: 'DW200c' } });
+  assert.deepEqual(dedicated.databases.get('orders'), [42]);
+  assert.deepEqual(sql.databases.get('orders'), []);
+  assert.deepEqual(second.databases.get('orders'), []);
+  await engines.unsync(pool);
+  assert.equal(dedicated.databases.has('orders'), false);
+  await engines.unsync(workspace);
+  assert.deepEqual([...running], [sql, second]);
+});
 
 test('readiness follows creation and a queued deletion and recreation', async () => {
   const start = Promise.withResolvers();
@@ -233,10 +296,12 @@ test('encrypted logins on the local alias and IP apply sign in rules before usin
   const serverId = server.id.toLowerCase(), firewall = serverId + '/firewallrules/local';
   const stored = { ...server, properties: { administratorLogin: 'admin', administratorLoginPassword: 'temporary' } };
   const resources = new Map([[serverId, stored], [database.id.toLowerCase(), database]]);
-  const material = createLocalCertificate({ names: sqlCertificateNames });
+  const fqdn = 'demo.sql.azuresynapse.net', serverless = 'demo-ondemand.sql.azuresynapse.net';
+  const material = createLocalCertificate({ names: [...sqlCertificateNames, fqdn, serverless, 'demo.dev.azuresynapse.net'] });
+  const attempted = [];
   const gateway = createAzureSqlGateway({ store: { resources }, tls: material, trust: { jwks: { keys: [] } },
-    engines: { ready: () => assert.fail('A refused login must never reach the engine.') } });
-  async function refusal(host, userName) {
+    engines: { ready: resource => { attempted.push(resource); throw new Error('Stand-in engine'); } } });
+  async function refusal(host, userName, password = 'wrong', database = 'orders') {
     const [client, raw] = duplexPair();
     raw.remoteAddress = '127.0.0.1';
     raw.setNoDelay = () => {};
@@ -248,7 +313,7 @@ test('encrypted logins on the local alias and IP apply sign in rules before usin
       await once(socket, 'secureConnect', { signal: AbortSignal.timeout(2000) });
       socket.write(packets(packetType.prelogin, buildPrelogin([])));
       await reader.read();
-      socket.write(packets(packetType.login7, clientLogin({ userName, password: 'wrong', database: 'orders', serverName: host || '127.0.0.1' })));
+      socket.write(packets(packetType.login7, clientLogin({ userName, password, database, serverName: host || '127.0.0.1' })));
       const { tokens } = parseTokens((await reader.read()).payload);
       return readErrorToken(tokens[0].raw);
     } finally { socket.destroy(); raw.destroy(); }
@@ -267,4 +332,35 @@ test('encrypted logins on the local alias and IP apply sign in rules before usin
   stored.properties.publicNetworkAccess = 'Enabled';
   resources.set(serverId + '/azureadonlyauthentications/default', { properties: { azureADOnlyAuthentication: true } });
   assert.match((await refusal(alias, 'admin')).message, /only authentication is enabled/);
+
+  const workspaceId = workspace.id.toLowerCase(), poolId = pool.id.toLowerCase();
+  const synapse = { ...workspace, properties: { sqlAdministratorLogin: 'admin', sqlAdministratorLoginPassword: 'temporary' } };
+  resources.set(workspaceId, synapse);
+  resources.set(poolId, pool);
+  const dedicated = 'demo.synapse.localhost';
+  assert.ok(new X509Certificate(material.cert).checkHost(dedicated));
+  assert.match((await refusal(serverless, 'admin')).message, /serverless/i);
+  assert.equal((await refusal(dedicated, 'admin')).number, 40615);
+  const rule = workspaceId + '/firewallrules/local';
+  resources.set(rule, { ...resources.get(firewall), id: rule, type: workspace.type + '/firewallRules' });
+  assert.equal((await refusal(dedicated, 'admin')).number, 18456);
+  assert.equal((await refusal(dedicated, 'sa', 'temporary')).number, 18456);
+  delete synapse.properties.sqlAdministratorLoginPassword;
+  assert.equal((await refusal(dedicated, 'admin', 'temporary')).number, 18456);
+  synapse.properties.sqlAdministratorLoginPassword = 'temporary';
+  synapse.properties.publicNetworkAccess = 'Disabled';
+  assert.equal((await refusal(dedicated, 'admin', 'temporary')).number, 47073);
+  synapse.properties.publicNetworkAccess = 'Enabled';
+  resources.set(poolId, { ...pool, properties: { ...pool.properties, status: 'Paused' } });
+  assert.equal((await refusal(dedicated, 'admin', 'temporary')).number, 4060);
+  resources.delete(poolId);
+  assert.equal((await refusal(dedicated, 'admin', 'temporary')).number, 4060);
+  assert.equal((await refusal(dedicated, 'admin', 'temporary', 'master')).number, 4060);
+  assert.equal((await refusal('wrong.synapse.localhost', 'admin', 'temporary')).number, 40532);
+  assert.deepEqual(attempted, []);
+  resources.set(poolId, pool);
+  assert.match((await refusal(dedicated, 'admin', 'temporary')).message, /not ready/);
+  assert.match((await refusal(fqdn, 'admin', 'temporary')).message, /not ready/);
+  assert.equal((await refusal('demo.dev.azuresynapse.net', 'admin', 'temporary')).number, 40532);
+  assert.deepEqual(attempted, [pool, pool]);
 });

@@ -272,31 +272,50 @@ test('caller-supplied secrets are left out of reads, references and deployments 
   } finally { server.closeAllConnections(); await new Promise(done => server.close(done)); }
 });
 
-test('Synapse password stays out of a validation, a template deployment and refusals', async () => {
-  const password = `Aa1!${randomUUID()}`, store = new ResourceStore(), server = createArmServer({ store });
-  await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const origin = `http://127.0.0.1:${server.address().port}`, deployment = `${group}/providers/Microsoft.Resources/deployments/synapse`;
+test('Synapse management keeps passwords internal and supports workspace firewall rules', async () => {
+  const password = `Aa1!${randomUUID()}`;
+  const deployment = `${group}/providers/Microsoft.Resources/deployments/synapse`;
   const [type, name, apiVersion, body] = rows(() => password)[0];
-  async function call(method, path, sent, status) {
-    const response = await fetch(origin + path, { method, headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json' },
-      ...(sent ? { body: JSON.stringify(sent) } : {}) });
-    const text = await response.text();
-    assert.ok(!text.includes(password), `${method} ${path}`);
-    assert.equal(response.status, status, `${method} ${path}`);
-  }
-  try {
-    await call('PUT', `${group}?api-version=2022-09-01`, loc, 201);
+  return serve(async ({ store, call: request }) => {
+    async function call(method, path, sent, status) {
+      const response = await request(method, path, sent);
+      assert.ok(!response.text.includes(password), `${method} ${path}`);
+      assert.equal(response.status, status, `${method} ${path}`);
+      return response.body;
+    }
     const properties = { mode: 'Incremental', template: { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
       contentVersion: '1.0.0.0', parameters: { password: { type: 'securestring' } },
       resources: [{ type, apiVersion, name, ...body, properties: { ...body.properties, sqlAdministratorLoginPassword: "[parameters('password')]" } }] },
     parameters: { password: { value: password } } };
     await call('POST', `${deployment}/validate?api-version=2022-09-01`, { properties }, 200);
     await call('PUT', `${deployment}?api-version=2022-09-01`, { properties }, 201);
+    await call('GET', `${deployment}?api-version=2022-09-01`, undefined, 200);
     await call('GET', `${deployment}/operations?api-version=2022-09-01`, undefined, 200);
+    const workspace = provider('Microsoft.Synapse', `workspaces/${name}`);
+    const rules = workspace + '/firewallRules', rule = rules + '/local';
+    await call('GET', `${workspace}?api-version=${apiVersion}`, undefined, 200);
+    await call('GET', `${provider('Microsoft.Synapse', 'workspaces')}?api-version=${apiVersion}`, undefined, 200);
+    await call('GET', '/_globalstack/state', undefined, 200);
+    await call('PUT', `${rule}?api-version=${apiVersion}`, { properties: {
+      startIpAddress: '127.0.0.2', endIpAddress: '127.0.0.1' } }, 400);
+    await call('GET', `${workspace}/unknown/child?api-version=${apiVersion}`, undefined, 501);
+    const firewall = { startIpAddress: '127.0.0.1', endIpAddress: '127.0.0.1' };
+    const firewallDeployment = { mode: 'Incremental', template: { ...properties.template, parameters: {},
+      resources: [{ type: type + '/firewallRules', apiVersion, name: name + '/local', properties: firewall }] } };
+    const deployed = await call('PUT', `${deployment}-firewall?api-version=2022-09-01`, { properties: firewallDeployment }, 201);
+    assert.equal(deployed.properties.provisioningState, 'Succeeded');
+    const read = await call('GET', `${rule}?api-version=${apiVersion}`, undefined, 200);
+    assert.equal(read.properties.startIpAddress, firewall.startIpAddress);
+    assert.equal(read.properties.endIpAddress, firewall.endIpAddress);
+    const listed = await call('GET', `${rules}?api-version=${apiVersion}`, undefined, 200);
+    assert.deepEqual(listed.value.map(item => item.id), [read.id]);
+    await call('DELETE', `${rule}?api-version=${apiVersion}`, undefined, 200);
+    assert.deepEqual((await call('GET', `${rules}?api-version=${apiVersion}`, undefined, 200)).value, []);
     compareValues(store.resources.get(provider('Microsoft.Synapse', `workspaces/${name}`).toLowerCase()).properties.sqlAdministratorLoginPassword, password);
-    await call('PUT', `${provider('Microsoft.Synapse', `workspaces/${name}`)}?api-version=${apiVersion}`,
+    await call('PUT', `${workspace}?api-version=${apiVersion}`, body, 200);
+    await call('PUT', `${workspace}?api-version=${apiVersion}`,
       { ...body, properties: { ...body.properties, publicNetworkAccess: 'Sometimes' } }, 400);
-  } finally { server.closeAllConnections(); await new Promise(done => server.close(done)); }
+  });
 });
 
 test('a new value replaces one that a read left out, and a removed one stays removed', () => {
@@ -503,7 +522,7 @@ async function serve(run) {
       end(text) { Object.assign(result, { text: text ?? '', body: text ? JSON.parse(text) : null }); } });
     return result;
   };
-  await call('PUT', `${group}?api-version=2022-09-01`, loc);
+  assert.equal((await call('PUT', `${group}?api-version=2022-09-01`, loc)).status, 201);
   await run({ store, call, properties: id => store.resources.get(id.toLowerCase())?.properties });
 }
 
