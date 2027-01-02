@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/azure-functions/node:4-node22@sha256:0935c6156fa43bad8ffc6f29804cddf225af11b8cf8b373b4f48be56d6172c19
+FROM mcr.microsoft.com/azure-functions/node:4-node22@sha256:c9e713b1539caad9dc7c683ae5efc9f17ca453fce7a73eb9f161da12b78c978b
 WORKDIR /home/site/wwwroot
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
