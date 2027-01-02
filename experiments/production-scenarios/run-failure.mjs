@@ -1,3 +1,23 @@
+import { AssertionError } from 'node:assert';
+
+const checkFailures = new WeakMap();
+
+export async function runDocumentCheck(check, message, action, signal) {
+  const verify = (condition, detail = message) => {
+    if (condition) return;
+    const error = new AssertionError({ message: detail });
+    checkFailures.set(error, { check, message: detail });
+    throw error;
+  };
+  try {
+    return await action(verify);
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (checkFailures.has(error)) throw error;
+    verify(false);
+  }
+}
+
 // Deployment stage names are camelCase; run stages are not.
 export function documentRunStage(phase, stage) {
   return `${phase}-${stage.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()}`;
@@ -14,6 +34,6 @@ export function safeRunFailure(error, stage) {
     ...(Number.isInteger(value?.status) && value.status >= 0 && value.status <= 255
       ? { exitStatus: value.status } : {}),
   });
-  return { stage: /^[a-z][a-z0-9-]{0,63}$/.test(stage) ? stage : 'unknown', ...classify(error),
+  return { stage: /^[a-z][a-z0-9-]{0,63}$/.test(stage) ? stage : 'unknown', ...classify(error), ...checkFailures.get(error),
     ...(error?.cause ? { cause: classify(error.cause) } : {}) };
 }

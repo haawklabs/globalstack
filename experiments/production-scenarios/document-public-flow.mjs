@@ -5,7 +5,7 @@ import { verifyDocumentApiLifecycle } from './document-api-lifecycle.mjs';
 // Success must come from the public API after an actual upload. This probe
 // never inserts metadata, fabricates an event, or writes a Search document.
 export async function verifyDocumentPublicFlow({ request, uploadKey = randomUUID(), timeoutMs = 90000,
-  readCleanEvidence, readRawSearch, readDurableEvidence, readDuplicateEvidence, replayStaleEvent = false, correlateRequests = false, hardDeadline, now = Date.now, sleep = ms => new Promise(done => setTimeout(done, ms)) }) {
+  readCleanEvidence, readRawSearch, readDurableEvidence, readDuplicateEvidence, verifyInference, replayStaleEvent = false, correlateRequests = false, hardDeadline, now = Date.now, sleep = ms => new Promise(done => setTimeout(done, ms)) }) {
   if (correlateRequests) {
     const send = request;
     request = (path, options = {}) => send(path, { ...options,
@@ -78,6 +78,11 @@ export async function verifyDocumentPublicFlow({ request, uploadKey = randomUUID
   const duplicateEvidence = readDuplicateEvidence ? await readDuplicateEvidence({ documentId: upload.body.documentId,
     ...cleanRevision, uploadKey, expectedText: bytes.toString('utf8'), deadline }) : undefined;
   if (readDuplicateEvidence) assert.equal(duplicateEvidence?.succeeded, true, 'Duplicate delivery evidence unavailable');
+  if (verifyInference) {
+    const { snippet } = fuzzy.body.results[0];
+    assert.ok(typeof snippet === 'string' && snippet.includes(originalQuery), 'Search text did not match the uploaded document');
+    await verifyInference(snippet);
+  }
   const lifecycle = await verifyDocumentApiLifecycle({ request, upload, originalBytes: bytes, originalQuery, updatedQuery, readRawSearch,
     readStaleEvidence: replayStaleEvent ? probe => readDuplicateEvidence({ ...probe, uploadKey, eventBlobVersion: cleanRevision.blobVersion }) : undefined,
     timeoutMs, now, sleep });

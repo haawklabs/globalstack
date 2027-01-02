@@ -108,7 +108,7 @@ export function appServicePlatformSettings(resource) {
 export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy, identityService, storageRouter, store, containerAppRouter, searchRouter, keyVaultRouter,
   containerAppEndpoints = [], blobEndpoints = [], searchEndpoints = [], keyVaultEndpoints = [], serviceBusEndpoints = [], serviceBusBackend = null, postgresBackend = null,
   durableTaskSchedulerEndpoints = [], durableTaskSchedulerBackend = null, watchSchedulerAccess, appInsightsHandler = null, flow = null, observe = () => {},
-  serviceEndpoints = [], tcpEndpoints = [], dockerWorkloads = dockerWorkloadsEnabled() }) {
+  serviceEndpoints = [], tcpEndpoints = [], dockerWorkloads = dockerWorkloadsEnabled(), recordConnection }) {
   // serviceEndpoints: [{ setting, hostPattern, surface, handler: () => (req, res) }] HTTPS data planes (Cosmos DB and others).
   // tcpEndpoints: [{ setting, hostPattern, start: async ({ hostname, tls, host }) => ({ dispose }) }] for settings holding a
   // bare Azure host name served over TCP (Azure SQL TDS); the listener binds the app's gateway on the Azure port.
@@ -277,7 +277,7 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
         assert.equal(typeof backend?.send, 'function', 'The selected Service Bus backend must support acknowledged sends');
         assert.equal(typeof backend.validateQueue, 'function', 'The selected backend must validate the deployed queue configuration');
         busGateways.push(await createServiceBusAmqpGateway({ store, trusts: [identityService.trust],
-          namespaceId: service.resourceId, tls, host: gateway, port: 5671, caller: resource.id,
+          namespaceId: service.resourceId, tls, host: gateway, port: 5671, caller: resource.id, recordConnection,
           send: input => backend.send(input), ...(typeof backend.receive === 'function' ? { receive: input => backend.receive(input) } : {}), validateQueue: queue => backend.validateQueue(queue), ...(backend.sessions ? { sessions: backend.sessions } : {}), observe: event => observe({ surface: 'service-bus', ...event }) }));
       }
       for (const item of extraServices) {

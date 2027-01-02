@@ -54,7 +54,7 @@ export function enableServiceBusSaslMechanisms(container) {
 }
 
 export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, tls, host = '127.0.0.1', port = 0,
-  send, receive, observe = () => {}, timeoutMs = 10000, maxBackendOperations = 16, validateQueue = () => true, sessions = null, caller = null }) {
+  send, receive, observe = () => {}, timeoutMs = 10000, maxBackendOperations = 16, validateQueue = () => true, sessions = null, caller = null, recordConnection }) {
   assert.equal(typeof send, 'function');
   assert.ok(receive === undefined || typeof receive === 'function');
   assert.equal(typeof validateQueue, 'function');
@@ -92,6 +92,7 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   const container = rhea.create_container({ autoaccept: false, autosettle: false, credit_window: 1 });
   enableServiceBusSaslMechanisms(container);
   const connections = new Map(), sockets = new Set(), controllers = new Set();
+  const evidence = recordConnection && new WeakMap();
   let inFlight = 0;
   function state(connection) {
     if (!connections.has(connection)) connections.set(connection, { grants: new Map(), reply: null, management: new Map(), pending: 0, links: new Set(), controllers: new Set() });
@@ -207,25 +208,27 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
       const current = state(context.connection), address = context.receiver.target?.address;
       if (address === '$cbs') {
         const message = context.message, properties = message.application_properties ?? {}, queueName = entity(properties.name) ?? managementEntity(properties.name) ?? receiveLinks?.entity(properties.name)?.queueName;
-        let generation, unsupportedConfiguration = false;
+        let authorization, generation, unsupportedConfiguration = false;
         if (queueName && properties.operation === 'put-token' && properties.type === 'jwt' && typeof message.body === 'string') {
-          const input = { namespaceId, queueName, authorization: `Bearer ${message.body}` };
-          generation = await authorize({ ...input, operation: 'connect' });
+          authorization = `Bearer ${message.body}`;
+          generation = await authorize({ namespaceId, queueName, authorization, operation: 'connect' });
           if (generation && !supported(generation.queue)) { generation = null; unsupportedConfiguration = true; }
-          if (generation && connections.get(context.connection) === current
-            && (current.grants.has(queueName) || current.grants.size < 8)) {
-            current.grants.set(queueName, { authorization: input.authorization, generation });
-          } else { generation = null; current.grants.delete(queueName); }
+          if (!current.grants.has(queueName) && current.grants.size >= 8) generation = null;
         }
         if (connections.get(context.connection) !== current) return;
-        if (!current.reply?.sendable()) { observe({ operation: 'authenticate', accepted: false, reason: 'no-reply-link', queue: queueName ?? null }); context.receiver.close(denied); return; }
-        current.reply.send({ correlation_id: message.message_id,
+        const reply = current.reply?.sendable() ? current.reply : null;
+        const accepted = Boolean(generation && reply);
+        if (authorization && !accepted) current.grants.delete(queueName);
+        if (reply) reply.send({ correlation_id: message.message_id,
           // AMQP int, not the uint rhea picks for a positive number: the .NET client unboxes status-code as int.
-          application_properties: { 'status-code': rhea.types.wrap_int(generation ? 202 : unsupportedConfiguration ? 501 : 401),
-            'status-description': generation ? 'Accepted' : unsupportedConfiguration ? 'Unsupported queue configuration' : 'Unauthorized' } });
+          application_properties: { 'status-code': rhea.types.wrap_int(accepted ? 202 : unsupportedConfiguration ? 501 : 401),
+            'status-description': accepted ? 'Accepted' : unsupportedConfiguration ? 'Unsupported queue configuration' : 'Unauthorized' } });
+        if (accepted) current.grants.set(queueName, { authorization, generation });
+        evidence?.get(context.connection.socket)?.(generation?.queue.id ?? (queueName && queueResource(queueName)?.id), generation?.principal, accepted);
+        if (!reply) { observe({ operation: 'authenticate', accepted, reason: 'no-reply-link', queue: queueName ?? null }); context.receiver.close(denied); return; }
         acknowledge(context);
-        observe({ operation: 'authenticate', accepted: Boolean(generation), queue: queueName,
-          ...(generation ? {} : { name: String(properties.name ?? '').replace(/^[a-z]+:\/\/[^/]+/i, ''), type: properties.type ?? null, bodyType: typeof message.body }) });
+        observe({ operation: 'authenticate', accepted, queue: queueName,
+          ...(accepted ? {} : { name: String(properties.name ?? '').replace(/^[a-z]+:\/\/[^/]+/i, ''), type: properties.type ?? null, bodyType: typeof message.body }) });
         return;
       }
       const managed = managementEntity(address);
@@ -305,6 +308,16 @@ export async function createServiceBusAmqpGateway({ store, trusts, namespaceId, 
   const server = container.listen({ transport: 'tls', key: tls.key, cert: tls.cert, host, port,
     properties: { product: 'GlobalStack' }, handshakeTimeout: 5000, max_frame_size: 256 * 1024, max_message_size: 256 * 1024, idle_time_out: 30000 });
   server.maxConnections = 16;
+  if (recordConnection) {
+    const [accept] = server.listeners('secureConnection');
+    server.off('secureConnection', accept);
+    server.on('secureConnection', function recorded(socket) {
+      const record = recordConnection(socket, 'amqp', 'serviceBus', namespaceId);
+      if (record === null) return socket.destroy();
+      evidence.set(socket, record);
+      accept.call(this, socket);
+    });
+  }
   server.on('secureConnection', socket => {
     sockets.add(socket); let bytes = 0;
     // A per-connection lifetime limit also bounds fragmented messages before

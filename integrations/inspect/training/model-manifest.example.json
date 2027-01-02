@@ -1,0 +1,10 @@
+{
+  "directory": "/path/to/a/local/model",
+  "revision": "the immutable revision you downloaded",
+  "files": {
+    "config.json": "its SHA-256",
+    "model.safetensors": "its SHA-256",
+    "tokenizer.json": "its SHA-256",
+    "tokenizer_config.json": "its SHA-256"
+  }
+}

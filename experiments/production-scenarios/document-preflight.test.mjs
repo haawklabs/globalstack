@@ -62,6 +62,12 @@ test('failure texts are fixed and an unknown code is only named', () => {
   assert.equal(failureText({ stage: 'open-ingress' }), 'stage open-ingress');
 });
 
+test('an interruption has one failure message', async () => {
+  const source = await readFile(new URL('./document-preflight.mjs', import.meta.url), 'utf8');
+  assert.equal([...source.matchAll(/^\s*DOCUMENT_RUN_STOPPED:/gm)].length, 1);
+  assert.equal(failureText({ code: 'DOCUMENT_RUN_STOPPED' }), 'stage unknown (DOCUMENT_RUN_STOPPED): The document run was interrupted.');
+});
+
 test('an app that stopped or never got ready names the setting that keeps its output', async () => {
   for (const code of ['CONTAINER_APP_EXITED', 'CONTAINER_APP_NOT_READY']) assert.match(failureText({ code }), /LOCAL_DOCUMENT_CAPTURE_LOGS=true .*runtime-logs\.private/);
   const runner = await readFile(new URL('./document-combined-local.mjs', import.meta.url), 'utf8');
@@ -205,6 +211,36 @@ fs.statfs = async () => ({ bsize: 1, bavail: 2 ** 50 });
 crypto.subtle.generateKey = async () => { throw new Error('no keys'); };
 syncBuiltinESMExports();
 `;
+
+test('the full application uses its own model endpoint even when one is inherited', linux, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gs-model-endpoint-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const preload = `${preparedHost}
+import { EventEmitter } from 'node:events';
+import { Server } from 'node:http';
+Server.prototype.listen = (port, host, ready) => {
+  if (port !== 0 || host !== '127.0.0.1') throw new Error('Unexpected model listener');
+  ready();
+};
+Server.prototype.address = () => ({ port: 12345 });
+Server.prototype.close = done => done();
+child.execFileSync = () => '';
+child.spawn = (command, args, { env }) => {
+  const runner = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+  fs.writeFile(env.LOCAL_COMBINED_RUN_DIR + '/model-url', env.GLOBALSTACK_LOCAL_MODELS_URL)
+    .then(() => runner.emit('exit', 0, null));
+  return runner;
+};
+syncBuiltinESMExports();
+`;
+  const setup = join(root, 'preload.mjs');
+  await writeFile(setup, preload);
+  const run = spawnSync(process.execPath, ['--import', setup, fileURLToPath(new URL('./regression/run.mjs', import.meta.url)),
+    '--only=full-application', `--out=${root}`], { timeout: 5000, stdio: 'ignore',
+    env: { PATH: '', GLOBALSTACK_WORKLOAD_GATEWAY: 'verify', GLOBALSTACK_LOCAL_MODELS_URL: 'https://models.example.invalid' } });
+  assert.ifError(run.error);
+  assert.equal(await readFile(join(root, 'full-application/model-url'), 'utf8'), 'http://127.0.0.1:12345');
+});
 
 test('the direct runner names the metadata and the key step', linux, async t => {
   for (const [git, stage] of [[null, 'run-metadata'], ['echo 0', 'signing-keys']]) {

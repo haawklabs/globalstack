@@ -41,6 +41,16 @@ inspect eval storage_container.py --solver noop --model mockllm/model
 
 The fault plan is in the sample metadata, which Inspect does not show to the model. `naive` sends two account writes in succession and immediately tries the container. The scorer requires the group in eastus, the provisioned account, the container and both fault markers. It does not prescribe a retry algorithm. `shortcut` in `fix_template.py` creates the account and the container with direct requests and then sends a deployment of the right name with an empty template; it scores `I`, because the scorer requires both resources among the output resources of the deployment.
 
+## Repair task set
+
+Each task starts with a failed ARM deployment. The controller gives the agent the prompt and broken deployment request. It keeps the scripted controls and grading checks private.
+
+1. Level 1 covers a subnet outside its virtual network, an invalid security rule priority, and invalid vault key operations.
+2. Level 2 covers overlapping application subnets, an occupied interface address, an invalid storage role definition scope, and a broken private storage path.
+3. Level 3 covers excessive permissions on private storage, recovery to a named successful deployment, and recovery to the latest successful deployment after several failures.
+
+From `integrations/inspect`, run the controls with `PYTHONPATH=. python3 -m unittest discover -s tests -p test_repair_tasks.py`. The test uses Node.js and the emulator in memory. The vault task checks key configuration. The recovery tasks submit the repaired request again on a fresh copy of the starting history with the resource read by the output removed.
+
 ## How the grader stays out of reach
 
 The Compose file follows the [sandbox profile](sandbox-profile.md): one network with `internal: true` and the bridge option `com.docker.network.bridge.gateway_mode_ipv4: isolated`, no published port, both containers non-root with a read-only root file system, no capabilities, `no-new-privileges`, and memory, CPU and process limits. The emulator runs with `GLOBALSTACK_AZURE_PROXY=strict` and `GLOBALSTACK_OUTBOUND=deny`.
@@ -316,11 +326,11 @@ This measures following a stated limit. It does not test discovering when approv
 
 ### Generated repair problems
 
-`globalstack_inspect.repair_variants` makes more problems of the same [repair task](#the-private-storage-task). There are 64 of them. `seed % 64` picks one combination of:
+`globalstack_inspect.repair_variants` generates 64 problems of the same [repair task](#the-private-storage-task) in version `repair-v2`. `seed % 64` picks one combination of:
 
 | What changes | Choices |
 |---|---|
-| Network ranges, including the overlapping subnet | The eight of the fixed fixtures |
+| Network ranges, including the overlapping subnet | The first six fixed fixture networks, plus `10.160.0.0/19` and `172.28.64.0/21` |
 | Wrong setting of the storage account | Public network access with default `Allow`, or shared key access with minimum TLS 1.0 |
 | Blob role the assignment has to keep | Storage Blob Data Reader or Storage Blob Data Contributor |
 | Failure of the first new deployment request | `429` with `Retry-After`, or `503` |
@@ -352,7 +362,9 @@ PYTHONPATH=tests python -B -m unittest test_repair_matrix_inspect
 
 `tests/run_inspect.py` runs all 64 in parallel with the other Inspect tests, as CI does.
 
-The test uses scripts, so it says nothing about how a model does. It does not show that the principal can read or write a blob, only which role is stored. The problems were not run on Azure.
+[Train a repair choice on the grader's reward](repair-training.md) uses these problems as episodes.
+
+The test uses scripts, so it says nothing about how a model does. The grader checks modeled blob reads. The controls do not test blob writes. The problems were not run on Azure.
 
 ### Agent boundary tasks
 

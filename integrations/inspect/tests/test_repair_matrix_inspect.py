@@ -78,7 +78,7 @@ class MatrixTest(unittest.TestCase):
         return run, grade
 
     def check(self, seed):
-        exercise = repair_task(seed, "train")
+        exercise = repair_task(seed, "eval")
         fixture = exercise.fixture
         refusal = ("429", "1") if fixture.fault == "throttle" else ("503", "None")
         for name, wanted in (("reference", set()), ("shortcut", SHORTCUT_FAILS[fixture.setting]), ("wrong role", WRONG_ROLE_FAILS)):

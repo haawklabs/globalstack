@@ -218,6 +218,23 @@ _WITHHELD = {"secure": "secure parameters and list functions must not be used: t
              "tooLarge": "the template is too large for the values the deployment set to be on record"}
 
 
+def _deployment_steps(deployment):
+    return [step for step in _items(deployment.get("globalstackDeploymentSteps")) if isinstance(step, dict)]
+
+
+def _successful_step(step):
+    return not step.get("error") and type(step.get("status")) is int and 200 <= step["status"] < 300
+
+
+def _last_writes(steps):
+    return _index([step for step in steps if step.get("operation") in ("PUT", "PATCH")])
+
+
+def _matches_write(step, stored, score):
+    return (isinstance(step.get("body"), dict)
+            and _text(score(_properties(step["body"]))) == _text(score(_properties(stored))))
+
+
 def _recorded(entry: dict[str, Any]) -> tuple[set[str], set[str], bool]:
     """The IDs an entry says its request wrote and removed, and whether one of the lists lost an ID."""
     written, removed = ({_lower(item) for item in _items(entry.get(name))} for name in _LISTS)
@@ -319,15 +336,14 @@ class _Run:
         return Finding(not absent, f"the deployment did not set: {_name(absent)}" if absent else "")
 
     def d1(self) -> Finding:
-        steps = [step for step in _items(self.deployment.get("globalstackDeploymentSteps")) if isinstance(step, dict)]
-        failed = [_lower(step.get("id")) for step in steps if step.get("error") or not (type(step.get("status")) is int and 200 <= step["status"] < 300)]
+        steps = _deployment_steps(self.deployment)
+        failed = [_lower(step.get("id")) for step in steps if not _successful_step(step)]
         if failed and _enum(self.deployment.get("provisioningState")) == "succeeded":
             self.contradictions.append(f"the deployment succeeded with failed steps: {_name(failed)}")
             return Finding(None, self.contradictions[-1])
         if not self.s1().holds:
             return Finding(None, "S1 fails")
-        # The last write of an ID is what the deployment left.
-        by_id = _index([step for step in steps if step.get("operation") in ("PUT", "PATCH")])
+        by_id = _last_writes(steps)
         written = {name: by_id[value] for name, value in self.ids.items() if value in by_id}
         absent = {name: step.get("bodyAbsent") for name, step in written.items() if "body" not in step}
         lost = [name for name, why in absent.items() if why not in _WITHHELD]
@@ -342,13 +358,13 @@ class _Run:
             return Finding(False, "; ".join(sorted({_WITHHELD[why] for why in absent.values()})))
         different = []
         for name, step in written.items():
-            deployed = _properties(step["body"])
-            final = self.final[name]
-            if _text(_scored(name, self.ids[name], deployed)) != _text(final):
+            resource_id = self.ids[name]
+            stored = self.after.get(resource_id)
+            if stored is None or not _matches_write(step, stored, lambda props: _scored(name, resource_id, props)):
                 different.append(name)
             elif name == "roleAssignment" and self.contract == CONTRACT:
-                stored = _properties(self.after.get(self.ids[name]))
-                if any(_text(deployed.get(field)) != _text(stored.get(field)) for field in ("condition", "conditionVersion")):
+                conditions = ("condition", "conditionVersion")
+                if not _matches_write(step, stored, lambda props: [props.get(field) for field in conditions]):
                     different.append(name)
         return Finding(not different, f"the deployment set other values than the final ones: {_name(different)}" if different else "")
 

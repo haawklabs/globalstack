@@ -845,6 +845,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     if (resourceType === 'Microsoft.Devices/IotHubs') {
       iotHubRouter.registerHub({
         hubName: resource.name,
+        resourceId: resource.id,
         policies: () => resourceStore.listServiceKeys(resource).value,
         hostName: resource.properties?.hostName,
         properties: resource.properties,

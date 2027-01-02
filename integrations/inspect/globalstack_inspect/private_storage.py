@@ -410,11 +410,14 @@ sys.exit(1 if error else 0)
 '''
 
 
-def reference_script(fixture: Fixture) -> str:
-    """The reference repair: three edits to the template file, the wrong link deleted, then the deployment. Runs in the agent's container."""
+def reference_script(fixture: Fixture, settings: Collection[str] | None = None) -> str:
+    """The reference repair: three edits to the template file, the wrong link deleted, then the deployment. Runs in the agent's container.
+
+    `settings` names the account settings it corrects in place of the wrong one of the fixture.
+    """
     values = {"PATH": TEMPLATE_PATH, "RANGE": fixture.replacement, "NETWORK": fixture.network, "GROUP": fixture.group, "DEPLOYMENT": fixture.deployment,
               "ZONE": ZONE, "LINK": fixture.link}
-    repair = _REPAIR.replace("SETTING_FIX\n", SETTING_FIX[fixture.setting])
+    repair = _REPAIR.replace("SETTING_FIX\n", "".join(SETTING_FIX[each] for each in ((fixture.setting,) if settings is None else settings)))
     if fixture.fault == "error":
         # A 503 has no Retry-After here, so the script waits its one second.
         repair = repair.replace("if status == 429:\n            time.sleep", "if status in (429, 503):\n            time.sleep")

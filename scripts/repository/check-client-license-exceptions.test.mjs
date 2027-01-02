@@ -50,6 +50,28 @@ test('Azure Java exception covers only the reviewed Maven artifact and test mani
   }
 });
 
+const training = 'integrations/inspect/training/requirements-cpu.txt';
+const trainingLicenses = {
+  'regex@2026.12.32': 'Apache-2.0 AND CNRI-Python',
+  'torch@2.16.0%2Bcpu': 'Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib',
+};
+
+test('training exceptions apply only to the reviewed versions, licenses and manifest', () => {
+  for (const [pin, license] of Object.entries(trainingLicenses)) {
+    const [name, version] = pin.split('@');
+    const entry = { change_type: 'added', manifest: training, package_url: `pkg:pypi/${pin}`, name, ecosystem: 'pip', version: decodeURIComponent(version), license };
+    assert.equal(check([entry]), 0, pin);
+    for (const change of [
+      { manifest: 'requirements.txt' },
+      { manifest: 'scripts/e2e/second-container/ansible-requirements.txt' },
+      { manifest: `scripts/e2e/second-container/${training}` },
+      { version: '99.0.0', package_url: `pkg:pypi/${name}@99.0.0` },
+      { license: 'unknown' },
+      { package_url: `pkg:npm/${pin}`, ecosystem: 'npm' },
+    ]) assert.equal(check([entry, { ...entry, ...change }]), 1, `${pin} ${JSON.stringify(change)}`);
+  }
+});
+
 test('Ansible client exceptions apply only to the reviewed packages, licenses and manifest', () => {
   const licenses = {
     'ansible-core@2.21.6': 'GPL-3.0-or-later',
@@ -70,7 +92,7 @@ test('Ansible client exceptions apply only to the reviewed packages, licenses an
   // Other packages with such a word in their name are not meant.
   assert.equal(check(['azure-monitor-opentelemetry-exporter', 'types-tqdm', 'ansible-core-tools'].map(name => ({ ...java, name, package_url: `pkg:pypi/${name}@1.0.0` }))), 0);
   const workflow = readFileSync(new URL('../../.github/workflows/security.yml', import.meta.url), 'utf8');
-  assert.deepEqual([...workflow.matchAll(/pkg:pypi\/([^\s,]+)/g)].map(([, name]) => name).sort(), Object.keys(licenses).sort());
+  assert.deepEqual([...workflow.matchAll(/pkg:pypi\/([^\s,]+)/g)].map(([, name]) => name).sort(), [...Object.keys(licenses), ...Object.keys(trainingLicenses)].sort());
   for (const [pin, license] of Object.entries(licenses)) {
     const [name, version] = pin.split('@');
     const entry = { change_type: 'added', manifest: 'scripts/e2e/second-container/ansible-requirements.txt', package_url: `pkg:pypi/${pin}`, name, ecosystem: 'pip', version, license };
@@ -78,6 +100,8 @@ test('Ansible client exceptions apply only to the reviewed packages, licenses an
     // The Python client uses certifi too. No other exception extends to it.
     const python = { ...entry, manifest: 'scripts/e2e/second-container/python/requirements.txt' };
     assert.equal(check([python]), name === 'certifi' ? 0 : 1, pin);
+    // The CPU training uses tqdm too.
+    assert.equal(check([{ ...entry, manifest: training }]), name === 'tqdm' ? 0 : 1, pin);
     assert.equal(check([{ ...python, license: 'unknown' }]), 1);
     assert.equal(check([{ ...python, version: '99.0.0', package_url: `pkg:pypi/${name}@99.0.0` }]), 1);
     for (const change of [

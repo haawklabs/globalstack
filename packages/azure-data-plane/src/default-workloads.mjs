@@ -51,7 +51,7 @@ export function deployedBlobEndpointSettings(settings, { router, resourceId }) {
  * as local containers. Returns null unless Docker workloads are enabled, so records stay metadata-only by default.
  * runtime is a getter because the provisioners are created before the emulator runtime that calls them.
  */
-export function createDefaultWorkloads({ store, identityService, runtime, directory, flow = null, dockerWorkloads = dockerWorkloadsEnabled(),
+export function createDefaultWorkloads({ store, identityService, runtime, directory, flow = null, recordConnection, dockerWorkloads = dockerWorkloadsEnabled(),
   checkBridge = checkBridgePolicy, schedulerBackends, exec = promisify(execFile), report = message => console.error(message),
   factories = { functions: createDockerFunctionsProvisioner, containerApps: createDockerContainerAppProvisioner, appService: createDockerAppServiceProvisioner } }) {
   if (!dockerWorkloads) return null;
@@ -91,7 +91,7 @@ export function createDefaultWorkloads({ store, identityService, runtime, direct
       try {
         const reference = String(resource.properties?.siteConfig?.linuxFxVersion ?? '').replace(/^DOCKER\|/i, '');
         const image = await resolveLocalImage(reference, { exec, signal });
-        const preparePlatform = createNativeFunctionsPlatform({ identityService, store, ...routers, flow, dockerWorkloads,
+        const preparePlatform = createNativeFunctionsPlatform({ identityService, store, ...routers, flow, dockerWorkloads, recordConnection,
           durableTaskSchedulerEndpoints: ['DURABLE_TASK_SCHEDULER_CONNECTION_STRING'],
           durableTaskSchedulerBackend: async ({ schedulerId, taskHub }) => {
             return backend = await schedulers.acquire({ appId: resource.id, schedulerId, taskHub, signal,

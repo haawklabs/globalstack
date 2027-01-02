@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import subprocess
 import tomllib
@@ -37,7 +38,6 @@ def check(group, files):
             compile(path.read_bytes(), str(path), "exec")
         run("ruff", "check", "--no-cache", "--select", "E9,F63,F7,F82", "--", *files)
     elif group == "data":
-        import yaml
         for path in files:
             try:
                 if path.suffix == ".json":
@@ -48,7 +48,12 @@ def check(group, files):
                             json.loads(line)
                 elif path.suffix == ".toml":
                     tomllib.loads(path.read_text())
+                elif path.suffix == ".env":
+                    for line in path.read_text().splitlines():
+                        if line and not line.startswith("#") and not re.fullmatch(r"[A-Z][A-Z0-9_]*=[A-Za-z0-9_.:/-]+", line):
+                            raise ValueError("Use NAME=value lines without quotes")
                 else:
+                    import yaml
                     list(yaml.safe_load_all(path.read_text()))
             except Exception as error:
                 raise ValueError(f"Invalid document: {path}") from error

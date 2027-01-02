@@ -56,6 +56,8 @@ Add a bounded async Python episode interface driven by trusted reset, action and
 
 No execution of model code in the grader process. Add adapters to training frameworks after the API stabilizes.
 
+The first use of the interface is a one-step episode with four prepared repairs and an optional CPU trainer, see [Train a repair choice on the grader's reward](repair-training.md).
+
 ### Rehearse a throttled storage deployment and recovery
 
 Install a seeded fault plan through the grader and run an actual local storage operation. Verify recovery and clear the fault plan. Check the first write receives 429, the retry succeeds and a later write is healthy. Verify cleanup even if the scenario fails.
