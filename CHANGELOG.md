@@ -12,7 +12,11 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 
 - CI pushes an image to the Container Registry of the emulator with the Docker client and pulls it again. See [Push and pull with Docker](https://github.com/haawklabs/globalstack/blob/main/docs/services/README.md#push-and-pull-with-docker).
 
+- The management port and local HTTPS proxy serve Digital Twins models, twins, relationships and basic queries by instance hostname.
+
 - Custom roles at subscription and resource-group scope support ARM templates and role-aware data operations.
+
+- Deployed Azure Files shares support file uploads, downloads and directory operations over FileREST.
 
 - Inspect part 1 runs Afterstate v0.2.0 against Azure Table evidence. The reset check verifies entity absence after account recreation. The restore check verifies that the original entity returns and a later entity is absent. Both checks compare point reads with complete table queries.
 - The evidence of a private storage evaluation run with 0.1.10, 48 samples with an agent, is in the repository, and one command grades it again without Docker, an account or a model. The record was made from a private run and checked for private content, with model and program names and log paths withheld. See [Results of the private storage task](https://github.com/haawklabs/globalstack/blob/main/docs/evaluation/private-storage-results.md).

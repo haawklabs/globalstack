@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
+import { send as sendHttp } from './support/limited-emulator.mjs';
 import { test } from 'node:test';
 import { createReplayTransport } from './arm-replay-transport.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
@@ -152,30 +153,9 @@ async function edgeJson(port, method, path, options = {}) {
 }
 
 async function digitalTwinsJson(port, method, path, body, headers = {}) {
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
-    method,
-    headers: {
-      'x-forwarded-host': 'adt-sync.api.eastus.digitaltwins.azure.net',
-      authorization: 'Bearer globalstack-local-token',
-      'content-type': 'application/json',
-      ...headers,
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  let parsed = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
-    }
-  }
-  return {
-    status: response.status,
-    body: parsed,
-    headers: Object.fromEntries(response.headers.entries()),
-  };
+  const result = await sendHttp(port, method, path, { host: 'adt-sync.api.eastus.digitaltwins.azure.net',
+    headers: { authorization: 'Bearer globalstack-local-token', 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  return { status: result.status, body: result.json ?? (result.text || null), headers: result.headers };
 }
 
 async function iotHubJson(port, method, path, body, headers = {}) {
@@ -1737,7 +1717,7 @@ for (const [type, version, body, contents] of [
   ['Microsoft.AppConfiguration/configurationStores', '2023-03-01', { sku: { name: 'standard' } },
     runtime => runtime.appConfigurationRouter.stores.get('syncstore').keyValues],
   ['Microsoft.DigitalTwins/digitalTwinsInstances', '2023-01-31', {},
-    runtime => runtime.digitalTwinsRouter.instances.get('syncstore').models],
+    (runtime, scope) => runtime.digitalTwinsRouter.instances.get(`${scope}/providers/microsoft.digitaltwins/digitaltwinsinstances/syncstore`.toLowerCase()).models],
 ]) {
   test(`${type} keeps data on update and starts empty in another group`, async t => {
     const store = new ResourceStore();
@@ -1751,17 +1731,17 @@ for (const [type, version, body, contents] of [
     const put = name => send('PUT', `${group(name)}/providers/${type}/syncstore?api-version=${version}`,
       { location: 'eastus', properties: {}, ...body });
     assert.equal((await put('first')).status, 201);
-    contents(runtime).set('sample', { value: 'private' });
+    contents(runtime, group('first')).set('sample', { value: 'private' });
     if (type.includes('configurationStores')) {
       const path = `${group('first')}/providers/${type}/syncstore?api-version=${version}`;
       await send('GET', path);
       assert.equal((await send('PATCH', path,
         { properties: { encryption: { keyVaultProperties: {} } }, tags: { team: 'core' } })).status, 200);
-      assert.equal(contents(runtime).get('sample').value, 'private');
+      assert.equal(contents(runtime, group('first')).get('sample').value, 'private');
     }
     assert.equal((await put('first')).status, 200);
-    assert.equal(contents(runtime).get('sample').value, 'private');
+    assert.equal(contents(runtime, group('first')).get('sample').value, 'private');
     assert.equal((await put('second')).status, 201);
-    assert.equal(contents(runtime).size, 0);
+    assert.equal(contents(runtime, group('second')).size, 0);
   });
 }

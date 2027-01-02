@@ -1,3 +1,4 @@
+import { restoreFileShares } from './file-storage-router.mjs';
 import { decodeContents, encodeContents } from '../../core/src/state-codec.mjs';
 
 // Twin payloads are JSON with reserved names such as $metadata and $dtId.
@@ -56,7 +57,12 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
             if (plane.section === 'keyVault') routers.keyVaultRouter.store?.expireDeleted(record.deletedSecrets);
             const data = plane.section === 'digitalTwins' ? mapGraph(record, JSON.stringify)
               : Object.fromEntries(plane.fields.map(field => [field, record[field]]));
+            if (plane.section === 'storage' && record.shares?.size) {
+              data.fileAccountId = record.resourceId;
+              data.shares = new Map([...record.shares].map(([name, { resourceId, root }]) => [name, { resourceId, root }]));
+            }
             result[plane.section].push({ name: record[plane.name],
+              ...(plane.section === 'digitalTwins' && record.id?.startsWith('/') ? { id: record.id } : {}),
               contents: encodeContents(data, `${plane.section}.${record[plane.name]}`) });
           } catch (error) { onWarning(`${plane.section} ${record[plane.name]} was not saved: ${error.message}`); }
         }
@@ -75,7 +81,13 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
         const entries = saved?.[plane.section] ?? [];
         if (!Array.isArray(entries)) { onWarning(`${plane.section} contents are not a list; the section was skipped.`); continue; }
         for (const entry of entries) {
-          const record = routers[plane.router]?.[plane.records]?.get(String(entry?.name).toLowerCase());
+          const records = routers[plane.router]?.[plane.records];
+          const name = String(entry?.name).toLowerCase();
+          let record = records?.get(plane.section === 'digitalTwins' && typeof entry?.id === 'string' ? entry.id.toLowerCase() : name);
+          if (!record && plane.section === 'digitalTwins' && entry?.id == null && records) {
+            const matches = [...records.values()].filter(instance => instance.instanceName.toLowerCase() === name);
+            if (matches.length === 1) [record] = matches;
+          }
           if (!record) { onWarning(`${plane.section} ${entry?.name} has saved contents but no resource; the contents were skipped.`); continue; }
           try {
             const decoded = decodeContents(entry.contents);
@@ -103,6 +115,7 @@ export function createDataPlaneContents(routers, { onWarning = () => {} } = {}) 
                 contents.keys.set(id, current.key);
               }
             }
+            if (plane.section === 'storage') restoreFileShares(routers.storageRouter, record, contents.fileAccountId, contents.shares);
             for (const field of plane.fields) if (contents[field] !== undefined) record[field] = contents[field];
           } catch (error) { onWarning(`${plane.section} ${entry.name} was not loaded: ${error.message}`); }
         }

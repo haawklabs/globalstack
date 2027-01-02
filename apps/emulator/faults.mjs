@@ -1,4 +1,5 @@
 import { tableResponseHeaders } from '../../packages/azure-data-plane/src/storage-table-filter.mjs';
+import { trimFileTrailingDots } from '../../packages/azure-data-plane/src/file-storage-router.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { policyCollection } from '../../packages/azure-control-plane/src/azure-policy.mjs';
 import { withArmResponseHeaders } from '../../packages/azure-control-plane/src/server.mjs';
@@ -229,7 +230,7 @@ function armSegments(pathname) {
 }
 
 /** The one spelling of a request path that rules are matched on: what the listener's handler resolves the path to. Null when the handler refuses the path. */
-function canonicalPath(listener, method, pathname, host) {
+function canonicalPath(listener, method, pathname, host, allowTrailingDot) {
   if (listener === 'arm') {
     try {
       const parts = armSegments(pathname), route = normalizeProviderRoute(parseProviderRoute(`/${parts.map(encodeURIComponent).join('/')}`));
@@ -247,6 +248,9 @@ function canonicalPath(listener, method, pathname, host) {
     return `/${name}(PartitionKey='${partition}',RowKey='${row}')`;
   }
   let parts = pathname.split('/').filter(Boolean).map(decoded);
+  if (listener === 'file' && allowTrailingDot !== 'true') {
+    for (let index = 1; index < parts.length; index++) parts[index] = trimFileTrailingDots(parts[index]);
+  }
   if (listener !== 'blob') return joined(parts);
   // The handler also takes `/<account>/default/<container>/...`, and reads a blob name with its slashes encoded or not.
   if (parts.length >= 3 && lower(parts[0]) === lower(host).split('.')[0] && lower(parts[1]) === 'default') parts = parts.slice(2);
@@ -377,8 +381,8 @@ export function createFaultPlan({ seed, rules }, { store, now = Date.now } = {})
     restart,
     hasProvisioning: compiled.some(entry => entry.provisioning),
     /** For a request as it arrives: null, { rule, effect, delayMs } or { rule, effect, respond }. */
-    request({ listener, method, pathname, host, credentialed = true }) {
-      const path = canonicalPath(listener, method, pathname, host);
+    request({ listener, method, pathname, host, allowTrailingDot, credentialed = true }) {
+      const path = canonicalPath(listener, method, pathname, host, allowTrailingDot);
       if (path === null) return null;
       let target;
       for (const [index, entry] of compiled.entries()) {
