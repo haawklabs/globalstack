@@ -2,6 +2,8 @@
 
 set -euo pipefail
 
+source "${BASH_SOURCE[0]%/*}/../stage-support.sh"
+
 : "${TASK_DIR:=/workspace/task}"
 : "${REPORT_DIR:=/workspace/reports}"
 : "${WORK_DIR:=/workspace/work}"
@@ -23,7 +25,6 @@ export BICEP_DEPLOYMENT_RESPONSE="${REPORT_DIR}/deployment-response.json"
 export BICEP_NATIVE_OUTPUTS="${REPORT_DIR}/native-outputs.json"
 export BICEP_CLEANUP_RESPONSE="${REPORT_DIR}/cleanup-response.json"
 export BICEP_LIFECYCLE_REPORT="${REPORT_DIR}/lifecycle-report.json"
-export BICEP_TOKEN_RESPONSE="${REPORT_DIR}/token-response.json"
 
 log_stage() {
   echo "[bicep:${1}] ${2}"
@@ -103,14 +104,12 @@ run_task_stage_command() {
   export GLOBALSTACK_REPORT_DIR="${REPORT_DIR}"
   export GLOBALSTACK_PLATFORM_ID="azure-bicep"
   export GLOBALSTACK_TEST_STAGE="${stage}"
-  export GLOBALSTACK_TOKEN_RESPONSE_PATH="${BICEP_TOKEN_RESPONSE}"
   export GLOBALSTACK_DEPLOYMENT_RESPONSE_PATH="${BICEP_DEPLOYMENT_RESPONSE}"
   export GLOBALSTACK_PROVIDER_LIFECYCLE_RESPONSE_PATH="${REPORT_DIR}/provider-lifecycle-response.json"
   export GLOBALSTACK_NATIVE_OUTPUTS_PATH="${BICEP_NATIVE_OUTPUTS}"
   export GLOBALSTACK_ENDPOINT_URL="${AZURE_ENDPOINT_URL}"
   export AZURE_RESOURCE_MANAGER_ENDPOINT="${AZURE_ENDPOINT_URL}"
   export ARM_ENDPOINT="${AZURE_ENDPOINT_URL}"
-  export AZURE_ACCESS_TOKEN_PATH="${BICEP_TOKEN_RESPONSE}"
   export AZURE_DEPLOYMENT_OUTPUTS_PATH="${BICEP_NATIVE_OUTPUTS}"
   export AZURE_DEPLOYMENT_RESPONSE_PATH="${BICEP_DEPLOYMENT_RESPONSE}"
   export AZURE_STORAGE_BLOB_ENDPOINT="${AZURE_STORAGE_BLOB_ENDPOINT:-http://127.0.0.1:${GLOBALSTACK_BLOB_PORT:-10000}}"
@@ -122,8 +121,7 @@ run_task_stage_command() {
   export AZURE_APP_CONFIGURATION_ENDPOINT="${AZURE_APP_CONFIGURATION_ENDPOINT:-http://127.0.0.1:${GLOBALSTACK_APP_CONFIGURATION_PORT:-8483}}"
   export AZURE_FUNCTIONS_ENDPOINT="${AZURE_FUNCTIONS_ENDPOINT:-http://127.0.0.1:${GLOBALSTACK_FUNCTIONS_PORT:-7071}}"
 
-  if ! GLOBALSTACK_STAGE_COMMAND="${command}" /bin/bash -lc 'cd "${GLOBALSTACK_WORK_DIR}" && eval "${GLOBALSTACK_STAGE_COMMAND}"' \
-    > "${REPORT_DIR}/${stage}-task-stdout.log" 2> "${REPORT_DIR}/${stage}-task-stderr.log"; then
+  if ! run_reported_task_command "${stage}" "${command}"; then
     write_stage_report "${stage}" FAIL "task-defined ${stage} command failed; see ${stage}-task-stderr.log"
     return 1
   fi
@@ -131,32 +129,4 @@ run_task_stage_command() {
 
 resource_group_name() {
   jq -r '.parameters.resourceGroupName.value // empty' "${BICEP_PARAMETERS}"
-}
-
-local_access_token() {
-  jq -r '.access_token' "${BICEP_TOKEN_RESPONSE}"
-}
-
-is_globalstack_provider() {
-  [ "${GLOBALSTACK_TARGET_PROVIDER}" = "globalstack" ]
-}
-
-request_local_token() {
-  if is_globalstack_provider; then
-    local body
-    body="grant_type=client_credentials&client_id=${ARM_CLIENT_ID}&client_secret=${ARM_CLIENT_SECRET:-globalstack}&scope=https%3A%2F%2Fmanagement.azure.com%2F.default"
-    curl -fsS \
-      -X POST \
-      -H 'content-type: application/x-www-form-urlencoded' \
-      --data "${body}" \
-      "${AZURE_ENDPOINT_URL%/}/${ARM_TENANT_ID}/oauth2/v2.0/token" > "${BICEP_TOKEN_RESPONSE}"
-    return 0
-  fi
-
-  az account get-access-token \
-    --resource https://management.azure.com/ \
-    --subscription "${ARM_SUBSCRIPTION_ID}" \
-    -o json |
-    jq '{access_token: .accessToken, expires_on: .expires_on, expiresOn: .expiresOn, subscription: .subscription, tenant: .tenant, token_type: (.tokenType // "Bearer")}' \
-      > "${BICEP_TOKEN_RESPONSE}"
 }

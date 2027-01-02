@@ -47,13 +47,6 @@ append_command() {
     '{operation: $operation, status: "PASS", exitCode: $exitCode}'
 }
 
-token_for_reads() {
-  if [ ! -s "${PLATFORM_TOKEN_RESPONSE}" ]; then
-    request_local_token
-  fi
-  local_access_token
-}
-
 storage_account_url() {
   printf '%s\n' "${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourceGroups/$(resource_group_name)/providers/Microsoft.Storage/storageAccounts/$(storage_account_name)?api-version=2023-01-01"
 }
@@ -72,24 +65,20 @@ resource_group_url() {
 
 mutate_storage_account_tls() {
   local version="$1"
-  local token
-  token="$(token_for_reads)"
-  curl -fsS \
-    -X PUT \
+  runner_report_output curl -fsS --max-time 30 --max-filesize 16777216 \
+    -X PATCH \
     -H "Authorization: Bearer ${token}" \
     -H 'content-type: application/json' \
-    --data "{\"location\":\"${AZURE_LOCATION}\",\"kind\":\"StorageV2\",\"sku\":{\"name\":\"Standard_LRS\"},\"properties\":{\"minimumTlsVersion\":\"${version}\"}}" \
+    --data "{\"properties\":{\"minimumTlsVersion\":\"${version}\"}}" \
     "$(storage_account_url)" > "${REPORT_DIR}/provider-lifecycle-storage-account-mutate-${version}.json"
 }
 
 mutate_resource_group_tags() {
   local tag_value="$1"
-  local token
   local current
   local location
   local tags
-  token="$(token_for_reads)"
-  current="$(curl -fsS -H "Authorization: Bearer ${token}" "$(resource_group_url)")"
+  current="$(curl -fsS --max-time 30 -H "Authorization: Bearer ${token}" "$(resource_group_url)")"
   location="$(printf '%s' "${current}" | jq -r '.location // empty')"
   if [ -z "${location}" ]; then
     location="${AZURE_LOCATION}"
@@ -99,7 +88,7 @@ mutate_resource_group_tags() {
     --arg location "${location}" \
     --argjson tags "${tags}" \
     '{location: $location, tags: $tags}' |
-    curl -fsS \
+    runner_report_output curl -fsS --max-time 30 \
       -X PUT \
       -H "Authorization: Bearer ${token}" \
       -H 'content-type: application/json' \
@@ -107,18 +96,53 @@ mutate_resource_group_tags() {
       "$(resource_group_url)" > "${REPORT_DIR}/provider-lifecycle-resource-group-mutate-tags.json"
 }
 
+read_drift_value() {
+  curl -fsS --max-time 30 --max-filesize 1048576 -H "Authorization: Bearer ${token}" "${drift_url}" |
+    jq -ec "${drift_filter}"
+}
+
 mutate_drift_target() {
-  local storage_account
-  storage_account="$(storage_account_name)"
-  if [ -n "${storage_account}" ]; then
-    mutate_storage_account_tls "TLS1_1"
+  local changed="TLS1_1"
+  if [ -n "$(storage_account_name)" ]; then
+    drift_url="$(storage_account_url)"
+    drift_filter='.properties.minimumTlsVersion | strings | select(length > 0)'
     DRIFT_TARGET_KIND="storage-account-minimum-tls"
-    DRIFT_TARGET_DETAIL="drifted storage account minimumTlsVersion"
-    return 0
+    DRIFT_TARGET_DETAIL="storage account minimumTlsVersion"
+  else
+    drift_url="$(resource_group_url)"
+    drift_filter='.tags["globalstack-provider-lifecycle"] | [.]'
+    DRIFT_TARGET_KIND="resource-group-tags"
+    DRIFT_TARGET_DETAIL="resource group lifecycle tag"
   fi
-  mutate_resource_group_tags "drifted"
-  DRIFT_TARGET_KIND="resource-group-tags"
-  DRIFT_TARGET_DETAIL="drifted resource group tags"
+  if ! original_drift_value="$(read_drift_value)"; then
+    write_stage_report provider-lifecycle FAIL "Could not read original ${DRIFT_TARGET_DETAIL} through ARM"
+    exit 1
+  fi
+  if [ "${DRIFT_TARGET_KIND}" = "storage-account-minimum-tls" ]; then
+    if [ "${original_drift_value}" = '"TLS1_1"' ]; then
+      changed="TLS1_2"
+    fi
+    mutate_storage_account_tls "${changed}"
+  else
+    if [ "${original_drift_value}" = '["drifted"]' ]; then
+      mutate_resource_group_tags "changed"
+    else
+      mutate_resource_group_tags "drifted"
+    fi
+  fi
+  local current
+  if ! current="$(read_drift_value)" || [ "${current}" = "${original_drift_value}" ]; then
+    write_stage_report provider-lifecycle FAIL "ARM did not confirm a change to ${DRIFT_TARGET_DETAIL}"
+    exit 1
+  fi
+}
+
+verify_drift_restored() {
+  local current
+  if ! current="$(read_drift_value)" || [ "${current}" != "${original_drift_value}" ]; then
+    write_stage_report provider-lifecycle FAIL "Provider did not restore the original ${DRIFT_TARGET_DETAIL} through ARM"
+    exit 1
+  fi
 }
 
 hcl_state_address_for_resource_type() {
@@ -147,6 +171,8 @@ hcl_state_address_for_resource_type() {
 if is_native_hcl_platform; then
   tool="$(hcl_tool)"
   log_stage provider-lifecycle "checking native HCL plan, refresh, drift, import, idempotency, and state reads with ${tool}"
+  read_runner_token provider-lifecycle
+  runner_keep_private PLATFORM_PROVIDER_LIFECYCLE_STDOUT PLATFORM_PROVIDER_LIFECYCLE_STDERR
   setup_native_hcl_auth
   mapfile -t vars < <(hcl_var_args)
   : > "${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}"
@@ -208,6 +234,8 @@ if is_native_hcl_platform; then
     exit 1
   fi
 
+  verify_drift_restored
+
   import_dir="${PLATFORM_WORK_DIR}/.provider-import"
   rm -rf "${import_dir}"
   mkdir -p "${import_dir}"
@@ -250,6 +278,8 @@ fi
 
 if is_native_pulumi_platform; then
   log_stage provider-lifecycle "checking Pulumi preview, refresh, drift reconcile, idempotent up, and stack export"
+  read_runner_token provider-lifecycle
+  runner_keep_private PLATFORM_PROVIDER_LIFECYCLE_STDOUT PLATFORM_PROVIDER_LIFECYCLE_STDERR
   setup_native_pulumi_auth
   : > "${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}"
   : > "${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"
@@ -269,7 +299,7 @@ if is_native_pulumi_platform; then
     write_stage_report provider-lifecycle FAIL "pulumi refresh failed"
     exit 1
   fi
-  if ! pulumi -C "${PLATFORM_WORK_DIR}" up --yes --skip-preview --non-interactive >>"${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}" 2>>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"; then
+  if ! pulumi -C "${PLATFORM_WORK_DIR}" up --yes --skip-preview --non-interactive --expect-no-changes >>"${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}" 2>>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"; then
     write_stage_report provider-lifecycle FAIL "pulumi idempotent up failed"
     exit 1
   fi
@@ -287,6 +317,7 @@ if is_native_pulumi_platform; then
     write_stage_report provider-lifecycle FAIL "pulumi drift reconcile up failed"
     exit 1
   fi
+  verify_drift_restored
   if ! pulumi -C "${PLATFORM_WORK_DIR}" stack export >"${REPORT_DIR}/pulumi-stack-export-post-drift.json" 2>>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"; then
     write_stage_report provider-lifecycle FAIL "pulumi post-drift stack export failed"
     exit 1
@@ -306,6 +337,8 @@ fi
 
 if is_native_ansible_platform; then
   log_stage provider-lifecycle "checking Ansible Azure module idempotency and read-after-apply behavior"
+  read_runner_token provider-lifecycle
+  runner_keep_private PLATFORM_PROVIDER_LIFECYCLE_STDOUT PLATFORM_PROVIDER_LIFECYCLE_STDERR
   setup_native_ansible_auth
   : > "${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}"
   : > "${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"
@@ -348,11 +381,10 @@ YAML
     exit 1
   fi
 
-  token="$(token_for_reads)"
   rg_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourcegroups/${resource_group}?api-version=2021-04-01"
   storage_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourceGroups/${resource_group}/providers/Microsoft.Storage/storageAccounts/${storage_account}?api-version=2023-01-01"
-  curl -fsS -H "Authorization: Bearer ${token}" -H 'content-type: application/json' "${rg_url}" > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
-  curl -fsS -H "Authorization: Bearer ${token}" -H 'content-type: application/json' "${storage_url}" > "${REPORT_DIR}/provider-lifecycle-storage-account-get.json"
+  runner_report_output curl -fsS -H "Authorization: Bearer ${token}" -H 'content-type: application/json' "${rg_url}" > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
+  runner_report_output curl -fsS -H "Authorization: Bearer ${token}" -H 'content-type: application/json' "${storage_url}" > "${REPORT_DIR}/provider-lifecycle-storage-account-get.json"
 
   write_provider_lifecycle_response "NativeAnsibleProviderLifecycle" \
     "$(json_op ansible-azure-resource-idempotent PASS "storage account re-apply completed through azure_rm_resource")" \
@@ -364,6 +396,8 @@ fi
 
 if is_native_azd_platform; then
   log_stage provider-lifecycle "checking azd idempotency and read-after-write behavior"
+  read_runner_token provider-lifecycle
+  runner_keep_private PLATFORM_PROVIDER_LIFECYCLE_STDOUT PLATFORM_PROVIDER_LIFECYCLE_STDERR
   if ! { setup_native_azd && run_azd up --no-prompt; } >"${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}" 2>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"; then
     write_stage_report provider-lifecycle FAIL "second azd up failed; see provider lifecycle reports"
     exit 1
@@ -372,10 +406,10 @@ if is_native_azd_platform; then
   storage_account="$(storage_account_name)"
   rg_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourcegroups/${resource_group}?api-version=2021-04-01"
   storage_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourceGroups/${resource_group}/providers/Microsoft.Storage/storageAccounts/${storage_account}?api-version=2023-01-01"
-  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${rg_url}" > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
-  jq -e --arg name "${resource_group}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-resource-group-get.json" >/dev/null
-  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${storage_url}" > "${REPORT_DIR}/provider-lifecycle-storage-account-get.json"
-  jq -e --arg name "${storage_account}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-storage-account-get.json" >/dev/null
+  runner_save_answer "${REPORT_DIR}/provider-lifecycle-resource-group-get.json" curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${rg_url}"
+  require_stage_check provider-lifecycle "ARM returned an unexpected resource group name" jq -e --arg name "${resource_group}" '.name == $name' "${runner_answer}" >/dev/null
+  runner_save_answer "${REPORT_DIR}/provider-lifecycle-storage-account-get.json" curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${storage_url}"
+  require_stage_check provider-lifecycle "ARM returned an unexpected storage account name" jq -e --arg name "${storage_account}" '.name == $name' "${runner_answer}" >/dev/null
   if [ "$(run_azd env get-value AZURE_STORAGE_ACCOUNT 2>>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}")" != "${storage_account}" ]; then
     write_stage_report provider-lifecycle FAIL "azd did not record the storage account output"
     exit 1
@@ -391,8 +425,13 @@ fi
 
 if is_native_powershell_platform; then
   log_stage provider-lifecycle "checking Azure PowerShell idempotency and read-after-write behavior"
+  read_runner_token provider-lifecycle
+  runner_keep_private PLATFORM_PROVIDER_LIFECYCLE_STDOUT PLATFORM_PROVIDER_LIFECYCLE_STDERR
   setup_native_cli_auth
-  if ! run_powershell "& ./lib/deploy.ps1; (Get-AzResourceGroup -Name \$env:GLOBALSTACK_RESOURCE_GROUP_NAME).ResourceGroupName | Set-Content '${REPORT_DIR}/provider-lifecycle-powershell-group.txt'; (Get-AzStorageAccount -ResourceGroupName \$env:GLOBALSTACK_RESOURCE_GROUP_NAME -Name \$env:GLOBALSTACK_STORAGE_ACCOUNT_NAME).StorageAccountName | Set-Content '${REPORT_DIR}/provider-lifecycle-powershell-account.txt'" \
+  group_result="${REPORT_DIR}/provider-lifecycle-powershell-group.txt"
+  account_result="${REPORT_DIR}/provider-lifecycle-powershell-account.txt"
+  runner_keep_private group_result account_result
+  if ! run_powershell "& ./lib/deploy.ps1; (Get-AzResourceGroup -Name \$env:GLOBALSTACK_RESOURCE_GROUP_NAME).ResourceGroupName | Set-Content '${group_result}'; (Get-AzStorageAccount -ResourceGroupName \$env:GLOBALSTACK_RESOURCE_GROUP_NAME -Name \$env:GLOBALSTACK_STORAGE_ACCOUNT_NAME).StorageAccountName | Set-Content '${account_result}'" \
     >"${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}" 2>"${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"; then
     write_stage_report provider-lifecycle FAIL "Azure PowerShell idempotent deploy script failed; see provider lifecycle reports"
     exit 1
@@ -401,12 +440,12 @@ if is_native_powershell_platform; then
   storage_account="$(storage_account_name)"
   rg_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourcegroups/${resource_group}?api-version=2021-04-01"
   storage_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourceGroups/${resource_group}/providers/Microsoft.Storage/storageAccounts/${storage_account}?api-version=2023-01-01"
-  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${rg_url}" > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
-  jq -e --arg name "${resource_group}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-resource-group-get.json" >/dev/null
-  curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${storage_url}" > "${REPORT_DIR}/provider-lifecycle-storage-account-get.json"
-  jq -e --arg name "${storage_account}" '.name == $name' "${REPORT_DIR}/provider-lifecycle-storage-account-get.json" >/dev/null
-  if [ "$(tr -d '\r\n' < "${REPORT_DIR}/provider-lifecycle-powershell-group.txt")" != "${resource_group}" ] \
-    || [ "$(tr -d '\r\n' < "${REPORT_DIR}/provider-lifecycle-powershell-account.txt")" != "${storage_account}" ]; then
+  runner_save_answer "${REPORT_DIR}/provider-lifecycle-resource-group-get.json" curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${rg_url}"
+  require_stage_check provider-lifecycle "ARM returned an unexpected resource group name" jq -e --arg name "${resource_group}" '.name == $name' "${runner_answer}" >/dev/null
+  runner_save_answer "${REPORT_DIR}/provider-lifecycle-storage-account-get.json" curl -fsS -H "Authorization: Bearer ${AZURE_ACCESS_TOKEN}" "${storage_url}"
+  require_stage_check provider-lifecycle "ARM returned an unexpected storage account name" jq -e --arg name "${storage_account}" '.name == $name' "${runner_answer}" >/dev/null
+  if [ "$(tr -d '\r\n' < "${group_result}")" != "${resource_group}" ] \
+    || [ "$(tr -d '\r\n' < "${account_result}")" != "${storage_account}" ]; then
     write_stage_report provider-lifecycle FAIL "Azure PowerShell did not read back the deployed resources"
     exit 1
   fi
@@ -420,6 +459,8 @@ fi
 
 if is_native_cli_platform; then
   log_stage provider-lifecycle "checking Azure CLI REST idempotency and read-after-write behavior"
+  read_runner_token provider-lifecycle
+  runner_keep_private PLATFORM_PROVIDER_LIFECYCLE_STDOUT PLATFORM_PROVIDER_LIFECYCLE_STDERR
   setup_native_cli_auth
   : > "${PLATFORM_PROVIDER_LIFECYCLE_STDOUT}"
   : > "${PLATFORM_PROVIDER_LIFECYCLE_STDERR}"
@@ -433,13 +474,13 @@ if is_native_cli_platform; then
   storage_account="$(storage_account_name)"
   rg_url="${ARM_ENDPOINT%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourcegroups/${resource_group}?api-version=2021-04-01"
   storage_url="${ARM_ENDPOINT%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourceGroups/${resource_group}/providers/Microsoft.Storage/storageAccounts/${storage_account}?api-version=2023-01-01"
-  az rest \
+  runner_report_output az rest \
     --method get \
     --url "${rg_url}" \
     --headers "Authorization=Bearer ${AZURE_ACCESS_TOKEN}" \
     --skip-authorization-header \
     -o json > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
-  az rest \
+  runner_report_output az rest \
     --method get \
     --url "${storage_url}" \
     --headers "Authorization=Bearer ${AZURE_ACCESS_TOKEN}" \
@@ -455,22 +496,12 @@ if is_native_cli_platform; then
 fi
 
 log_stage provider-lifecycle "checking ARM contract redeploy and read behavior"
-token="$(token_for_reads)"
-deploy_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/providers/Microsoft.Resources/deployments/${PLATFORM_ID}-runner-smoke?api-version=2022-09-01"
-deployment_get_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/providers/Microsoft.Resources/deployments/${PLATFORM_ID}-runner-smoke?api-version=2022-09-01"
-
-az rest \
-  --method put \
-  --url "${deploy_url}" \
-  --body "@${PLATFORM_DEPLOYMENT_BODY}" \
-  --headers 'content-type=application/json' "Authorization=Bearer ${token}" \
-  --skip-authorization-header \
-  -o json > "${REPORT_DIR}/provider-lifecycle-redeploy-response.json"
-
-jq -e '.properties.provisioningState == "Succeeded"' "${REPORT_DIR}/provider-lifecycle-redeploy-response.json" >/dev/null
-az rest \
+read_runner_token provider-lifecycle
+put_arm_deployment provider-lifecycle "${token}"
+cp "${PLATFORM_DEPLOYMENT_RESPONSE}" "${REPORT_DIR}/provider-lifecycle-redeploy-response.json"
+runner_report_output az rest \
   --method get \
-  --url "${deployment_get_url}" \
+  --url "$(arm_deployment_url)" \
   --headers "Authorization=Bearer ${token}" \
   --skip-authorization-header \
   -o json > "${REPORT_DIR}/provider-lifecycle-deployment-get.json"

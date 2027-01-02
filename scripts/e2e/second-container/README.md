@@ -2,8 +2,7 @@
 
 Run from the repository root on Linux x86-64 with Docker. Stage trusted dependencies
 while connected. The rehearsal uses local images only. Each invocation creates a new
-emulator and client on an isolated internal bridge, or a shared loopback-only network
-for PowerShell. The clients trust the emulator certificate and use synthetic credentials.
+emulator and client on an isolated internal bridge or a loopback network. The clients trust the emulator certificate and use synthetic credentials.
 Keep the kit outside the checkout. Do not mount cloud profiles or an existing state directory.
 
 Build `globalstack-rehearsal:local` from `templates/emulator/Dockerfile`, then run a client from the repository root. Choose its key from `clients.lock.json`.
@@ -35,10 +34,17 @@ with another Python version. Set `f=$PWD/scripts/e2e/second-container` before ru
 
 ## Checks shared by the clients
 
-Before a client starts, the runner (except for PowerShell) requires an internal network
+Before an ordinary container client starts, the rehearsal requires an internal network
 with an isolated gateway that holds only the emulator and the client, and runs `probe.mjs`:
 no direct connection out, a strict proxy that refuses outside hosts, and an HTTPS
 management request that succeeds with the emulator certificate.
+
+For `tofu-host`, `pulumi-host` and `ansible-host`, preparation exports the pinned
+runtimes and dependencies from their images. The rehearsal uses `sudo unshare`
+on Linux to create a network namespace with only loopback. The emulator and
+tool run directly as the invoking user. The tool receives its trust settings and
+synthetic credentials in the environment. No host trust or name resolution
+settings change.
 
 - `arm.py` holds what each lifecycle step must report and leave stored, and checks it with its own read of the
   management API. A client sends `arm.py step <step> <resource ID> <api version> <properties> <refusal text>` its
@@ -66,5 +72,5 @@ The marks must pair. The grader rejects writes and removals attributed to client
 | What the info modules show | | The module's report, compared in the playbook |
 | Client and collection versions | | The files in the client container |
 
-The [Client checks](../../../.github/workflows/client-checks.yml) workflow runs all 15 clients and splits the Ansible rehearsal and negative checks between two jobs. It runs weekly, before releases,
+The [Client checks](../../../.github/workflows/client-checks.yml) workflow requires a result for each client in the lock and splits the Ansible rehearsal and negative checks between two jobs. It runs weekly, before releases,
 on pull requests that change the rehearsal files, and by hand with `gh workflow run client-checks.yml`.

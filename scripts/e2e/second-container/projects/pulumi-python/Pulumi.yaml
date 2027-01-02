@@ -1,0 +1,3 @@
+name: client-project
+runtime: python
+main: __main__.py

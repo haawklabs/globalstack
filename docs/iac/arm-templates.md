@@ -139,7 +139,7 @@ A template that is refused before the first write saves nothing. Complete mode i
 
 ## Runner
 
-The `azure-arm-json` runner uses the image `ghcr.io/haawklabs/globalstack/azure-arm-json:local`, which contains the Azure CLI. It deploys the template at subscription scope with `az rest`.
+The `azure-arm-json` runner uses the image `ghcr.io/haawklabs/globalstack/azure-arm-json:local`, which contains the Azure CLI. It sends the template to the subscription deployment endpoint and checks the response.
 
 Project layout:
 
@@ -155,7 +155,26 @@ LOCAL_TASK_PATH=/absolute/path/to/my-project \
   npm run smoke:platform-runners -- --platform=azure-arm-json
 ```
 
-See [IaC tools](README.md) for how runners work. The ARM template runner was not part of the beta run, so running it with your own project is not yet verified. The ARM template path through direct requests is the one covered by CI (`npm run demo`).
+### Client check
+
+Run from the repository root on Linux x86-64 with Docker. Preparation needs network access. The rehearsal runs in an isolated network. The Client checks workflow records each result in the `client-results` artifact.
+
+```bash
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  export GSC_EMULATOR_IMAGE=globalstack-rehearsal:local
+  docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
+  export GSC_CLIENT_KIT="$scratch/arm-runner"
+  bash scripts/e2e/second-container/prepare.sh arm-runner "$GSC_CLIENT_KIT"
+  bash scripts/e2e/client-rehearsal.sh arm-runner
+)
+```
+
+The runner check runs all seven stages, including provider lifecycle and integration tests.
+
+The project uses a subscription deployment with a nested deployment for a storage account and virtual network. The runner applies it twice, applies a group tag change, and destroys the group and deployment record. The check reads the resources through ARM before and after those steps.
 
 ## Previewing a deployment
 

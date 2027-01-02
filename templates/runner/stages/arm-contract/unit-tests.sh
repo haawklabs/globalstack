@@ -10,6 +10,6 @@ if [[ ! "${resource_group}" =~ ^rg- ]]; then
   exit 1
 fi
 
-jq -e '.parameters.location.value // "eastus" | strings' "${PLATFORM_PARAMETERS}" >/dev/null
+require_stage_check unit-tests "Deployment location must be a string" jq -e '.parameters.location.value // "eastus" | strings' "${PLATFORM_PARAMETERS}" >/dev/null
 run_task_stage_command unit-tests
 write_stage_report unit-tests PASS "Deployment contract passed local unit checks"

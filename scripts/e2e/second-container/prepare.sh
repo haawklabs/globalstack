@@ -5,7 +5,43 @@ lock=clients.lock.json
 client=${1:?Usage: prepare.sh <client> <folder>}
 kit=$(realpath -m "${2:?Supply a new kit directory}")
 row=$(jq -ce --arg id "$client" '.clients[$id]' "$lock")
-if [ "$client" = ans ]; then exec bash prepare-ansible.sh "$kit"; fi
+prepare_host() {
+  local container
+  container=$(docker create "${GSC_EMULATOR_IMAGE:?Set the local emulator image}") || return
+  (
+    trap 'docker rm "$container" >/dev/null' EXIT
+    mkdir -p "$kit/emulator/bin" "$kit/bin"
+    docker cp "$container:/opt/globalstack/." "$kit/emulator/"
+    docker cp "$container:/usr/local/bin/node" "$kit/bin/node"
+    cp ../../../bin/globalstack.mjs "$kit/emulator/bin/"
+  )
+}
+runner=../../../templates/runner
+if [[ $client = *-runner ]]; then
+  for stage in "$runner"/stages/*/*.sh; do
+    if [[ ! -x $stage ]]; then
+      echo "Runner stage is not executable: $stage" >&2
+      exit 1
+    fi
+  done
+fi
+build_runner() { docker build -t "gsc-runner:$client" -f "$runner/dockerfiles/Dockerfile.$1" "$runner"; }
+case "$client" in
+  ansible-runner)
+    mkdir "$kit"
+    build_runner ansible
+    exit ;;
+  ans|ansible-host)
+    bash prepare-ansible.sh "$kit"
+    if [[ $client = ansible-host ]]; then
+      prepare_host
+      mkdir "$kit/python"
+      stage_id=$(docker create "$(jq -er .images.ansible "$lock")")
+      trap 'docker rm "$stage_id" >/dev/null' EXIT
+      docker cp "$stage_id:/usr/local/." "$kit/python/"
+    fi
+    exit ;;
+esac
 images=$(jq -r --argjson row "$row" '.images as $pins | $row.images[] | $pins[.]' "$lock")
 files=$(jq -r '.files[]' <<<"$row")
 for image in $images; do
@@ -16,7 +52,7 @@ for file in $files; do
     { echo "SHA-256 required for $file" >&2; exit 1; }
 done
 manifest=$(jq -r '.lock // empty' <<<"$row")
-if [[ -n $manifest ]] && { [[ ! -s $manifest ]] || grep -Fxq '"TODO"' "$manifest"; }; then echo "Generate $manifest before preparing $client" >&2; exit 1; fi
+if [[ -n $manifest ]] && { [[ ! -s $manifest ]] || grep -Eq '^("TODO"|# TODO:)' "$manifest"; }; then echo "Generate $manifest before preparing $client" >&2; exit 1; fi
 mkdir "$kit"
 mkdir "$kit/bin"
 for image in $images; do docker pull --quiet "$image"; done
@@ -28,11 +64,12 @@ download() {
 }
 stage() { docker run --rm --pull never -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$kit:/kit" -v "$PWD:/fixtures:ro" "$@"; }
 case "$client" in
-azurerm|terraform|tofu)
+azurerm|terraform|tofu|tofu-azurerm|tofu-host)
   tool=terraform provider=azapi registry=registry.terraform.io/azure
   case "$client" in
     azurerm) provider=azurerm registry=registry.terraform.io/hashicorp ;;
-    tofu) tool=tofu registry=registry.opentofu.org/azure ;;
+    tofu|tofu-host) tool=tofu registry=registry.opentofu.org/azure ;;
+    tofu-azurerm) tool=tofu provider=azurerm registry=registry.opentofu.org/hashicorp ;;
   esac
   download "$tool" "$kit/tool.zip"
   unzip -p "$kit/tool.zip" "$tool" >"$kit/bin/$tool"
@@ -41,11 +78,18 @@ azurerm|terraform|tofu)
   url=$(jq -er --arg key "$provider" '.files[$key].url' "$lock")
   download "$provider" "$kit/providers/$registry/$provider/${url##*/}" ;;
 azd|bicep) file=bicep; [[ $client != azd ]] || file=azd-bicep; download "$file" "$kit/bin/bicep"; chmod +x "$kit/bin/bicep" ;;
-pulumi)
-  mkdir -p "$kit/pulumi/"{cli,plugins}
-  download pulumi "$kit/pulumi.tar.gz"
-  tar -xzf "$kit/pulumi.tar.gz" --strip-components=1 -C "$kit/pulumi/cli" --wildcards '*/pulumi'
-  for plugin in azure-native yaml; do
+arm-runner)
+  build_runner azure-cli ;;
+pulumi|pulumi-host|pulumi-py-runner|pulumi-yaml-runner)
+  plugins=(azure-native yaml)
+  if [[ $client = pulumi-py-runner ]]; then plugins=(azure-native-python); fi
+  mkdir -p "$kit/pulumi/plugins"
+  if [[ $client = pulumi || $client = pulumi-host ]]; then
+    mkdir "$kit/pulumi/cli"
+    download pulumi "$kit/pulumi.tar.gz"
+    tar -xzf "$kit/pulumi.tar.gz" --strip-components=1 -C "$kit/pulumi/cli" --wildcards '*/pulumi'
+  fi
+  for plugin in "${plugins[@]}"; do
     download "$plugin" "$kit/plugin.tar.gz"
     url=$(jq -er --arg key "$plugin" '.files[$key].url' "$lock")
     directory=${url##*/}
@@ -53,7 +97,14 @@ pulumi)
     destination="$kit/pulumi/plugins/${directory%-linux-amd64.tar.gz}"
     mkdir "$destination"
     tar -xzf "$kit/plugin.tar.gz" -C "$destination"
-  done ;;
+  done
+  case "$client" in
+    pulumi-py-runner) build_runner python-pulumi ;;
+    pulumi-yaml-runner) build_runner pulumi-yaml ;;
+  esac
+  if [[ $client = pulumi-py-runner ]]; then
+    stage "$(image python)" pip download --disable-pip-version-check --require-hashes --only-binary=:all: -r "/fixtures/$manifest" -d /kit/wheels
+  fi ;;
 python)
   stage "$(image python)" pip download --disable-pip-version-check --require-hashes --only-binary=:all: -r "/fixtures/$manifest" -d /kit/wheels ;;
 js)
@@ -83,3 +134,4 @@ go)
   mkdir "$kit/go"
   stage -e CGO_ENABLED=0 -e GOPATH=/tmp/go -e GOTOOLCHAIN=local -e GOSUMDB=off -w /fixtures/go "$(image go)" go build -mod=readonly -o /kit/go/storage-check . ;;
 esac
+case "$client" in tofu-host|pulumi-host) prepare_host ;; esac

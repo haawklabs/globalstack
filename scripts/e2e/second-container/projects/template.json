@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "resourceGroupName": {"type": "string"},
+    "storageAccountName": {"type": "string"},
+    "stage": {"type": "string"}
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Resources/resourceGroups",
+      "apiVersion": "2022-09-01",
+      "name": "[parameters('resourceGroupName')]",
+      "location": "eastus",
+      "tags": {"stage": "[parameters('stage')]"}
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2022-09-01",
+      "name": "project-resources",
+      "resourceGroup": "[parameters('resourceGroupName')]",
+      "dependsOn": ["[subscriptionResourceId('Microsoft.Resources/resourceGroups', parameters('resourceGroupName'))]"],
+      "properties": {
+        "mode": "Incremental",
+        "parameters": {"account": {"value": "[parameters('storageAccountName')]"}},
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {"account": {"type": "string"}},
+          "resources": [
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "[parameters('account')]",
+              "location": "eastus",
+              "kind": "StorageV2",
+              "sku": {"name": "Standard_LRS"},
+              "properties": {"minimumTlsVersion": "TLS1_2", "allowBlobPublicAccess": false}
+            },
+            {
+              "type": "Microsoft.Network/virtualNetworks",
+              "apiVersion": "2023-09-01",
+              "name": "gsc-project-net",
+              "location": "eastus",
+              "properties": {"addressSpace": {"addressPrefixes": ["10.31.0.0/24"]}}
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
