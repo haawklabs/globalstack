@@ -7,7 +7,7 @@ import { policyResourceMaps } from '../../packages/azure-control-plane/src/azure
 import { propertiesWithStepBodies } from '../../packages/azure-control-plane/src/deployment-evidence.mjs';
 import { localIdentity, providerRouteFromResourceId } from '../../packages/azure-control-plane/src/server-support.mjs';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
-import { fixedClock } from '../../packages/core/src/world-sources.mjs';
+import { fixedClock, seededRandom } from '../../packages/core/src/world-sources.mjs';
 
 function snapshot(store, deployment) {
   return Object.fromEntries([store.resources, store.resourceGroups, store.deployments, store.managementLocks, ...policyResourceMaps(store)]
@@ -27,6 +27,38 @@ function snapshot(store, deployment) {
 const errorCode = error => error?.details?.[0]?.code ?? error?.code;
 export const failedState = state => /^(failed|cancell?ed)$/i.test(state ?? '');
 
+async function readEnvironment(store, request, broken) {
+  const read = async (id, version) => {
+    const answer = await request('GET', `${id}?api-version=${version}`);
+    assert.equal(answer.status, 200, id);
+    return answer.body;
+  };
+  const resources = [];
+  const records = new Map([store.resources, store.resourceGroups, store.managementLocks, ...policyResourceMaps(store)]
+    .flatMap(map => [...map]));
+  for (const key of [...records.keys()].sort()) {
+    const { id, apiVersion } = records.get(key);
+    const resource = await read(id, apiVersion ?? '2022-09-01');
+    if (resource.type === 'Microsoft.Network/networkInterfaces') delete resource.properties.resourceGuid;
+    resources.push(resource);
+  }
+  const deployments = [];
+  for (const { id } of store.deployments.values()) {
+    const { name, type, properties } = await read(id, '2022-09-01');
+    const { provisioningState, mode, providers, outputResources } = properties;
+    deployments.push({ id, name, type, properties: { provisioningState, mode, providers, outputResources } });
+  }
+  let roleDefinitions = [];
+  if (broken.body.properties.template.resources.some(row => row.type === 'Microsoft.Authorization/roleAssignments')) {
+    const subscription = broken.path.split('/').slice(0, 3).join('/');
+    const { value } = await read(`${subscription}/providers/Microsoft.Authorization/roleDefinitions`, '2022-04-01');
+    roleDefinitions = value.filter(({ properties }) => properties.roleName.startsWith('Storage '))
+      .map(({ id, properties: { roleName } }) => ({ id, properties: { roleName } }))
+      .sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
+  }
+  return { resources, deployments, roleDefinitions };
+}
+
 async function limitedIdentity(boundary) {
   const { exportJWK, generateKeyPair, SignJWT } = await import('jose');
   const { tenant, subscription } = boundary;
@@ -41,12 +73,14 @@ async function limitedIdentity(boundary) {
     headers: { authorization: `Bearer ${token}` }, administrator: { authorization: `Bearer ${localIdentity.accessToken}` } };
 }
 
-export async function openWorld({ seed, broken, probe, challenge, boundary }, fault, holdMs = 1000) {
+export async function openWorld({ seed, broken, probe, challenge, repository, environmentOnly, boundary }, fault, holdMs = 1000) {
   const deployment = broken?.path.split('?')[0].toLowerCase();
   const { createEmulatorRuntime } = probe ? await import('../../packages/azure-data-plane/src/emulator-runtime.mjs') : {};
   const clock = fixedClock(Date.UTC(2026, 0, 1));
-  const store = new ResourceStore({ clock, maxRecordBytes: 4 * 1024 * 1024 });
-  const runtime = probe && createEmulatorRuntime({ store, evaluationLimits: true, computeRuntime: null, containerGroupRuntime: null });
+  const store = new ResourceStore({ clock, random: repository ? seededRandom(deployment) : undefined,
+    maxRecordBytes: 4 * 1024 * 1024 });
+  const runtime = probe && !environmentOnly
+    && createEmulatorRuntime({ store, evaluationLimits: true, computeRuntime: null, containerGroupRuntime: null });
   const storageOnly = hook => hook && (event => {
     if (/^Microsoft\.Storage\/storageAccounts(?:\/blobServices(?:\/containers)?)?$/.test(event.resourceType)) hook(event);
   });
@@ -108,6 +142,7 @@ export async function openWorld({ seed, broken, probe, challenge, boundary }, fa
       }
       assert.ok(step.failed ? state === 'Failed' : !state || state === 'Succeeded', step.path);
     }
+    if (environmentOnly) return await readEnvironment(store, request, broken);
     const access = probe && createPrivateStorageProbe({ store: () => store, router: () => runtime.storageRouter });
     if (access) {
       const { private: _, ...target } = probe;
