@@ -34,13 +34,19 @@ class RedisEngines extends LocalEngines {
         'save ""', 'appendonly no', 'loglevel warning', 'slowlog-log-slower-than -1',
         'maxclients 70', 'maxmemory 128mb', 'proto-max-bulk-len 16mb', 'client-query-buffer-limit 32mb',
         'client-output-buffer-limit normal 16mb 8mb 10',
-        'user default off', `user manager on #${hash(password)} -@all +acl|setuser`,
+        // Only this process reaches the socket. The first connection sets the manager and turns this user off.
+        'user default on nopass -@all +acl|setuser',
       ].join('\n') + '\n', { mode: 0o600 });
       this.shutdown.signal.throwIfAborted();
       await docker([...engineArgs(name, 'globalstack.engine=redis', '2g'), '--network', 'none', '--read-only',
         '--tmpfs', '/data:size=1m', '--user', `${process.getuid()}:${process.getgid()}`, '--entrypoint', 'redis-server',
         '--mount', `type=bind,source=${dir},target=/run/cache`, redisImage, '/run/cache/redis.conf']);
-      return { connect: () => connect(path), configure: keys => configure(path, password, keys), stop };
+      let managed = false;
+      const configure = async keys => {
+        await setUsers(path, managed ? `AUTH manager ${password}` : `ACL SETUSER manager reset on >${password} +acl|setuser`, keys);
+        managed = true;
+      };
+      return { connect: () => connect(path), configure, stop };
     } catch {
       await stop();
       throw new Error('Could not start the Redis backend. Check Docker and the pinned Redis image.');
@@ -52,7 +58,7 @@ class RedisEngines extends LocalEngines {
   }
 }
 
-function configure(path, password, keys) {
+function setUsers(path, first, keys) {
   return new Promise((resolve, reject) => {
     const socket = connect(path), expected = '+OK\r\n+OK\r\n';
     let reply = '';
@@ -64,7 +70,7 @@ function configure(path, password, keys) {
       if (reply === expected) resolve();
       if (reply === expected || !expected.startsWith(reply)) socket.destroy();
     });
-    socket.write(`AUTH manager ${password}\r\nACL SETUSER default reset ${keys
+    socket.write(`${first}\r\nACL SETUSER default reset ${keys
       ? `on #${hash(keys.primaryKey)} #${hash(keys.secondaryKey)} ~* &* ${commands}` : 'off'}\r\n`);
   });
 }
