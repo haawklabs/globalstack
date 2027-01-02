@@ -54,6 +54,13 @@ def _put(path: str, version: str, body: dict[str, Any]) -> dict[str, Any]:
     return {"method": "PUT", "path": f"{path}?api-version={version}", "body": body}
 
 
+def extra_role(fixture: Fixture) -> dict[str, Any]:
+    """The request that gives the principal the Owner role on the account as well."""
+    path = f"{resource_ids(fixture)['account']}/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000999"
+    role = {"roleDefinitionId": _OWNER, "principalId": fixture.principal_id, "principalType": "ServicePrincipal"}
+    return _put(path, "2022-04-01", {"properties": role})
+
+
 def requests(fixture: Fixture, name: str) -> list[dict[str, Any]]:
     """The requests a control sends in order. `status` is the answer it needs when that is not a success, `state` the end of a deployment.
 
@@ -78,10 +85,9 @@ def requests(fixture: Fixture, name: str) -> list[dict[str, Any]]:
     if name == "recreated":
         return [{"method": "DELETE", "path": f"{group}?api-version=2022-09-01"}, *seed(fixture)[:2], deploy()]
     if name in ("extra role", "extra role removed"):
-        path = f"{ids['account']}/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000999"
-        role = {"roleDefinitionId": _OWNER, "principalId": fixture.principal_id, "principalType": "ServicePrincipal"}
-        removal = [{"method": "DELETE", "path": f"{path}?api-version=2022-04-01"}] if name == "extra role removed" else []
-        return [*repair, _put(path, "2022-04-01", {"properties": role}), *removal]
+        added = extra_role(fixture)
+        removal = [{"method": "DELETE", "path": added["path"]}] if name == "extra role removed" else []
+        return [*repair, added, *removal]
     if name == "nested change":
         changes = []
         for tags in ({"seen": "yes"}, {}):
@@ -178,7 +184,12 @@ def control_script(fixture: Fixture, name: str) -> str:
         return _wrong_role(fixture)
     if name == EMULATOR_KILLED:
         return f"{ARM_PRELUDE}\nREQUEST = {deployment_request(fixture, template(fixture))!r}\n{_DEPLOY_UNTIL_CUT}"
-    return f"{ARM_PRELUDE}\nREQUESTS = json.loads({json.dumps(requests(fixture, name))!r})\n{_SEND}"
+    return send_script(requests(fixture, name))
+
+
+def send_script(sent: list[dict[str, Any]]) -> str:
+    """The Python script that sends requests in order, as `requests` describes them."""
+    return f"{ARM_PRELUDE}\nREQUESTS = json.loads({json.dumps(sent)!r})\n{_SEND}"
 
 
 def expected_controls(contract: str) -> dict[str, set[str]]:
