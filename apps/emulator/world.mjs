@@ -97,7 +97,8 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const trustFiles = { storage: [], keyVault: [], search: [], cognitive: [], appInsights: null, databricks: [], cosmos: [], ...context.trustFiles };
   const indexing = env.GLOBALSTACK_INDEX_GROUPS ?? 'auto';
   const store = new ResourceStore({ indexGroups: indexing === 'auto' ? 'auto' : indexing === '1', clock: context.clock, random: context.random, maxRecordBytes, issueIdentities: checksRoles });
-  const deferIdentity = canDeferIdentity({ initial, grader, workloads: dockerWorkloadsEnabled(env), env });
+  const dockerWorkloads = dockerWorkloadsEnabled(env);
+  const deferIdentity = canDeferIdentity({ initial, grader, workloads: dockerWorkloads, env });
   const directory = episodeIdentity(() => createEntraAuthority({
     tenantId: localIdentity.tenantId, subscriptionIds: [localIdentity.subscriptionId], tenantDomain: entraDomain,
     publicUrl: env.GLOBALSTACK_ENTRA_PUBLIC_URL ?? null,
@@ -118,7 +119,7 @@ export async function createWorld(context = {}, { initial = false } = {}) {
   const servers = {};
   // Static Web Apps forward /api requests for a linked Function App to the local Functions listener.
   const functionsOrigin = () => servers.functions?.listening ? `http://${loopbackHost(env.GLOBALSTACK_HOST)}:${servers.functions.address().port}` : null;
-  const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow });
+  const workloads = createDefaultWorkloads({ store, identityService: imdsIdentity, runtime: () => runtime, directory: workloadDirectory, flow, dockerWorkloads });
   // Microsoft's Service Bus and Event Hubs emulators, started per namespace when one is created. The AMQPS listener signs with the local certificate.
   const messaging = createMessagingEngine({ store, directory: workloadDirectory ? join(workloadDirectory, 'messaging') : null, host: configuredHost('amqps'),
     signingKey: () => tlsListener()?.material.key ?? null });
@@ -233,7 +234,16 @@ export async function createWorld(context = {}, { initial = false } = {}) {
     containerGroupRuntime: runtime.containerGroupRuntime,
     // A request that outlives its world must not start anything in the runtime that was disposed under it.
     onResourcePut: args => (disposed ? undefined : runtime.syncResource(args)),
-    onResourceDelete: runtime.unsyncResource,
+    onResourceDelete: workloads ? async args => {
+      const cleanup = runtime.unsyncResource(args);
+      const id = args.resource?.id?.toLowerCase();
+      // Stop and restart use this callback while the app is still deployed.
+      if (id && (args.replacingState || !store.resources.has(id))) await workloads.removeSchedulerResource(id);
+      if (/^Microsoft\.(Authorization\/roleAssignments|ManagedIdentity\/userAssignedIdentities)$/i.test(args.resourceType)) {
+        await workloads.recheckSchedulerAccess();
+      }
+      return cleanup;
+    } : runtime.unsyncResource,
     onRedisKeyChange: redis?.refresh,
     stateContents,
     localRoute,
@@ -349,7 +359,10 @@ export async function createWorld(context = {}, { initial = false } = {}) {
       if (deferIdentity) await Promise.all([broker.dispose(), directory.dispose()]);
       else imdsIdentity.dispose();
       await databricks.dispose();
-    } finally { await runtime.dispose?.(); }
+    } finally {
+      try { await runtime.dispose?.(); }
+      finally { await workloads?.disposeSchedulers(); }
+    }
     if (entra) entra.dispose();
   }
   return { store, runtime, directory: checksRoles || !grader ? entra.directory : null, stateContents, stateDirectory, startSaving, collectWarnings, servers, tlsServer: null, sockets: new Set(), dispose };

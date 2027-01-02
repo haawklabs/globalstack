@@ -15,6 +15,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - The management port and local HTTPS proxy serve Digital Twins models, twins, relationships and basic queries by instance hostname.
 
 - Custom roles at subscription and resource-group scope support ARM templates and role-aware data operations.
+- Connect to deployed Synapse dedicated pools through the SQL listener with workspace credentials and firewall rules.
 
 - Deployed Azure Files shares support file uploads, downloads and directory operations over FileREST.
 
@@ -28,6 +29,7 @@ This version refuses more requests that Azure also refuses, such as a SKU, locat
 - `globalstack explain <code or message>` prints the cause and fix of an Azure error, also from a pasted or piped error of real Azure. It needs no running emulator. See [Look up an error code](https://github.com/haawklabs/globalstack/blob/main/docs/troubleshooting.md#look-up-an-error-code).
 - Error answers carry an `x-globalstack-explain` header with the address of a portal page that explains the code. The body does not change, and the header and page are off when the grader interface or an evaluation profile is on.
 - `globalstack check` reports security misconfigurations in the deployed storage accounts, key vaults, app settings, connection strings, container variables, network security groups and database firewalls, and `--fail-on <severity>` sets which findings fail a CI job. The portal lists the findings under Security. See [Fail the job on a security finding](https://github.com/haawklabs/globalstack/blob/main/docs/ci/github-actions.md#fail-the-job-on-a-security-finding).
+- Deployed Function Apps can use a deployed Durable Task Scheduler when Docker workloads are enabled. A worker restart preserves running orchestrations.
 - A template, a Bicep module with `scope: subscription()` or a direct request can assign a role at the subscription. With role checks, the deployer needs the right to assign roles at the subscription, and to deploy where each nested deployment goes. See [Role assignments at the subscription](https://github.com/haawklabs/globalstack/blob/main/docs/iac/arm-templates.md#role-assignments-at-the-subscription).
 - `globalstack mcp` gives a coding agent tools for a local emulator over the Model Context Protocol: deploy and check templates, read resources, calls and changes, explain errors, and use snapshots. It reaches only this machine, and `--read-only` leaves out the tools that change something. See [Tools for a coding agent](https://github.com/haawklabs/globalstack/blob/main/docs/mcp.md).
 - CI runs playbooks with `azure.azcollection` 4.3.0 against GlobalStack for resource groups, storage accounts, Key Vault vaults and virtual networks, including deletes that a management lock refuses. See [Ansible](https://github.com/haawklabs/globalstack/blob/main/docs/iac/ansible.md).

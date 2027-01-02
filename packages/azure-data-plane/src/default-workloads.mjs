@@ -8,6 +8,7 @@ import { appServiceLaunchPlan } from './app-service-stacks.mjs';
 import { createDockerAppServiceProvisioner } from './docker-app-service-provisioner.mjs';
 import { containerAppRuntimeSpec, createDockerContainerAppProvisioner } from './docker-container-app-provisioner.mjs';
 import { createDockerFunctionsProvisioner } from './docker-functions-provisioner.mjs';
+import { createDurableTaskSchedulerBackends } from './durable-task-scheduler.mjs';
 import { dockerWorkloadsEnabled } from './docker-workloads.mjs';
 import { createNativeContainerAppPlatform } from './native-container-app-platform.mjs';
 import { createNativeFunctionsPlatform } from './native-functions-platform.mjs';
@@ -51,10 +52,11 @@ export function deployedBlobEndpointSettings(settings, { router, resourceId }) {
  * runtime is a getter because the provisioners are created before the emulator runtime that calls them.
  */
 export function createDefaultWorkloads({ store, identityService, runtime, directory, flow = null, dockerWorkloads = dockerWorkloadsEnabled(),
-  checkBridge = checkBridgePolicy, exec = promisify(execFile), report = message => console.error(message),
+  checkBridge = checkBridgePolicy, schedulerBackends, exec = promisify(execFile), report = message => console.error(message),
   factories = { functions: createDockerFunctionsProvisioner, containerApps: createDockerContainerAppProvisioner, appService: createDockerAppServiceProvisioner } }) {
   if (!dockerWorkloads) return null;
   assert.equal(typeof runtime, 'function');
+  const schedulers = schedulerBackends ?? createDurableTaskSchedulerBackends({ store, directory });
   const routers = { storageRouter: () => runtime().storageRouter, searchRouter: () => runtime().searchRouter };
 
   // The lifecycle keeps a failure only in memory, so it is also written where the operator can see it.
@@ -81,17 +83,35 @@ export function createDefaultWorkloads({ store, identityService, runtime, direct
   }
 
   return {
+    disposeSchedulers: schedulers.dispose,
+    recheckSchedulerAccess: schedulers.recheck,
+    removeSchedulerResource: id => schedulers.remove(id).catch(error => report(`[globalstack] Scheduler cleanup failed for ${id}: ${error.message}`)),
     nativeFunctionsProvisioner: reporting('Function App', async ({ resource, signal }) => {
-      const reference = String(resource.properties?.siteConfig?.linuxFxVersion ?? '').replace(/^DOCKER\|/i, '');
-      const image = await resolveLocalImage(reference, { exec, signal });
-      const preparePlatform = createNativeFunctionsPlatform({ identityService, store, ...routers, flow, dockerWorkloads,
-        keyVaultRouter: () => runtime().keyVaultRouter, containerAppRouter: () => runtime().containerAppRouter,
-        blobEndpoints: deployedBlobEndpointSettings(resource.properties?.siteConfig?.appSettings ?? [], { router: runtime().storageRouter, resourceId: resource.id }) });
-      const worker = await factories.functions({ images: new Map([[reference, image]]), directory: join(directory, 'functions'), preparePlatform, dockerWorkloads })({ resource, signal });
-      for (const problem of worker.triggerProblems ?? []) {
-        report(`[globalstack] Function App ${resource.id} function ${problem.functionName} will not run: ${problem.reason}.`);
+      let backend, worker, rollback;
+      try {
+        const reference = String(resource.properties?.siteConfig?.linuxFxVersion ?? '').replace(/^DOCKER\|/i, '');
+        const image = await resolveLocalImage(reference, { exec, signal });
+        const preparePlatform = createNativeFunctionsPlatform({ identityService, store, ...routers, flow, dockerWorkloads,
+          durableTaskSchedulerEndpoints: ['DURABLE_TASK_SCHEDULER_CONNECTION_STRING'],
+          durableTaskSchedulerBackend: async ({ schedulerId, taskHub }) => {
+            return backend = await schedulers.acquire({ appId: resource.id, schedulerId, taskHub, signal,
+              onRegister: undo => { rollback = undo; } });
+          },
+          watchSchedulerAccess: schedulers.watch,
+          keyVaultRouter: () => runtime().keyVaultRouter, containerAppRouter: () => runtime().containerAppRouter,
+          blobEndpoints: deployedBlobEndpointSettings(resource.properties?.siteConfig?.appSettings ?? [], { router: runtime().storageRouter, resourceId: resource.id }) });
+        worker = await factories.functions({ images: new Map([[reference, image]]), directory: join(directory, 'functions'), preparePlatform, dockerWorkloads })({ resource, signal });
+        for (const problem of worker.triggerProblems ?? []) {
+          report(`[globalstack] Function App ${resource.id} function ${problem.functionName} will not run: ${problem.reason}.`);
+        }
+        signal.throwIfAborted();
+        await schedulers.remove(resource.id, backend);
+        return worker;
+      } catch (error) {
+        try { await worker?.dispose(); }
+        finally { await rollback?.(); }
+        throw error;
       }
-      return worker;
     }),
     nativeContainerAppProvisioner: reporting('Container App', async ({ resource, signal }) => {
       const reference = resource.properties?.template?.containers?.[0]?.image;

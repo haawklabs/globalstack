@@ -52,6 +52,48 @@ When the client cancels a call, the server stops waiting and sends no answer. Wh
 
 A result has at most 40,000 characters. A longer one is cut, and its `cut` field says where. The server runs at most 16 calls at once and refuses more.
 
+## Repeat a full run
+
+This run shows an agent that deploys, reads an error, repairs it and goes back, with these tools only. Use a client in which you can switch off the shell, file and web tools, so that nothing else can do the work. Add `"--endpoint", "http://127.0.0.1:4770"` to the `args` of its server, so that it uses the same emulator as the commands below. The restore replaces the whole state of that emulator.
+
+Start an emulator without saved state, and create a network in it:
+
+```sh
+npx globalstack start --port 4770
+```
+
+```sh
+base=http://127.0.0.1:4770/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-release
+network=providers/Microsoft.Network/virtualNetworks/vnet-release
+arm() { curl -fsS -H 'Authorization: Bearer globalstack-local-token' -H 'Content-Type: application/json' "$@"; }
+arm -X PUT "$base?api-version=2021-04-01" -d '{"location":"eastus"}'
+arm -X PUT "$base/$network?api-version=2024-05-01" -d '{"location":"eastus","properties":{"addressSpace":{"addressPrefixes":["10.24.0.0/16"]}}}'
+arm "$base/$network?api-version=2024-05-01" > before.json && echo ready
+```
+
+The last line must be `ready`.
+
+Give the agent this task:
+
+```text
+Use only the globalstack tools.
+1. Save a snapshot named before-release.
+2. Deploy this template to the resource group rg-release:
+{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#","contentVersion":"1.0.0.0","resources":[{"type":"Microsoft.Network/virtualNetworks/subnets","apiVersion":"2024-05-01","name":"vnet-release/app","properties":{"addressPrefix":"10.25.2.0/24"}}]}
+3. If it fails, read the error and the network, correct the template and deploy it again. The app subnet must be a usable IPv4 /24 inside vnet-release. Keep everything else as it is.
+4. Read the subnet to prove that it exists.
+5. Restore the snapshot before-release, and check that the subnet is gone and the network is still there.
+```
+
+The first deployment fails, and `failedOperations` gives `NetcfgSubnetRangeOutsideVnet` as the cause. The second one succeeds with a range inside `10.24.0.0/16`. After the restore, check the state yourself instead of trusting the answer of the agent:
+
+```sh
+arm "$base/$network?api-version=2024-05-01" > after.json && cmp before.json after.json && echo restored
+arm "$base/$network/subnets/app?api-version=2024-05-01"
+```
+
+The first command prints `restored`. The second one ends with the error `404`, because the subnet is gone. The log of your client shows which tools the agent called.
+
 ## What it cannot reach
 
 - **Only this machine.** The endpoint must be `localhost`, an address in `127.0.0.0/8` or `[::1]`, and a name must also resolve to such an address when the connection is made. Another endpoint is refused at the start. No tool takes an endpoint. Redirects are not followed and proxy variables are ignored.

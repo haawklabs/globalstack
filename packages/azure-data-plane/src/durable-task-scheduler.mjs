@@ -48,8 +48,13 @@ export function resolveNativeDurableTaskSchedulerEndpoints({ settings, names, st
     assert.ok(parsed.clientId === undefined || uuid.test(parsed.clientId));
     assert.ok([...parsed.entries.keys()].every(key => ['endpoint', 'authentication', 'clientid', 'taskhub'].includes(key)),
       `${setting} contains unsupported connection string keys`);
-    const scheduler = [...store.resources.values()].find(resource => lower(resource.type) === 'microsoft.durabletask/schedulers'
-      && lower(new URL(resource.properties?.endpoint ?? 'https://invalid').hostname) === endpoint.hostname);
+    let scheduler;
+    for (const resource of store.resources.values()) {
+      if (lower(resource.type) !== 'microsoft.durabletask/schedulers'
+        || new URL(resource.properties?.endpoint ?? 'https://invalid').hostname !== endpoint.hostname) continue;
+      assert.ok(!scheduler, `${setting} endpoint matches more than one scheduler`);
+      scheduler = resource;
+    }
     assert.ok(scheduler && lower(/^\/subscriptions\/([^/]+)\//i.exec(scheduler.id)?.[1]) === lower(subscriptionId),
       `${setting} must refer to a deployed scheduler in the workload subscription`);
     return [{ setting, hostname: endpoint.hostname, schedulerId: scheduler.id, parsed }];
@@ -74,27 +79,35 @@ export function deployedTaskHubs(store, schedulerId) {
     && lower(resource.type) === 'microsoft.durabletask/schedulers/taskhubs').map(([key]) => key.slice(prefix.length)).filter(name => !name.includes('/'));
 }
 
-const rpcOperations = new Map(Object.entries({
-  Hello: 'durable.hello',
-  GetInstance: 'durable.read',
-  WaitForInstanceStart: 'durable.read',
-  WaitForInstanceCompletion: 'durable.read',
-  GetOrchestrationHistory: 'durable.read',
-  QueryInstances: 'durable.metadata.read',
-  StartInstance: 'durable.write',
-  RaiseEvent: 'durable.write',
-  TerminateInstance: 'durable.write',
-  SuspendInstance: 'durable.write',
-  ResumeInstance: 'durable.write',
-  RewindInstance: 'durable.write',
-  PurgeInstances: 'durable.delete',
-  GetWorkItems: 'durable.execute',
-  CompleteOrchestratorTask: 'durable.execute',
-  CompleteActivityTask: 'durable.execute',
-  CompleteEntityTask: 'durable.execute',
-}).map(([method, operation]) => [`/TaskHubSidecarService/${method}`, operation]));
+// The client SDKs call the first service, the Functions host the second. Calls that are not listed, such as those for metrics, migrations
+// and task hubs, are refused. Source: orchestrator_service.proto and backend_service.proto in microsoft/durabletask-protobuf.
+const rpcMethods = {
+  '/TaskHubSidecarService/': {
+    'durable.hello': 'Hello',
+    'durable.read': 'GetInstance WaitForInstanceStart WaitForInstanceCompletion GetOrchestrationHistory StreamInstanceHistory GetEntity',
+    'durable.metadata.read': 'QueryInstances ListInstanceIds QueryEntities',
+    'durable.write': 'StartInstance RaiseEvent TerminateInstance SuspendInstance ResumeInstance RewindInstance RestartInstance CloneInstance SignalEntity '
+      + 'SkipGracefulOrchestrationTerminations',
+    'durable.delete': 'PurgeInstances CleanEntityStorage',
+    'durable.execute': 'GetWorkItems SendWorkerHeartbeat CompleteOrchestratorTask CompleteOrchestratorTaskWithExtendedSession CompleteActivityTask '
+      + 'CompleteEntityTask CompleteEntityTaskWithExtendedSession AbandonTaskActivityWorkItem AbandonTaskOrchestratorWorkItem AbandonTaskEntityWorkItem '
+      + 'ReleaseTaskOrchestratorWorkItem ReleaseTaskEntityWorkItem',
+  },
+  '/durabletask.protos.backend.v1.BackendService/': {
+    'durable.hello': 'Ping',
+    'durable.read': 'GetInstance WaitForInstance StreamInstanceHistory GetEntity',
+    'durable.metadata.read': 'QueryInstances QueryEntities',
+    'durable.write': 'CreateInstance AddEvent AddEvents RestartInstance SkipGracefulOrchestrationTerminations',
+    'durable.delete': 'PurgeInstances CleanEntityStorage',
+    'durable.execute': 'GetWorkItems SendWorkerHeartbeat BeginWorkerDrain GetOrchestrationRuntimeState CompleteActivityWorkItem AbandonActivityWorkItem '
+      + 'CompleteOrchestrationWorkItem CompleteOrchestrationWorkItemWithExtendedSession AbandonOrchestrationWorkItem ReleaseOrchestrationWorkItem '
+      + 'CompleteEntityWorkItem CompleteEntityWorkItemWithExtendedSession AbandonEntityWorkItem ReleaseEntityWorkItem',
+  },
+};
+const rpcOperations = new Map(Object.entries(rpcMethods).flatMap(([service, operations]) => Object.entries(operations)
+  .flatMap(([operation, names]) => names.split(' ').map(name => [service + name, operation]))));
 
-export function createDurableTaskSchedulerAuthorizer({ store, trusts }) {
+export function createDurableTaskSchedulerAuthorizer({ store, trusts, acceptsPrincipal = () => true }) {
   const verify = createWorkloadClaimsVerifier({ trusts, audiences: [...durableTaskSchedulerAudiences] });
   return async ({ schedulerId, taskHub, authorization, method }) => {
     const match = /^\/subscriptions\/([a-f0-9-]{36})\/resourceGroups\/[^/]+\/providers\/Microsoft\.DurableTask\/schedulers\/[^/]+$/i.exec(schedulerId ?? '');
@@ -102,7 +115,8 @@ export function createDurableTaskSchedulerAuthorizer({ store, trusts }) {
     const scheduler = store.resources.get(lower(schedulerId));
     if (lower(scheduler?.type) !== 'microsoft.durabletask/schedulers') return { status: 'unavailable' };
     const claims = await verify({ authorization, subscription: match[1] });
-    if (!claims) return { status: 'unauthenticated' };
+    if (!claims || !acceptsPrincipal(claims)) return { status: 'unauthenticated' };
+    if (!store.resources.has(lower(schedulerId))) return { status: 'unavailable' };
     if (typeof taskHub !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(taskHub)) return { status: 'not-found' };
     const hubId = lower(`${schedulerId}/taskHubs/${taskHub}`);
     if (lower(store.resources.get(hubId)?.type) !== 'microsoft.durabletask/schedulers/taskhubs') return { status: 'not-found' };
@@ -121,11 +135,12 @@ function trailersOnly(stream, code, message) {
 
 // A TLS gRPC front end with the scheduler hostname. Authorized streams are
 // relayed to the operator-selected h2c backend; tokens never reach it.
-export async function createDurableTaskSchedulerGateway({ store, trusts, schedulerId, tls, host = '127.0.0.1', port = 0, upstream, observe = () => {} }) {
+export async function createDurableTaskSchedulerGateway({ store, trusts, schedulerId, tls, host = '127.0.0.1', port = 0, upstream, taskHub: selectedHub, acceptsPrincipal, acceptsSource = () => true, watch, signal, observe = () => {} }) {
   assert.ok(tls?.key && tls?.cert);
   const target = new URL(upstream);
   assert.equal(target.protocol, 'http:');
-  const authorize = createDurableTaskSchedulerAuthorizer({ store, trusts });
+  const authorize = createDurableTaskSchedulerAuthorizer({ store, trusts, acceptsPrincipal });
+  const active = new Set();
   let session;
   const upstreamSession = () => {
     if (!session || session.closed || session.destroyed) {
@@ -135,14 +150,19 @@ export async function createDurableTaskSchedulerGateway({ store, trusts, schedul
     return session;
   };
   const sessions = new Set();
-  const server = http2.createSecureServer({ ...tls, allowHTTP1: false });
+  const server = http2.createSecureServer({ ...tls, allowHTTP1: false, ...(watch && { settings: { maxConcurrentStreams: 128 } }) });
   server.on('session', item => { sessions.add(item); item.once('close', () => sessions.delete(item)); });
   server.on('stream', (stream, headers) => {
     stream.on('error', () => {});
     void (async () => {
+      if (signal?.aborted) return trailersOnly(stream, 14, 'Scheduler backend unavailable.');
+      if (!acceptsSource(stream.session.socket.remoteAddress)) return trailersOnly(stream, 7, 'Access is forbidden.');
       const taskHub = headers.taskhub;
+      if (selectedHub && lower(taskHub) !== selectedHub) return trailersOnly(stream, 5, 'The task hub was not found.');
       const method = headers[':method'] === 'POST' ? headers[':path'] : undefined;
-      const decision = await authorize({ schedulerId, taskHub, authorization: headers.authorization, method });
+      const check = () => authorize({ schedulerId, taskHub, authorization: headers.authorization, method });
+      const decision = await check();
+      if (signal?.aborted || stream.destroyed || stream.closed) return;
       observe({ surface: 'durable-task-scheduler', path: headers[':path'], taskHub, outcome: decision.status });
       if (decision.status !== 'ok') return trailersOnly(stream, grpcStatus[decision.status], decision.status === 'not-found'
         ? 'The task hub was not found.' : decision.status === 'forbidden' ? 'The caller cannot perform this operation.' : 'Unauthorized.');
@@ -151,6 +171,7 @@ export async function createDurableTaskSchedulerGateway({ store, trusts, schedul
         if (name.startsWith(':') || ['authorization', 'connection', 'host'].includes(name)) continue;
         forwarded[name] = value;
       }
+      if (selectedHub) forwarded.taskhub = selectedHub;
       const relay = upstreamSession().request({ ':method': headers[':method'], ':path': headers[':path'],
         ':scheme': 'http', ':authority': target.host, ...forwarded });
       relay.on('error', () => { if (!stream.headersSent) trailersOnly(stream, 14, 'Scheduler backend unavailable.'); else stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR); });
@@ -169,19 +190,27 @@ export async function createDurableTaskSchedulerGateway({ store, trusts, schedul
         stream.sendTrailers(out);
       });
       stream.pipe(relay);
-      stream.once('close', () => { if (!relay.closed) relay.close(http2.constants.NGHTTP2_CANCEL); });
+      const recheck = async () => {
+        if ((await check()).status !== 'ok' && !stream.closed) stream.close(http2.constants.NGHTTP2_CANCEL);
+      };
+      if (watch) active.add(recheck);
+      stream.once('close', () => { active.delete(recheck); if (!relay.closed) relay.close(http2.constants.NGHTTP2_CANCEL); });
     })().catch(() => trailersOnly(stream, 13, 'Internal error.'));
   });
   await new Promise((done, fail) => { server.once('error', fail); server.listen(port, host, done); });
+  const disconnect = () => { for (const item of sessions) item.destroy(); session?.destroy(); };
+  signal?.addEventListener('abort', disconnect, { once: true });
+  const unwatch = watch?.(() => Promise.all([...active].map(check => check())));
   return { port: server.address().port, server,
     async dispose() {
-      for (const item of sessions) item.destroy();
-      session?.destroy();
+      unwatch?.();
+      signal?.removeEventListener('abort', disconnect);
+      disconnect();
       await new Promise(done => server.close(() => done()));
     } };
 }
 
-// One emulator container per scheduler on its own internal network. State is
+// Each emulator container runs on its own internal network. State is
 // in memory, so it survives worker restarts but not backend disposal.
 export async function createDurableTaskSchedulerBackend({ taskHubs, directory, image = durableTaskSchedulerImage, timeoutMs = 120000 }) {
   assert.ok(Array.isArray(taskHubs) && taskHubs.length > 0 && taskHubs.length <= 32
@@ -226,4 +255,69 @@ export async function createDurableTaskSchedulerBackend({ taskHubs, directory, i
     try { await dispose(); } catch { throw Object.assign(new Error('DTS backend initialization cleanup failed'), { cleanup: dispose }); }
     throw Object.assign(new Error('DTS backend initialization failed'), { cause: error });
   }
+}
+
+// The image configures hubs at startup. Isolating hubs lets new deployments keep existing state.
+export function createDurableTaskSchedulerBackends({ store, directory, start = createDurableTaskSchedulerBackend }) {
+  const entries = new Map(), watchers = new Set();
+  let disposed = false;
+
+  function retire(key, entry) {
+    entry.controller.abort();
+    return entry.closing ??= entry.pending.then(backend => backend.dispose(), error => error.cleanup?.())
+      .then(() => entries.delete(key), error => { entry.closing = null; throw error; });
+  }
+
+  async function remove(id, keep) {
+    id = lower(id);
+    await Promise.all([...entries].map(([key, entry]) => {
+      if (id === key || id === entry.schedulerId) return retire(key, entry);
+      if ((!keep || keep !== entry.backend) && entry.apps.delete(id) && !entry.apps.size) return retire(key, entry);
+    }));
+  }
+
+  return {
+    async acquire({ appId, schedulerId, taskHub, signal, onRegister }) {
+      appId = lower(appId);
+      schedulerId = lower(schedulerId);
+      taskHub = lower(taskHub);
+      const key = `${schedulerId}/taskhubs/${taskHub}`;
+      const available = () => !disposed && !signal?.aborted && store.resources.has(appId);
+      assert.ok(available(), 'The scheduler backend is no longer available.');
+      assert.ok(lower(store.resources.get(schedulerId)?.type) === 'microsoft.durabletask/schedulers'
+        && /^[a-z0-9-]{1,64}$/.test(taskHub)
+        && lower(store.resources.get(key)?.type) === 'microsoft.durabletask/schedulers/taskhubs',
+      'The Function App must name a deployed task hub.');
+      let entry = entries.get(key);
+      if (entry?.controller.signal.aborted) {
+        await retire(key, entry);
+        return this.acquire({ appId, schedulerId, taskHub, signal, onRegister });
+      }
+      if (!entry) {
+        entry = { schedulerId, apps: new Set(), controller: new AbortController() };
+        entry.pending = Promise.resolve().then(() => start({ taskHubs: [taskHub], directory }))
+          .then(backend => Object.assign(backend, { signal: entry.controller.signal }));
+        entries.set(key, entry);
+        entry.pending.catch(() => retire(key, entry)).catch(() => {});
+      }
+      if (!entry.apps.has(appId)) {
+        entry.apps.add(appId);
+        onRegister?.(() => {
+          if (entries.get(key) === entry && entry.apps.delete(appId) && !entry.apps.size) return retire(key, entry);
+        });
+      }
+      const backend = await entry.pending;
+      assert.ok(available() && !entry.controller.signal.aborted && entry.apps.has(appId), 'The scheduler backend is no longer available.');
+      return entry.backend = backend;
+    },
+    remove,
+    watch(check) { watchers.add(check); return () => watchers.delete(check); },
+    recheck: () => Promise.all([...watchers].map(check => check())),
+    async dispose() {
+      disposed = true;
+      const results = await Promise.allSettled([...entries].map(([key, entry]) => retire(key, entry)));
+      const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+      if (failures.length) throw new AggregateError(failures, 'Durable Task Scheduler cleanup is incomplete.');
+    },
+  };
 }

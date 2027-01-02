@@ -230,7 +230,7 @@ function logAsyncRuntimeFailure(surface, error) {
   });
 }
 
-export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
+export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, removeSchedulerResource, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
   apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null, sqlActive = () => true, redis = null,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
@@ -877,7 +877,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       functionsRouter.unregisterApp(resource.name);
       appServiceRouter.register(resource);
       appServiceLifecycle?.sync(resource);
-      return;
+      return removeSchedulerResource?.(resource.id);
     }
 
     if (resourceType === 'Microsoft.Web/sites/slots') {
@@ -895,11 +895,21 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         requiresNativeWorker: isNativeFunction(resource),
       });
       nativeFunctionsLifecycle?.sync(resource);
+      if (!isNativeFunction(resource)) return removeSchedulerResource?.(resource.id);
       return;
     }
 
-    if (resourceType.startsWith('Microsoft.Sql/servers')) {
-      if (azureSqlEngines && sqlActive()) void azureSqlEngines.sync(resource).catch(error => logAsyncRuntimeFailure(`azure-sql:${resource.id}`, error));
+    if (resourceType.startsWith('Microsoft.Sql/servers')
+      || resourceType === 'Microsoft.Synapse/workspaces' || resourceType === 'Microsoft.Synapse/workspaces/sqlPools') {
+      if (!azureSqlEngines || !sqlActive()) return;
+      if (resourceType === 'Microsoft.Synapse/workspaces/sqlPools') {
+        if (resource.properties?.status !== 'Online') return;
+        const workspaceId = resource.id.toLowerCase().split('/').slice(0, -2).join('/');
+        const { sqlAdministratorLogin, sqlAdministratorLoginPassword } = resourceStore.resources.get(workspaceId)?.properties ?? {};
+        if (typeof sqlAdministratorLogin !== 'string' || !sqlAdministratorLogin
+          || typeof sqlAdministratorLoginPassword !== 'string' || !sqlAdministratorLoginPassword) return;
+      }
+      void azureSqlEngines.sync(resource).catch(error => logAsyncRuntimeFailure(`azure-sql:${resource.id}`, error));
       return;
     }
 
@@ -1376,7 +1386,8 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
-    if (resourceType.startsWith('Microsoft.Sql/servers')) {
+    if (resourceType.startsWith('Microsoft.Sql/servers')
+      || resourceType === 'Microsoft.Synapse/workspaces' || resourceType === 'Microsoft.Synapse/workspaces/sqlPools') {
       const pending = azureSqlEngines?.unsync({ type: resourceType, id: resource?.id ?? resourcePath(providerRoute) })
         .catch(error => logAsyncRuntimeFailure(`drop-azure-sql:${resourcePath(providerRoute)}`, error));
       if (store.stateReplacements) return pending;

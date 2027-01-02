@@ -2199,7 +2199,8 @@ function validatePostgresqlPayload(resourceType, body, providerRoute, postgres, 
 
   const postgresRule = resourceType === 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules';
   const redisRule = resourceType === 'Microsoft.Cache/redis/firewallRules';
-  if (postgresRule || redisRule || resourceType === 'Microsoft.DBforMySQL/flexibleServers/firewallRules') {
+  if (postgresRule || redisRule || resourceType === 'Microsoft.DBforMySQL/flexibleServers/firewallRules'
+    || resourceType === 'Microsoft.Synapse/workspaces/firewallRules') {
     const name = providerRoute?.typePath?.split('/').at(-1) ?? '';
     const start = redisRule ? body.properties?.startIP : body.properties?.startIpAddress;
     const end = redisRule ? body.properties?.endIP : body.properties?.endIpAddress;

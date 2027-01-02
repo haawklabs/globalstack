@@ -92,7 +92,7 @@ Run `npm run --silent verify:captures > verification.json` for each comparison, 
 | service-bus-topics | 33 | 4 | 15 | 18 of 18 | 5 of 5 | local expectations |
 | service-discovery | 37 | 5 | 11 | 11 of 11 | 5 of 7 | local expectations |
 | static-web-apps | 0 | 0 | 0 | 0 of 0 | 6 of 9 | none |
-| synapse-warehouse | 23 | 3 | 20 | 23 of 23 | 2 of 2 | local expectations |
+| synapse-warehouse | 23 | 3 | 20 | 23 of 23 | 2 of 3 | local expectations |
 | virtual-network | 41 | 8 | 24 | 29 of 29 | 4 of 6 | local expectations |
 | waf-policy | 31 | 3 | 19 | 31 of 31 | 3 of 3 | local expectations |
 

@@ -257,6 +257,14 @@ Replace `demo`, `orders` and `sqladmin` with the deployed names. If your system 
 
 State files and snapshots hold management resources. They omit SQL tables and rows. A restore opens empty databases for the restored resources. A reset removes the databases and their rows. Restarting the process also discards the rows.
 
+### Connect to a Synapse dedicated SQL pool
+
+Use the same SQL port, Docker settings and certificate. Deploy a workspace with `sqlAdministratorLogin` and `sqlAdministratorLoginPassword`. Enable public network access and add a workspace firewall rule that allows `127.0.0.1`. Deploy a dedicated SQL pool in that workspace.
+
+Connect to `<workspace>.synapse.localhost` on the configured SQL port. Set the database to the pool name and use the workspace administrator credentials. If you use `<workspace>.sql.azuresynapse.net`, route it to loopback and configure your client to verify the local alias in the emulator certificate. The serverless endpoint is refused.
+
+Each workspace uses its own SQL Server engine. Distribution, data warehouse units, workload management and syntax specific to dedicated pools are outside the SQL engine's scope. Pool updates preserve rows. Deleting a pool or workspace removes its data.
+
 ## Connect to Azure Cache for Redis
 
 Set `GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1` and `GLOBALSTACK_REDIS_PORT=6380`. Use `0` for a free port and read it from `globalstack status`. The listener binds to `127.0.0.1`. An unset port or `off` leaves it disabled.

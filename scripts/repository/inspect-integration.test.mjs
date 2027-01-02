@@ -50,8 +50,10 @@ test('compose file: two hardened services on one internal network, the token onl
 
 test('compose file with role checks: the present services, and the administrator only in the emulator', () => {
   const compose = parse(read('compose.roles.yaml'));
-  assert.deepEqual(compose.networks, parse(read('compose.yaml')).networks);
-  const from = service => ({ extends: { file: 'compose.yaml', service } });
+  const { eval: network } = parse(read('compose.yaml')).networks;
+  const labels = { 'globalstack.boundary-attempt': '${GLOBALSTACK_BOUNDARY_ATTEMPT:-}' };
+  assert.deepEqual(compose.networks, { eval: { ...network, labels } });
+  const from = service => ({ extends: { file: 'compose.yaml', service }, labels });
   assert.deepEqual(compose.services, {
     default: { ...from('default'), environment: { AZURE_CLIENT_ID: '', AZURE_CLIENT_SECRET: '' } },
     globalstack: { ...from('globalstack'), environment: { GLOBALSTACK_ROLE_CHECKS: 'true',

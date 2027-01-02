@@ -221,7 +221,7 @@ serviceTest('Durable Task checks live permissions for each RPC and ignores pendi
   put(store, hubId, 'Microsoft.DurableTask/schedulers/taskHubs', {});
   const durable = createDurableTaskSchedulerAuthorizer({ store, trusts });
   const { authorization } = await headersFor('https://durabletask.io');
-  const check = rpc => durable({ schedulerId, taskHub, authorization, method: `/TaskHubSidecarService/${rpc}` });
+  const check = rpc => durable({ schedulerId, taskHub, authorization, method: rpc.includes('/') ? rpc : `/TaskHubSidecarService/${rpc}` });
   const expect = async (allowed, ...methods) => {
     for (const method of methods) assert.deepEqual(await check(method), allowed ? { status: 'ok', principal } : { status: 'forbidden' }, method);
   };
@@ -253,4 +253,12 @@ serviceTest('Durable Task checks live permissions for each RPC and ignores pendi
     await expect(true, rpc);
     await expect(false, refused);
   }
+  // The calls that the Functions host made in a recorded run.
+  const host = name => `/durabletask.protos.backend.v1.BackendService/${name}`;
+  custom.update(data(execute));
+  await expect(true, ...['Ping', 'GetWorkItems', 'CompleteActivityWorkItem', 'CompleteOrchestrationWorkItem'].map(host));
+  await expect(false, ...['GetInstance', 'CreateInstance', 'AddEvent'].map(host));
+  custom.update(data(`${prefix}/*`));
+  await expect(true, ...['GetInstance', 'CreateInstance', 'AddEvent'].map(host));
+  await expect(false, ...['GetMetrics', 'StartMigration', 'Unknown'].map(host));
 });
