@@ -8,6 +8,7 @@ import os
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from .grader import GraderClient
@@ -80,23 +81,33 @@ def started(folder: Path, attempt: dict[str, Any]) -> bool:
     return _path(folder, attempt, "start").exists()
 
 
-def claim(folder: Path, attempt: dict[str, Any]) -> bool:
+def _publish(path: Path, value: dict[str, Any]) -> None:
+    """Make a record visible only after it is complete."""
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=".record-") as part:
+        json.dump(value, part, indent=2)
+        part.flush()
+        os.fsync(part.fileno())
+        os.link(part.name, path)
+
+
+def claim(folder: Path, attempt: dict[str, Any], *, digest: str | None = None, include_attempt: bool = False) -> bool:
     """Records that a sample starts. False when it was started before, by whomever."""
+    record = {"startedAt": now(), "manifestSha256": digest or manifest_sha256(folder)}
+    if include_attempt:
+        record["attempt"] = attempt_name(attempt)
     try:
-        _write_new(_path(folder, attempt, "start"), {"startedAt": now(), "manifestSha256": manifest_sha256(folder)})
+        _publish(_path(folder, attempt, "start"), record)
     except FileExistsError:
         return False
     return True
 
 
-def finish(folder: Path, attempt: dict[str, Any], record: dict[str, Any]) -> None:
+def finish(folder: Path, attempt: dict[str, Any], record: dict[str, Any], *, digest: str | None = None) -> None:
     """Records how a sample ended. The file appears whole or not at all."""
-    path = _path(folder, attempt, "end")
-    part = path.with_suffix(".part")
-    part.unlink(missing_ok=True)
-    _write_new(part, {**record, "manifestSha256": manifest_sha256(folder), "attempt": attempt_name(attempt), "endedAt": now()})
-    os.link(part, path)
-    part.unlink()
+    _publish(_path(folder, attempt, "end"), {
+        **record, "manifestSha256": digest or manifest_sha256(folder),
+        "attempt": attempt_name(attempt), "endedAt": now(),
+    })
 
 
 def project_path(folder: Path, attempt: dict[str, Any]) -> Path:

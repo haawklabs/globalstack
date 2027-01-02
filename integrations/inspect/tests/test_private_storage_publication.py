@@ -430,10 +430,12 @@ class SemanticTest(unittest.TestCase):
                 self.end(lambda each: each.update({field: value}))
                 with self.assertRaisesRegex(PublicationError, "end record fields"):
                     self.check_run()
-        self.setUp()
-        self.edit(f"{publication.RUN}/attempts/ledger--1.start.json", lambda each: each.update(outcome="passed"))
-        with self.assertRaisesRegex(PublicationError, "start record fields"):
-            self.check_run()
+        for field, value in (("outcome", "passed"), ("attempt", "ledger--1")):
+            with self.subTest(field=field):
+                self.setUp()
+                self.edit(f"{publication.RUN}/attempts/ledger--1.start.json", lambda each: each.update({field: value}))
+                with self.assertRaisesRegex(PublicationError, "start record fields"):
+                    self.check_run()
 
     def test_run_must_be_an_unpaired_model_run(self):
         for fields in (dict(kind="controls"), dict(paired=True), dict(paired=0), dict(paired=None)):

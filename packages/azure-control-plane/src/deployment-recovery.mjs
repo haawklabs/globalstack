@@ -14,7 +14,7 @@ function literal(value) {
 function supportedOutputs(outputs) {
   if (outputs === undefined) return true;
   if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) return false;
-  const read = /^\[reference\(resourceId\('Microsoft\.Network\/networkSecurityGroups', '[a-zA-Z0-9_-]+'\), '2023-09-01'\)\.provisioningState\]$/;
+  const read = /^\[\s*reference\(\s*resourceId\(\s*'Microsoft\.Network\/networkSecurityGroups'\s*,\s*'[a-zA-Z0-9_-]+'\s*\)\s*,\s*'2023-09-01'\s*\)\.provisioningState\s*\]$/;
   return Object.values(outputs).every(output => output?.type === 'string'
     && Object.keys(output).length === 2 && typeof output.value === 'string' && read.test(output.value));
 }
@@ -27,17 +27,25 @@ export function recoveryName(store, scope, target) {
   return null;
 }
 
-function supported(properties) {
+// The first part of a deployment that recovery cannot replay, or null.
+function unsupportedPart(properties) {
   const template = properties?.template;
-  return properties?.mode === 'Incremental' && !properties.templateLink && !properties.parametersLink
-    && !Object.keys(properties.parameters ?? {}).length && !Object.keys(template?.parameters ?? {}).length
-    && supportedOutputs(template?.outputs) && !template?.variables && !template?.functions
-    && Array.isArray(template?.resources) && template.resources.length > 0
-    && template.resources.every(resource => resource?.type === 'Microsoft.Network/networkSecurityGroups'
-      && typeof resource.name === 'string' && /^[a-zA-Z0-9_-]+$/.test(resource.name)
-      && Object.keys(resource).every(key => ['name', 'type', 'apiVersion', 'location', 'tags', 'properties'].includes(key)))
-    && literal(template.resources);
+  if (properties?.mode !== 'Incremental') return 'the mode has to be Incremental';
+  if (properties.templateLink || properties.parametersLink) return 'linked templates and parameters are not supported';
+  if (Object.keys(properties.parameters ?? {}).length || Object.keys(template?.parameters ?? {}).length
+    || template?.variables || template?.functions) return 'parameters, variables and functions are not supported';
+  if (!supportedOutputs(template?.outputs)) {
+    return "an output has to be a string with the value [reference(resourceId('Microsoft.Network/networkSecurityGroups', '<name>'), '2023-09-01').provisioningState]";
+  }
+  const resources = template?.resources;
+  if (!Array.isArray(resources) || !resources.length || !resources.every(resource => resource?.type === 'Microsoft.Network/networkSecurityGroups'
+    && typeof resource.name === 'string' && /^[a-zA-Z0-9_-]+$/.test(resource.name)
+    && Object.keys(resource).every(key => ['name', 'type', 'apiVersion', 'location', 'tags', 'properties'].includes(key)))
+    || !literal(resources)) return 'only network security groups with plain values are supported';
+  return null;
 }
+
+const supported = properties => unsupportedPart(properties) === null;
 
 export function rememberDeployment(store, record, properties) {
   if (record?.properties.provisioningState !== 'Succeeded') return;
@@ -52,14 +60,25 @@ export function rememberDeployment(store, record, properties) {
   }
 }
 
-export function recoveryTarget(store, scope, properties) {
+// Why this request cannot ask for recovery, or null.
+export function recoveryLimit(scope, properties) {
   const option = properties.onErrorDeployment;
-  if (!scope.resourceGroupName || !supported(properties) || !option) return null;
+  if (!scope.resourceGroupName) return 'only resource group deployments are supported';
+  if (!(option?.type === 'SpecificDeployment' && typeof option.deploymentName === 'string'
+    || option?.type === 'LastSuccessful' && option.deploymentName === undefined)) {
+    return 'onErrorDeployment has to be LastSuccessful without a deploymentName or SpecificDeployment with one';
+  }
+  return unsupportedPart(properties);
+}
+
+export function recoveryTarget(store, scope, properties) {
+  if (recoveryLimit(scope, properties)) return null;
+  const option = properties.onErrorDeployment;
   const prefix = `/subscriptions/${scope.subscriptionId}/resourceGroups/${scope.resourceGroupName}/providers/Microsoft.Resources/deployments/`.toLowerCase();
   let selected;
-  if (option.type === 'SpecificDeployment' && typeof option.deploymentName === 'string') {
+  if (option.type === 'SpecificDeployment') {
     selected = store.deployments.get(prefix + option.deploymentName.toLowerCase());
-  } else if (option.type === 'LastSuccessful' && option.deploymentName === undefined) {
+  } else {
     for (const [id, candidate] of store.deployments) {
       if (!id.startsWith(prefix) || candidate.properties.provisioningState !== 'Succeeded') continue;
       // After restart we cannot infer chronology from a map or tied timestamps.

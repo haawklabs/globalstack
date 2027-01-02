@@ -31,11 +31,12 @@ function eraOf(method, params) {
 const quoted = text => withoutSecrets(start(String(text), 100));
 
 /** Answers JSON-RPC messages with the tools in `offered`. `connect(signal)` gives the client of one call. */
-function createSession({ connect, offered, log }) {
+function createSession({ connect, offered, log, observe, idLimit, serial }) {
   const calls = new Map();
   let active = 0;
 
   async function callTool({ name, arguments: args = {} }, signal) {
+    observe?.(name);
     const tool = offered.find(item => item.name === name);
     if (!tool) return failure(-32602, `Unknown tool: ${quoted(name)}`);
     if (!plain(args)) return failure(-32602, 'The arguments of a tool must be an object.');
@@ -69,7 +70,7 @@ function createSession({ connect, offered, log }) {
   /** The answer to one message, or null when it asks for none. */
   async function answer(message, batched) {
     // A larger number would come back changed.
-    const id = typeof message?.id === 'string' || Number.isSafeInteger(message?.id) ? message.id : null;
+    const id = (typeof message?.id === 'string' && message.id.length <= idLimit) || Number.isSafeInteger(message?.id) ? message.id : null;
     const reply = body => ({ jsonrpc: '2.0', id, ...body });
     if (!plain(message) || message.jsonrpc !== '2.0' || (Object.hasOwn(message, 'id') && id === null)) return reply(failure(-32600, 'Invalid Request'));
     if (typeof message.method !== 'string') return Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error') ? null : reply(failure(-32600, 'Invalid Request'));
@@ -102,13 +103,17 @@ function createSession({ connect, offered, log }) {
     try { message = parseBoundedJson(line); } catch { return { jsonrpc: '2.0', id: null, ...failure(-32700, 'Parse error') }; }
     if (!Array.isArray(message) || !message.length) return answer(message, false);
     if (message.length > maxBatch) return { jsonrpc: '2.0', id: null, ...failure(-32600, `A batch can have at most ${maxBatch} messages.`) };
-    const answers = (await Promise.all(message.map(item => answer(item, true)))).filter(Boolean);
-    return answers.length ? answers : null;
+    const answers = [];
+    if (serial) {
+      for (const item of message) answers.push(await answer(item, true));
+    } else answers.push(...await Promise.all(message.map(item => answer(item, true))));
+    const replies = answers.filter(Boolean);
+    return replies.length ? replies : null;
   };
 }
 
 /** Calls `onLine` with each line of a stream, and with null for one that is too long. */
-function readLines(stream, onLine) {
+function readLines(stream, onLine, lineBytes) {
   let chunks = [], size = 0;
   stream.on('data', data => {
     let rest = Buffer.from(data);
@@ -116,9 +121,9 @@ function readLines(stream, onLine) {
       end = rest.indexOf(10);
       const part = end < 0 ? rest : rest.subarray(0, end);
       size += part.length;
-      if (size <= maxLineBytes) chunks.push(part); else chunks = [];
+      if (size <= lineBytes) chunks.push(part); else chunks = [];
       if (end < 0) return;
-      const line = size > maxLineBytes ? null : Buffer.concat(chunks).toString('utf8');
+      const line = size > lineBytes ? null : Buffer.concat(chunks).toString('utf8');
       [chunks, size] = [[], 0];
       if (line === null || line.trim()) onLine(line);
     }
@@ -127,11 +132,20 @@ function readLines(stream, onLine) {
 
 /** Runs `globalstack mcp`: a Model Context Protocol server on standard input and output. Resolves when the input ends or a signal stops it. */
 export async function mcp(values, { stdout, stderr, stdin = process.stdin }, { lookup } = {}) {
-  const endpoint = defaultEndpoint(values), stopping = new AbortController(), running = new Set();
+  const endpoint = defaultEndpoint(values), stopping = new AbortController();
   const connect = signal => localClient(endpoint, { signal: AbortSignal.any([stopping.signal, signal]), lookup }), log = text => stderr.write(`[globalstack mcp] ${text}\n`);
   // A wrong endpoint or token is refused before the first message.
   connect(stopping.signal);
-  const respond = createSession({ connect, log, offered: tools.filter(tool => !values['read-only'] || tool.annotations.readOnlyHint) });
+  log(`Ready for ${endpoint.origin}${values['read-only'] ? ', read only' : ''}.`);
+  return serveMcp({ stdin, stdout, connect, log, stopping,
+    offered: tools.filter(tool => !values['read-only'] || tool.annotations.readOnlyHint) });
+}
+
+export async function serveMcp({ stdin, stdout, connect, log, offered, observe,
+  stopping = new AbortController(), lineBytes = maxLineBytes, messages = Infinity, serial = false, idLimit = Infinity }) {
+  const running = new Set();
+  const respond = createSession({ connect, log, offered, observe, idLimit, serial });
+  let previous = Promise.resolve(), count = 0;
   const send = message => {
     if (!message || stopping.signal.aborted || stdout.write(`${JSON.stringify(message)}\n`) || stdin.isPaused()) return;
     // A client that does not read its answers gets no more of them to wait in memory.
@@ -139,18 +153,21 @@ export async function mcp(values, { stdout, stderr, stdin = process.stdin }, { l
     stdout.once('drain', () => stdin.resume());
   };
   readLines(stdin, line => {
-    const work = (line === null ? Promise.resolve({ jsonrpc: '2.0', id: null, ...failure(-32600, `A message can have at most ${maxLineBytes} bytes.`) }) : respond(line)).then(send).catch(error => log(`An answer was lost: ${error.stack}`));
+    if (++count > messages) { stdin.destroy(); return; }
+    const reply = () => line === null ? { jsonrpc: '2.0', id: null, ...failure(-32600, `A message can have at most ${lineBytes} bytes.`) } : respond(line);
+    const work = (serial ? previous.then(reply) : Promise.resolve(reply())).then(send).catch(error => log(`An answer was lost: ${error.stack}`));
+    if (serial) previous = work;
     running.add(work);
     work.finally(() => running.delete(work));
-  });
+  }, lineBytes);
   const stop = () => stopping.abort();
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop);
   // The client is gone.
   stdout.on?.('error', stop);
-  log(`Ready for ${endpoint.origin}${values['read-only'] ? ', read only' : ''}.`);
   await new Promise(resolve => {
     stopping.signal.addEventListener('abort', resolve);
     // What was asked before the end of the input is still answered.
+    stdin.once('close', () => Promise.all(running).then(resolve));
     stdin.once('end', () => Promise.all(running).then(resolve));
     stdin.once('error', resolve);
   });
