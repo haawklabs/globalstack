@@ -24,8 +24,9 @@ class RepairExtensionsTest(unittest.TestCase):
                 with subprocess.Popen(compare.server_command(*fds, calls), pass_fds=fds, text=True,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=compare.SERVER_ENV) as server:
                     def call(name, **args):
-                        print(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                          "params": {"name": name, "arguments": args}}), file=server.stdin, flush=True)
+                        server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                       "params": {"name": name, "arguments": args}}) + "\n")
+                        server.stdin.flush()
                         self.assertTrue(select.select([server.stdout], [], [], 10)[0], "MCP reply timed out")
                         reply = json.loads(server.stdout.readline())["result"]
                         self.assertFalse(reply["isError"], reply)
