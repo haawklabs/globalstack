@@ -50,7 +50,7 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 | front-door-cdn | CloudFront | Azure Front Door / Azure CDN | Microsoft.Cdn/profiles<br>Microsoft.Cdn/profiles/afdEndpoints<br>Microsoft.Cdn/profiles/endpoints<br>Microsoft.Cdn/profiles/originGroups<br>Microsoft.Cdn/profiles/originGroups/origins<br>Microsoft.Cdn/profiles/afdEndpoints/routes | facade-plus-local-runtime | globalstack-edge-router | no | 41 total; 17 provider-validation; 4 arm-surface; 4 provider-accepted; 14 parent-routing; 0 infra-gap | 2 |
 | waf-policy | WAF | Azure Web Application Firewall policy | Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies<br>Microsoft.Network/FrontDoorWebApplicationFirewallPolicies<br>Microsoft.Cdn/profiles/securityPolicies | facade-plus-local-runtime | globalstack-waf-runtime<br>globalstack-edge-router | no | 31 total; 14 provider-validation; 3 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 2 |
 | activity-log-audit | CloudTrail | Azure Activity Log / Diagnostic Settings | Microsoft.Insights/diagnosticSettings<br>Microsoft.EventGrid/systemTopics | facade-plus-local-runtime | globalstack-audit-log<br>globalstack-log-store | no | 23 total; 16 provider-validation; 2 arm-surface; 2 provider-accepted; 1 parent-routing; 0 infra-gap | 3 |
-| azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | metadata-control-plane-facade |  | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 3 |
+| azure-files | EFS | Azure Files / Azure NetApp Files | Microsoft.Storage/storageAccounts/fileServices/shares<br>Microsoft.NetApp/netAppAccounts/capacityPools/volumes | facade-plus-local-runtime | globalstack-file-storage-router | no | 17 total; 4 provider-validation; 2 arm-surface; 1 provider-accepted; 10 parent-routing; 0 infra-gap | 3 |
 | event-hubs-streams | Kinesis Data Streams | Azure Event Hubs | Microsoft.EventHub/namespaces<br>Microsoft.EventHub/namespaces/authorizationRules<br>Microsoft.EventHub/namespaces/eventhubs<br>Microsoft.EventHub/namespaces/eventhubs/consumergroups<br>Microsoft.EventHub/namespaces/eventhubs/authorizationRules<br>Microsoft.EventHub/namespaces/networkRuleSets | facade-plus-local-runtime | globalstack-event-hubs-router | no | 31 total; 8 provider-validation; 2 arm-surface; 4 provider-accepted; 5 parent-routing; 11 infra-gap | 5 |
 | synapse-warehouse | Redshift | Azure Synapse Analytics dedicated SQL pool | Microsoft.Synapse/workspaces<br>Microsoft.Synapse/workspaces/sqlPools<br>Microsoft.Synapse/workspaces/firewallRules | facade-plus-local-runtime | local-sql-server | no | 23 total; 11 provider-validation; 2 arm-surface; 3 provider-accepted; 5 parent-routing; 0 infra-gap | 2 |
 | app-configuration-parameters | SSM Parameter Store | Azure App Configuration / Key Vault configuration values | Microsoft.AppConfiguration/configurationStores<br>Microsoft.KeyVault/vaults/secrets | facade-plus-local-runtime | globalstack-app-configuration-router<br>globalstack-secret-store | no | 18 total; 6 provider-validation; 2 arm-surface; 3 provider-accepted; 6 parent-routing; 0 infra-gap | 3 |
@@ -241,8 +241,8 @@ This matrix is generated from `packages/core/src/azure-tier1-capabilities.mjs` a
 ### azure-files
 
 - Azure Files and Azure NetApp Files are closest equivalents, not exact EFS clones.
-- File shares are management records only. There is no Azure Files data plane, so directories and files cannot be created, read or listed.
-- No SMB/NFS protocol server, identity-based mount, snapshot, quota enforcement, or NetApp lifecycle parity in MVP.
+- FileREST accepts Shared Key and account SAS. It does not support bearer tokens, share snapshots or quota enforcement.
+- There is no SMB or NFS server, identity based mount or NetApp volume lifecycle.
 
 ### event-hubs-streams
 

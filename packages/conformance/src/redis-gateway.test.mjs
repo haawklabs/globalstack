@@ -164,3 +164,34 @@ test('ARM rotates only the requested key when Redis is enabled', async () => {
   assert.ok(rotated.body.secondaryKey === original.body.secondaryKey);
   assert.ok((await send(arm, 'POST', id + '/listKeys')).body.primaryKey === rotated.body.primaryKey);
 });
+
+test('a Redis client waits for the setup of the users, and a failed setup lets nobody in', { timeout: 5000 }, async () => {
+  const id = '/groups/test/providers/microsoft.cache/redis/demo';
+  const store = { resources: new Map([[id, { id, name: 'demo', type: 'Microsoft.Cache/redis', properties: {} }]]), listServiceKeys: () => keys };
+  const keys = { primaryKey: 'first', secondaryKey: 'second' };
+  for (const failing of ['first setup', 'keys']) {
+    const events = [], waiting = Promise.withResolvers(), reached = Promise.withResolvers();
+    const gateway = createRedisGateway({ store, start: async () => ({
+      configure: keys => {
+        if (Boolean(keys) !== (failing === 'keys')) return Promise.resolve();
+        reached.resolve();
+        return waiting.promise;
+      },
+      connect: () => { events.push('connect'); return duplexPair()[0]; },
+      stop: async () => { events.push('stop'); },
+    }) });
+    const [client, socket] = duplexPair();
+    Object.assign(socket, { servername: 'demo.redis.localhost', remoteAddress: '127.0.0.1' });
+    const attached = gateway.attach(socket);
+    await reached.promise;
+    await new Promise(setImmediate);
+    assert.deepEqual(events, [], failing);
+    waiting.reject(new Error('Setup failed'));
+    if (failing === 'keys') await attached;
+    await gateway.dispose();
+    await attached;
+    assert.ok(socket.destroyed, failing);
+    assert.deepEqual(events, ['stop'], failing);
+    client.destroy();
+  }
+});

@@ -5,7 +5,7 @@ import { issueHostCertificate } from '../../packages/core/src/local-certificate.
 
 // Hostnames Azure tools call that this emulator answers for. Anything else, such as a tool's own downloads, is tunnelled to its real destination
 // or, with pass-through off, refused.
-const azureHost = /^(management\.azure\.com|login\.microsoftonline\.com|graph\.microsoft\.com)$|\.(core\.windows\.net|vault\.azure\.net|azurewebsites\.net|azurecr\.io|azure-api\.net|azconfig\.io|search\.windows\.net|eventgrid\.azure\.net|cognitiveservices\.azure\.com|openai\.azure\.com|azure-devices\.net|azuredatabricks\.net)$/;
+const azureHost = /^(management\.azure\.com|login\.microsoftonline\.com|graph\.microsoft\.com)$|\.(core\.windows\.net|vault\.azure\.net|azurewebsites\.net|azurecr\.io|azure-api\.net|azconfig\.io|search\.windows\.net|eventgrid\.azure\.net|cognitiveservices\.azure\.com|openai\.azure\.com|azure-devices\.net|azuredatabricks\.net|digitaltwins\.azure\.net)$/;
 const dataPlaneListeners = [['.azconfig.io', 'appConfiguration'], ['.azurewebsites.net', 'functions'], ['.azure-api.net', 'apiManagement'], ['.search.windows.net', 'search'],
   ['.eventgrid.azure.net', 'eventGrid'], ['.cognitiveservices.azure.com', 'cognitive'], ['.openai.azure.com', 'cognitive'], ['.azure-devices.net', 'iotHub'],
   ['.azuredatabricks.net', 'databricks']];

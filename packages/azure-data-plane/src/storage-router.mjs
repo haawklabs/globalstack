@@ -16,6 +16,7 @@ import { authorizeAnonymous, authorizeSas } from './storage-sas-auth.mjs';
 import { callerSubnetId, ipv4InRange, networkOriginOf, privateLinkPath } from './private-link-access.mjs';
 import { blobRange, blobContentMd5 } from './storage-range.mjs';
 import { parseBoundedJson } from '../../core/src/json-limits.mjs';
+import { createFileHandler, fileShare } from './file-storage-router.mjs';
 import { answerFailures } from '../../core/src/handler-failure.mjs';
 
 
@@ -182,6 +183,7 @@ export const storageLimits = {
   blockBytes: 32 * 1024 ** 2,
   blobBytes: 256 * 1024 ** 2,
   committedBytes: 1024 ** 3,
+  fileCommittedBytes: 256 * 1024 ** 2,
   uncommittedBlocksPerBlob: 100000,
   uncommittedBytesPerAccount: 256 * 1024 ** 2,
   uncommittedBlockAgeMs: 7 * 24 * 60 * 60 * 1000,
@@ -410,6 +412,8 @@ export class StorageDataPlaneRouter {
     this.observeQueueTiming = observeQueueTiming;
     this.queueTimingSequence = 0;
     this.accounts = new Map();
+    this.fileBytes = 0;
+    this.fileEntries = 0;
     // Uncommitted blocks by account record: { blobs: Map(blob key, { blocks: Map(block ID, body), touched }), bytes, swept }.
     // They are not saved with the account contents.
     this.stagedBlocks = new WeakMap();
@@ -522,6 +526,7 @@ export class StorageDataPlaneRouter {
       versioningEnabled: existing?.versioningEnabled ?? false,
       blobLogging: existing?.blobLogging ?? {},
       versionClock: existing?.versionClock ?? 0n,
+      shares: existing?.shares ?? new Map(),
       queues: existing?.queues ?? new Map(),
       tables: existing?.tables ?? new Map(),
     };
@@ -530,6 +535,10 @@ export class StorageDataPlaneRouter {
   }
 
   unregisterStorageAccount(accountName) {
+    for (const share of this.account(accountName)?.shares.values() ?? []) {
+      this.fileBytes -= share.bytes;
+      this.fileEntries -= share.entries;
+    }
     this.accounts.delete(lower(accountName));
   }
 
@@ -685,11 +694,47 @@ export class StorageDataPlaneRouter {
     account?.tables.delete(lower(tableName));
   }
 
+  registerShare({ accountName, shareName, resourceId, properties }) {
+    const account = this.account(accountName), key = lower(shareName);
+    if (!account) throw new Error(`Storage account ${accountName} is not registered.`);
+    const previous = account.shares.get(key);
+    if (previous && lower(previous.resourceId) !== lower(resourceId)) this.unregisterShare({ accountName, shareName });
+    account.shares.set(key, fileShare(account.shares.get(key), resourceId, properties));
+  }
+
+  unregisterShare({ accountName, shareName }) {
+    const shares = this.account(accountName)?.shares, key = lower(shareName), share = shares?.get(key);
+    if (!share) return;
+    this.fileBytes -= share.bytes;
+    this.fileEntries -= share.entries;
+    shares.delete(key);
+  }
+
+  fileHandler() {
+    const authorize = (req, url, level, permission) => {
+      const accountName = storageAccountFromHost(req.headers.host, 'file', this.endpointSuffix);
+      const account = this.account(accountName);
+      if (!account) return { status: 404, code: 'ResourceNotFound', message: 'The storage account was not found.' };
+      const refusal = this.networkRefusal(req, accountName, 'file');
+      if (refusal) return refusal;
+      if (/^Bearer(?:\s|$)/i.test(String(req.headers.authorization ?? ''))) {
+        return { status: 401, code: 'AuthenticationSchemeNotSupported', message: 'Bearer authentication is not implemented for Azure Files.' };
+      }
+      if (account.allowSharedKeyAccess === false && (parseAuthorization(req) || url.searchParams.has('sig'))) {
+        return { status: 403, code: 'KeyBasedAuthenticationNotPermitted', message: 'Key based authentication is not permitted on this storage account.' };
+      }
+      const auth = String(req.headers.authorization ?? '').trim() ? validateSharedKey(req, url, account)
+        : authorizeSas({ req, url, account, level, now: this.now(), filePermission: permission ?? '' }) ?? validateSharedKey(req, url, account);
+      return { ...auth, account };
+    };
+    return answerFailures(createFileHandler(this, { authorize, send, sendXmlError, xmlEscape, readLimitedBody }), xmlFailure);
+  }
+
   /** Handler for a request whose Host is `<account>.<service>.<configured suffix>`, or null for any other host. */
   suffixHostHandler(req) {
     const service = storageServiceFromHost(req.headers.host, this.endpointSuffix);
     if (!service) return null;
-    this.suffixHandlers ??= { blob: this.blobHandler(), queue: this.queueHandler(), table: this.tableHandler() };
+    this.suffixHandlers ??= { blob: this.blobHandler(), queue: this.queueHandler(), table: this.tableHandler(), file: this.fileHandler() };
     return this.suffixHandlers[service]
       ?? ((_req, res) => sendXmlError(res, 404, 'ResourceNotFound', 'The storage account host was not found.', randomUUID()));
   }

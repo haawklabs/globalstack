@@ -737,6 +737,12 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
+    if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares') {
+      const [, accountName, , , , shareName] = providerRoute.typePath.split('/');
+      storageRouter.registerShare({ accountName, shareName, resourceId: resource.id, properties: resource.properties });
+      return;
+    }
+
     if (resourceType === 'Microsoft.Storage/storageAccounts/queueServices/queues') {
       const accountName = providerRoute.typePath.split('/')[1];
       const queueName = providerRoute.typePath.split('/').at(-1);
@@ -831,6 +837,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         id: resource.id,
         instanceName: resource.name,
         hostName: resource.properties?.hostName,
+        publicNetworkAccess: resource.properties?.publicNetworkAccess,
       });
       return;
     }
@@ -1253,6 +1260,12 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
+    if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares') {
+      const [, accountName, , , , shareName] = providerRoute.typePath.split('/');
+      storageRouter.unregisterShare({ accountName, shareName });
+      return;
+    }
+
     if (resourceType === 'Microsoft.Storage/storageAccounts/queueServices/queues') {
       storageRouter.unregisterQueue({
         accountName: providerRoute.typePath.split('/')[1],
@@ -1328,7 +1341,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.DigitalTwins/digitalTwinsInstances') {
-      digitalTwinsRouter.unregisterInstance(resource?.name ?? providerRoute.typePath.split('/')[1]);
+      digitalTwinsRouter.unregisterInstance(resource.id);
       return;
     }
 

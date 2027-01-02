@@ -14,21 +14,9 @@ export function tableAuthorization(account, key, url, date, method, headers = {}
 const authorization = (scheme, account, key, fields) =>
   `${scheme} ${account}:${createHmac('sha256', Buffer.from(key, 'base64')).update(fields.join('\n')).digest('base64')}`;
 
-// Diagnostic Shared Key transport. Credentials stay in memory and response
-// headers are allowlisted before any caller records the exchange.
-export function storageExchange({ account, key, surface, origin, method, path, headers = {}, body = '', scheme = 'SharedKey' }) {
-  assert.match(account, /^[a-z0-9]{3,24}$/);
-  assert.ok(['blob', 'queue', 'table'].includes(surface));
-  assert.ok(['SharedKey', 'SharedKeyLite'].includes(scheme));
-  assert.ok(path.startsWith('/') && !path.startsWith('//'));
-  const base = new URL(origin);
-  assert.ok(!base.username && !base.password && !base.search && !base.hash && base.pathname === '/');
-  assert.ok(base.href === `https://${account}.${surface}.core.windows.net/` || (base.protocol === 'http:' && base.hostname === '127.0.0.1'));
-  const url = new URL(path, base);
-  assert.equal(url.origin, base.origin);
-  const payload = Buffer.from(body);
+export function signedStorageHeaders({ account, key, surface, method, url, headers = {}, length = 0, scheme = 'SharedKey' }) {
   const sent = { 'x-ms-date': new Date().toUTCString(), 'x-ms-version': '2023-11-03',
-    host: `${account}.${surface}.core.windows.net`, ...headers, 'content-length': String(payload.length) };
+    host: `${account}.${surface}.core.windows.net`, ...headers, 'content-length': String(length) };
   let canonical = `/${account}${url.pathname}`;
   if (surface === 'table') {
     sent.authorization = tableAuthorization(account, key, url, sent['x-ms-date'], method, sent, scheme);
@@ -39,11 +27,28 @@ export function storageExchange({ account, key, surface, origin, method, path, h
     for (const [name, values] of [...params].sort(([a], [b]) => a.localeCompare(b))) canonical += `\n${name}:${values.sort().join(',')}`;
     const custom = Object.entries(sent).filter(([name]) => name.startsWith('x-ms-')).sort(([a], [b]) => a.localeCompare(b))
       .map(([name, value]) => `${name}:${String(value).trim()}\n`).join('');
-    const signed = [method, sent['content-encoding'] ?? '', sent['content-language'] ?? '', payload.length ? String(payload.length) : '',
+    const signed = [method, sent['content-encoding'] ?? '', sent['content-language'] ?? '', length ? String(length) : '',
       sent['content-md5'] ?? '', sent['content-type'] ?? '', '', sent['if-modified-since'] ?? '', sent['if-match'] ?? '',
       sent['if-none-match'] ?? '', sent['if-unmodified-since'] ?? '', sent.range ?? '', custom + canonical];
     sent.authorization = authorization(scheme, account, key, signed);
   }
+  return sent;
+}
+
+// Diagnostic Shared Key transport. Credentials stay in memory and response
+// headers are allowlisted before any caller records the exchange.
+export function storageExchange({ account, key, surface, origin, method, path, headers = {}, body = '', scheme = 'SharedKey', binary = false }) {
+  assert.match(account, /^[a-z0-9]{3,24}$/);
+  assert.ok(['blob', 'queue', 'table', 'file'].includes(surface));
+  assert.ok(['SharedKey', 'SharedKeyLite'].includes(scheme));
+  assert.ok(path.startsWith('/') && !path.startsWith('//'));
+  const base = new URL(origin);
+  assert.ok(!base.username && !base.password && !base.search && !base.hash && base.pathname === '/');
+  assert.ok(base.href === `https://${account}.${surface}.core.windows.net/` || (base.protocol === 'http:' && base.hostname === '127.0.0.1'));
+  const url = new URL(path, base);
+  assert.equal(url.origin, base.origin);
+  const payload = Buffer.from(body);
+  const sent = signedStorageHeaders({ account, key, surface, method, url, headers, length: payload.length, scheme });
   return new Promise((resolve, reject) => {
     const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
       method, headers: sent, signal: AbortSignal.timeout(30000),
@@ -51,7 +56,7 @@ export function storageExchange({ account, key, surface, origin, method, path, h
       const chunks = []; let size = 0;
       response.on('data', chunk => { size += chunk.length; if (size > 2 * 1024 ** 2) response.destroy(new Error('Storage response too large')); else chunks.push(chunk); });
       response.on('error', reject);
-      response.on('end', () => resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString('utf8'),
+      response.on('end', () => resolve({ status: response.statusCode, body: binary ? Buffer.concat(chunks) : Buffer.concat(chunks).toString('utf8'),
         headers: Object.fromEntries(Object.entries(response.headers).filter(([name]) =>
           ['x-content-type-options', 'content-type', 'content-length', 'content-range', 'content-md5', 'etag', 'last-modified', 'date', 'x-ms-request-id', 'x-ms-version', 'x-ms-version-id', 'x-ms-is-current-version', 'x-ms-error-code', 'x-ms-lease-id', 'x-ms-lease-time', 'x-ms-lease-state', 'x-ms-lease-status', 'x-ms-lease-duration', 'x-ms-popreceipt', 'x-ms-time-next-visible', 'x-ms-continuation-nextpartitionkey', 'x-ms-continuation-nextrowkey'].includes(name))) }));
     });
