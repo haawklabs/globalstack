@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { connect as tlsConnect } from 'node:tls';
 import rhea from 'rhea';
+import { createGrader, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
 import { createLocalCertificate } from '../../core/src/local-certificate.mjs';
 import { sqlServerImage } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
 import { renderOfficialEmulatorCompose } from '../../azure-data-plane/src/official-emulator-compose.mjs';
@@ -57,10 +58,11 @@ async function echoServer(t) {
   return server.address().port;
 }
 
-function engineFor(t, { store = fakeStore(), env = enabledEnv, docker = fakeDocker(), probe = async () => true, backendPorts, signingKey, startTimeoutMs = 2000 } = {}) {
+function engineFor(t, { store = fakeStore(), env = enabledEnv, docker = fakeDocker(), probe = async () => true, backendPorts, signingKey,
+  startTimeoutMs = 2000, recordConnection } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'gs-messaging-'));
   const reports = [], logs = [];
-  const engine = createMessagingEngine({ store, directory, env, docker: docker.docker, probe, backendPorts, signingKey, startTimeoutMs, debounceMs: 10,
+  const engine = createMessagingEngine({ store, directory, env, docker: docker.docker, probe, backendPorts, signingKey, startTimeoutMs, debounceMs: 10, recordConnection,
     report: message => reports.push(message), log: message => logs.push(message), checkBridge: async () => {}, checkDisk: async () => {} });
   t.after(async () => { await engine.dispose().catch(() => {}); engine.amqpsServer?.close(); rmSync(directory, { recursive: true, force: true }); });
   return { engine, store, docker, reports, logs, directory };
@@ -212,7 +214,8 @@ test('a namespace starts its emulator lazily, forwards AMQP, follows entity chan
 test('an Event Hubs namespace runs with Azurite and also forwards its Kafka port', async t => {
   const amqp = await echoServer(t), kafka = await echoServer(t);
   const docker = fakeDocker();
-  const { engine, store } = engineFor(t, { docker, backendPorts: { amqp, kafka } });
+  const grader = createGrader({ settings: { token: 'test-only', snapshotLimit: 0 } });
+  const { engine, store } = engineFor(t, { docker, backendPorts: { amqp, kafka }, recordConnection: grader.recordConnection });
   store.put(`${eh('stream')}/eventhubs/readings`, 'Microsoft.EventHub/namespaces/eventhubs', { partitionCount: 2 });
   await engine.sync({ resource: store.put(eh('stream'), 'Microsoft.EventHub/namespaces') });
   const runs = docker.calls.filter(args => args[0] === 'run');
@@ -224,6 +227,15 @@ test('an Event Hubs namespace runs with Azurite and also forwards its Kafka port
   assert.equal(described.kind, 'eventHubs');
   assert.equal(await roundTrip(described.kafkaPort, 'kafka'), 'kafka');
   assert.equal(await roundTrip(described.amqpPort, 'amqp'), 'amqp');
+  await engine.dispose();
+  const { page } = grader.log.seal({});
+  const activity = page({});
+  assert.ok(verifyActivityPage(activity));
+  const connections = activity.entries.filter(entry => entry.protocol).sort((a, b) => a.protocol.localeCompare(b.protocol));
+  assert.deepEqual(connections.map(({ protocol, listener, resourceId, principal, accepted, bytesIn, bytesOut }) =>
+    [protocol, listener, resourceId, principal, accepted, bytesIn, bytesOut]), [
+    ['amqp', 'amqp', eh('stream'), null, true, 4, 4], ['kafka', 'kafka', eh('stream'), null, true, 5, 5],
+  ]);
 });
 
 test('a namespace whose emulator does not start fails closed with an AMQP error and no container is left', async t => {

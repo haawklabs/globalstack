@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { Server } from 'node:net';
+import { duplexPair } from 'node:stream';
 import test, { describe } from 'node:test';
+import rhea from 'rhea';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +14,8 @@ import { ResourceStore } from '../../core/src/resource-store.mjs';
 import { createServiceBusTokenAuthorizer, serviceBusRoles } from '../../azure-data-plane/src/service-bus-token-auth.mjs';
 import { createIsolatedServiceBusBackend } from './support/isolated-service-bus-backend.mjs';
 import { createServiceBusAmqpGateway } from '../../azure-data-plane/src/service-bus-amqp-gateway.mjs';
+import { createGrader, verifyActivityPage } from '../../../apps/emulator/grader.mjs';
+import { createLocalCertificate } from '../../core/src/local-certificate.mjs';
 
 const exec = promisify(execFile);
 const subscription = '00000000-0000-0000-0000-000000000000';
@@ -87,6 +93,66 @@ test('a namespace with public network access disabled authorizes only workloads 
   assert.ok(await createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust], caller: site })(input));
   f.store.resources.delete(endpoint.toLowerCase());
   assert.equal(await createServiceBusTokenAuthorizer({ store: f.store, trusts: [f.trust], caller: site })(input), null, 'removing the private endpoint cuts the path');
+});
+
+test('the sealed chain records admitted and refused Service Bus queue connections', { timeout: 5000 }, async t => {
+  const f = await fixture();
+  const grader = createGrader({ settings: { token: 'test-only', snapshotLimit: 0 }, store: () => f.store });
+  const sent = [];
+  let listener;
+  const listen = t.mock.method(Server.prototype, 'listen', function () {
+    listener = this;
+    this.address = () => ({ port: 0 });
+    queueMicrotask(() => this.emit('listening'));
+    return this;
+  });
+  try {
+    const gateway = await createServiceBusAmqpGateway({ store: f.store, trusts: [f.trust], namespaceId, tls: createLocalCertificate(),
+      recordConnection: grader.recordConnection, send: async ({ messages }) => sent.push(...messages) });
+    t.after(() => gateway.dispose());
+  } finally { listen.mock.restore(); }
+  const queueName = f.queue.name, credential = await f.token(), signal = AbortSignal.timeout(4000);
+  const event = (emitter, name) => once(emitter, name, { signal });
+  for (const [valid, canReply] of [[true, true], [false, true], [true, false]]) {
+    const [client, socket] = duplexPair();
+    const closed = event(socket, 'close');
+    listener.emit('secureConnection', socket);
+    const connection = rhea.create_container().connect({ hostname, reconnect: false, connection_details: () => ({
+      connect(_port, _host, _options, ready) { queueMicrotask(ready); return client; },
+    }) });
+    let accepted;
+    try {
+      await event(connection, 'connection_open');
+      const sender = connection.open_sender('$cbs');
+      const receiver = connection.open_receiver({ source: '$cbs', target: 'reply', ...(canReply ? {} : { credit_window: 0 }) });
+      await Promise.all([event(sender, 'sendable'), event(receiver, 'receiver_open')]);
+      const reply = canReply ? event(receiver, 'message') : event(sender, 'sender_close');
+      sender.send({ message_id: 'grant', reply_to: 'reply', application_properties: { operation: 'put-token', type: 'jwt', name: queueName },
+        body: valid ? credential : 'invalid-test-token' });
+      const [answer] = await reply;
+      if (canReply) assert.equal(answer.message.application_properties['status-code'], valid ? 202 : 401);
+      const queue = connection.open_sender(queueName);
+      await event(queue, 'sendable');
+      const outcome = Promise.race([event(queue, 'accepted').then(() => true), event(queue, 'rejected').then(() => false)]);
+      queue.send({ body: rhea.message.data_section(Buffer.from('private queue message')) });
+      accepted = await outcome;
+      const ended = event(connection, 'connection_close');
+      connection.close();
+      await ended;
+    } finally { socket.destroy(); client.destroy(); }
+    await closed;
+    assert.equal(accepted, valid && canReply);
+  }
+  assert.equal(sent.length, 1);
+  const { page } = grader.log.seal({});
+  const activity = page({});
+  assert.ok(verifyActivityPage(activity));
+  assert.deepEqual(activity.entries.filter(entry => entry.protocol === 'amqp').map(({ listener, resourceId, principal, accepted }) =>
+    [listener, resourceId, principal, accepted]), [
+    ['serviceBus', queueId, principal, true], ['serviceBus', queueId, null, false], ['serviceBus', queueId, principal, false],
+  ]);
+  assert.ok(!JSON.stringify(activity).includes(credential));
+  assert.doesNotMatch(JSON.stringify(activity), /private queue message|invalid-test-token/);
 });
 
 // These tests mostly wait and share no state, so they run at the same time.

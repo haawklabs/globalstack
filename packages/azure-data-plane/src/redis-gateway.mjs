@@ -75,7 +75,7 @@ function setUsers(path, first, keys) {
   });
 }
 
-export function createRedisGateway({ store, directory, tls, accepting = () => true, start }) {
+export function createRedisGateway({ store, directory, tls, accepting = () => true, start, recordConnection }) {
   const engines = new RedisEngines('Redis', start, 4);
   engines.directory = directory;
   const sessions = new Map();
@@ -100,12 +100,15 @@ export function createRedisGateway({ store, directory, tls, accepting = () => tr
 
   async function attach(socket) {
     try {
+      const record = recordConnection?.(socket, 'redis', 'redis');
+      if (record === null) return socket.destroy();
       if (!canConnect()) return socket.destroy();
       const host = String(socket.servername || '').toLowerCase();
       const caches = store.resources.ofType?.(type) ?? store.resources.values();
       const matches = [...caches].filter(cache => cacheType(cache)
         && [`${cache.name.toLowerCase()}.redis.localhost`, `${cache.name.toLowerCase()}.redis.cache.windows.net`].includes(host));
       const id = matches.length === 1 && matches[0].id.toLowerCase();
+      if (id) record?.(id);
       if (!id || !allowed(id, socket.remoteAddress)) return socket.destroy();
       const keys = store.listServiceKeys(matches[0]);
       const current = () => !socket.destroyed && canConnect() && allowed(id, socket.remoteAddress)
@@ -132,6 +135,10 @@ export function createRedisGateway({ store, directory, tls, accepting = () => tr
       socket.once('close', () => backend.destroy());
       socket.setTimeout?.(0);
       socket.pipe(backend).pipe(socket);
+      if (record) {
+        if (backend.connecting) backend.once('connect', () => record(null, null, true));
+        else record(null, null, true);
+      }
     } catch { socket.destroy(); }
   }
 

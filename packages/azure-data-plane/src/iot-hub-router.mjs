@@ -276,7 +276,7 @@ export class IotHubRouter {
     this.serviceBusSend = serviceBusSend;
   }
 
-  registerHub({ hubName, hostName, properties = {}, policies }) {
+  registerHub({ hubName, hostName, resourceId, properties = {}, policies }) {
     const name = String(hubName);
     const existing = this.hubs.get(hubKey(name));
     const hub = existing ?? {
@@ -297,6 +297,7 @@ export class IotHubRouter {
     };
     hub.policies = policies;
     hub.hubName = name;
+    hub.resourceId = resourceId;
     hub.hostName = hostName ?? `${name}.azure-devices.net`;
     hub.properties = structuredClone(properties ?? {});
     hub.routing = compileRouting(hub.properties.routing);
@@ -380,7 +381,7 @@ export class IotHubRouter {
   }
 
   // MQTT CONNECT: returns the hub and identity, or an MQTT 3.1.1 CONNACK return code.
-  authenticateDevice({ clientId, username, sasToken }) {
+  authenticateDevice({ clientId, username, sasToken }, record) {
     const match = /^([^/]+)\/([^/]+)\/(.*)$/.exec(String(username ?? ''));
     if (!match || sasToken === undefined || sasToken === null) return { returnCode: 4 };
     const [, host, deviceId, rest] = match;
@@ -389,6 +390,9 @@ export class IotHubRouter {
     const hub = this.hubForHost(host);
     if (!hub) return { returnCode: 5 };
     const identity = hub.devices.get(deviceId);
+    // Copy the slice so the recorder does not retain the CONNECT username.
+    record?.(hub.resourceId ?? hub.hubName, identity && deviceId.length <= 128
+      ? Buffer.from(deviceId, 'utf16le').toString('utf16le') : null);
     if (!identity || identity.status === 'disabled') return { returnCode: 5 };
     const fields = parseSasToken(sasToken);
     if (!fields || !/^\d+$/.test(fields.se) || Number(fields.se) * 1000 <= Date.now()) return { returnCode: 5 };

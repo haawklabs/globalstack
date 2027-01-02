@@ -152,6 +152,11 @@ function cutFaults(faults) {
 
 // The most JSON the written and removed IDs of a request take. A management request that can write gets room for some 1,500 IDs.
 const managementWriteBytes = 256 * 1024, otherWriteBytes = 1024;
+const connectionTargetLength = 512, connectionPrincipalLength = 128;
+// JSON may use six bytes per character, plus the fixed fields, timestamps, counters and hash.
+const connectionBytes = 6 * (connectionTargetLength + connectionPrincipalLength) + 512;
+const connectionName = (length, value) => typeof value === 'string' && value.length > 0 && value.length <= length
+  && value.isWellFormed() && !isSecretValue(value) ? value : null;
 
 // One page of a chain: entries with a sequence number above `after`, at most `size` of them and at most `maxBytes` of them
 // as JSON but always one, with what a reader needs to check them. `entries` holds the kept entries from index `start` on.
@@ -182,7 +187,7 @@ function chainPage({ chainId, genesis, head, count, dropped, lastDroppedHash, re
 export function createActivityLog({ limit = 200000, maxBytes = 33554432, whenFull = 'refuse' } = {}) {
   let chainId, genesis, head, sequence, dropped, lastDroppedHash, entries, start, counts, arrived, completed, resetFrom = null;
   // `reservations` holds the bytes set aside for each open request, and `owed` counts the entries all of them can still add.
-  let bytes, reserved, reservations, owed, refused, sealed, handlerFailed, unrecordedWrites;
+  let bytes, reserved, reservations, owed, refused, sealed, handlerFailed, unrecordedWrites, unrecordedConnections;
   // Room kept for the seal entry and bounded probe evidence.
   const spareEntries = 1, spareBytes = 4096;
   // What the `hash` field adds to an entry as JSON.
@@ -192,10 +197,12 @@ export function createActivityLog({ limit = 200000, maxBytes = 33554432, whenFul
     genesis = head = sha256(`globalstack-grader-activity:${chainId}`);
     sequence = 0; dropped = 0; lastDroppedHash = null; entries = []; start = 0; counts = new Map(); arrived = 0; completed = 0;
     bytes = 0; reserved = 0; reservations = new Map(); owed = 0; refused = { count: 0, first: null }; sealed = false; handlerFailed = 0; unrecordedWrites = 0;
+    unrecordedConnections = 0;
   };
   begin();
   // Whether a marker of `size` bytes fits beside what open requests may still need.
-  const markerFits = size => whenFull === 'drop' || (sequence + owed + 1 + spareEntries <= limit && bytes + reserved + size + spareBytes <= maxBytes);
+  const fits = size => sequence - dropped + owed + 1 + spareEntries <= limit && bytes + reserved + size + spareBytes <= maxBytes;
+  const markerFits = size => whenFull === 'drop' || fits(size);
   const settleRoom = (arrival, keep = 0) => {
     if (!reservations.has(arrival)) return;
     const { room, entries: open } = reservations.get(arrival), left = keep ? 1 : 0;
@@ -249,6 +256,22 @@ export function createActivityLog({ limit = 200000, maxBytes = 33554432, whenFul
       return null;
     },
     release(room) { reserved -= room; },
+    reserveConnection() {
+      if (whenFull === 'drop') return true;
+      if (!fits(connectionBytes)) { unrecordedConnections += 1; return false; }
+      reserved += connectionBytes;
+      owed += 1;
+      return true;
+    },
+    endConnection(fields) {
+      if (whenFull !== 'drop') {
+        reserved -= connectionBytes;
+        owed -= 1;
+        if (!fits(connectionBytes)) { unrecordedConnections += 1; return; }
+      }
+      const { listener, ...connection } = fields;
+      chain({ phase: 'marker', listener, method: null, path: null, status: null, operation: 'GlobalStack/grader/connection', ...connection });
+    },
     /** A request as it came in, before anything acts on it. Returns the entry; its `seq` is what the completion names. */
     arrive({ listener, method, path, principal = null, truncated = false, room = 0 }) {
       const entry = chain({ phase: 'arrival', listener, method, path, principal, ...(truncated ? { truncated: true } : {}) });
@@ -311,7 +334,8 @@ export function createActivityLog({ limit = 200000, maxBytes = 33554432, whenFul
     /** Ends the chain with a `seal` entry. Returns the entry and `page`, which reads the chain as it is now, also after a restart. */
     seal(fields) {
       if (sealed === 'final') throw new Error('The activity chain is sealed.');
-      const entry = chain({ phase: 'seal', listener: 'grader', ...fields, ...(unrecordedWrites ? { unrecordedWrites } : {}) });
+      const entry = chain({ phase: 'seal', listener: 'grader', ...fields, ...(unrecordedWrites ? { unrecordedWrites } : {}),
+        ...(unrecordedConnections ? { unrecordedConnections } : {}) });
       sealed = 'final';
       const end = position(), kept = entries.slice(start);
       return { entry, page: query => chainPage(end, kept, 0, query) };
@@ -319,6 +343,7 @@ export function createActivityLog({ limit = 200000, maxBytes = 33554432, whenFul
     summary() {
       return { chainId, genesis, head, count: sequence, arrived, completed, dropped, lastDroppedHash, limit, bytes, maxBytes, whenFull,
         refused: { count: refused.count, first: refused.first && { ...refused.first } }, handlerFailed, unrecordedWrites, resetFrom,
+        unrecordedConnections,
         byListener: Object.fromEntries([...counts].map(([name, value]) => [name, { ...value }])) };
     },
     epoch: () => chainId,
@@ -509,6 +534,7 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
   const active = profile ? { profile } : {};
   // Requests accepted and not yet answered, kept per activity chain. `idle` is called when the last one is.
   let flights = { open: new Set(), running: new Set(), idle: null };
+  const connections = new Map();
   // The change under way: null, 'reset' (also for a restore) or 'seal'.
   let changing = null;
   // `sealing` lasts when a seal fails. Agent requests are carried out only while `open`; `turnedAway` counts the others.
@@ -519,6 +545,35 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
   let faultPlan = null;
   // The request a handler runs for, also in what it left running after its answer.
   const current = new AsyncLocalStorage();
+  function allowConnection() {
+    if (lifecycle === 'open' && changing !== 'reset') return true;
+    turnedAway += 1;
+    return false;
+  }
+  function recordConnection(socket, protocol, listener, target = null) {
+    if (!allowConnection() || !log.reserveConnection()) return null;
+    const startedAt = new Date().toISOString();
+    let resourceId = connectionName(connectionTargetLength, target), principal = null, accepted = false;
+    const finish = () => {
+      if (!connections.delete(socket)) return;
+      socket.off('close', finish);
+      log.endConnection({ protocol, listener, resourceId, principal, accepted, startedAt, endedAt: new Date().toISOString(),
+        bytesIn: socket.bytesRead ?? 0, bytesOut: socket.bytesWritten ?? 0 });
+      flights.idle?.();
+    };
+    connections.set(socket, finish);
+    socket.once('close', finish);
+    return (target, identity, allowed = false) => {
+      if (accepted) return;
+      if (target != null) resourceId = connectionName(connectionTargetLength, target);
+      if (identity != null) principal = connectionName(connectionPrincipalLength, identity);
+      accepted = allowed;
+    };
+  }
+
+  function closeConnections() {
+    for (const socket of connections.keys()) socket.destroy();
+  }
   const writeBytes = (listener, method) => (listener === 'arm' && !['GET', 'HEAD'].includes(method) ? Math.min(managementWriteBytes, settings.maxBytes >> 2) : otherWriteBytes);
   const unattributed = () => ({ flight: flights, arrival: null, completed: true, running: false, unfinished: false, overdue: false, writes: createWriteList(writeBytes('arm', null)) });
   function watch(watched) {
@@ -601,10 +656,10 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     } catch { /* recording never affects a request */ }
   }
 
-  /** Resolves when no request of `flight` is open and, with `handlers`, no handler runs any more, or after `ms`. */
+  /** Waits for open requests and connections, and optionally for running handlers, for at most `ms`. */
   function answeredWithin(flight, ms, handlers = false) {
     return new Promise(resolve => {
-      const ended = () => flight.open.size === 0 && !(handlers && flight.running.size);
+      const ended = () => flight.open.size === 0 && connections.size === 0 && !(handlers && flight.running.size);
       const done = () => { clearInterval(timer); flight.idle = null; resolve(); };
       // A fixed tick against a deadline, so that no timer is as long as a caller asks.
       const deadline = Date.now() + ms;
@@ -621,9 +676,12 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     closeIdle();
     await answeredWithin(flight, drainMs, true);
     const cut = flight.open.size, unfinished = [...flight.running];
+    const cutConnections = connections.size;
     for (const request of unfinished) request.overdue = true;
     for (const req of [...flight.open]) req.socket.destroy();
+    closeConnections();
     await answeredWithin(flight, cutWaitMs);
+    for (const finish of connections.values()) finish();
     const { arrived, completed } = log.summary();
     if (arrived !== completed) throw new Error(`${arrived - completed} requests that were cut off are not recorded as ended`);
     // One instant: nothing below may wait, or a handler could change the state between the parts.
@@ -636,10 +694,14 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     log.close();
     // The instant is over: the reads below see the copies only, and the log takes nothing more.
     const access = observe ? { privateStorageAccess: await observe() } : {};
-    const { entry, page } = log.seal({ stateHash, resources: resources.length, drained: cut === 0, cut, refused, ...active, ...(unfinished.length ? { unfinished: unfinished.length } : {}), ...access });
-    const { chainId, genesis } = page({ limit: 1 }), { unrecordedWrites } = entry;
+    const drained = cut === 0 && cutConnections === 0;
+    const connectionCut = cutConnections ? { cutConnections } : {};
+    const { entry, page } = log.seal({ stateHash, resources: resources.length, drained, cut, refused, ...connectionCut, ...active, ...(unfinished.length ? { unfinished: unfinished.length } : {}), ...access });
+    const { chainId, genesis } = page({ limit: 1 }), { unrecordedWrites, unrecordedConnections } = entry;
     sealed = { resources, page, receipt: { sealed: entry.time, startedAt, chainId, genesis, head: entry.hash, count: entry.seq, stateHash,
-      drained: cut === 0, cut, refused, resources: resources.length, ...access, ...active, ...(unfinished.length ? { unfinished: unfinished.length } : {}), ...(unrecordedWrites ? { unrecordedWrites } : {}) } };
+      drained, cut, refused, resources: resources.length, ...connectionCut, ...access, ...active,
+      ...(unfinished.length ? { unfinished: unfinished.length } : {}), ...(unrecordedWrites ? { unrecordedWrites } : {}),
+      ...(unrecordedConnections ? { unrecordedConnections } : {}) } };
     lifecycle = 'sealed';
   }
 
@@ -934,6 +996,8 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
           if (clearFaults) faultPlan = null;
           faultPlan?.restart();
           probe?.clear();
+          closeConnections();
+          for (const finish of connections.values()) finish();
           previousChain = log.restart();
           flights = { open: new Set(), running: new Set(), idle: null };
           replayKey = key && digest(key);
@@ -966,5 +1030,5 @@ export function createGrader({ settings, profile = null, store, reset, snapshots
     }
   }, { allowedHosts: [configuredHost('grader')] }));
 
-  return { instrument, watch, server, log, authorized, agentAdmin: settings.allowAgentAdmin };
+  return { instrument, allowConnection, recordConnection, watch, server, log, authorized, agentAdmin: settings.allowAgentAdmin };
 }
