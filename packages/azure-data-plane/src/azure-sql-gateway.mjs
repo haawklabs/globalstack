@@ -21,6 +21,9 @@ import {
 
 export { sqlServerImage };
 export const sqlAudiences = ['https://database.windows.net/', 'https://database.windows.net'];
+const synapseWorkspace = 'microsoft.synapse/workspaces';
+const synapsePool = synapseWorkspace + '/sqlpools';
+const synapseHost = /^([a-z0-9-]+)\.(?:sql\.azuresynapse\.net|synapse\.localhost)$/;
 const systemDatabases = new Set(['master', 'model', 'msdb', 'tempdb']);
 const lower = value => String(value ?? '').toLowerCase();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -55,13 +58,26 @@ export function sqlServerState(store, host) {
     publicNetworkAccess: server.properties?.publicNetworkAccess ?? 'Enabled' };
 }
 
+function resolveSqlTarget(store, host, workspaceName) {
+  if (!workspaceName) return sqlServerState(store, host);
+  const workspaces = [...store.resources.values()].filter(resource => lower(resource.type) === synapseWorkspace
+    && lower(resource.name) === workspaceName && !store.isDeleting?.(lower(resource.id)));
+  if (workspaces.length !== 1) return null;
+  const server = workspaces[0];
+  return { server, id: lower(server.id), name: server.name, publicNetworkAccess: server.properties?.publicNetworkAccess ?? 'Enabled' };
+}
+
 // azureServices: the caller is an Azure-hosted workload served by this platform, so the 0.0.0.0 rule admits it.
 export function sqlFirewallAllows(store, serverId, sourceIp, { azureServices = false } = {}) {
   const source = ipv4Number(sourceIp);
   if (source === null) return false;
-  const prefix = `${lower(serverId)}/firewallrules/`;
+  const id = lower(serverId), prefix = `${id}/firewallrules/`;
+  const synapse = id.includes('/providers/' + synapseWorkspace + '/');
+  const type = (synapse ? synapseWorkspace : 'microsoft.sql/servers') + '/firewallrules';
   return [...store.resources.values()].some(resource => {
-    if (lower(resource.type) !== 'microsoft.sql/servers/firewallrules' || !lower(resource.id).startsWith(prefix)) return false;
+    if (lower(resource.type) !== type) return false;
+    const ruleId = lower(resource.id);
+    if (!ruleId.startsWith(prefix) || (synapse && store.isDeleting?.(ruleId))) return false;
     const start = ipv4Number(resource.properties?.startIpAddress), end = ipv4Number(resource.properties?.endIpAddress);
     // 0.0.0.0 means "allow Azure services", not a local allow-all rule.
     if (start === 0 && end === 0) return azureServices;
@@ -94,10 +110,10 @@ export function resolveExternalPrincipal(store, name) {
 const externalUser = /^\s*CREATE\s+USER\s+(\[(?:[^\]]|\]\])+\]|"[^"]+"|[A-Za-z_][\w@$#-]*)\s+FROM\s+EXTERNAL\s+PROVIDER(?:\s+WITH\s+OBJECT_ID\s*=\s*'([0-9a-fA-F-]{36})')?\s*;?\s*$/i;
 const unquote = name => name.startsWith('[') ? name.slice(1, -1).replaceAll(']]', ']') : name.startsWith('"') ? name.slice(1, -1) : name;
 
-// One SQL Server container per Azure SQL logical server. Entra principals map to engine logins named after their object ID.
+// One SQL Server container per Azure SQL server or Synapse workspace.
 export class AzureSqlEngines extends LocalEngines {
   constructor({ image = sqlServerImage, label = 'globalstack.engine=azure-sql', memory = '2g', directory = null, start } = {}) {
-    super('SQL', start);
+    super('SQL', start, 4);
     this.image = image; this.label = label; this.memory = memory; this.directory = directory;
     this.databases = new Map();
     this.dirty = new Set();
@@ -187,10 +203,11 @@ export class AzureSqlEngines extends LocalEngines {
   }
 
   sync(resource) {
-    if (lower(resource.type) !== 'microsoft.sql/servers/databases') return Promise.resolve();
+    const type = lower(resource.type);
+    if (type !== 'microsoft.sql/servers/databases' && type !== synapsePool) return Promise.resolve();
     const id = lower(resource.id), serverId = id.split('/').slice(0, -2).join('/');
     const database = id.split('/').at(-1);
-    if (database === 'master') return Promise.resolve();
+    if (type !== synapsePool && database === 'master') return Promise.resolve();
     const pending = this.enqueue(serverId, async () => {
       if (this.dirty.has(id)) {
         await this.dropDatabase(serverId, database);
@@ -218,13 +235,13 @@ export class AzureSqlEngines extends LocalEngines {
 
   unsync(resource) {
     const type = lower(resource.type), id = lower(resource.id);
-    if (type === 'microsoft.sql/servers') {
+    if (type === 'microsoft.sql/servers' || type === synapseWorkspace) {
       const retirement = this.retiring.get(id);
       if (retirement) retirement.deletionRequested = true;
       for (const key of this.databases.keys()) if (key.startsWith(id + '/')) this.databases.delete(key);
       return this.enqueue(id, () => this.stop(id));
     }
-    if (type !== 'microsoft.sql/servers/databases') return Promise.resolve();
+    if (type !== 'microsoft.sql/servers/databases' && type !== synapsePool) return Promise.resolve();
     this.databases.delete(id);
     const parts = id.split('/'), database = parts.pop(), serverId = parts.slice(0, -1).join('/');
     if (systemDatabases.has(database)) return Promise.resolve();
@@ -343,18 +360,30 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     const routedByUser = !hostOverride && (!namedHost || isIP(namedHost)) && /^[a-z0-9-]+$/i.test(suffix ?? '');
     const host = lower(hostOverride ?? (routedByUser ? `${suffix}.sql.localhost` : namedHost));
     const fail = (error, outcome) => { observe({ surface: 'azure-sql', outcome, number: error.number }); stream.end(responseMessage(error, host.split('.')[0])); };
-    const state = sqlServerState(store, host);
+    const workspaceName = synapseHost.exec(host)?.[1];
+    const synapse = Boolean(workspaceName);
+    if (workspaceName?.endsWith('-ondemand')) {
+      return fail({ ...sqlErrors.serverMissing(), message: 'The Synapse serverless SQL endpoint is unavailable.' }, 'serverless-endpoint');
+    }
+    const state = resolveSqlTarget(store, host, workspaceName);
     record?.(state?.server.id);
     if (!state) return fail(sqlErrors.serverMissing(), 'server-missing');
     const networkAllowed = (settings = state) => {
-      const privatePath = access === 'public' && caller
+      const privatePath = !synapse && access === 'public' && caller
         && privateLinkPath(store, { callerResourceId: caller, targetResourceId: state.id, groupId: 'sqlServer', hostname: host }).private;
       if (access === 'public' && !privatePath) {
-        if (typeof settings.publicNetworkAccess !== 'string' || lower(settings.publicNetworkAccess) === 'disabled') return fail(sqlErrors.publicDenied(), 'public-denied');
-        if (!sqlFirewallAllows(store, state.id, raw.remoteAddress, { azureServices })) {
-          return fail(sqlErrors.firewall(state.name, String(raw.remoteAddress).replace(/^::ffff:/, '')), 'firewall-denied');
+        if (typeof settings.publicNetworkAccess !== 'string' || lower(settings.publicNetworkAccess) === 'disabled') {
+          const error = sqlErrors.publicDenied();
+          if (synapse) error.message = 'Public network access is disabled for this workspace.';
+          return fail(error, 'public-denied');
         }
-      } else if (access !== 'public' && !sqlPrivateEndpointExists(store, state.id)) {
+        if (!sqlFirewallAllows(store, state.id, raw.remoteAddress, { azureServices })) {
+          const ip = String(raw.remoteAddress).replace(/^::ffff:/, '');
+          const error = sqlErrors.firewall(state.name, ip);
+          if (synapse) error.message = `Client with IP address '${ip}' is not allowed by this workspace firewall.`;
+          return fail(error, 'firewall-denied');
+        }
+      } else if (access !== 'public' && (synapse || !sqlPrivateEndpointExists(store, state.id))) {
         raw.destroy();
         return false;
       }
@@ -364,6 +393,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     let principal = null, display = login.userName;
     if (login.fedAuth) {
       display = '<token-identified principal>';
+      if (synapse) return fail(sqlErrors.loginFailed(display), 'login-rejected');
       let token = login.fedAuth.token;
       if (login.fedAuth.library !== 0x01) {
         stream.write(packets(packetType.response, Buffer.concat([fedAuthInfoToken({
@@ -377,24 +407,33 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
       return fail(sqlErrors.entraOnly(login.userName), 'entra-only');
     }
     const database = login.database || 'master';
-    const databaseId = `${state.id}/databases/${lower(database)}`;
+    const databaseId = `${state.id}/${synapse ? 'sqlpools' : 'databases'}/${lower(database)}`;
     const resource = store.resources.get(databaseId);
-    const master = lower(database) === 'master';
+    const master = !synapse && lower(database) === 'master';
+    const poolAvailable = () => lower(resource?.type) === synapsePool && !systemDatabases.has(lower(database))
+      && resource.properties?.status === 'Online' && resource.properties?.provisioningState === 'Succeeded'
+      && !store.isDeleting?.(databaseId) && !store.isDeleting?.(state.id);
     record?.(resource?.id ?? (master ? databaseId : null));
-    if (!master && !resource) return fail(sqlErrors.databaseMissing(database), 'database-missing');
-    const userName = suffix && lower(suffix) === lower(state.name) && login.userName === `${user}@${suffix}` ? user : login.userName;
-    const adminLogin = state.server.properties?.administratorLogin;
+    if (!master && (!resource || (synapse && !poolAvailable()))) return fail(sqlErrors.databaseMissing(database), 'database-missing');
+    const userName = !synapse && suffix && lower(suffix) === lower(state.name) && login.userName === `${user}@${suffix}` ? user : login.userName;
+    const loginField = synapse ? 'sqlAdministratorLogin' : 'administratorLogin';
+    const passwordField = synapse ? 'sqlAdministratorLoginPassword' : 'administratorLoginPassword';
+    const adminLogin = state.server.properties?.[loginField];
     const templateAdmin = Boolean(adminLogin && userName === adminLogin);
+    const matchesPassword = server => {
+      const password = server.properties?.[passwordField];
+      return (!synapse || typeof password === 'string') && isSecret(login.password, password);
+    };
     if (!principal && (templateAdmin
-      ? !isSecret(login.password, state.server.properties?.administratorLoginPassword)
-      : /^(sa$|entra_)/i.test(userName))) return fail(sqlErrors.loginFailed(display), 'login-rejected');
+      ? !matchesPassword(state.server)
+      : synapse || /^(sa$|entra_)/i.test(userName))) return fail(sqlErrors.loginFailed(display), 'login-rejected');
 
     stream.pause();
     clearTimeout(loginTimer);
     const waiting = new AbortController();
     raw.once('close', () => waiting.abort());
     const sameResources = () => store.resources.get(state.id) === state.server
-      && (master || store.resources.get(databaseId) === resource);
+      && (master || store.resources.get(databaseId) === resource) && (!synapse || poolAvailable());
     let engine;
     try {
       engine = await Promise.race([
@@ -424,9 +463,9 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     const session = await openSession({ host: engine.host, port: engine.port,
       login: buildLogin7(login, { userName: credentials.user, password: credentials.password, database }) });
     raw.once('close', () => session.socket.destroy());
-    const current = sqlServerState(store, host);
+    const current = resolveSqlTarget(store, host, workspaceName);
     if (raw.destroyed || !canConnect() || current?.server !== state.server || current.admin !== state.admin
-      || !master && store.resources.get(databaseId) !== resource) {
+      || !sameResources()) {
       session.socket.destroy();
       if (!raw.destroyed) return fail(sqlErrors.databaseUnavailable(), 'database-unavailable');
       return;
@@ -436,8 +475,8 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
       session.socket.destroy();
       return fail(sqlErrors.entraOnly(display), 'entra-only');
     }
-    if (!principal && templateAdmin && (current.server.properties.administratorLogin !== adminLogin
-      || !isSecret(login.password, current.server.properties.administratorLoginPassword))) {
+    if (!principal && templateAdmin && (current.server.properties[loginField] !== adminLogin
+      || !matchesPassword(current.server))) {
       session.socket.destroy();
       return fail(sqlErrors.loginFailed(display), 'login-rejected');
     }
@@ -449,7 +488,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
     stream.write(packets(packetType.response, login.fedAuth ? withFedAuthAck(session.response.payload) : session.response.payload, packetSize));
     record?.(null, principal?.objectId ?? login.userName, true);
     observe({ surface: 'azure-sql', outcome: 'connected', database, principal: principal?.objectId ?? null });
-    pipeSession({ client: stream, clientReader: reader, session, state, engines, store, packetSize, canConnect });
+    pipeSession({ client: stream, clientReader: reader, session, state, engines, store, packetSize, canConnect, synapse });
     stream.resume();
   }
 
@@ -475,7 +514,7 @@ export function createAzureSqlGateway({ store, engines, tls, trust, trusts = tru
 }
 
 // Forwards client messages to the engine in order, rewriting CREATE USER ... FROM EXTERNAL PROVIDER.
-function pipeSession({ client, clientReader, session, state, engines, store, packetSize, canConnect }) {
+function pipeSession({ client, clientReader, session, state, engines, store, packetSize, canConnect, synapse }) {
   const backend = session.socket;
   const leftover = session.reader.detach();
   if (leftover.length) client.write(leftover);
@@ -487,9 +526,9 @@ function pipeSession({ client, clientReader, session, state, engines, store, pac
   (async () => {
     for (;;) {
       const message = await clientReader.read();
-      const rpc = message.type === packetType.rpc ? rpcStatement(message.payload) : null;
+      const rpc = !synapse && message.type === packetType.rpc ? rpcStatement(message.payload) : null;
       const text = message.type === packetType.sqlBatch ? sqlBatchText(message.payload) : rpc?.text;
-      const match = text === undefined ? null : externalUser.exec(text);
+      const match = synapse || text === undefined ? null : externalUser.exec(text);
       if (!match) {
         for (const packet of message.packets) if (!backend.write(packet.raw)) {
           client.pause();

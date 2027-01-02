@@ -100,7 +100,7 @@ All registries of an emulator share a budget of 64 MiB and 4,096 entries, so use
 | Azure Database for MySQL flexible server | `Microsoft.DBforMySQL` | Needs a backend: a MySQL server at `GLOBALSTACK_MYSQL_ENDPOINT`. The Compose file includes one. |
 | Azure SQL Database | `Microsoft.Sql` | Needs Docker workloads, the accepted SQL Server image terms and `GLOBALSTACK_SQL_PORT`. See [Connect to Azure SQL](../configuration.md#connect-to-azure-sql). |
 | Azure Cache for Redis | `Microsoft.Cache/redis` | Optional local Redis over TLS. See [Connect to Azure Cache for Redis](../configuration.md#connect-to-azure-cache-for-redis). |
-| Synapse dedicated SQL pool | `Microsoft.Synapse` | Not yet verified |
+| Synapse dedicated SQL pool | `Microsoft.Synapse` | Uses SQL Server on the shared SQL listener. See [Connect to a Synapse dedicated SQL pool](../configuration.md#connect-to-a-synapse-dedicated-sql-pool) for setup and limits. |
 | Database Migration Service | `Microsoft.DataMigration` | No listener of its own. Runs against the PostgreSQL and MySQL backends. |
 
 ## Messaging and events
@@ -187,7 +187,7 @@ The fields are in this report only. The policy states that Azure clients read do
 | App Configuration | `Microsoft.AppConfiguration` | Yes, port 8483 |
 | Logic Apps | `Microsoft.Logic` | No listener. Workflow runs are started through the management API. |
 | Data Factory | `Microsoft.DataFactory` | No listener. Pipeline runs are started through the management API. |
-| Durable Task Scheduler | `Microsoft.DurableTask` | Not yet verified |
+| Durable Task Scheduler | `Microsoft.DurableTask` | [Durable Functions with a deployed scheduler](#durable-functions-with-a-deployed-scheduler) |
 
 ## Networking and delivery
 
@@ -423,6 +423,21 @@ A resource type that is not in the registry is rejected with `501 GlobalStackRes
 Setup steps for individual services are kept where they already exist:
 
 - Functions host binding, storage and Key Vault token trust, IoT Hub MQTT, API Management and Search limits: `packages/azure-data-plane/README.md`.
+
+### Durable Functions with a deployed scheduler
+
+Enable Docker workloads and load the [pinned scheduler emulator image](../../packages/azure-data-plane/src/durable-task-scheduler.mjs) into the local Docker image store. Deploy a scheduler and task hub through the management API. Attach a managed identity to the Function App and grant it Durable Task Data Contributor on the hub or scheduler.
+
+Deploy the app with its code in a local Functions container image. Configure the Durable Functions storage provider as `azureManaged` and use deployed host storage with managed identity. Set these app settings.
+
+```text
+TASKHUB_NAME=support
+DURABLE_TASK_SCHEDULER_CONNECTION_STRING=Endpoint=<scheduler properties.endpoint>;Authentication=ManagedIdentity;ClientID=<identity client ID>
+```
+
+Configure the host to use `%TASKHUB_NAME%` as the hub name and `DURABLE_TASK_SCHEDULER_CONNECTION_STRING` as the connection setting. Call the app to start an orchestration. Apps using the same scheduler and hub share one local engine. Each call checks the deployed hub and the caller's role.
+
+Worker restarts preserve running orchestrations. State lives in memory and ends when the engine stops. Snapshots omit orchestration state. There is no local dashboard or capacity model. Scheduler IP allowlists are outside this local path.
 
 ## Azure Files
 

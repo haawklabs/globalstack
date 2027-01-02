@@ -1,3 +1,4 @@
+import { isNativeFunction } from './native-functions-lifecycle.mjs';
 import { checkBridgePolicy } from './bridge-policy.mjs';
 import { internalBridgeArgs, workloadOwnerArgs } from './workload-owner.mjs';
 import { hostKeyVaultSetting, resolveNativeKeyVaultEndpoints, keyVaultHostMasterKeys } from './native-key-vault-endpoints.mjs';
@@ -5,7 +6,7 @@ import { createFunctionsEgressResolver } from './functions-egress.mjs';
 import { isIP } from 'node:net';
 import { resolveNativeServiceBusEndpoints } from './native-service-bus-endpoints.mjs';
 import { createServiceBusAmqpGateway } from './service-bus-amqp-gateway.mjs';
-import { createDurableTaskSchedulerGateway, deployedTaskHubs, resolveNativeDurableTaskSchedulerEndpoints,
+import { createDurableTaskSchedulerGateway, deployedTaskHubs, durableTaskSchedulerAudiences, resolveNativeDurableTaskSchedulerEndpoints,
   rewriteDurableTaskSchedulerConnectionString } from './durable-task-scheduler.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -106,7 +107,7 @@ export function appServicePlatformSettings(resource) {
 
 export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy, identityService, storageRouter, store, containerAppRouter, searchRouter, keyVaultRouter,
   containerAppEndpoints = [], blobEndpoints = [], searchEndpoints = [], keyVaultEndpoints = [], serviceBusEndpoints = [], serviceBusBackend = null, postgresBackend = null,
-  durableTaskSchedulerEndpoints = [], durableTaskSchedulerBackend = null, appInsightsHandler = null, flow = null, observe = () => {},
+  durableTaskSchedulerEndpoints = [], durableTaskSchedulerBackend = null, watchSchedulerAccess, appInsightsHandler = null, flow = null, observe = () => {},
   serviceEndpoints = [], tcpEndpoints = [], dockerWorkloads = dockerWorkloadsEnabled(), recordConnection }) {
   // serviceEndpoints: [{ setting, hostPattern, surface, handler: () => (req, res) }] HTTPS data planes (Cosmos DB and others).
   // tcpEndpoints: [{ setting, hostPattern, start: async ({ hostname, tls, host }) => ({ dispose }) }] for settings holding a
@@ -183,7 +184,13 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
       networkCreated = true;
       const network = JSON.parse((await exec('docker', ['network', 'inspect', name], { signal, timeout: 10000 })).stdout)[0];
       const gateway = network.IPAM.Config[0].Gateway;
-      binding = identityService.bind(resource.id);
+      binding = identityService.bind(resource.id, schedulers.length ? {
+        allowsAudience: (current, audience, identity) => durableTaskSchedulerAudiences.includes(audience)
+          && isNativeFunction(current) && Boolean(identity) && schedulers.some(({ setting, schedulerId, parsed }) =>
+            store.resources.has(schedulerId.toLowerCase())
+            && current.properties.siteConfig.appSettings?.findLast(item => item?.name === setting)?.value === settings[setting]
+            && (parsed.clientId ? identity.clientId.toLowerCase() === parsed.clientId.toLowerCase() : !identity.resourceId)),
+      } : undefined);
       const identityPort = await listen(createServer(withHostAllowlist(binding.handler)), gateway);
       const certificate = join(directory, 'platform-ca.pem'), keyFile = join(directory, 'platform-key.pem');
       const hostnames = [...new Set([...['blob', 'queue', 'table'].map(surface => `${account}.${surface}.core.windows.net`),
@@ -296,10 +303,26 @@ export function createNativeFunctionsPlatform({ checkBridge = checkBridgePolicy,
         env.APPLICATIONINSIGHTS_CONNECTION_STRING = localizeConnectionString(insights.connectionString, insights.hostname, port);
       }
       for (const item of schedulers) {
-        const backend = await durableTaskSchedulerBackend({ schedulerId: item.schedulerId, taskHubs: deployedTaskHubs(store, item.schedulerId) });
+        const taskHub = String(settings.TASKHUB_NAME ?? item.parsed.taskHub ?? '').toLowerCase();
+        const backend = await durableTaskSchedulerBackend({ schedulerId: item.schedulerId,
+          ...(watchSchedulerAccess ? { taskHub } : { taskHubs: deployedTaskHubs(store, item.schedulerId) }) });
         assert.match(backend?.upstream ?? '', /^http:\/\//, 'The Durable Task Scheduler backend must expose an h2c upstream');
         const schedulerGateway = await createDurableTaskSchedulerGateway({ store, trusts: [identityService.trust], schedulerId: item.schedulerId,
-          tls, host: gateway, upstream: backend.upstream, observe });
+          tls, host: gateway, upstream: backend.upstream, observe, ...(watchSchedulerAccess && {
+            taskHub, signal: backend.signal, watch: watchSchedulerAccess, acceptsSource: source => source === workloadSource,
+            acceptsPrincipal: claims => {
+              const identity = store.resources.get(resource.id.toLowerCase())?.identity;
+              if (claims.applicationType !== 'app') return false;
+              if (!item.parsed.clientId) return identity?.principalId?.toLowerCase() === claims.principal;
+              if (item.parsed.clientId.toLowerCase() !== String(claims.client).toLowerCase()) return false;
+              return Object.keys(identity?.userAssignedIdentities ?? {}).some(id => {
+                const assigned = store.resources.get(id.toLowerCase());
+                return assigned?.type.toLowerCase() === 'microsoft.managedidentity/userassignedidentities'
+                  && assigned.properties?.principalId?.toLowerCase() === claims.principal
+                  && assigned.properties?.clientId?.toLowerCase() === item.parsed.clientId.toLowerCase();
+              });
+            },
+          }) });
         schedulerGateways.push(schedulerGateway);
         env[item.setting] = rewriteDurableTaskSchedulerConnectionString(settings[item.setting], schedulerGateway.port);
       }

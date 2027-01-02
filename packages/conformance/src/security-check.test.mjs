@@ -6,7 +6,7 @@ import { main, parseCli, UsageError } from '../../../apps/emulator/cli.mjs';
 import { createArmServer } from '../../azure-control-plane/src/server.mjs';
 import { createPortalServer } from '../../azure-data-plane/src/portal-router.mjs';
 import { ResourceStore } from '../../core/src/resource-store.mjs';
-import { looksSecret } from '../../core/src/security-rules.mjs';
+import { looksSecret, securityFindings } from '../../core/src/security-rules.mjs';
 
 const subscription = '/subscriptions/00000000-0000-0000-0000-000000000000', group = `${subscription}/resourceGroups/rg-check`;
 const provider = path => `${group}/providers/${path}`;
@@ -235,6 +235,16 @@ test('database firewall rules that admit every address are reported for SQL, Pos
       assert.deepEqual(await found(path), open ? [['database.open-firewall', 'properties.endIpAddress']] : [], path);
     }
   }
+});
+
+test('Synapse firewall findings include the open range and omit the narrow range', () => {
+  const store = new ResourceStore(), type = 'Microsoft.Synapse/workspaces/firewallRules';
+  const workspace = provider('Microsoft.Synapse/workspaces/check-synapse');
+  const open = `${workspace}/firewallRules/all`, narrow = `${workspace}/firewallRules/office`;
+  store.resources.set(open.toLowerCase(), { id: open, type, properties: { startIpAddress: '0.0.0.0', endIpAddress: '255.255.255.255' } });
+  store.resources.set(narrow.toLowerCase(), { id: narrow, type, properties: { startIpAddress: '203.0.113.1', endIpAddress: '203.0.113.9' } });
+  assert.deepEqual(securityFindings(store).map(({ ruleId, severity, resourceId, property }) => [ruleId, severity, resourceId, property]),
+    [['database.open-firewall', 'high', open, 'properties.endIpAddress']]);
 });
 
 test('a template deployment reports in a stable order, and --fail-on sets the exit code', async t => {

@@ -81,7 +81,7 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
     return null;
   }
 
-  function bind(appResourceId) {
+  function bind(appResourceId, { allowsAudience } = {}) {
     assert.ok(!disposed, 'Managed identity service is disposed');
     const match = resourcePattern.exec(appResourceId);
     assert.ok(match && uuid.test(match[1]) && subscriptions.has(lower(match[1])), 'A workload in an allowed subscription is required');
@@ -106,10 +106,12 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
         if ([...url.searchParams.keys()].some(name => !queryNames.has(name) || url.searchParams.getAll(name).length !== 1)
           || url.searchParams.get('api-version') !== '2019-08-01') return deny(400, 'invalid_request');
         const audience = url.searchParams.get('resource');
-        if (!allowedAudiences.has(audience)) return deny(501, 'resource_not_supported');
+        const sharedAudience = allowedAudiences.has(audience);
+        if (!sharedAudience && !allowsAudience) return deny(501, 'resource_not_supported');
         const current = store.resources.get(id);
         if (!current || !['microsoft.web/sites', 'microsoft.app/containerapps'].includes(lower(current.type))) return deny(403, 'identity_unavailable');
         const identity = identityFor(current, url.searchParams);
+        if (!sharedAudience && !allowsAudience(current, audience, identity)) return deny(501, 'resource_not_supported');
         if (!identity) return deny(400, 'identity_not_found');
         if (inFlight >= 8) return deny(429, 'too_many_requests');
         inFlight++;
@@ -123,6 +125,7 @@ export async function createManagedIdentityService({ store, tenantId, subscripti
           // workload was removed or the binding revoked while it was in flight.
           const latest = store.resources.get(id), latestIdentity = latest && identityFor(latest, url.searchParams);
           if (disposed || revoked || lower(latestIdentity?.principalId) !== lower(identity.principalId)) return deny(403, 'identity_unavailable');
+          if (!sharedAudience && !allowsAudience(latest, audience, latestIdentity)) return deny(501, 'resource_not_supported');
           reply(res, 200, { access_token: token, expires_on: String(expiry), resource: audience, token_type: 'Bearer', client_id: identity.clientId });
         } catch { deny(500, 'identity_service_error'); }
         finally { inFlight--; }
