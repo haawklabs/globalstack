@@ -1,0 +1,31 @@
+name: client-project
+runtime: yaml
+resources:
+  group:
+    type: azure-native:resources:ResourceGroup
+    options: {version: 3.18.0}
+    properties:
+      resourceGroupName: rg-gsc-project
+      location: eastus
+      tags: {stage: initial}
+  store:
+    type: azure-native:storage:StorageAccount
+    options: {version: 3.18.0}
+    properties:
+      accountName: gscprojectstore01
+      resourceGroupName: ${group.name}
+      location: ${group.location}
+      kind: StorageV2
+      sku: {name: Standard_LRS}
+      minimumTlsVersion: TLS1_2
+      allowBlobPublicAccess: false
+  net:
+    type: azure-native:network:VirtualNetwork
+    options: {version: 3.18.0}
+    properties:
+      virtualNetworkName: gsc-project-net
+      resourceGroupName: ${group.name}
+      location: ${group.location}
+      addressSpace: {addressPrefixes: [10.31.0.0/24]}
+outputs:
+  account: ${store.name}

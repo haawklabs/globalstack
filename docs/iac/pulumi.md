@@ -2,11 +2,11 @@
 
 Pulumi works with GlobalStack through the **Azure Native provider** (`azure-native`), inside the Pulumi runner containers. There is one runner per language.
 
-| Language | Platform | Image | Checked in the beta run |
+| Language | Platform | Image | Beta and CI evidence |
 |---|---|---|---|
 | TypeScript | `azure-pulumi-ts` | `ghcr.io/haawklabs/globalstack/azure-pulumi-ts:local` (Pulumi 3.273.0, Node.js 22) | Yes |
-| Python | `azure-pulumi-py` | `ghcr.io/haawklabs/globalstack/azure-pulumi-py:local` (Pulumi 3.273.0, Python 3) | Not yet verified |
-| YAML | `azure-pulumi-yaml` | `ghcr.io/haawklabs/globalstack/azure-pulumi-yaml:local` (Pulumi 3.273.0) | Not yet verified |
+| Python | `azure-pulumi-py` | `ghcr.io/haawklabs/globalstack/azure-pulumi-py:local` (Pulumi 3.273.0, Python 3) | Matrix row `pulumi-py-runner`. |
+| YAML | `azure-pulumi-yaml` | `ghcr.io/haawklabs/globalstack/azure-pulumi-yaml:local` (Pulumi 3.273.0) | Matrix row `pulumi-yaml-runner`. |
 
 The Classic Azure provider (`@pulumi/azure`) is not supported and has not been tested.
 
@@ -87,14 +87,10 @@ const account = new storage.StorageAccount("acct", {
 - `requirements.txt` is installed with `pip`. The sample pins `pulumi==3.273.0` and `pulumi-azure-native==3.30.0`.
 - The entry files listed in `platform.json` must compile with `python3 -m py_compile`.
 
-Not yet verified with a project other than the sample.
-
 ### YAML
 
 - `Pulumi.yaml` must contain `runtime: yaml`, at least one `azure-native:` resource type, a `resources:` section and an `outputs:` section.
 - The runner installs version 3.18.0 of the Azure Native provider plugin.
-
-Not yet verified with a project other than the sample.
 
 ## Run it
 
@@ -107,7 +103,30 @@ If `pulumi up` fails, read `native-stderr.log` and `pulumi-install-stderr.log` i
 
 ## Without the runner
 
-Running `pulumi` on your host against `npx globalstack start` is not yet verified. It would need the same hostname mapping and TLS proxy on your machine, which changes how your host reaches the real `management.azure.com`. Use the runner.
+The Linux host check runs the YAML program with a local file backend. It starts GlobalStack with `--tls` in strict proxy mode and uses the local service principal. The shell exports `HTTPS_PROXY` and `SSL_CERT_FILE` for the provider. The check requires a valid TLS tunnel and refuses direct access to Azure.
+
+## Client checks
+
+Run from the repository root on Linux x86-64 with Docker. Preparation needs network access. The rehearsal runs in an isolated network. The Client checks workflow records each result in the `client-results` artifact.
+
+```bash
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  export GSC_EMULATOR_IMAGE=globalstack-rehearsal:local
+  docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
+  for client in pulumi-py-runner pulumi-yaml-runner pulumi-host; do
+    export GSC_CLIENT_KIT="$scratch/$client"
+    bash scripts/e2e/second-container/prepare.sh "$client" "$GSC_CLIENT_KIT"
+    bash scripts/e2e/client-rehearsal.sh "$client"
+  done
+)
+```
+
+The runner check runs all seven stages, including provider lifecycle and integration tests.
+
+Each project creates a group, a storage account and a virtual network. A second apply must report no changes. The check changes the group tag, reads it through ARM, destroys the stack and checks that all three resources are gone.
 
 ## Verified
 

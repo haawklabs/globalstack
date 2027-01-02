@@ -2,6 +2,8 @@
 
 set -euo pipefail
 
+source "${BASH_SOURCE[0]%/*}/../stage-support.sh"
+
 : "${TASK_DIR:=/workspace/task}"
 : "${REPORT_DIR:=/workspace/reports}"
 : "${WORK_DIR:=/workspace/work}"
@@ -28,7 +30,6 @@ export PLATFORM_DEPLOYMENT_RESPONSE="${REPORT_DIR}/deployment-response.json"
 export PLATFORM_NATIVE_OUTPUTS="${REPORT_DIR}/native-outputs.json"
 export PLATFORM_CLEANUP_RESPONSE="${REPORT_DIR}/cleanup-response.json"
 export PLATFORM_LIFECYCLE_REPORT="${REPORT_DIR}/lifecycle-report.json"
-export PLATFORM_TOKEN_RESPONSE="${REPORT_DIR}/token-response.json"
 export PLATFORM_NATIVE_STDOUT="${REPORT_DIR}/native-stdout.log"
 export PLATFORM_NATIVE_STDERR="${REPORT_DIR}/native-stderr.log"
 export PLATFORM_NATIVE_PROXY_DIR="${PLATFORM_WORK_DIR}/.globalstack-https-proxy"
@@ -105,14 +106,12 @@ run_task_stage_command() {
   export GLOBALSTACK_REPORT_DIR="${REPORT_DIR}"
   export GLOBALSTACK_PLATFORM_ID="${PLATFORM_ID}"
   export GLOBALSTACK_TEST_STAGE="${stage}"
-  export GLOBALSTACK_TOKEN_RESPONSE_PATH="${PLATFORM_TOKEN_RESPONSE}"
   export GLOBALSTACK_DEPLOYMENT_RESPONSE_PATH="${PLATFORM_DEPLOYMENT_RESPONSE}"
   export GLOBALSTACK_PROVIDER_LIFECYCLE_RESPONSE_PATH="${REPORT_DIR}/provider-lifecycle-response.json"
   export GLOBALSTACK_NATIVE_OUTPUTS_PATH="${PLATFORM_NATIVE_OUTPUTS}"
   export GLOBALSTACK_ENDPOINT_URL="${AZURE_ENDPOINT_URL}"
   export AZURE_RESOURCE_MANAGER_ENDPOINT="${AZURE_ENDPOINT_URL}"
   export ARM_ENDPOINT="${AZURE_ENDPOINT_URL}"
-  export AZURE_ACCESS_TOKEN_PATH="${PLATFORM_TOKEN_RESPONSE}"
   export AZURE_DEPLOYMENT_OUTPUTS_PATH="${PLATFORM_NATIVE_OUTPUTS}"
   export AZURE_DEPLOYMENT_RESPONSE_PATH="${PLATFORM_DEPLOYMENT_RESPONSE}"
   export AZURE_STORAGE_BLOB_ENDPOINT="${AZURE_STORAGE_BLOB_ENDPOINT:-http://127.0.0.1:${GLOBALSTACK_BLOB_PORT:-10000}}"
@@ -124,8 +123,7 @@ run_task_stage_command() {
   export AZURE_APP_CONFIGURATION_ENDPOINT="${AZURE_APP_CONFIGURATION_ENDPOINT:-http://127.0.0.1:${GLOBALSTACK_APP_CONFIGURATION_PORT:-8483}}"
   export AZURE_FUNCTIONS_ENDPOINT="${AZURE_FUNCTIONS_ENDPOINT:-http://127.0.0.1:${GLOBALSTACK_FUNCTIONS_PORT:-7071}}"
 
-  if ! GLOBALSTACK_STAGE_COMMAND="${command}" /bin/bash -lc 'cd "${GLOBALSTACK_WORK_DIR}" && eval "${GLOBALSTACK_STAGE_COMMAND}"' \
-    > "${REPORT_DIR}/${stage}-task-stdout.log" 2> "${REPORT_DIR}/${stage}-task-stderr.log"; then
+  if ! run_reported_task_command "${stage}" "${command}"; then
     write_stage_report "${stage}" FAIL "task-defined ${stage} command failed; see ${stage}-task-stderr.log"
     return 1
   fi
@@ -188,32 +186,64 @@ edge_host_aliases() {
   ' "$(task_metadata_path)" 2>/dev/null | awk 'NF { print tolower($0) }' | awk '!seen[$0]++'
 }
 
-local_access_token() {
-  jq -r '.access_token' "${PLATFORM_TOKEN_RESPONSE}"
+arm_deployment_url() {
+  printf '%s\n' "${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/providers/Microsoft.Resources/deployments/${PLATFORM_ID}-runner-smoke?api-version=2022-09-01"
 }
 
-is_globalstack_provider() {
-  [ "${GLOBALSTACK_TARGET_PROVIDER}" = "globalstack" ]
-}
-
-request_local_token() {
+put_arm_deployment() {
+  local stage="$1" token="$2" status state url deadline remaining limit=1800 method=PUT request_time=120
+  local response="${RUNNER_PRIVATE_DIR}/arm-response.json"
+  local -a args=(-H 'content-type: application/json' --data-binary "@${PLATFORM_DEPLOYMENT_BODY}") diagnostics=()
   if is_globalstack_provider; then
-    local body
-    body="grant_type=client_credentials&client_id=${ARM_CLIENT_ID}&client_secret=${ARM_CLIENT_SECRET:-globalstack}&scope=https%3A%2F%2Fmanagement.azure.com%2F.default"
-    curl -fsS \
-      -X POST \
-      -H 'content-type: application/x-www-form-urlencoded' \
-      --data "${body}" \
-      "${AZURE_ENDPOINT_URL%/}/${ARM_TENANT_ID}/oauth2/v2.0/token" > "${PLATFORM_TOKEN_RESPONSE}"
-    return 0
+    diagnostics=(-H 'x-globalstack-diagnostics: include')
+    limit=120
   fi
+  url="$(arm_deployment_url)"
+  deadline=$((SECONDS + limit))
 
-  az account get-access-token \
-    --resource https://management.azure.com/ \
-    --subscription "${ARM_SUBSCRIPTION_ID}" \
-    -o json |
-    jq '{access_token: .accessToken, expires_on: .expires_on, expiresOn: .expiresOn, subscription: .subscription, tenant: .tenant, token_type: (.tokenType // "Bearer")}' \
-      > "${PLATFORM_TOKEN_RESPONSE}"
+  while :; do
+    : > "${response}"
+    if ! status="$(curl -sS --max-time "${request_time}" --max-filesize 16777216 \
+      -X "${method}" -H "Authorization: Bearer ${token}" "${diagnostics[@]}" "${args[@]}" \
+      -o "${response}" -w '%{http_code}' "${url}")"; then
+      write_stage_report "${stage}" FAIL "ARM deployment ${method} request did not complete"
+      return 1
+    fi
+    if ! redact_runner_output < "${response}" > "${PLATFORM_DEPLOYMENT_RESPONSE}"; then
+      write_stage_report "${stage}" FAIL "Could not write ARM deployment evidence"
+      return 1
+    fi
+    if [[ "${status}" != 2?? ]]; then
+      write_stage_report "${stage}" FAIL "ARM deployment ${method} returned HTTP ${status}"
+      return 1
+    fi
+    state="$(jq -er '.properties.provisioningState | strings | select(length > 0)' "${response}")" || state=
+    case "${state}" in
+      Succeeded) break ;;
+      Failed|Canceled)
+        write_stage_report "${stage}" FAIL "ARM deployment reported ${state}"
+        return 1 ;;
+      '')
+        write_stage_report "${stage}" FAIL "ARM deployment response is missing a provisioning state"
+        return 1 ;;
+    esac
+    remaining=$((deadline - SECONDS))
+    if (( remaining > 0 )); then
+      sleep "$((remaining < 2 ? remaining : 2))"
+    fi
+    remaining=$((deadline - SECONDS))
+    if (( remaining <= 0 )); then
+      write_stage_report "${stage}" FAIL "ARM deployment timed out after ${limit} seconds"
+      return 1
+    fi
+    method=GET
+    args=()
+    request_time=$((remaining < 30 ? remaining : 30))
+  done
+  if is_globalstack_provider && ! jq -e '.properties.globalstackDeploymentSteps | arrays | length > 0' "${response}" >/dev/null; then
+    write_stage_report "${stage}" FAIL "ARM deployment response is missing GlobalStack deployment steps"
+    return 1
+  fi
 }
 
 native_check() {
@@ -507,13 +537,8 @@ setup_native_ansible_auth() {
 }
 
 setup_native_cli_auth() {
-  request_local_token
-  local token
-  token="$(local_access_token)"
-  if [ -z "${token}" ] || [ "${token}" = "null" ]; then
-    write_stage_report deploy FAIL "Azure CLI REST token request did not return an access_token"
-    exit 1
-  fi
+  local token stage="${0##*/}"
+  read_runner_token "${stage%.sh}"
 
   export ARM_SUBSCRIPTION_ID
   export ARM_TENANT_ID
@@ -537,6 +562,7 @@ write_native_cli_deployment_response() {
   local operation="${5:-az-rest-deploy-script}"
   local metadata
   metadata="$(task_metadata_path)"
+  if [ ! -e "${metadata}" ]; then metadata=/dev/null; fi
   local native_outputs='{}'
   if [ -s "${PLATFORM_NATIVE_OUTPUTS}" ]; then
     native_outputs="$(jq -c '.' "${PLATFORM_NATIVE_OUTPUTS}" 2>/dev/null || printf '{}')"
@@ -594,6 +620,7 @@ write_native_ansible_deployment_response() {
   local storage_account="$2"
   local metadata
   metadata="$(task_metadata_path)"
+  if [ ! -e "${metadata}" ]; then metadata=/dev/null; fi
   jq -n \
     --slurpfile metadata "${metadata}" \
     --arg platform "${PLATFORM_ID}" \
@@ -654,19 +681,22 @@ pulumi_configure_stack() {
 }
 
 pulumi_install_dependencies() {
+  local install_stdout="${REPORT_DIR}/pulumi-install-stdout.log"
+  local install_stderr="${REPORT_DIR}/pulumi-install-stderr.log"
+  runner_keep_private install_stdout install_stderr
   case "${PLATFORM_ID}" in
     azure-pulumi-ts)
       local npm_cache_dir="${PLATFORM_WORK_DIR}/.npm-cache"
       mkdir -p "${npm_cache_dir}"
       local npm_command=install
       if [ -f "${PLATFORM_WORK_DIR}/package-lock.json" ]; then npm_command=ci; fi
-      npm --prefix "${PLATFORM_WORK_DIR}" --cache "${npm_cache_dir}" "${npm_command}" >"${REPORT_DIR}/pulumi-install-stdout.log" 2>"${REPORT_DIR}/pulumi-install-stderr.log"
+      npm --prefix "${PLATFORM_WORK_DIR}" --cache "${npm_cache_dir}" "${npm_command}" >"${install_stdout}" 2>"${install_stderr}"
       ;;
     azure-pulumi-py)
-      python3 -m pip install --break-system-packages -r "${PLATFORM_WORK_DIR}/requirements.txt" >"${REPORT_DIR}/pulumi-install-stdout.log" 2>"${REPORT_DIR}/pulumi-install-stderr.log"
+      python3 -m pip install --break-system-packages -r "${PLATFORM_WORK_DIR}/requirements.txt" >"${install_stdout}" 2>"${install_stderr}"
       ;;
     azure-pulumi-yaml)
-      pulumi plugin install resource azure-native "${PULUMI_AZURE_NATIVE_PROVIDER_VERSION:-3.18.0}" >"${REPORT_DIR}/pulumi-install-stdout.log" 2>"${REPORT_DIR}/pulumi-install-stderr.log"
+      pulumi plugin install resource azure-native "${PULUMI_AZURE_NATIVE_PROVIDER_VERSION:-3.18.0}" >"${install_stdout}" 2>"${install_stderr}"
       ;;
     *)
       echo "No Pulumi dependency installer registered for ${PLATFORM_ID}" >&2

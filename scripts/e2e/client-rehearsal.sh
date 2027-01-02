@@ -16,11 +16,13 @@ bicep)
   GSC_BICEP_IMAGE=$(image bicep)
   export GSC_AZ_IMAGE GSC_BICEP_IMAGE
   bash scripts/e2e/second-container-clients.sh --bicep "$t/bin/bicep" ;;
-azurerm)
+azurerm|tofu-azurerm)
   runtime=$(image python)
+  tool=terraform
+  [[ $1 != tofu-azurerm ]] || tool=tofu
   run -v "$f:/fixtures:ro" -v "$t/providers:/opt/terraform/providers:ro" \
-    -v "$t/bin/terraform:/usr/local/bin/terraform:ro" -e TF_CLI_CONFIG_FILE=/fixtures/terraform/terraform.rc \
-    -e CHECKPOINT_DISABLE=1 -e TF_IN_AUTOMATION=1 "$runtime" sh /fixtures/terraform.sh ;;
+    -v "$t/bin/$tool:/usr/local/bin/$tool:ro" -e TF_CLI_CONFIG_FILE=/fixtures/terraform/terraform.rc \
+    -e CHECKPOINT_DISABLE=1 -e TF_IN_AUTOMATION=1 "$runtime" sh /fixtures/terraform.sh "$tool" ;;
 python)
   runtime=$(image python)
   run -v "$f:/fixtures:ro" -v "$t/wheels:/wheels:ro" "$runtime" sh -ec '
@@ -82,6 +84,12 @@ azd)
     -v "$t/bin/bicep:/tools/bicep:ro" \
     -v "$f/../azd-sample:/sample:ro" \
     -v "$f:/fixtures:ro" "$runtime" bash /fixtures/azd.sh ;;
+arm-runner|ansible-runner|pulumi-py-runner|pulumi-yaml-runner)
+  run --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges \
+    -v "$f:/fixtures:ro" -v "$t:/kit:ro" \
+    --entrypoint bash "gsc-runner:$1" /fixtures/project-lifecycle.sh "$1" /kit ;;
+tofu-host|pulumi-host|ansible-host)
+  bash "$f/host.sh" "$1" "$t" ;;
 ps) GS_POWERSHELL_IMAGE=$(image ps) bash "$f/powershell.sh" ;;
-*) echo 'Choose arm, az, bicep, azurerm, python, js, net, go, java, ans, pulumi, terraform, tofu, azd or ps' >&2; exit 2 ;;
+*) echo 'Unknown client. See clients.lock.json.' >&2; exit 2 ;;
 esac

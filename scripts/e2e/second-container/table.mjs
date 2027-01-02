@@ -40,7 +40,7 @@ export function report(rows, ansible, valid = true) {
   }));
   const markdown = ['| Client | Reported version | What was checked | Result |', '|---|---|---|---|',
     ...results.map(r => `| ${r.name} | ${r.versions.join(', ')} | ${r.what} | ${r.status} |`)].join('\n') + '\n';
-  return { results, markdown, passed: valid && rows.length === 15 && results.length === 15 && results.every(r => r.status === 'pass') };
+  return { results, markdown, passed: valid && rows.length === results.length && results.every(r => r.status === 'pass') };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

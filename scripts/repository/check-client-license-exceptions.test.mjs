@@ -72,6 +72,20 @@ test('training exceptions apply only to the reviewed versions, licenses and mani
   }
 });
 
+test('the protobuf exception applies only to the Pulumi test project', () => {
+  const entry = { change_type: 'added', manifest: 'scripts/e2e/second-container/projects/pulumi-python/requirements.txt',
+    package_url: 'pkg:pypi/protobuf@6.33.6', name: 'protobuf', ecosystem: 'pip', version: '6.33.6', license: 'BSD-3-Clause AND LicenseRef-scancode-protobuf' };
+  assert.equal(check([entry]), 0);
+  for (const change of [
+    { manifest: 'scripts/e2e/second-container/ansible-requirements.txt' },
+    { manifest: 'scripts/e2e/second-container/python/requirements.txt' },
+    { manifest: 'requirements.txt' },
+    { version: '6.33.7', package_url: 'pkg:pypi/protobuf@6.33.7' },
+    { license: 'unknown' },
+    { package_url: 'pkg:npm/protobuf@6.33.6', ecosystem: 'npm' },
+  ]) assert.equal(check([{ ...entry, ...change }]), 1, JSON.stringify(change));
+});
+
 test('Ansible client exceptions apply only to the reviewed packages, licenses and manifest', () => {
   const licenses = {
     'ansible-core@2.21.6': 'GPL-3.0-or-later',
@@ -92,7 +106,7 @@ test('Ansible client exceptions apply only to the reviewed packages, licenses an
   // Other packages with such a word in their name are not meant.
   assert.equal(check(['azure-monitor-opentelemetry-exporter', 'types-tqdm', 'ansible-core-tools'].map(name => ({ ...java, name, package_url: `pkg:pypi/${name}@1.0.0` }))), 0);
   const workflow = readFileSync(new URL('../../.github/workflows/security.yml', import.meta.url), 'utf8');
-  assert.deepEqual([...workflow.matchAll(/pkg:pypi\/([^\s,]+)/g)].map(([, name]) => name).sort(), [...Object.keys(licenses), ...Object.keys(trainingLicenses)].sort());
+  assert.deepEqual([...workflow.matchAll(/pkg:pypi\/([^\s,]+)/g)].map(([, name]) => name).sort(), [...Object.keys(licenses), ...Object.keys(trainingLicenses), 'protobuf@6.33.6'].sort());
   for (const [pin, license] of Object.entries(licenses)) {
     const [name, version] = pin.split('@');
     const entry = { change_type: 'added', manifest: 'scripts/e2e/second-container/ansible-requirements.txt', package_url: `pkg:pypi/${pin}`, name, ecosystem: 'pip', version, license };

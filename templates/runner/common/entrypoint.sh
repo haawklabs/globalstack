@@ -7,9 +7,44 @@ STAGE_SCOPE="${PIPELINE_STAGE_SCOPE:-local-only}"
 PLATFORM_ID="${PLATFORM_ID:-unknown}"
 REPORT_DIR="${GLOBALSTACK_REPORT_DIR:-/workspace/reports}"
 WORK_DIR="${GLOBALSTACK_WORK_DIR:-/workspace/work}"
+export TASK_DIR REPORT_DIR WORK_DIR
 
 log() {
   echo "[$(date -u '+%H:%M:%S')] $*"
+}
+
+log_stage_failure() {
+  local stage="$1" status="$2" file token_file=/dev/null
+  local -a files=("${REPORT_DIR}/stage-${stage}.json")
+  log "[ERROR] Stage failed: ${stage} (exit ${status})"
+  file="${REPORT_DIR}/stage-${stage}.json"
+  if ! jq -e '.status == "FAIL"' "${file}" >/dev/null 2>&1; then
+    jq -n --arg platform "${PLATFORM_ID}" --arg stage "${stage}" --argjson exitCode "${status}" '
+      {platform: $platform, stage: $stage, status: "FAIL", message: "Stage command exited with code \($exitCode)."}
+    ' > "${file}"
+    cp -- "${file}" "${REPORT_DIR}/lifecycle-report.json"
+  fi
+  if [ -f "${REPORT_DIR}/token-response.json" ]; then
+    token_file="${REPORT_DIR}/token-response.json"
+  fi
+  if [ "${stage}" = deploy ]; then
+    files+=("${REPORT_DIR}/deployment-response.json")
+  fi
+  for file in "${files[@]}"; do
+    [ -s "${file}" ] || continue
+    jq -c --rawfile token "${token_file}" '
+      def redact:
+        reduce [($token | try (fromjson | .access_token) catch null), env.ARM_CLIENT_SECRET, env.AZURE_CLIENT_SECRET][] as $secret
+          (. ; if ($secret | type) == "string" and ($secret | length) > 0 and $secret != "globalstack"
+               then split($secret) | join("[redacted]") else . end);
+      if .status == "FAIL" then {message}
+      else (.error // .properties.error // empty) | {code, message}
+      end
+      | with_entries(select(.value | type == "string") | .value |= (redact | .[:2048]))
+      | select(length > 0)
+    ' "${file}" 2>/dev/null
+  done
+  rm -f -- "${REPORT_DIR}/token-response.json"
 }
 
 source /opt/globalstack/globalstack-azure.sh
@@ -37,18 +72,27 @@ if [ "${STAGE_SCOPE}" != "local-only" ]; then
     stage_family="bicep"
   fi
 
-  stages=(${PIPELINE_STAGES:-build lint unit-tests deploy provider-lifecycle integration-tests destroy})
+  read -r -a stages <<< "${PIPELINE_STAGES:-build lint unit-tests deploy provider-lifecycle integration-tests destroy}"
+  rm -f -- "${REPORT_DIR}/token-response.json" || exit 1
   for stage in "${stages[@]}"; do
+    if [[ ! "${stage}" =~ ^[a-z]+(-[a-z]+)*$ ]]; then
+      log "[ERROR] Invalid stage name"
+      exit 1
+    fi
     stage_script="/opt/globalstack/stages/${stage_family}/${stage}.sh"
     if [ ! -x "${stage_script}" ]; then
       log "[ERROR] Missing executable stage script: ${stage_script}"
       exit 1
     fi
-    log "Running stage: ${stage}"
-    if ! "${stage_script}"; then
-      log "[ERROR] Stage failed: ${stage}"
-      exit 1
+    rm -f -- "${REPORT_DIR}/stage-${stage}.json" || exit 1
+    if [ "${stage}" = deploy ]; then
+      rm -f -- "${REPORT_DIR}/deployment-response.json" || exit 1
     fi
+    log "Running stage: ${stage}"
+    "${stage_script}" || {
+      log_stage_failure "${stage}" "$?"
+      exit 1
+    }
   done
   log "${PLATFORM_ID} lifecycle completed."
   exit 0

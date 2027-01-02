@@ -1,6 +1,6 @@
 # OpenTofu
 
-OpenTofu has been tested with the AzAPI provider (`azure/azapi`). The `azurerm` provider has not been tested with OpenTofu.
+OpenTofu passed the beta run with AzAPI. Client checks also include AzureRM 5.16.0 in a client container and AzAPI 2.14.0 on a Linux host.
 
 The setup is the same as for [Terraform](terraform.md), with the `tofu` binary. The `terraform {}` block name in `provider.tf` stays as it is; OpenTofu reads it.
 
@@ -50,7 +50,7 @@ provider "azapi" {
 }
 ```
 
-AzAPI 2.13.0 is the version the sample pins and the one the beta run used. Other versions are not yet verified.
+The sample and the beta run used AzAPI 2.13.0. The host matrix row uses 2.14.0.
 
 The runner passes four variables on every `apply`, `plan`, `import` and `destroy`. Declare all four in `lib/variables.tf`, or OpenTofu stops with an undeclared variable error:
 
@@ -105,7 +105,28 @@ State is kept in the runner's work directory for the length of the run. The runn
 
 ## Without the runner
 
-Running `tofu` on your host is not yet verified. For AzAPI, start GlobalStack with `--tls` and use a trusted certificate and a credential source that returns the local token. See the runner file `templates/runner/stages/arm-contract/common.sh` for an example.
+The Linux host check starts GlobalStack with `--tls` in strict proxy mode. The shell exports `HTTPS_PROXY` and `SSL_CERT_FILE` and supplies the local service principal. OpenTofu installs from a local mirror. The check requires a valid TLS tunnel and refuses direct access to Azure.
+
+## Client checks
+
+Run from the repository root on Linux x86-64 with Docker. Preparation needs network access. The rehearsal runs in an isolated network. The Client checks workflow records each result in the `client-results` artifact.
+
+```bash
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  export GSC_EMULATOR_IMAGE=globalstack-rehearsal:local
+  docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
+  for client in tofu-azurerm tofu-host; do
+    export GSC_CLIENT_KIT="$scratch/$client"
+    bash scripts/e2e/second-container/prepare.sh "$client" "$GSC_CLIENT_KIT"
+    bash scripts/e2e/client-rehearsal.sh "$client"
+  done
+)
+```
+
+The AzureRM check applies a group, storage and Service Bus resources. The AzAPI host check uses a group, storage and a virtual network. Both checks require a clean plan and repeated apply, change a tag, read the group through ARM, destroy the resources and check their removal.
 
 ## Verified
 

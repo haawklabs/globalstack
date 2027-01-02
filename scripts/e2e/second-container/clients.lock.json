@@ -44,6 +44,10 @@
       "url": "https://get.pulumi.com/releases/sdk/pulumi-v3.281.0-linux-x64.tar.gz",
       "sha256": "8518ab4ea43bc32825b4c618d80657e201258e16c32f98b745b51cf8ef28a8da"
     },
+    "azure-native-python": {
+      "url": "https://get.pulumi.com/releases/plugins/pulumi-resource-azure-native-v3.30.0-linux-amd64.tar.gz",
+      "sha256": "4ec6e9be1ec483a6f5af3e79f46a747d15790bb3dd41c2578a12c3623fa4a4c5"
+    },
     "azure-native": {
       "url": "https://get.pulumi.com/releases/plugins/pulumi-resource-azure-native-v3.18.0-linux-amd64.tar.gz",
       "sha256": "eb9d4922af2224a63cbca10cd5c56950250671339c11373f7641d78f6173b8c3"
@@ -224,6 +228,90 @@
       "images": ["python", "go"],
       "files": [],
       "lock": "go/go.sum"
+    },
+    "arm-runner": {
+      "name": "ARM template runner",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "azure-cli 2.92.0"
+      ],
+      "images": [],
+      "files": []
+    },
+    "pulumi-py-runner": {
+      "name": "Pulumi Python runner",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "pulumi v3.273.0",
+        "azure-native 3.30.0",
+        "pulumi Python 3.273.0",
+        "azure-native Python 3.30.0"
+      ],
+      "images": ["python"],
+      "files": ["azure-native-python"],
+      "lock": "projects/pulumi-python/requirements.txt"
+    },
+    "pulumi-yaml-runner": {
+      "name": "Pulumi YAML runner",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "pulumi v3.273.0",
+        "azure-native 3.18.0",
+        "yaml 1.39.2"
+      ],
+      "images": [],
+      "files": ["azure-native", "yaml"]
+    },
+    "ansible-runner": {
+      "name": "Ansible runner",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "ansible-core 2.21.6",
+        "azure.azcollection 4.3.0"
+      ],
+      "images": [],
+      "files": []
+    },
+    "tofu-azurerm": {
+      "name": "OpenTofu AzureRM",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "tofu 1.11.5",
+        "azurerm 5.16.0"
+      ],
+      "images": ["python"],
+      "files": ["tofu", "azurerm"]
+    },
+    "tofu-host": {
+      "name": "OpenTofu on the host",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "tofu 1.11.5",
+        "azapi 2.14.0"
+      ],
+      "images": [],
+      "files": ["tofu", "azapi"]
+    },
+    "pulumi-host": {
+      "name": "Pulumi YAML on the host",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "pulumi v3.281.0",
+        "azure-native 3.18.0",
+        "yaml 1.39.2"
+      ],
+      "images": [],
+      "files": ["pulumi", "azure-native", "yaml"]
+    },
+    "ansible-host": {
+      "name": "Ansible on the host",
+      "what": "Create resources, repeat without changes, update a tag, read it through ARM and remove the resources",
+      "versions": [
+        "ansible-core 2.21.6",
+        "azure.azcollection 4.3.0"
+      ],
+      "images": ["ansible"],
+      "files": []
     }
   }
 }

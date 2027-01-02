@@ -33,23 +33,20 @@ json_op() {
 }
 
 log_stage provider-lifecycle "checking Bicep redeploy, deployment read, and resource read behavior"
-if [ ! -s "${BICEP_TOKEN_RESPONSE}" ]; then
-  request_local_token
-fi
-token="$(local_access_token)"
+read_runner_token provider-lifecycle
 
 deploy_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/providers/Microsoft.Resources/deployments/bicep-runner-smoke?api-version=2022-09-01"
-az rest \
+runner_save_answer "${REPORT_DIR}/provider-lifecycle-redeploy-response.json" az rest \
   --method put \
   --url "${deploy_url}" \
   --body "@${BICEP_DEPLOYMENT_BODY}" \
   --headers 'content-type=application/json' "Authorization=Bearer ${token}" \
   --skip-authorization-header \
-  -o json > "${REPORT_DIR}/provider-lifecycle-redeploy-response.json"
+  -o json
 
-jq -e '.properties.provisioningState == "Succeeded"' "${REPORT_DIR}/provider-lifecycle-redeploy-response.json" >/dev/null
+require_stage_check provider-lifecycle "ARM deployment did not report Succeeded" jq -e '.properties.provisioningState == "Succeeded"' "${runner_answer}" >/dev/null
 
-az rest \
+runner_report_output az rest \
   --method get \
   --url "${deploy_url}" \
   --headers "Authorization=Bearer ${token}" \
@@ -58,7 +55,7 @@ az rest \
 
 resource_group="$(resource_group_name)"
 rg_url="${AZURE_ENDPOINT_URL%/}/subscriptions/${ARM_SUBSCRIPTION_ID}/resourcegroups/${resource_group}?api-version=2021-04-01"
-curl -fsS \
+runner_report_output curl -fsS \
   -H "Authorization: Bearer ${token}" \
   -H 'content-type: application/json' \
   "${rg_url}" > "${REPORT_DIR}/provider-lifecycle-resource-group-get.json"
