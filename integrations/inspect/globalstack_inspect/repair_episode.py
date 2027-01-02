@@ -138,7 +138,7 @@ class RepairWorker:
         folder = self._folder.name
         token = secrets.token_hex(32)
         environment = listener_ports(avoid=self._taken)
-        self._ports = {int(port) for port in environment.values()}
+        self._ports = {int(port) for port in environment.values() if port != "off"}
         self._taken |= self._ports
         self.arm = int(environment["GLOBALSTACK_ARM_PORT"])
         grader = int(environment["GLOBALSTACK_GRADER_PORT"])
