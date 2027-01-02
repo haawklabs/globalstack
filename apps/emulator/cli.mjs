@@ -205,7 +205,7 @@ export function startEnvironment(values, env = process.env) {
 const urlHost = host => !host || ['0.0.0.0', '::', '[::]'].includes(host) ? '127.0.0.1' : host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 
 function endpointUrls(endpoints, host) {
-  return Object.fromEntries(Object.entries(endpoints).map(([name, { port, scheme }]) => [name, `${scheme}://${name === 'sql' ? '127.0.0.1' : host}:${port}`]));
+  return Object.fromEntries(Object.entries(endpoints).map(([name, { port, scheme }]) => [name, `${scheme}://${['sql', 'redis'].includes(name) ? '127.0.0.1' : host}:${port}`]));
 }
 
 const knownEndpoints = new Map([...listenerDefinitions, graderEndpoint].map(definition => [definition.name, definition]));
@@ -242,9 +242,9 @@ export function outboundLine({ mode, defaulted, allow = [] }) {
 async function start(values, { stdout, stderr }) {
   Object.assign(process.env, startEnvironment(values));
   useCompileCache();
-  let endpoints, tls, outbound, sqlCertificateFile;
+  let endpoints, tls, outbound, sqlCertificateFile, redisCertificateFile;
   try {
-    ({ endpoints, tls, outbound, sqlCertificateFile } = await import('./server.mjs'));
+    ({ endpoints, tls, outbound, sqlCertificateFile, redisCertificateFile } = await import('./server.mjs'));
   } catch (error) {
     stderr.write(`${startFailureMessage(error)}\n`);
     // Listeners that did bind would keep the process alive.
@@ -259,6 +259,7 @@ async function start(values, { stdout, stderr }) {
     `Health: ${urls.arm}/_globalstack/health`,
     ...(tls ? [`Certificate: ${tls.certificateFile}`] : []),
     ...(sqlCertificateFile ? [`SQL certificate: ${sqlCertificateFile}`] : []),
+    ...(redisCertificateFile ? [`Redis certificate: ${redisCertificateFile}`] : []),
     ...(outbound.mode === 'open' ? [] : [outboundLine(outbound)]),
     ...(tls?.proxy ? [`Proxy for Azure hostnames: http://127.0.0.1:${tls.proxy.port} (see "globalstack env --tool azd")`] : []),
     `Tools:  eval "$(globalstack env${endpoints.arm.port === endpointDefinition('arm').port ? '' : ` --endpoint ${urls.arm}`})"`,

@@ -5,7 +5,7 @@ import { createWorld, WorldStartError } from './world.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { ResourceStore } from '../../packages/core/src/resource-store.mjs';
 import { storedRecordBytes } from '../../packages/core/src/stored-records.mjs';
-import { ensureLocalCertificate, sqlCertificateNames } from '../../packages/core/src/local-certificate.mjs';
+import { ensureLocalCertificate, localCertificateNames, sqlCertificateNames } from '../../packages/core/src/local-certificate.mjs';
 import { Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { attachAzureProxy, proxyTrustBundle } from './azure-proxy.mjs';
@@ -16,7 +16,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { dockerWorkloadsEnabled, minimumFreeDiskBytes } from '../../packages/azure-data-plane/src/docker-workloads.mjs';
-import { configuredHost, configuredPort, endpointDefinition, listenerDefinitions, sqlSettings } from './endpoints.mjs';
+import { configuredHost, configuredPort, endpointDefinition, listenerDefinitions, redisSettings, sqlSettings } from './endpoints.mjs';
 import { installCrashRecord } from './crash.mjs';
 import { evaluationProfile } from './evaluation-profile.mjs';
 import { createGrader, graderSettings } from './grader.mjs';
@@ -62,8 +62,12 @@ const trustFiles = {
   cosmos: process.env.GLOBALSTACK_COSMOS_POSTGRES_URL ? await jsonFile('GLOBALSTACK_COSMOS_TOKEN_TRUSTS_FILE') ?? [] : [],
 };
 const localTlsDirectory = process.env.GLOBALSTACK_TLS_DIR ?? join(homedir(), '.globalstack', 'tls');
-let sqlTls = null;
-if (sqlSettings()) sqlTls = await ensureLocalCertificate(localTlsDirectory, { names: sqlCertificateNames });
+const sqlEnabled = sqlSettings(), redisEnabled = redisSettings();
+const engineTls = sqlEnabled || redisEnabled ? await ensureLocalCertificate(localTlsDirectory, {
+  names: [...(sqlEnabled ? sqlCertificateNames : localCertificateNames),
+    ...(redisEnabled ? ['*.redis.localhost', '*.redis.cache.windows.net'] : [])],
+}) : null;
+const sqlTls = sqlEnabled ? engineTls : null, redisTls = redisEnabled ? engineTls : null;
 // With Docker workloads enabled, apps that name a local container image run, and storage accepts their identity tokens.
 if (dockerWorkloadsEnabled()) {
   try { minimumFreeDiskBytes(); } catch (error) { console.error(error.message); process.exit(1); }
@@ -87,6 +91,7 @@ const notCaptured = () => [
   ...runtimeSnapshots(world.runtime).missing,
   'Databricks workspace contents',
   ...(sqlTls ? ['Azure SQL tables and rows'] : []),
+  ...(redisTls ? ['Redis cache data'] : []),
   'Run history of Logic Apps workflows, Data Factory pipelines and migrations',
   'Unfinished registry uploads, pending Event Grid deliveries and diagnostics, Event Hubs events, IoT Hub devices, Search indexers and data sources',
   'Management operation IDs handed out for polling; a resource that was still provisioning continues when it is next read',
@@ -348,7 +353,7 @@ if (process.env[endpointDefinition('iotHubMqtt').env] !== 'off') {
 
 // Everything a world reads from outside itself. A reset or restore builds the next world from the same context.
 const worldContext = { env: process.env, grader, localRoute, entraDomain, externalIssuers, nativeFunctionsWorkers, trustFiles, workloadDirectory, stateSaveSeconds, stateGenerator,
-  cosmosItems, iotHubTls, sqlTls, tlsRequested, profile, gate, maxRecordBytes, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started, replacing: () => underWay };
+  cosmosItems, iotHubTls, sqlTls, redisTls, tlsRequested, profile, gate, maxRecordBytes, tlsListener: () => tlsListener, tlsDescription: () => tlsDescription(), started: () => started, replacing: () => underWay };
 try { world = await createWorld(worldContext, { initial: true }); }
 catch (error) {
   if (!(error instanceof WorldStartError)) throw error;
@@ -357,7 +362,7 @@ catch (error) {
 }
 grader?.watch(world.store);
 await openListeners(world, { initial: true }).catch(async error => {
-  if (sqlTls) await Promise.all([workloadDirectory, iotHubCertificateDirectory].filter(Boolean)
+  if (engineTls) await Promise.all([workloadDirectory, iotHubCertificateDirectory].filter(Boolean)
     .map(directory => rm(directory, { recursive: true, force: true }).catch(() => {})));
   throw error;
 });
@@ -372,7 +377,7 @@ if (tlsPort !== undefined && tlsPort !== '' && tlsPort !== 'off') {
     const certFile = process.env.GLOBALSTACK_TLS_CERT_FILE, keyFile = process.env.GLOBALSTACK_TLS_KEY_FILE;
     if (Boolean(certFile) !== Boolean(keyFile)) throw new Error('Set GLOBALSTACK_TLS_CERT_FILE and GLOBALSTACK_TLS_KEY_FILE together.');
     const material = certFile ? { cert: await readFile(certFile, 'utf8'), key: await readFile(keyFile, 'utf8'), certFile }
-      : sqlTls ?? await ensureLocalCertificate(localTlsDirectory);
+      : engineTls ?? await ensureLocalCertificate(localTlsDirectory);
     // The local certificate together with the public roots Node.js ships, for tools that also need to reach real sites.
     const bundleFile = join(dirname(resolvePath(material.certFile)), 'globalstack-proxy-roots.crt');
     await writeFile(bundleFile, proxyTrustBundle(material.cert), { mode: 0o644 });
@@ -393,6 +398,8 @@ export const outbound = (({ mode, defaulted, allow }) => ({ mode, defaulted, all
 /** Port and certificate of the HTTPS management listener, or null when it is off. */
 export const tls = tlsDescription();
 export const sqlCertificateFile = sqlTls ? resolvePath(sqlTls.certFile) : null;
+
+export const redisCertificateFile = redisTls ? resolvePath(redisTls.certFile) : null;
 
 const listening = () => Object.fromEntries(listenerDefinitions.filter(({ name }) => world.servers[name]?.listening)
   .map(({ name, scheme = 'http' }) => [name, { port: world.servers[name].address().port, scheme }]));
@@ -422,4 +429,4 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 // Sent only once the stop handlers are in place: a parent that stops the emulator the moment it is ready still gets a clean stop.
 // Process-level tests use the ports to find the endpoints without reserving fixed ones.
-process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls, ...(sqlCertificateFile ? { sqlCertificateFile } : {}) });
+process.send?.({ type: 'ready', ports: Object.fromEntries(Object.entries(endpoints).map(([name, { port }]) => [name, port])), tls, ...(sqlCertificateFile ? { sqlCertificateFile } : {}), ...(redisCertificateFile ? { redisCertificateFile } : {}) });
