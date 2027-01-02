@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 
 /** Names the local certificate covers: loopback, plus the local hostnames of storage accounts and vaults. */
-export const localCertificateNames = ['localhost', '*.localhost', '*.blob.localhost', '*.queue.localhost', '*.table.localhost', '*.vault.localhost', '127.0.0.1', '::1'];
+export const localCertificateNames = ['localhost', '*.localhost', '*.blob.localhost', '*.queue.localhost', '*.table.localhost', '*.file.localhost', '*.vault.localhost', '127.0.0.1', '::1'];
 
 export const sqlCertificateNames = [...localCertificateNames, '*.sql.localhost'];
 
