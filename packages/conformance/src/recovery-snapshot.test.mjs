@@ -104,7 +104,8 @@ test('a refused recovery names the unsupported part, and spacing in an output do
   const id = "resourceId('Microsoft.Network/networkSecurityGroups','web')";
   assert.equal(limit({}), null);
   assert.equal(limit(outputs(`[reference(${id},'2023-09-01').provisioningState]`)), null);
-  assert.equal(limit(outputs(`[ reference( ${id} , '2023-09-01' ).provisioningState ]`)), null);
+  assert.equal(limit(outputs(`[ reference ( ${id.replace('(', ' ( ')} , '2023-09-01' ) . provisioningState ]`)), null);
+  assert.doesNotMatch(limit(outputs('[parameters(\'my-own-value\')]')), /my-own-value/);
   for (const [expected, reason] of [
     [/an output .*'2023-09-01'/, limit(outputs(`[reference(${id}).provisioningState]`))],
     [/mode/, limit({ mode: 'Complete' })],

@@ -14,7 +14,7 @@ function literal(value) {
 function supportedOutputs(outputs) {
   if (outputs === undefined) return true;
   if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) return false;
-  const read = /^\[\s*reference\(\s*resourceId\(\s*'Microsoft\.Network\/networkSecurityGroups'\s*,\s*'[a-zA-Z0-9_-]+'\s*\)\s*,\s*'2023-09-01'\s*\)\.provisioningState\s*\]$/;
+  const read = /^\[\s*reference\s*\(\s*resourceId\s*\(\s*'Microsoft\.Network\/networkSecurityGroups'\s*,\s*'[a-zA-Z0-9_-]+'\s*\)\s*,\s*'2023-09-01'\s*\)\s*\.\s*provisioningState\s*\]$/;
   return Object.values(outputs).every(output => output?.type === 'string'
     && Object.keys(output).length === 2 && typeof output.value === 'string' && read.test(output.value));
 }
