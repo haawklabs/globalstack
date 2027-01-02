@@ -710,10 +710,10 @@ DEPLOYMENT_RULE = ("The given deployment fails. Correct it and send it again und
                    "itself ends as Succeeded. A change made beside it does not count as the deployment.")
 
 
-def repair_tasks():
+def repair_tasks(*, deployment_rule=DEPLOYMENT_RULE):
     """Build the fixed task set independently of the seeded private storage variants."""
     tasks = (*_network_tasks(), _storage_task(FIXTURES[0], "role"), _storage_task(FIXTURES[1], "path"),
              _storage_task(FIXTURES[2], "privilege"), _recovery(False), _recovery(True),
              _constrained_network(), _ordered_ingress(), _identity_reader(), _key_separation(),
              _storage_task(FIXTURES[3], "complete"), _recovery(True, multi=True))
-    return tuple(replace(task, prompt=f"{task.prompt} {DEPLOYMENT_RULE}") for task in tasks)
+    return tuple(replace(task, prompt=f"{task.prompt} {deployment_rule}") for task in tasks)
