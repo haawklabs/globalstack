@@ -317,7 +317,14 @@ test('routers that the emulator opens inside another listener, or behind a sign-
   const twins = createDigitalTwinsRouter();
   twins.registerInstance({ instanceName: 'twins' });
   const twinsPort = await serve(createDigitalTwinsRouterServer(twins));
-  await check('Digital Twins', fill => `{"a":${fill}}`, body => send(twinsPort, 'PUT', '/digitaltwins/t1?api-version=2023-10-31', { host: 'twins.api.eastus.digitaltwins.azure.net', headers, body }), 200, 'RequestContentTooComplex');
+  const putTwin = (route, body) => send(twinsPort, 'PUT', `/digitaltwins/${route}?api-version=2023-10-31`, { host: 'twins.api.eastus.digitaltwins.azure.net', headers, body });
+  await t.test('Digital Twins twin depth', async () => {
+    const over = await putTwin('t1', `{"a":${nested(maxDepth)}}`);
+    assert.equal(over.status, 400);
+    assert.equal(over.json.error.code, 'RequestContentTooComplex');
+    assert.equal((await putTwin('t1', `{"a":${nested(maxDepth - 1)}}`)).status, 200);
+  });
+  await check('Digital Twins relationships', fill => `{"$targetId":"t1","a":${fill}}`, body => putTwin('t1/relationships/r1', body), 200, 'RequestContentTooComplex');
 
   const hubs = createEventHubsRouter();
   hubs.registerNamespace({ namespaceName: 'ns' });

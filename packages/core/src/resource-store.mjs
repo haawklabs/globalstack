@@ -405,7 +405,7 @@ function cosmosDocumentEndpoint(name) {
 }
 
 function digitalTwinsHostName(name, location = 'global') {
-  return `${name}.api.${location}.digitaltwins.azure.net`;
+  return `${name}.api.${String(location).toLowerCase().replace(/\s+/g, '')}.digitaltwins.azure.net`;
 }
 
 function searchServiceEndpoint(name) {
