@@ -95,6 +95,7 @@ jobs:
             pkg:pypi/ansible-core@2.21.6,
             pkg:pypi/azure-monitor-opentelemetry@1.8.2,
             pkg:pypi/certifi@2026.11.20,
+            pkg:pypi/protobuf@6.33.6,
             pkg:pypi/regex@2026.12.32,
             pkg:pypi/torch@2.16.0%2Bcpu,
             pkg:pypi/tqdm@4.70.2
