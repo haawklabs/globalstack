@@ -7,19 +7,19 @@ GlobalStack accepts infrastructure deployments in two ways:
 
 ## Supported tools
 
-| Tool | Page | Runner platform | What is supported | Checked in the beta run |
+| Tool | Page | Runner platform | What is supported | Beta and CI evidence |
 |---|---|---|---|---|
-| ARM templates (JSON) | [arm-templates.md](arm-templates.md) | `azure-arm-json` | Deployments through the ARM REST API | Direct REST: yes. Runner: not yet verified |
+| ARM templates (JSON) | [arm-templates.md](arm-templates.md) | `azure-arm-json` | Deployments through the ARM REST API | Direct REST passed. Matrix row `arm-runner`. |
 | Bicep | [bicep.md](bicep.md) | `azure-bicep` | Azure CLI group deployments and previews with Bicep or compiled JSON | Yes |
 | Azure CLI | [azure-cli.md](azure-cli.md) | `azure-cli-rest` | Ordinary commands with a registered cloud (`--tls`) and `az rest`. Coverage varies by command. | Yes (REST runner) |
 | Azure PowerShell | [azure-powershell.md](azure-powershell.md) | `azure-powershell` | Registered environment (`--tls` and a non-zero tenant ID) for group, storage and Key Vault cmdlets | Smoke script: yes. Runner: yes |
 | Azure Developer CLI | [azd.md](azd.md) | `azure-azd` | Proxy for Azure hostnames (`--proxy`); `azd up`, `provision` and `down` with Bicep | Smoke script: yes. Runner: yes |
 | Terraform | [terraform.md](terraform.md) | `azure-terraform-hcl` | AzAPI in the runner and `azurerm` outside it | Yes (AzAPI) |
-| OpenTofu | [opentofu.md](opentofu.md) | `azure-opentofu-hcl` | AzAPI tested. `azurerm` untested. | Yes (AzAPI) |
-| Pulumi | [pulumi.md](pulumi.md) | `azure-pulumi-ts`, `azure-pulumi-py`, `azure-pulumi-yaml` | Azure Native provider | TypeScript: yes. Python and YAML: not yet verified |
-| Ansible | [ansible.md](ansible.md) | `azure-ansible-yaml` | `azure.azcollection` modules | Runner: not yet verified. CI exercises management and information modules for four resource types without the runner. |
+| OpenTofu | [opentofu.md](opentofu.md) | `azure-opentofu-hcl` | AzAPI in the runner. The matrix also exercises AzureRM in a client container and AzAPI on Linux. | AzAPI passed. Matrix rows `tofu-azurerm` and `tofu-host`. |
+| Pulumi | [pulumi.md](pulumi.md) | `azure-pulumi-ts`, `azure-pulumi-py`, `azure-pulumi-yaml` | Azure Native provider | TypeScript passed. Matrix rows `pulumi-py-runner`, `pulumi-yaml-runner` and `pulumi-host`. |
+| Ansible | [ansible.md](ansible.md) | `azure-ansible-yaml` | `azure.azcollection` modules | Matrix rows `ans`, `ansible-runner` and `ansible-host`. |
 
-"Checked in the beta run" means an outside tester ran the runner with a project of their own on 2026-12-07 and every stage passed. CI runs direct ARM template deployments and the Azure CLI, Azure PowerShell and azd smoke scripts, not the runners. A passing run shows that the listed resources deploy; it does not show that every resource type or provider feature works. What each service supports is in [Services](../services/README.md).
+The last column includes the beta run from 2026-12-07 and rows in the Client checks workflow. For a matrix row, use the `client-results` artifact from the workflow for the revision you want to check. It records tool versions and the result. A row listed here identifies a check. A passing run shows that the listed resources deploy; it does not show that every resource type or provider feature works. What each service supports is in [Services](../services/README.md).
 
 ## How the runners work
 

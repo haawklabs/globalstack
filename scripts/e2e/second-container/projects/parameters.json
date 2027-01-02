@@ -1,0 +1,7 @@
+{
+  "parameters": {
+    "resourceGroupName": {"value": "rg-gsc-project"},
+    "storageAccountName": {"value": "gscprojectstore01"},
+    "stage": {"value": "initial"}
+  }
+}

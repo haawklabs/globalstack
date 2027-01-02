@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { clients, report, row } from './table.mjs';
 
 const rows = Object.entries(clients).map(([id, { versions }]) => ({ id, versions, status: 'pass' }));
-test('all fifteen distinct pinned versions pass', () => assert.equal(report(rows, true).passed, true));
+test('all distinct pinned versions pass', () => assert.equal(report(rows, true).passed, true));
 test('missing, duplicate, mismatched and not-run rows fail', () => {
   const [first, ...rest] = rows;
   for (const bad of [rest, [...rest, first, first], [...rest, { ...first, versions: ['wrong'] }],

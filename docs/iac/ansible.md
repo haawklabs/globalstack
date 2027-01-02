@@ -1,6 +1,6 @@
 # Ansible
 
-CI runs playbooks with the `azure.azcollection` collection against GlobalStack. A runner for Ansible also exists; it was not part of the beta run, and everything about the [runner](#how-the-runner-connects-ansible-to-the-emulator) beyond its own sample is **not yet verified**.
+Client checks include playbooks in an isolated client container, a project through the runner and a project on a Linux host.
 
 ## What CI checks
 
@@ -17,7 +17,7 @@ For each resource, creating reports `changed` and the management API then shows 
 
 Deleting a vault keeps it recoverable, as on Azure, so its name stays taken. The playbook then purges it with a direct request. That is test cleanup: purging with the module (`is_purge_deleted: true`) is not checked.
 
-Not checked: other modules, other options of these modules (for example blob containers, network rules, access policies, subnets and peerings), other versions, and the runner.
+Not checked: other modules, other options of these modules (for example blob containers, network rules, access policies, subnets and peerings), other versions, and modules outside the projects below.
 
 The [rehearsal instructions](../../scripts/e2e/second-container/README.md) run the same check with Docker on Linux.
 
@@ -76,7 +76,7 @@ Requirements the runner checks:
 
 The `destroy` stage deletes the resource group with `azure_rm_resourcegroup` and `force_delete_nonempty: true`.
 
-The sample creates the resource group with `azure_rm_resourcegroup` and the storage account with the generic `azure_rm_resource` module. Service-specific modules such as `azure_rm_storageaccount` are checked [without the runner](#what-ci-checks), not in it.
+The sample creates the resource group with `azure_rm_resourcegroup` and the storage account with the generic `azure_rm_resource` module. The client project below also uses the storage account and virtual network modules.
 
 ## Run it
 
@@ -89,3 +89,28 @@ LOCAL_TASK_PATH=/absolute/path/to/my-project \
 ```
 
 See [IaC tools](README.md) for how runners work and where the reports are.
+
+## Client checks for a project
+
+Run from the repository root on Linux x86-64 with Docker. Preparation needs network access. The rehearsal runs in an isolated network. The Client checks workflow records each result in the `client-results` artifact.
+
+```bash
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  export GSC_EMULATOR_IMAGE=globalstack-rehearsal:local
+  docker build -t "$GSC_EMULATOR_IMAGE" -f templates/emulator/Dockerfile .
+  for client in ansible-runner ansible-host; do
+    export GSC_CLIENT_KIT="$scratch/$client"
+    bash scripts/e2e/second-container/prepare.sh "$client" "$GSC_CLIENT_KIT"
+    bash scripts/e2e/client-rehearsal.sh "$client"
+  done
+)
+```
+
+The runner check runs all seven stages, including provider lifecycle and integration tests.
+
+The project creates a group, a storage account and a virtual network. A repeated play must report zero changes. The check changes the group tag, reads it through ARM, removes the group and checks that all three resources are gone.
+
+The host check starts GlobalStack with `--tls` in strict proxy mode. Ansible uses `auth_source: env` with the local service principal and trusts the certificate through `REQUESTS_CA_BUNDLE`. The check requires a valid TLS tunnel and refuses direct access to Azure. The runner check uses its own container TLS setup.

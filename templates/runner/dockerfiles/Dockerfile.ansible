@@ -11,13 +11,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY common/install-azure-cli.sh /tmp/install-azure-cli.sh
 RUN bash /tmp/install-azure-cli.sh && rm /tmp/install-azure-cli.sh
 ENV PATH="/opt/ansible/bin:${PATH}"
+ENV ANSIBLE_COLLECTIONS_PATH=/opt/ansible/collections
 RUN python3 -m venv /opt/ansible \
     && python3 -m pip install --no-cache-dir --only-binary=:all: pip==26.3.1 \
     && python3 -m pip install --no-cache-dir ansible-core==2.21.6 \
-    && ansible-galaxy collection install azure.azcollection:4.3.0 \
-    && AZURE_COLLECTION_REQUIREMENTS="$(find /usr/local/lib /root/.ansible/collections -path '*/ansible_collections/azure/azcollection/requirements.txt' -print -quit)" \
-    && test -n "${AZURE_COLLECTION_REQUIREMENTS}" \
-    && python3 -m pip install --no-cache-dir --no-compile -r "${AZURE_COLLECTION_REQUIREMENTS}" && python3 -m pip check
+    && curl -fsSL --max-time 300 -o /tmp/azure-azcollection-4.3.0.tar.gz https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/azure-azcollection-4.3.0.tar.gz \
+    && echo '36c71b3400fe2de8403e95e39faa48e093876b6a8b1aba66c4a062c387ec2c29  /tmp/azure-azcollection-4.3.0.tar.gz' | sha256sum -c - \
+    && ansible-galaxy collection install --offline -p "${ANSIBLE_COLLECTIONS_PATH}" /tmp/azure-azcollection-4.3.0.tar.gz \
+    && rm /tmp/azure-azcollection-4.3.0.tar.gz \
+    && python3 -m pip install --no-cache-dir --no-compile -r "${ANSIBLE_COLLECTIONS_PATH}/ansible_collections/azure/azcollection/requirements.txt" && python3 -m pip check
 
 COPY common/globalstack-azure.sh /opt/globalstack/globalstack-azure.sh
 COPY common/entrypoint.sh /entrypoint.sh

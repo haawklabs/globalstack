@@ -1,0 +1,32 @@
+- name: Manage the client project
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    azure.azcollection.azure_rm_resourcegroup: {auth_source: env}
+    azure.azcollection.azure_rm_storageaccount: {auth_source: env}
+    azure.azcollection.azure_rm_virtualnetwork: {auth_source: env}
+  tasks:
+    - name: Manage the group
+      azure.azcollection.azure_rm_resourcegroup:
+        name: rg-gsc-project
+        location: eastus
+        tags: {stage: initial}
+        state: "{{ project_state | default('present') }}"
+        force_delete_nonempty: true
+    - name: Create storage and network
+      when: project_state | default('present') == 'present'
+      block:
+        - name: Create storage
+          azure.azcollection.azure_rm_storageaccount:
+            name: gscprojectstore01
+            resource_group: rg-gsc-project
+            location: eastus
+            account_type: Standard_LRS
+            kind: StorageV2
+            allow_blob_public_access: false
+        - name: Create network
+          azure.azcollection.azure_rm_virtualnetwork:
+            name: gsc-project-net
+            resource_group: rg-gsc-project
+            location: eastus
+            address_prefixes_cidr: [10.31.0.0/24]

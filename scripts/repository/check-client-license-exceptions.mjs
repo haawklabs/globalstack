@@ -16,6 +16,8 @@ const reviewed = [
   ['tqdm', 'pypi', '4.70.2', ['ansible-requirements.txt', training], 'MPL-2.0 AND MIT'],
   ['regex', 'pypi', '2026.12.32', training, 'Apache-2.0 AND CNRI-Python'],
   ['torch', 'pypi', '2.16.0+cpu', training, 'Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib'],
+  // Declares BSD-3-Clause. The scanner also found its note that generated code belongs to the owner of the input.
+  ['protobuf', 'pypi', '6.33.6', 'projects/pulumi-python/requirements.txt', 'BSD-3-Clause AND LicenseRef-scancode-protobuf'],
   // These two declare PSF-2.0 and MIT. GitHub reports every license that its scanner found in the files.
   ['aiohappyeyeballs', 'pypi', '2.7.1', 'ansible-requirements.txt', '0BSD AND BSD-3-Clause AND GPL-1.0-or-later AND PSF-2.0 AND Python-2.0'],
   ['azure-monitor-opentelemetry', 'pypi', '1.8.2', 'ansible-requirements.txt', 'Apache-2.0 AND LGPL-2.1-or-later AND MIT'],
