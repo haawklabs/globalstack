@@ -12,7 +12,7 @@ from language_checks import affected, classify, inventory
 class LanguageChecks(unittest.TestCase):
     def test_all_client_manifests_select_a_build(self):
         for filename, group in (("pom.xml", "java"), ("Client.csproj", "dotnet"),
-                                ("go.mod", "go"), ("go.sum", "go"), ("Dockerfile.bad", "docker"), ("rows.jsonl", "data")):
+                                ("go.mod", "go"), ("go.sum", "go"), ("Dockerfile.bad", "docker"), ("rows.jsonl", "data"), ("sample.env", "data")):
             self.assertEqual(classify(Path(filename)), group)
 
     def test_unknown_source_and_missing_check_are_errors(self):
@@ -47,6 +47,11 @@ class LanguageChecks(unittest.TestCase):
             file.write_text("if true; then\n")
             with self.assertRaises(subprocess.CalledProcessError):
                 check("shell", [file])
+            settings = Path(tmp, "bad.env")
+            for text in ("lower=1", "NAME", "NAME=$(id)", "export NAME=1"):
+                settings.write_text(text + "\n")
+                with self.subTest(text), self.assertRaises(ValueError):
+                    check("data", [settings])
             file.write_text("def broken(:")
             with self.assertRaises(SyntaxError):
                 check("python", [file])

@@ -8,6 +8,8 @@ import { dockerWorkloadsDisabledMessage, dockerWorkloadsEnabled, minimumFreeDisk
 import { clientEnvironment } from './service-bus-core-lock-client.mjs';
 import { durableServiceBusImage, durableServiceBusJdk, durableServiceBusMinFreeGiB, withoutJavaOptions } from './service-bus-durable-native-backend.mjs';
 
+export const documentPostgresImage = 'postgres:16-alpine';
+
 const settingNeeds = {
   AUTHORIZATION_ISOLATION: ['LOCAL_DOCUMENT_CONCURRENCY'],
   DLQ_REPLAY: ['LOCAL_DOCUMENT_SCANNER_OUTAGE'],
@@ -32,6 +34,7 @@ const prerequisiteMessages = {
   DOCUMENT_JDK_TOO_OLD: `The durable queue needs JDK ${durableServiceBusJdk} or later. Put a newer java and javac on PATH.`,
   DOCUMENT_JAVA_CHECK_FAILED: 'java -version or javac -version did not succeed in time. Run both and fix what they report.',
   DOCUMENT_BROKER_IMAGE_REQUIRED: `The durable queue broker image is missing. Run: docker pull ${durableServiceBusImage}`,
+  DOCUMENT_RUN_STOPPED: 'The document run was interrupted.',
   SCENARIO_DISK_SPACE: 'Not enough free disk for the scenario images and volumes. Free space, then run again.',
 };
 // The cleanup removes the container and its output, unless the run keeps the logs.
@@ -91,9 +94,11 @@ export async function checkDocumentPrerequisites({ env = process.env, cwd, enter
   }
 }
 
-// Only fixed texts: the code selects one, and nothing else of the error is shown.
-export function failureText({ stage = 'unknown', code }) {
-  return `stage ${stage}${code ? ` (${code})` : ''}${Object.hasOwn(failureMessages, code) ? `: ${failureMessages[code]}` : ''}`;
+// Show only the configured stage remedy or the probe’s safe assertion text.
+export function failureText({ stage = 'unknown', code, check, message }) {
+  const label = `stage ${stage}${code ? ` (${code})` : ''}`;
+  if (check) return `${label}, check ${check}. ${message}`;
+  return Object.hasOwn(failureMessages, code) ? `${label}: ${failureMessages[code]}` : label;
 }
 
 export const describeDocumentFailure = (name, failure) => `${name} failed at ${failureText(failure)}`;

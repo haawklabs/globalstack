@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile, rm, readdir, statfs } from 'node:fs/promise
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import rhea from 'rhea';
+import { workloadOwnerArgs } from '../../packages/azure-data-plane/src/workload-owner.mjs';
 import { createCorePeekLockClient } from './service-bus-core-lock-client.mjs';
 
 const exec = promisify(execFile);
@@ -92,11 +93,11 @@ export async function createDurableNativeServiceBusBackend({ directory, namespac
   try {
     await docker(['image', 'inspect', durableServiceBusImage]);
     await writeFile(resolve(root, 'private-cleanup.json'), JSON.stringify({ name, network, volume, ownership }), { mode: 0o600, flag: 'wx' });
-    networkOwned = true; await docker(['network', 'create', '--internal', '--label', 'globalstack.managed=document-service-bus', '--label', `globalstack.owner-instance=${ownership}`, network]);
+    networkOwned = true; await docker(['network', 'create', '--internal', ...workloadOwnerArgs(), '--label', 'globalstack.managed=document-service-bus', '--label', `globalstack.owner-instance=${ownership}`, network]);
     volumeOwned = true; await docker(['volume', 'create', '--label', 'globalstack.managed=document-service-bus', '--label', `globalstack.owner-instance=${ownership}`, volume]);
     containerOwned = true;
     await docker(['run', '-d', '--pull', 'never', '--name', name, '--network', network,
-      '--label', 'globalstack.managed=document-service-bus', '--label', `globalstack.owner-instance=${ownership}`, '--memory', '1g', '--pids-limit', '256', '--cpus', '1',
+      '--label', 'globalstack.managed=document-service-bus', '--label', `globalstack.owner-instance=${ownership}`, ...workloadOwnerArgs(), '--memory', '1g', '--pids-limit', '256', '--cpus', '1',
       '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '-e', 'ARTEMIS_USER', '-e', 'ARTEMIS_PASSWORD',
       '-e', 'ANONYMOUS_LOGIN=false', '-v', `${volume}:/var/lib/artemis-instance`, durableServiceBusImage], { env: { ...process.env, ...credentials } });
     await waitStarted(); await docker(['stop', '-t', '15', name]);

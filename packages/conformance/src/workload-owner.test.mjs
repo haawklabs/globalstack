@@ -32,6 +32,27 @@ test('only workloads of a stopped GlobalStack process on this host are reclaimed
   assert.ok(!removed.some(id => ['c-self', 'c-remote', 'c-malformed', 'n-self'].includes(id)));
 });
 
+test('a run reclaims only its exact stopped owner, with containers before networks', async () => {
+  const pid = 2 ** 31 - 2, owner = `${hostname()}/${pid}/123`;
+  const [flag, liveLabel] = workloadOwnerArgs();
+  assert.equal(flag, '--label');
+  const live = liveLabel.split('=')[1];
+  const removed = [];
+  const exec = async (_command, args) => {
+    if (args.includes('--format')) {
+      const prefix = args[0] === 'ps' ? 'c' : 'n';
+      return { stdout: [`${prefix}-own ${owner}`, `${prefix}-old ${hostname()}/${pid}/122`,
+        `${prefix}-other ${hostname()}/${pid + 1}/123`, `${prefix}-live ${live}`, `${prefix}-remote elsewhere/${pid}/123`].join('\n') };
+    }
+    removed.push(args.at(-1));
+    return { stdout: '' };
+  };
+  assert.deepEqual(await reclaimOrphanedWorkloads({ exec, onlyOwner: owner }), { containers: ['c-own'], networks: ['n-own'] });
+  assert.deepEqual(removed, ['c-own', 'n-own']);
+  assert.deepEqual(await reclaimOrphanedWorkloads({ exec, onlyOwner: live }), { containers: [], networks: [] });
+  assert.deepEqual(removed, ['c-own', 'n-own']);
+});
+
 test('internal Docker bridges select the corresponding host input policy', () => {
   for (const platform of [false, true]) {
     const [flag, option, name] = internalBridgeArgs({ platform });

@@ -1,8 +1,10 @@
 // The five production scenarios as the regression gate runs them locally.
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { regressionScannerImage } from './images.mjs';
-import { microsoftEulas } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
+import { microsoftEulaAccepted, microsoftEulaSetting, microsoftEulas } from '../../../packages/azure-data-plane/src/microsoft-eula.mjs';
 import { failureText } from '../document-preflight.mjs';
 
 const on = names => Object.fromEntries(names.map(name => [`LOCAL_DOCUMENT_${name}`, 'true']));
@@ -19,7 +21,7 @@ export const documentProfiles = {
 const documentProbes = ['searchProvision', 'workloadNetwork', 'uploadAuthentication', 'uploadLimits', 'publicFlow', 'latency', 'keyVault',
   'disabledTriggerQualification', 'failureQueue', 'inflightOrdering', 'scannerOutage', 'deadLetterReplay', 'networkDenial', 'transientRetry',
   'concurrentDocuments', 'authorizationIsolation', 'rollbackImageAncestry', 'applicationRollback', 'publicationRecovery', 'repeatedApply',
-  'blobIndexer', 'failureInputs', 'atomicity', 'brokenRole', 'brokenDatabase', 'filterDenial', 'formatProbes', 'runtimeTrace'];
+  'blobIndexer', 'failureInputs', 'atomicity', 'brokenRole', 'brokenDatabase', 'filterDenial', 'formatProbes', 'runtimeTrace', 'inference'];
 
 export function documentChecks(profile, evidence) {
   const results = [];
@@ -34,7 +36,7 @@ export function documentChecks(profile, evidence) {
   return results;
 }
 
-function documentScenario(profile) {
+function documentScenario(profile, extraChecks = () => []) {
   return {
     name: `document-${profile}`,
     images: 'document',
@@ -42,14 +44,15 @@ function documentScenario(profile) {
     script: 'document-combined-local.mjs',
     args: () => [],
     env: out => ({ ...documentProfiles[profile], LOCAL_COMBINED_RUN_DIR: out, LOCAL_SCANNER_IMAGE: regressionScannerImage }),
-    async read(out) {
+    async read(out, env = process.env) {
       const evidence = JSON.parse(await readFile(resolve(out, 'result.json'), 'utf8'));
       const failures = [evidence.failure, evidence.cleanupFailure, evidence.nativeCleanupFailure, evidence.queueTimingFailure,
         evidence.runtimeTrace?.succeeded === false && evidence.runtimeTrace].filter(Boolean);
       // These stages fail before any workload exists, so there is nothing to clean up.
       const notStarted = /^(?:preflight-|(?:image-inspection|run-metadata|signing-keys)$)/.test(evidence.failure?.stage);
+      const checks = documentChecks(profile, evidence);
       return {
-        results: documentChecks(profile, evidence),
+        results: [...checks, ...extraChecks(evidence, checks, env)],
         crashed: failures.map(failureText).join('; ') || undefined,
         cleanupVerified: notStarted ? undefined
           : !evidence.cleanupError && !evidence.nativeCleanupError && evidence.nativeCleanup === true,
@@ -87,3 +90,45 @@ export const scenarios = [
   checksScenario('ai-gateway', 'Scenario 4: enterprise AI gateway', 'ai-gateway-local.mjs'),
   checksScenario('insights', 'Scenario 5: customer insights', 'insights-local.mjs'),
 ];
+
+const fullApplicationEulas = [microsoftEulas.serviceBusEmulator, microsoftEulas.eventHubsEmulator, microsoftEulas.sqlServer];
+const licensedChecks = ['serviceBus', 'eventHubs', 'azureSql'];
+const licensedId = name => `DOC.full.licensed.${name}`;
+let settings;
+const fullApplicationSettings = () => settings ??= {
+  ...parseEnv(readFileSync(new URL('../../../templates/full-application.env', import.meta.url), 'utf8')),
+  LOCAL_DOCUMENT_KEY_VAULT: 'true',
+  LOCAL_DOCUMENT_INFERENCE: 'true',
+  LOCAL_SCANNER_IMAGE: regressionScannerImage,
+};
+
+export const fullApplication = {
+  ...documentScenario('full', (evidence, checks, env) => {
+    const licensed = microsoftEulaAccepted(env);
+    const required = [
+      evidence.uploadAuthentication?.rejectionVerified === true && evidence.uploadAuthentication?.backendAbsenceVerified === true,
+      evidence.publicFlow?.durableEvidence?.directlyObserved === true && evidence.publicFlow?.matchingSearchResults === 1,
+      evidence.keyVault?.succeeded === true,
+      evidence.inference?.succeeded === true,
+      evidence.cleanup?.resourcesAbsent === true && evidence.cleanup?.groupEmpty === true && evidence.nativeCleanup === true,
+      checks.every(check => check.ok),
+      licensed || !Object.hasOwn(evidence, 'licensed'),
+    ];
+    return [{ id: 'DOC.full.application', ok: required.every(Boolean) },
+      ...(licensed ? licensedChecks.filter(name => Object.hasOwn(evidence.licensed ?? {}, name))
+        .map(name => ({ id: licensedId(name), ok: evidence.licensed[name] === true })) : [])];
+  }),
+  name: 'full-application',
+  title: 'Full document application',
+  images: 'full-application',
+  licenseNotice(env) {
+    if (microsoftEulaAccepted(env)) return;
+    return `Service Bus, Event Hubs and Azure SQL were left out because Microsoft's license terms were not accepted. Read ${fullApplicationEulas.map(item => item.url).join(', ')} and set ${microsoftEulaSetting}=Y if you accept.`;
+  },
+  omitted: Object.fromEntries(licensedChecks.map(name => [licensedId(name), 'license-consent-required'])),
+  env: (out, env = process.env) => ({
+    ...Object.fromEntries(Object.entries(fullApplicationSettings()).map(([key, value]) => [key, env[key] ?? value])),
+    LOCAL_COMBINED_RUN_DIR: out,
+  }),
+  required: env => ({ mustPass: ['DOC.full.application', ...(microsoftEulaAccepted(env) ? licensedChecks.map(licensedId) : [])] }),
+};
