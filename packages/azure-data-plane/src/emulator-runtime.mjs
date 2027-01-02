@@ -231,7 +231,7 @@ function logAsyncRuntimeFailure(surface, error) {
 }
 
 export function createEmulatorRuntime({ store, appServiceProvisioner, appServiceOptions = {}, cognitiveTokenTrusts = [], localModelsUrl = process.env.GLOBALSTACK_LOCAL_MODELS_URL, nativeFunctionsWorkers = [], nativeFunctionsProvisioner, nativeContainerAppProvisioner, containerAppTokenTrusts = [], storageTokenTrusts = [], observeQueueTiming, keyVaultTokenTrusts = [], searchTokenTrusts = [],
-  apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null,
+  apiManagementOptions = {}, resolveEdgeOrigin = null, flow = null, messaging = null, functionsTokenTrusts = containerAppTokenTrusts, azureSqlEngines = null, sqlActive = () => true,
   // Per-call limit for the open-model server; CPU-served models under shared load can need several minutes.
   localModelTimeoutMs = 120000, staticWebAppsApiOrigin = process.env.GLOBALSTACK_STATIC_WEB_APPS_API_ORIGIN ?? null, functionsOrigin = null,
   // Limits on Data Factory runs and firewall rules that Azure does not have. For a graded evaluation, where they keep the grader answering.
@@ -736,6 +736,12 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
+    if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares') {
+      const [, accountName, , , , shareName] = providerRoute.typePath.split('/');
+      storageRouter.registerShare({ accountName, shareName, resourceId: resource.id, properties: resource.properties });
+      return;
+    }
+
     if (resourceType === 'Microsoft.Storage/storageAccounts/queueServices/queues') {
       const accountName = providerRoute.typePath.split('/')[1];
       const queueName = providerRoute.typePath.split('/').at(-1);
@@ -830,6 +836,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
         id: resource.id,
         instanceName: resource.name,
         hostName: resource.properties?.hostName,
+        publicNetworkAccess: resource.properties?.publicNetworkAccess,
       });
       return;
     }
@@ -891,7 +898,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType.startsWith('Microsoft.Sql/servers')) {
-      void azureSqlEngines?.sync(resource).catch(error => logAsyncRuntimeFailure(`azure-sql:${resource.id}`, error));
+      if (azureSqlEngines && sqlActive()) void azureSqlEngines.sync(resource).catch(error => logAsyncRuntimeFailure(`azure-sql:${resource.id}`, error));
       return;
     }
 
@@ -1238,6 +1245,12 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       return;
     }
 
+    if (resourceType === 'Microsoft.Storage/storageAccounts/fileServices/shares') {
+      const [, accountName, , , , shareName] = providerRoute.typePath.split('/');
+      storageRouter.unregisterShare({ accountName, shareName });
+      return;
+    }
+
     if (resourceType === 'Microsoft.Storage/storageAccounts/queueServices/queues') {
       storageRouter.unregisterQueue({
         accountName: providerRoute.typePath.split('/')[1],
@@ -1313,7 +1326,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
     }
 
     if (resourceType === 'Microsoft.DigitalTwins/digitalTwinsInstances') {
-      digitalTwinsRouter.unregisterInstance(resource?.name ?? providerRoute.typePath.split('/')[1]);
+      digitalTwinsRouter.unregisterInstance(resource.id);
       return;
     }
 
@@ -1656,6 +1669,7 @@ export function createEmulatorRuntime({ store, appServiceProvisioner, appService
       Promise.resolve().then(() => computeRuntime?.dispose()),
       Promise.resolve().then(() => containerGroupRuntime?.dispose()),
       Promise.resolve().then(() => messaging?.dispose()),
+      Promise.resolve().then(() => azureSqlEngines?.dispose()),
     ]);
     const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
     if (failures.length) throw new AggregateError(failures, 'Runtime cleanup is incomplete');

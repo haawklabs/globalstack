@@ -1,10 +1,11 @@
+import { sendArmInMemory } from './arm-memory-transport.mjs';
 import { roleGuid } from './role-permissions.mjs';
 import { isRole, storedId } from './server-support.mjs';
 import { sqlAudit, validAudit, validVirtualNetworkRule, databaseSettings, normalizedSettingProperties, databaseSettingProperties, databaseSetting, validDatabaseSettingName } from './sql-database-settings.mjs';
 import { lockedOperation, managementLock } from './management-locks.mjs';
-import { deploymentPreviews } from './deployment-preview.mjs';
+import { deploymentPreviews, isPrivateSiteConfig, previewRefusal, privateSiteConfigMessage } from './deployment-preview.mjs';
 import { deploymentQueue } from './deployment-queue.mjs';
-import { exceededTemplateLimit, passing, rememberingLookup, startTemplateWrites, withRemediationMeter, withRequestBudget, withTemplateMeter, writtenPart } from './arm-expression-meter.mjs';
+import { exceededTemplateLimit, isTemplateLimit, passing, rememberingLookup, startTemplateWrites, withRemediationMeter, withRequestBudget, withTemplateMeter, writtenPart } from './arm-expression-meter.mjs';
 import { rememberDeployment, recoveryName, recoveryTarget } from './deployment-recovery.mjs';
 import { createContract } from './create-contract.mjs';
 import { readFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ import { loopbackStorageSuffix, storageEndpointSuffix as configuredStorageEndpoi
 import { unknownStorageProperties } from './storage-property-schema.mjs';
 import { missingDatabaseParent } from './database-child-reads.mjs';
 import { acceptsApiVersion, azureResourceType, unsupportedResourceTypeVersion, validateAgainstProviderMetadata } from './provider-metadata.mjs';
-import { createArmResponseReplacer, readableCertificates, resourceResponse, withStoredWriteOnly, writeOnlyProperties, readableResource, withoutClusterCredentials, withoutGatewaySecrets, withoutStorageAndClusterSecrets } from './arm-response.mjs';
+import { createArmResponseReplacer, readableCertificates, resourceResponse, withStoredWriteOnly, writeOnlyProperties, readableResource, withoutClusterCredentials, withoutGatewaySecrets, withoutStorageAndClusterSecrets, withoutPreviewSiteLogSecrets } from './arm-response.mjs';
 import { deploymentParameterValues, recordStepBodies, secretDeclarations } from './deployment-evidence.mjs';
 import { builtinRoleDefinition, listRoleDefinitions } from './builtin-role-definitions.mjs';
 import { accessPoliciesNotReadable, accessPoliciesOperationNotPermitted, deletedVaultConflict, deletedVaultResponse, recoversVault, nothingToRecover, softDeleteVault, collectVaultChild, updatedAccessPolicies, missingVaultForRead, isVaultNameCheck, vaultNameAvailability, vaultNameTakenMessage } from './key-vault-management.mjs';
@@ -40,7 +41,7 @@ import { apimSubscriptionKeys } from '../../azure-data-plane/src/apim-subscripti
 import { urlTemplateLimit } from '../../azure-data-plane/src/api-management-router.mjs';
 import { createActivityLog } from './activity-log.mjs';
 import { armRequestAction, armRequestPath, createArmAuthorizer, filteredListScope, isTenantRead } from './arm-authorization.mjs';
-import { createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
+import { copyPreviewPolicies, createPolicyEngine, isPolicyResourceType, policyCollection, policyLimitCode } from './azure-policy.mjs';
 import { emptyObject, envelopedError, invalidResourceLocation, locationRequired, validateMonitorEnvelope } from './provider-validation-support.mjs';
 import { canonicalResourceId } from '../../core/src/resource-type-names.mjs';
 import { markDnsDeletion, publicDnsRead } from './public-dns.mjs';
@@ -106,6 +107,7 @@ import {
   segments,
   sendError,
   sendJson,
+  sendJsonPayload,
   setResponseReplacer,
   serviceBusNamespaceAuthorizationRuleListKeysRoute,
   monitorParentReadRoute,
@@ -145,7 +147,7 @@ import {
   metricQueryExtensionRoute,
   withInlineTemplate, physicalRegions, regionCatalog, regionalFunctionPlan, canTakePlan, functionAppPropertiesError,
   deployerKey, generatedKey,
-  guardKey,
+  guardKey, previewTemplateKey,
 } from './server-support.mjs';
 import { withoutTrailing } from '../../core/src/trim-run.mjs';
 import { JsonShapeError } from '../../core/src/json-limits.mjs';
@@ -438,7 +440,7 @@ export function createArmRequestHandler({
   // Keeps the resolved body of each deployment step for the grader.
   recordDeploymentBodies = false,
   activityLog = createActivityLog(),
-} = {}) {
+} = {}, detached = null) {
   void persist;
   const checkComputeAvailability = computeAvailabilityCheck(computeAvailability);
   const queue = deploymentQueue(store, deploymentQueueMs);
@@ -449,9 +451,47 @@ export function createArmRequestHandler({
   const unregistered = new Set(unregisteredProviders.map(name => name.toLowerCase()));
   const armAuthorizer = authorization ? createArmAuthorizer({ store, trusts: authorization.trusts ?? [], localToken: localIdentity.accessToken, publicToken: authorization.publicToken, administrator: authorization.administrator,
     subscriptionId: () => localIdentity.subscriptionId }) : null;
-  const policy = createPolicyEngine({ store, evaluationMode, deploy: ({ principalId, ...args }) => withRemediationMeter(() => applyMeteredDeployment({ ...args,
+  function checkPreviewTemplate(template) {
+    const declared = secretDeclarations(template);
+    const secrets = new Set(Object.entries(template.parameters ?? {}).filter(([, definition]) => declared(definition)).map(([name]) => name.toLowerCase()));
+    if (!secrets.size) return;
+    // Secure parameters can only be read by an exact expression in an omitted property.
+    const hidden = new WeakMap();
+    if (!policy.hasAssignments()) for (const resource of Object.values(template.resources ?? {})) {
+      const fields = writeOnlyProperties.get(typeof resource?.type === 'string' ? resource.type.toLowerCase() : '');
+      if (!plain(resource?.properties) || !fields) continue;
+      const keys = new Set(), ambiguous = new Set();
+      for (const key of Object.keys(resource.properties).map(key => key.toLowerCase())) {
+        if (keys.has(key)) ambiguous.add(key);
+        keys.add(key);
+      }
+      hidden.set(resource.properties, new Set(fields.filter(field => !field.show && !field.path.includes('.')
+        && !ambiguous.has(field.path.toLowerCase())).map(field => field.path.toLowerCase())));
+    }
+    const waiting = [template];
+    while (waiting.length) {
+      const value = waiting.pop();
+      if (typeof value === 'string' && /^\s*\[(?!\[)/.test(value)) {
+        const expression = value.replace(/parameters\('([^']+)'\)/gi, (match, name) => secrets.has(name.toLowerCase()) ? match : '');
+        if (/\b(?:parameters|deployment)\s*\(/i.test(expression)) {
+          throw Object.assign(new Error('A secure parameter can reach the preview. Remove its expression uses or use deployment validate.'), { code: 'GlobalStackWhatIfNotImplemented' });
+        }
+      } else if (value && typeof value === 'object') {
+        for (const [key, item] of Object.entries(value)) {
+          waiting.push(key);
+          const direct = typeof item === 'string' && /^\s*\[\s*parameters\('([^']+)'\)\s*\]\s*$/.exec(item);
+          if (!direct || !secrets.has(direct[1].toLowerCase()) || !hidden.get(value)?.has(key.toLowerCase())) waiting.push(item);
+        }
+      }
+    }
+  }
+  let previewRemediation;
+  const policy = createPolicyEngine({ store, evaluationMode, deploy: ({ principalId, ...args }) => {
+    if (detached) return previewRemediation = previewRefusal('Preview cannot run policy remediation. Deploy to a separate local instance.');
     // As on Azure, the deployment of a policy has the roles of the identity of its assignment.
-    caller: armAuthorizer ? { principal: String(principalId ?? '').toLowerCase(), owner: false } : null }, true), evaluationMode) });
+    return withRemediationMeter(() => applyMeteredDeployment({ ...args,
+      caller: armAuthorizer ? { principal: String(principalId ?? '').toLowerCase(), owner: false } : null }, true), evaluationMode);
+  } });
   // Checks what a template reads: a resource, the result of a list function, or a secret of a vault.
   const templateGuard = caller => (armAuthorizer && caller && !caller.owner ? (id, action) => {
     const target = typeof id === 'string' ? armRequestAction(action === 'read' ? 'GET' : 'POST', action === 'read' ? id : `${id}/${action}`) : null;
@@ -539,6 +579,10 @@ export function createArmRequestHandler({
         for (const { info } of outcome.denial?.additionalInfo ?? []) delete info.evaluationDetails;
       }
       if (outcome.denial) return { error: { status: 403, body: { error: outcome.denial } }, view: outcome.view };
+      if (detached && outcome.changed && !isDeepStrictEqual(body.properties,
+        withoutPreviewSiteLogSecrets(readableResource({ id, type, properties: body.properties })).properties)) {
+        return { error: previewRefusal(`A policy can copy private values from ${type}. Preview without that policy or deploy to a separate local instance.`) };
+      }
       if (type === 'Microsoft.App/containerApps' && outcome.changed
         && ['managedEnvironmentId', 'environmentId'].some(name => outcome.view.properties?.[name] !== body?.properties?.[name])) {
         return { error: envelopedError(501, 'GlobalStackResourceTypeNotEmulated', 'A policy that changes the environment of an app is not supported locally.') };
@@ -597,7 +641,34 @@ export function createArmRequestHandler({
     policyAfterWrite(result.resourceGroup, resourceGroupType);
     return result;
   }
-  const previews = deploymentPreviews(store, { evaluationMode });
+  const previews = detached ? null : deploymentPreviews(store, (scope, body, caller, headers) => {
+    const copyStore = () => store.forkForPreview((copy, entries) => {
+      copyPreviewPolicies(store, copy, entries);
+      const history = containerAppRevisionsByStore.get(store);
+      if (history) {
+        const revisions = new Map();
+        entries(history, revisions);
+        containerAppRevisionsByStore.set(copy, revisions);
+      }
+    });
+    const fork = copyStore(), before = store.resources.size || store.managementLocks.size ? copyStore() : null;
+    const handler = copy => createArmRequestHandler({ store: copy, evaluationMode, capturedCreates, providerCatalog,
+      postgresRegions, computeAvailability, subscriptionAvailable, unregisteredProviders, openAiRestrictions,
+      redisCreationRetired, profile, storageEndpointSuffix, deploymentQueueMs: 0, activityLog: null,
+      authorization: authorization ? {} : null },
+    { compute: Boolean(compute || computeRuntime), containers: Boolean(containerGroupRuntime),
+      migration: Boolean(migrationRunner), functions: Boolean(functionsRouter) });
+    const readHeaders = { ...headers, authorization: `Bearer ${localIdentity.accessToken}` };
+    const read = handle => (id, version) => {
+      const segments = id.split('/');
+      if (segments.some(part => part === '.' || part === '..')) return { status: 400 };
+      const path = segments.map(encodeURIComponent).join('/') + '?api-version=' + encodeURIComponent(version);
+      return sendArmInMemory(handle, 'GET', path, null, readHeaders);
+    };
+    const afterHandler = handler(fork);
+    return { fork, before, readBefore: before ? read(handler(before)) : () => null, readAfter: read(afterHandler),
+      ...afterHandler.deploy({ ...scope, body: { ...body, name: scope.deploymentName }, caller, generated: new Map() }) };
+  });
   const completedDeletions = new Map();
   function deletionLocation(req, subscriptionId, apiVersion, status = 204) {
     const now = Date.now();
@@ -1022,6 +1093,15 @@ export function createArmRequestHandler({
     providerRoute = normalizeProviderRoute(providerRoute);
     if (!providerRoute) return { status: 400, body: { error: { code: 'InvalidResourceType', message: 'The resource type is not valid.' } } };
     const resourceType = `${providerRoute.providerNamespace}/${providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
+    if (detached && ((detached.compute && computePlane.owns(resourceType) && resourceType !== 'Microsoft.Compute/disks')
+      || (detached.containers && containerGroupPlane.owns(resourceType))
+      || (detached.migration && resourceType.startsWith('Microsoft.DataMigration/'))
+      || (detached.functions && resourceType === 'Microsoft.EventGrid/systemTopics/eventSubscriptions'
+        && body?.properties?.destination?.endpointType === 'AzureFunction')
+      || (resourceType === 'Microsoft.KeyVault/vaults' && recoversVault(body))
+      || resourceType.startsWith('Microsoft.KeyVault/vaults/'))) {
+      return previewRefusal(`Cannot preview ${resourceType} with its runtime effects. Deploy to a separate local instance.`);
+    }
     if (resourceType === monitorScopeType || resourceType === monitorLinkType) {
       const error = plain(body) ? validateMonitorEnvelope(resourceType, body) : envelopedError(400, 'BadRequest', 'Expected a JSON object body.');
       if (error) return error;
@@ -2372,7 +2452,9 @@ export function createArmRequestHandler({
   function templateSources(subscriptionId, guard, onSecret = () => {}) {
     return {
       resourceGroupLocations: Object.fromEntries(store.listResourceGroups(subscriptionId).map(group => [group.name.toLowerCase(), group.location])),
-      secretReference: reference => { onSecret(); guard?.(reference?.keyVault?.id, 'deploy'); return secretReference(reference); },
+      secretReference: reference => {
+        if (detached) throw Object.assign(new Error('Use inline parameters instead of Key Vault references for what-if.'), { code: 'GlobalStackWhatIfNotImplemented' });
+        onSecret(); guard?.(reference?.keyVault?.id, 'deploy'); return secretReference(reference); },
     };
   }
 
@@ -2422,7 +2504,11 @@ export function createArmRequestHandler({
     try {
       // An inspection writes no record.
       if (!request.inspect) release = store.records?.reserve(8192);
-      return withTemplateMeter(outermost => applyMeteredDeployment(request, outermost, release), evaluationMode);
+      return withTemplateMeter(outermost => {
+        const result = applyMeteredDeployment(request, outermost, release), limit = exceededTemplateLimit();
+        if (detached && limit) throw limit;
+        return result;
+      }, evaluationMode);
     } catch (error) { return refusalAnswer(error); } finally { release?.(); }
   }
 
@@ -2442,7 +2528,7 @@ export function createArmRequestHandler({
   // A deployment that a recovery starts while another one writes shares the limits of that one. With `inspect`, nothing is
   // written: it is called with the operations of the template, the checks before the first write, for some of them, and what
   // gives the body of one, and its result is the answer.
-  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null, inspect = null, deploymentMode = body.properties?.mode, generated }, outermost, releaseRecordRoom) {
+  function applyMeteredDeployment({ subscriptionId, resourceGroupName, body, caller = null, origin = null, provisioningFault = null, inspect = null, previewVersions, deploymentMode = body.properties?.mode, generated }, outermost, releaseRecordRoom) {
     const originalTemplate = JSON.stringify(body.properties?.template);
     body = withInlineTemplate(body);
     const recovery = body.properties && Object.hasOwn(body.properties, 'onErrorDeployment')
@@ -2451,7 +2537,10 @@ export function createArmRequestHandler({
       return { status: 501, body: { error: { code: 'GlobalStackDeploymentNotImplemented',
         message: 'Recovery requires a supported, saved network deployment in this resource group. No resources were deployed.' } } };
     }
-    const refusedTemplate = error => ({ status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message, details: [] } } });
+    const refusedTemplate = (error, details = []) => {
+      if (detached && isTemplateLimit(error)) throw error;
+      return { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message, ...(details && { details }) } } };
+    };
     try { refuseLinks(body.properties); } catch (error) { return refusedTemplate(error); }
     const template = body.properties?.template;
     if (!template) {
@@ -2480,9 +2569,22 @@ export function createArmRequestHandler({
         message: 'Expected Incremental mode or a resource-group deployment using Complete mode.' } } };
     }
     let expanded, vaultRead = false;
-    const guard = templateGuard(caller);
+    const checkSiteConfig = id => {
+      if (isPrivateSiteConfig(id)) throw Object.assign(new Error(privateSiteConfigMessage), { code: 'GlobalStackWhatIfNotImplemented' });
+    };
+    const guard = detached ? (id, action) => {
+      checkSiteConfig(id);
+      const route = providerRouteFromResourceId(id);
+      if (route) checkSiteConfig(operationId({ kind: 'resource', providerRoute: route }));
+      if (action !== 'read') throw Object.assign(new Error('Remove list functions that can return credentials before previewing.'), { code: 'GlobalStackWhatIfNotImplemented' });
+      templateGuard(caller)?.(id, action);
+    } : templateGuard(caller);
+    const templateLookup = detached ? lookup => rememberingLookup(lookup, resource => {
+      checkSiteConfig(resource.id);
+      return readableResource(resource);
+    }) : rememberingLookup;
     const expansion = {
-      inheritedParameters: { [deployerKey]: caller?.deployer, [guardKey]: guard, [generatedKey]: generated },
+      inheritedParameters: { [deployerKey]: caller?.deployer, [guardKey]: guard, [generatedKey]: generated, [previewTemplateKey]: detached ? checkPreviewTemplate : undefined },
       deferOutputFailures: Boolean(resourceGroupName),
       template,
       parameters: body.properties?.parameters ?? {},
@@ -2584,7 +2686,7 @@ export function createArmRequestHandler({
     }
     // The body of an operation as far as it is known before the deployment writes, and the names of the properties that are not.
     function knownBody({ body, evaluationContext }, lookup) {
-      const evaluate = value => passing(() => finishArmValue(value, evaluationContext, { __resourceLookup: rememberingLookup(lookup) }));
+      const evaluate = value => passing(() => finishArmValue(value, evaluationContext, { __resourceLookup: templateLookup(lookup) }));
       try { return { body: evaluate(body), unknown: [] }; } catch { /* each property by itself */ }
       const properties = {}, missing = [];
       // A property whose own name is open can be any of them.
@@ -2653,7 +2755,11 @@ export function createArmRequestHandler({
       // A template error in any resource is reported before the first resource is written.
       const invalid = operations.find(operation => operation.kind === 'error');
       if (invalid) return { status: invalid.status, body: { error: { code: invalid.code, message: invalid.message, details: [] } } };
-      for (const { providerRoute } of operations) {
+      for (const operation of operations) {
+        const { providerRoute } = operation;
+        if (detached && operation.kind === 'resource' && isPrivateSiteConfig(operationId(operation))) {
+          return previewRefusal(privateSiteConfigMessage);
+        }
         const unknown = providerRoute && invalidNamespace(providerRoute.providerNamespace);
         if (unknown) return unknown;
       }
@@ -2687,7 +2793,7 @@ export function createArmRequestHandler({
         // resource the deployment has yet to create is checked when it is written.
         let evaluated;
         try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
-          __resourceLookup: rememberingLookup(settledResource) })); }
+          __resourceLookup: templateLookup(settledResource) })); }
         catch { continue; }
         // An expression that gives a wrong type now can give a right one after an earlier write.
         const early = (key, right) => !isDeepStrictEqual(operation.body?.[key], evaluated?.[key]) && !right(evaluated?.[key]);
@@ -2753,7 +2859,7 @@ export function createArmRequestHandler({
           if (isPolicyResourceType(type)) continue;
           let evaluated;
           try { evaluated = passing(() => finishArmValue(operation.body, operation.evaluationContext, {
-            __resourceLookup: rememberingLookup(settledResource) })); }
+            __resourceLookup: templateLookup(settledResource) })); }
           catch { continue; }
           // Policy judges the restored vault, once it is written.
           if (type.toLowerCase() === 'microsoft.keyvault/vaults' && recoversVault(evaluated)) continue;
@@ -2819,6 +2925,7 @@ export function createArmRequestHandler({
       if (operation.kind === 'link') return {};
       const operationStartedAt = Date.now();
       if (operation.kind === 'resourceGroup') {
+        if (detached) return { stop: previewRefusal('Deploy resource groups separately before running group what-if.') };
         evidence?.resolved(steps.length, operation.body);
         const result = putResourceGroupWithPolicy(operation.subscriptionId, operation.name, operation.body);
         if (result.error) {
@@ -2835,13 +2942,13 @@ export function createArmRequestHandler({
       if (operation.kind === 'deployment') {
         // A nested deployment whose parameters read resources is expanded now that its dependencies exist.
         let nested;
-        try { nested = operation.expand({ __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction, __undone: undone }); }
-        catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
+        try { nested = operation.expand({ __resourceLookup: templateLookup(resourceLookup), __listAction: listAction, __undone: undone }); }
+        catch (error) { return { refused: refusedTemplate(error, null) }; }
         const rejected = preflight(nested.operations);
         return rejected ? { refused: rejected } : applyOperations(nested.operations);
       }
       let evaluatedBody;
-      const readers = { __resourceLookup: rememberingLookup(resourceLookup), __listAction: listAction, __undone: undone };
+      const readers = { __resourceLookup: templateLookup(resourceLookup), __listAction: listAction, __undone: undone };
       try { evaluatedBody = written(() => finishArmValue(operation.body, operation.evaluationContext, readers), operation.deployments?.[0]); }
       catch (error) { return { refused: { status: error.status ?? 400, body: { error: { code: error.code ?? 'InvalidTemplate', message: error.message } } } }; }
       const operationType = `${operation.providerRoute.providerNamespace}/${operation.providerRoute.typePath.split('/').filter((_, index) => index % 2 === 0).join('/')}`;
@@ -2850,6 +2957,7 @@ export function createArmRequestHandler({
       evidence?.resolved(steps.length, operationType.toLowerCase() === 'microsoft.app/managedenvironments/daprcomponents'
         ? componentSecretNames(evaluatedBody) : appSecretMetadata(operationType, withoutStorageAndClusterSecrets(evaluatedBody, operationType)));
       if (isPolicyResourceType(operationType)) {
+        if (detached) return { stop: previewRefusal(`Cannot preview ${operationType}. Deploy policy resources separately.`) };
         const route = operation.providerRoute;
         const scope = route.scopeId ?? (route.resourceGroupName ? `/subscriptions/${route.subscriptionId}/resourceGroups/${route.resourceGroupName}` : `/subscriptions/${route.subscriptionId}`);
         const [segment, policyName] = route.typePath.split('/');
@@ -2879,9 +2987,10 @@ export function createArmRequestHandler({
           } } };
         }
       }
+      previewVersions?.set(id.toLowerCase(), operation.apiVersion);
       recordStep({
         operation: 'PUT',
-        id: operationId(operation),
+        id,
         status: result.status,
         error: result.status >= 400 ? result.body?.error ?? result.body : undefined,
       }, operationStartedAt);
@@ -2910,7 +3019,7 @@ export function createArmRequestHandler({
     }
     if (inspect) {
       return inspect(expanded.operations, (...checked) => preflight(checked, expanded.operations),
-        (operation, onMissing) => finishArmValue(operation.body, operation.evaluationContext, { __resourceLookup: rememberingLookup(id => storedResource(id) ?? onMissing(id)) }));
+        (operation, onMissing) => finishArmValue(operation.body, operation.evaluationContext, { __resourceLookup: templateLookup(id => storedResource(id) ?? onMissing(id)) }));
     }
     const rejected = preflight(expanded.operations);
     if (rejected) return rejected;
@@ -2938,13 +3047,13 @@ export function createArmRequestHandler({
     let outputs, missingOutput;
     try {
       outputs = written(() => finishArmValue(expanded.outputs, expanded.evaluationContext, {
-        __resourceLookup: rememberingLookup(id => {
+        __resourceLookup: templateLookup(id => {
           const value = resourceLookup(id);
           if (recovery && !value && providerRouteFromResourceId(id)) missingOutput = id;
           return value;
         }), __listAction: listAction }, outputKeys));
     } catch (error) {
-      if (resourceGroupName && error.evaluationFailed) return outputFailure();
+      if (resourceGroupName && error.evaluationFailed && (!detached || error.code !== 'GlobalStackWhatIfNotImplemented')) return outputFailure();
       if (recovery && missingOutput && error.code === 'ResourceNotFound') {
         const detail = { code: error.code, message: error.message };
         recordStep({ id: missingOutput, status: 404, error: detail }, startedAt);
@@ -3007,7 +3116,12 @@ export function createArmRequestHandler({
     if (!caller || caller.owner || /\/microsoft\.resources\/deployments\//i.test(address) || !/\/(\w*operation(statuses|results)|locations\/[^/]+\/operations)\/[^/?]+(\?|$)/i.test(address)) return;
     pollers.set(new URL(address, 'http://localhost').pathname.toLowerCase(), caller.principal);
   }
-  return (req, res) => withRequestBudget(() => handleRequest(req, res));
+  const handle = (req, res) => withRequestBudget(() => handleRequest(req, res));
+  if (detached) handle.deploy = request => {
+    const versions = new Map(), answer = applyDeployment({ ...request, previewVersions: versions });
+    return { versions, answer: previewRemediation ?? answer };
+  };
+  return handle;
   async function handleRequest(req, res) {
     withArmResponseHeaders(req, res, rememberOperation, address => rememberPoll(req.armCaller, address));
     if (store.heldProvisioning.size) store.settleHeldProvisioning();
@@ -3018,14 +3132,10 @@ export function createArmRequestHandler({
     const keyVaultSuffix = keyVaultEndpointSuffixFor(req.headers['user-agent'], req.headers.host);
     req.armResourceExists = (at, typePath) => Boolean(store.getResource({ subscriptionId: at.subscriptionId, resourceGroupName: at.resourceGroup, providerNamespace: at.namespace, typePath }));
     const diagnostics = req.headers['x-globalstack-diagnostics'] === 'include';
-    if (storageSuffix || keyVaultSuffix || diagnostics) {
-      const origin = facadeOrigin(req);
-      setResponseReplacer(res, createArmResponseReplacer({
-        storage: storageSuffix ? { origin, suffix: storageSuffix } : null,
-        keyVault: keyVaultSuffix ? { origin, suffix: keyVaultSuffix } : null,
-        diagnostics,
-      }));
-    }
+    const origin = storageSuffix || keyVaultSuffix ? facadeOrigin(req) : null;
+    const addresses = { storage: storageSuffix ? { origin, suffix: storageSuffix } : null,
+      keyVault: keyVaultSuffix ? { origin, suffix: keyVaultSuffix } : null };
+    if (origin || diagnostics) setResponseReplacer(res, createArmResponseReplacer({ ...addresses, diagnostics }));
 
     try {
       const requestPath = armRequestPath(req.url), { url } = requestPath;
@@ -3482,23 +3592,25 @@ export function createArmRequestHandler({
       }
 
       const resourceGroupDeploymentRoute = parseResourceGroupDeploymentRoute(pathname);
-      if (resourceGroupDeploymentRoute && lowered[8] === 'whatif') {
+      if (previews && resourceGroupDeploymentRoute && lowered[8] === 'whatif') {
         const version = url.searchParams.get('api-version');
         if (!version) return sendError(res, 400, 'MissingApiVersionParameter', 'An API version is required.');
         if (!['2022-09-01', '2025-04-01'].includes(version)) return sendError(res, 501, 'GlobalStackWhatIfNotImplemented', 'Unsupported preview API version.');
         if (armAuthorizer && !req.armCaller?.owner) return sendError(res, 403, 'AuthorizationFailed', 'Local preview requires owner access.');
         if (method === 'POST' && rawSegments.length === 9) {
-          const result = previews.start({ ...resourceGroupDeploymentRoute, deployer: req.armCaller?.deployer }, await readBody(req), req.armCaller?.principal);
+          const origin = facadeOrigin(req);
+          const result = await previews.start(resourceGroupDeploymentRoute, await readBody(req), req.armCaller, {
+            host: req.headers.host, 'user-agent': req.headers['user-agent'], 'x-forwarded-proto': origin.split(':', 1)[0],
+          });
           if (!result.id) return sendJson(res, result.status, result.body);
-          const location = `${facadeOrigin(req)}${pathname}/${result.id}?api-version=${encodeURIComponent(version)}`;
-          res.writeHead(202, { location, 'retry-after': '0' });
-          return res.end();
+          return res.writeHead(202, {
+            location: `${origin}${pathname}/${result.id}?api-version=${encodeURIComponent(version)}`, 'retry-after': '0',
+          }).end();
         }
         if (method === 'GET' && rawSegments.length === 10) {
-          const result = previews.read(resourceGroupDeploymentRoute, rawSegments[9], req.armCaller?.principal);
+          const result = previews.read(resourceGroupDeploymentRoute, rawSegments[9], req.armCaller);
           if (!result) return sendError(res, 404, 'OperationNotFound', 'Preview not found.');
-          setResponseReplacer(res, createArmResponseReplacer({ preview: true }));
-          return sendJson(res, 200, result);
+          return sendJsonPayload(res, 200, result.payload);
         }
       }
       if (resourceGroupDeploymentRoute && rawSegments.length === 9 && lowered[8] === 'validate' && method === 'POST') {
@@ -5317,32 +5429,6 @@ export function createArmRequestHandler({
         }
 
         if (method === 'GET') {
-          if (sqlAudit[resourceType] && !isCollectionRoute(providerRoute)) {
-            if (!providerRoute.typePath.endsWith('/default')) return sendError(res, 400, 'BadRequest', 'The SQL audit setting name must be default.');
-            const parent = store.getResource(nearestCapabilityParentRoute(providerRoute));
-            if (!parent) return sendError(res, 404, 'ResourceNotFound', 'The parent was not found.');
-            return sendJson(res, 200, store.getResource(providerRoute) ?? {
-              id: parent.id + '/' + resourceType.split('/').at(-1) + '/default', name: 'default', type: resourceType, properties: { state: 'Disabled' },
-            });
-          }
-          if (resourceType === 'Microsoft.Sql/servers/sqlVulnerabilityAssessments' && !isCollectionRoute(providerRoute)) {
-            const server = store.getResource(nearestCapabilityParentRoute(providerRoute));
-            if (!server || !/\/sqlVulnerabilityAssessments\/default$/i.test(providerRoute.typePath)) {
-              return sendError(res, 404, 'ResourceNotFound', 'The assessment was not found.');
-            }
-            return sendJson(res, 200, store.getResource(providerRoute) ?? {
-              id: server.id + '/sqlVulnerabilityAssessments/default', name: 'default', type: resourceType, properties: { state: 'Disabled' },
-            });
-          }
-          if (resourceType === 'Microsoft.Sql/servers/connectionPolicies' && !isCollectionRoute(providerRoute)) {
-            const server = store.getResource(nearestCapabilityParentRoute(providerRoute));
-            if (!server || !/\/connectionPolicies\/default$/i.test(providerRoute.typePath)) {
-              return sendError(res, 404, 'ResourceNotFound', 'The connection policy was not found.');
-            }
-            return sendJson(res, 200, store.getResource(providerRoute) ?? {
-              id: server.id + '/connectionPolicies/default', name: 'default', type: resourceType, properties: { connectionType: 'Default' },
-            });
-          }
           if (webAppConfig) {
             return sendJson(res, 200, webAppConfig);
           }
@@ -5369,9 +5455,9 @@ export function createArmRequestHandler({
           if (storageParent && resourceType !== 'Microsoft.Storage/storageAccounts' && storageParentState && storageParentState !== 'Succeeded') {
             return sendJson(res, 409, storageAccountNotProvisioned().body);
           }
-          const connections = targetConnections(providerRoute);
-          if (connections) return sendJson(res, 200, isCollectionRoute(providerRoute) ? { value: connections } : connections[0]);
           if (isCollectionRoute(providerRoute)) {
+            const connections = targetConnections(providerRoute);
+            if (connections) return sendJson(res, 200, { value: connections });
             const parent = nearestCapabilityParentRoute(providerRoute);
             if ((resourceType === 'Microsoft.NetApp/netAppAccounts/capacityPools/volumes' && !parent) || (parent && !store.getResource(parent))) {
               if (resourceType.toLowerCase() === 'microsoft.eventhub/namespaces/eventhubs/consumergroups') {
@@ -5396,50 +5482,70 @@ export function createArmRequestHandler({
             return sendJson(res, 200, { value: serverFirewallTypes.includes(resourceType)
               ? resources.map(serverFirewallBody) : resources.map(item => withNatGatewaySubnets(store, item)) });
           }
+          const productApiLinkedApiRoute = apiManagementProductApiLinkedApiRoute(providerRoute);
+          if (sqlAudit[resourceType]) {
+            if (!providerRoute.typePath.endsWith('/default')) return sendError(res, 400, 'BadRequest', 'The SQL audit setting name must be default.');
+            const parent = store.getResource(nearestCapabilityParentRoute(providerRoute));
+            if (!parent) return sendError(res, 404, 'ResourceNotFound', 'The parent was not found.');
+            return sendJson(res, 200, store.getResource(providerRoute) ?? {
+              id: parent.id + '/' + resourceType.split('/').at(-1) + '/default', name: 'default', type: resourceType, properties: { state: 'Disabled' },
+            });
+          }
+          const assessment = resourceType === 'Microsoft.Sql/servers/sqlVulnerabilityAssessments';
+          if (assessment || resourceType === 'Microsoft.Sql/servers/connectionPolicies') {
+            const server = store.getResource(nearestCapabilityParentRoute(providerRoute)), collection = resourceType.split('/').at(-1);
+            if (!server || !providerRoute.typePath.toLowerCase().endsWith(`/${collection.toLowerCase()}/default`)) {
+              return sendError(res, 404, 'ResourceNotFound', assessment ? 'The assessment was not found.' : 'The connection policy was not found.');
+            }
+            return sendJson(res, 200, store.getResource(providerRoute) ?? { id: `${server.id}/${collection}/default`, name: 'default', type: resourceType,
+              properties: assessment ? { state: 'Disabled' } : { connectionType: 'Default' } });
+          }
+          const connections = targetConnections(providerRoute);
+          if (connections) return sendJson(res, 200, connections[0]);
           const resource = store.getResource(providerRoute);
           if (!resource) {
-            if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
-              const parent = nearestCapabilityParentRoute(providerRoute);
-              if (parent && store.getResource(parent)) return sendError(res, 404, 'NotFound', 'The requested subnet does not exist.');
-            }
-            const storageParent = storageAccountParentRoute(providerRoute);
-            const type = resourceType.toLowerCase();
-            if (type === 'microsoft.eventhub/namespaces/eventhubs' || type === 'microsoft.eventhub/namespaces/eventhubs/consumergroups') {
-              const namespace = { ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') };
-              if (store.getResource(namespace)) {
-                if (type.endsWith('/consumergroups')) return sendError(res, 404, 'ConsumerGroupNotFound', 'The consumer group was not found.');
-                return sendError(res, 404, 'EntityNotFound', 'The event hub was not found.');
+            const fallback = storageParent && storageParentState === 'Succeeded'
+              && defaultStorageService(resourceType, store.getResource(storageParent), providerRoute.typePath.split('/').at(-1));
+            if (fallback) return sendJson(res, 200, fallback);
+          } else {
+            if (productApiLinkedApiRoute) {
+              const linkedApi = store.getResource(productApiLinkedApiRoute);
+              if (!linkedApi) {
+                return sendError(res, 404, 'ResourceNotFound', `The Resource '${productApiLinkedApiRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
               }
+              return sendJson(res, 200, apiManagementProductApiContract(resource, linkedApi));
             }
-            const storageReady = storageParent && store.resourceProvisioningState(storageParent) === 'Succeeded';
-            const defaultService = storageReady
-              ? defaultStorageService(resourceType, store.getResource(storageParent), providerRoute.typePath.split('/').at(-1)) : null;
-            if (defaultService) return sendJson(res, 200, defaultService);
-            const storageNotFound = storageReady ? storagePostDeleteNotFound(resourceType) : null;
-            if (storageNotFound) return sendJson(res, storageNotFound.status, storageNotFound.body);
-            const notFound = azureNotFoundFor({ method, resourceType, providerRoute, store });
-            return sendError(res, notFound.status, notFound.code, notFound.message);
-          }
-          if (productApiLinkedApiRoute) {
-            const linkedApi = store.getResource(productApiLinkedApiRoute);
-            if (!linkedApi) {
-              return sendError(res, 404, 'ResourceNotFound', `The Resource '${productApiLinkedApiRoute.typePath}' under resource group '${providerRoute.resourceGroupName}' was not found.`);
+            if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
+              return sendJson(res, 200, { ...resource, properties: { publicAccess: 'None', ...resource.properties } });
             }
-            return sendJson(res, 200, apiManagementProductApiContract(resource, linkedApi));
+            if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
+              return sendJson(res, 200, store.tableServiceRead(resource, apiVersion));
+            }
+            if (serverFirewallTypes.includes(resourceType)) return sendJson(res, 200, serverFirewallBody(resource));
+            if (resourceType === immutabilityPolicy && policyMismatch(resource, req.headers['if-match'])) {
+              return sendError(res, 412, 'ConditionNotMet', 'Policy etag mismatch.');
+            }
+            // Azure leaves this out of a single read only (captured). Terraform plans to remove what it did not send.
+            if (resourceType === 'Microsoft.Network/virtualNetworkGateways') return sendJson(res, 200, without(resource, 'vpnClientConfiguration'));
+            return sendJson(res, 200, withNatGatewaySubnets(store, resource));
           }
-          if (resourceType === 'Microsoft.Storage/storageAccounts/blobServices/containers') {
-            return sendJson(res, 200, { ...resource, properties: { publicAccess: 'None', ...resource.properties } });
+          if (resourceType === 'Microsoft.Network/virtualNetworks/subnets') {
+            const parent = nearestCapabilityParentRoute(providerRoute);
+            if (parent && store.getResource(parent)) return sendError(res, 404, 'NotFound', 'The requested subnet does not exist.');
           }
-          if (resourceType.toLowerCase() === 'microsoft.storage/storageaccounts/tableservices') {
-            return sendJson(res, 200, store.tableServiceRead(resource, apiVersion));
+          const type = resourceType.toLowerCase();
+          if (type === 'microsoft.eventhub/namespaces/eventhubs' || type === 'microsoft.eventhub/namespaces/eventhubs/consumergroups') {
+            const namespace = { ...providerRoute, typePath: providerRoute.typePath.split('/').slice(0, 2).join('/') };
+            if (store.getResource(namespace)) {
+              if (type.endsWith('/consumergroups')) return sendError(res, 404, 'ConsumerGroupNotFound', 'The consumer group was not found.');
+              return sendError(res, 404, 'EntityNotFound', 'The event hub was not found.');
+            }
           }
-          if (serverFirewallTypes.includes(resourceType)) return sendJson(res, 200, serverFirewallBody(resource));
-          if (resourceType === immutabilityPolicy && policyMismatch(resource, req.headers['if-match'])) {
-            return sendError(res, 412, 'ConditionNotMet', 'Policy etag mismatch.');
-          }
-          // Azure leaves this out of a single read only (captured). Terraform plans to remove what it did not send.
-          if (resourceType === 'Microsoft.Network/virtualNetworkGateways') return sendJson(res, 200, without(resource, 'vpnClientConfiguration'));
-          return sendJson(res, 200, withNatGatewaySubnets(store, resource));
+          const storageReady = storageParent && store.resourceProvisioningState(storageParent) === 'Succeeded';
+          const storageNotFound = storageReady ? storagePostDeleteNotFound(resourceType) : null;
+          if (storageNotFound) return sendJson(res, storageNotFound.status, storageNotFound.body);
+          const notFound = azureNotFoundFor({ method, resourceType, providerRoute, store });
+          return sendError(res, notFound.status, notFound.code, notFound.message);
         }
 
         if (method === 'HEAD') {
@@ -5692,7 +5798,7 @@ export function createArmRequestHandler({
       console.error('[globalstack:azure-control-plane] internal request failure');
       return sendError(res, 500, 'GlobalStackInternalError', 'An internal error occurred while processing the request.');
     } finally {
-      activityLog.record(req, res, { method, pathname, startedAt });
+      activityLog?.record(req, res, { method, pathname, startedAt });
       store.recordCall({
         method,
         path: pathname,
@@ -5814,13 +5920,13 @@ function resourceGroupNameError(name) {
     `The resource group name '${name}' is invalid. It must have 1 to 90 letters, digits, underscores, parentheses, hyphens or periods, and must not end with a period.`);
 }
 
-export function createArmServer({ registryHostHandler = null, storageHostHandler = null, keyVaultHostHandler = null, ...options } = {}) {
+export function createArmServer({ registryHostHandler = null, storageHostHandler = null, keyVaultHostHandler = null, digitalTwinsHostHandler = null, ...options } = {}) {
   const arm = createArmRequestHandler(options);
   // Storage and Key Vault hostnames under a local suffix share this port, so one TLS proxy in front of it covers them all.
   // Key Vault is asked first: `<vault>.vault.localhost` also has the `<account>.<service>.localhost` shape of a storage host.
-  const handler = registryHostHandler || storageHostHandler || keyVaultHostHandler
+  const handler = registryHostHandler || storageHostHandler || keyVaultHostHandler || digitalTwinsHostHandler
     ? (req, res) => {
-      const hosted = registryHostHandler?.(req) ?? keyVaultHostHandler?.(req) ?? storageHostHandler?.(req);
+      const hosted = registryHostHandler?.(req) ?? keyVaultHostHandler?.(req) ?? storageHostHandler?.(req) ?? digitalTwinsHostHandler?.(req);
       // Whoever records the request must not read its path as a management operation: another service answers it.
       if (hosted) req.answeredByHostedService = true;
       return (hosted ?? arm)(req, res);

@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
+import { duplexPair } from 'node:stream';
+import test from 'node:test';
+import { checkServerIdentity, connect as tlsConnect } from 'node:tls';
+import { configuredHost, configuredPort, sqlEndpoint, sqlSettings } from '../../../apps/emulator/endpoints.mjs';
+import { createLocalCertificate, sqlCertificateNames } from '../../core/src/local-certificate.mjs';
+import { AzureSqlEngines, createAzureSqlGateway, sqlServerState } from '../../azure-data-plane/src/azure-sql-gateway.mjs';
+
+import { buildPrelogin, clientLogin, MessageReader, packets, packetType, parseTokens, readErrorToken } from '../../azure-data-plane/src/tds-protocol.mjs';
+
+const server = { id: '/groups/test/providers/Microsoft.Sql/servers/demo', type: 'Microsoft.Sql/servers', name: 'demo' };
+const database = { id: server.id + '/databases/orders', type: server.type + '/databases' };
+
+test('SQL requires explicit opt in, Docker workloads and license acceptance', () => {
+  assert.equal(sqlSettings({}), false);
+  assert.equal(sqlSettings({ [sqlEndpoint.env]: 'off' }), false);
+  assert.throws(() => sqlSettings({ [sqlEndpoint.env]: '0' }), /GLOBALSTACK_ENABLE_DOCKER_WORKLOADS=1/);
+  const env = { [sqlEndpoint.env]: '0', GLOBALSTACK_ENABLE_DOCKER_WORKLOADS: '1' };
+  assert.throws(() => sqlSettings(env), /GLOBALSTACK_ACCEPT_MICROSOFT_EULA=Y/);
+  env.GLOBALSTACK_ACCEPT_MICROSOFT_EULA = 'Y';
+  assert.equal(sqlSettings(env), true);
+  assert.equal(configuredPort('sql', env), 0);
+  assert.equal(configuredHost('sql', { ...env, GLOBALSTACK_HOST: '0.0.0.0' }), '127.0.0.1');
+  assert.throws(() => sqlSettings({ ...env, [sqlEndpoint.env]: '65536' }), /GLOBALSTACK_SQL_PORT/);
+});
+
+test('the local certificate and resource lookup cover the SQL alias', () => {
+  const { cert } = createLocalCertificate({ names: sqlCertificateNames });
+  assert.ok(new X509Certificate(cert).checkHost('demo.sql.localhost'));
+  const store = { resources: new Map([[server.id.toLowerCase(), server]]) };
+  for (const host of ['demo.sql.localhost', 'demo.database.windows.net']) assert.equal(sqlServerState(store, host)?.server, server);
+  store.resources.set('other', { ...server, id: server.id.replace('test', 'other') });
+  assert.equal(sqlServerState(store, 'demo.sql.localhost'), null);
+});
+
+function memoryEngine(started = Promise.resolve()) {
+  const running = new Set();
+  const engines = new AzureSqlEngines({ start: async () => {
+    await started;
+    const engine = { databases: new Map(), stop: async () => { running.delete(engine); } };
+    running.add(engine);
+    return engine;
+  } });
+  engines.admin = async (engine, _database, batch) => {
+    if (batch.includes('CREATE DATABASE [orders]') && !engine.databases.has('orders')) engine.databases.set('orders', []);
+    if (batch.includes('DROP DATABASE [orders]')) engine.databases.delete('orders');
+  };
+  return { engines, running };
+}
+
+test('readiness follows creation and a queued deletion and recreation', async () => {
+  const start = Promise.withResolvers();
+  const { engines, running } = memoryEngine(start.promise);
+  const first = engines.sync(database);
+  let ready = false;
+  const login = engines.ready(database).then(() => { ready = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ready, false);
+  start.resolve();
+  await Promise.all([first, login]);
+  const [engine] = running;
+  engine.databases.get('orders').push(42);
+  await Promise.all([engines.unsync(database), engines.sync(database), engines.ready(database)]);
+  assert.deepEqual(engine.databases.get('orders'), []);
+  await Promise.all([engines.unsync(server), engines.sync(database), engines.ready(database)]);
+  assert.equal(running.has(engine), false);
+  assert.deepEqual([...running][0].databases.get('orders'), []);
+  await engines.dispose();
+  assert.equal(running.size, 0);
+});
+
+test('shutdown takes ownership of an engine that finishes starting during disposal', async () => {
+  const start = Promise.withResolvers();
+  const { engines, running } = memoryEngine(start.promise);
+  const creation = assert.rejects(engines.sync(database), /stopping/);
+  await new Promise(resolve => setImmediate(resolve));
+  const disposal = engines.dispose();
+  start.resolve();
+  await Promise.all([creation, disposal]);
+  assert.equal(running.size, 0);
+  await assert.rejects(engines.ready(database), /stopping/);
+});
+
+test('the next login retries a failed database creation', async t => {
+  const { engines, running } = memoryEngine();
+  t.after(() => engines.dispose());
+  const admin = engines.admin;
+  let attempts = 0;
+  engines.admin = async (...args) => {
+    if (args[2].includes('CREATE DATABASE') && ++attempts === 1) throw new Error('creation failed');
+    return admin(...args);
+  };
+  await assert.rejects(engines.ready(database), /creation failed/);
+  await Promise.all([engines.ready(database), engines.ready(database)]);
+  assert.equal(attempts, 2);
+  assert.deepEqual([...running][0].databases.get('orders'), []);
+});
+
+test('concurrent logins share cleanup before replacing a server whose deletion failed', async t => {
+  const { engines, running } = memoryEngine();
+  const cleanup = Promise.withResolvers();
+  t.after(async () => {
+    cleanup.resolve();
+    await engines.dispose();
+    assert.equal(running.size, 0);
+  });
+  await engines.ready(database);
+  const [old] = running;
+  old.databases.get('orders').push(42);
+  const stop = old.stop;
+  let attempts = 0;
+  old.stop = async () => {
+    if (++attempts <= 2) throw new Error('removal failed');
+    await cleanup.promise;
+    await stop();
+  };
+  const start = engines.startEngine;
+  engines.startEngine = id => {
+    assert.equal(running.size, 0);
+    return start(id);
+  };
+  await assert.rejects(engines.unsync(server), /removal failed/);
+  await assert.rejects(engines.ready(database), /removal failed/);
+  const logins = Promise.all([engines.engine(server.id), engines.engine(server.id), engines.ready(database)]);
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 3);
+    assert.deepEqual([...running], [old]);
+  } finally {
+    cleanup.resolve();
+    await logins;
+  }
+  const [first, second] = await logins;
+  assert.equal(attempts, 3);
+  assert.equal(first, second);
+  assert.deepEqual([...running], [first]);
+  assert.deepEqual(first.databases.get('orders'), []);
+});
+
+test('server deletion wins over a login waiting for cleanup', { timeout: 2000 }, async t => {
+  const { engines, running } = memoryEngine();
+  const cleaning = Promise.withResolvers(), cleanup = Promise.withResolvers();
+  t.after(async () => {
+    cleanup.resolve();
+    await engines.dispose();
+    assert.equal(running.size, 0);
+  });
+  const old = await engines.engine(server.id);
+  const stop = old.stop;
+  let attempts = 0;
+  old.stop = async () => {
+    if (++attempts === 1) throw new Error('removal failed');
+    cleaning.resolve();
+    await cleanup.promise;
+    await stop();
+  };
+  await assert.rejects(engines.unsync(server), /removal failed/);
+  const login = engines.engine(server.id);
+  await cleaning.promise;
+  const deletion = engines.unsync(server);
+  cleanup.resolve();
+  const [result] = await Promise.allSettled([login, deletion]);
+  await deletion;
+  assert.equal(running.size, 0);
+  assert.equal(attempts, 2);
+  assert.equal(result.status, 'rejected');
+  assert.match(result.reason.message, /SQL server was deleted/);
+
+  await engines.sync(database);
+  const recreated = await engines.engine(server.id);
+  assert.notEqual(recreated, old);
+  assert.deepEqual([...running], [recreated]);
+  assert.deepEqual(recreated.databases.get('orders'), []);
+});
+
+test('a failed drop cannot make old rows visible on recreation', async () => {
+  const { engines, running } = memoryEngine();
+  await engines.sync(database);
+  const [engine] = running;
+  engine.databases.get('orders').push(42);
+  const admin = engines.admin;
+  engines.admin = async (...args) => {
+    if (args[2].includes('DROP DATABASE')) throw new Error('drop failed');
+    return admin(...args);
+  };
+  await assert.rejects(engines.unsync(database), /drop failed/);
+  await assert.rejects(engines.sync(database), /drop failed/);
+  await assert.rejects(engines.ready(database), /drop failed/);
+  engines.admin = admin;
+  await engines.sync(database);
+  assert.deepEqual(engine.databases.get('orders'), []);
+  await engines.dispose();
+});
+
+test('encrypted logins on the local alias and IP apply sign in rules before using the engine', async () => {
+  const serverId = server.id.toLowerCase(), firewall = serverId + '/firewallrules/local';
+  const stored = { ...server, properties: { administratorLogin: 'admin', administratorLoginPassword: 'temporary' } };
+  const resources = new Map([[serverId, stored], [database.id.toLowerCase(), database]]);
+  const material = createLocalCertificate({ names: sqlCertificateNames });
+  const gateway = createAzureSqlGateway({ store: { resources }, tls: material, trust: { jwks: { keys: [] } },
+    engines: { ready: () => assert.fail('A refused login must never reach the engine.') } });
+  async function refusal(host, userName) {
+    const [client, raw] = duplexPair();
+    raw.remoteAddress = '127.0.0.1';
+    raw.setNoDelay = () => {};
+    gateway.emit('connection', raw);
+    const socket = tlsConnect({ socket: client, servername: host, ca: material.cert, ALPNProtocols: ['tds/8.0'],
+      checkServerIdentity: (_, cert) => checkServerIdentity(host || '127.0.0.1', cert) });
+    const reader = new MessageReader(socket);
+    try {
+      await once(socket, 'secureConnect', { signal: AbortSignal.timeout(2000) });
+      socket.write(packets(packetType.prelogin, buildPrelogin([])));
+      await reader.read();
+      socket.write(packets(packetType.login7, clientLogin({ userName, password: 'wrong', database: 'orders', serverName: host || '127.0.0.1' })));
+      const { tokens } = parseTokens((await reader.read()).payload);
+      return readErrorToken(tokens[0].raw);
+    } finally { socket.destroy(); raw.destroy(); }
+  }
+
+  const alias = 'demo.sql.localhost';
+  assert.equal((await refusal(alias, 'admin')).number, 40615);
+  assert.equal((await refusal('', 'admin@demo')).number, 40615);
+  resources.set(firewall, { id: firewall, type: server.type + '/firewallRules',
+    properties: { startIpAddress: '127.0.0.1', endIpAddress: '127.0.0.1' } });
+  assert.equal((await refusal(alias, 'admin')).number, 18456);
+  stored.properties.publicNetworkAccess = 'Disabled';
+  assert.equal((await refusal(alias, 'admin')).number, 47073);
+  stored.properties.publicNetworkAccess = 'Enabled';
+  resources.set(serverId + '/azureadonlyauthentications/default', { properties: { azureADOnlyAuthentication: true } });
+  assert.match((await refusal(alias, 'admin')).message, /only authentication is enabled/);
+});

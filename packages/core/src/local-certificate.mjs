@@ -4,7 +4,9 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 
 /** Names the local certificate covers: loopback, plus the local hostnames of storage accounts and vaults. */
-export const localCertificateNames = ['localhost', '*.localhost', '*.blob.localhost', '*.queue.localhost', '*.table.localhost', '*.vault.localhost', '127.0.0.1', '::1'];
+export const localCertificateNames = ['localhost', '*.localhost', '*.blob.localhost', '*.queue.localhost', '*.table.localhost', '*.file.localhost', '*.vault.localhost', '127.0.0.1', '::1'];
+
+export const sqlCertificateNames = [...localCertificateNames, '*.sql.localhost'];
 
 const der = (tag, ...parts) => {
   const body = Buffer.concat(parts);
@@ -98,7 +100,7 @@ export function localCertificateUsable(cert, { names = localCertificateNames, mi
  * Returns the certificate and key kept in `directory`, creating them when missing, expiring or short of a name.
  * The certificate file is stable across runs, so a client that trusts it once keeps working.
  */
-export async function ensureLocalCertificate(directory) {
+export async function ensureLocalCertificate(directory, { names = localCertificateNames } = {}) {
   const certFile = join(directory, 'globalstack-local.crt'), keyFile = join(directory, 'globalstack-local.key');
   // A file keeps its mode when it is written again.
   await chmod(keyFile, 0o600).catch(async error => {
@@ -108,9 +110,9 @@ export async function ensureLocalCertificate(directory) {
   });
   try {
     const [cert, key] = await Promise.all([readFile(certFile, 'utf8'), readFile(keyFile, 'utf8')]);
-    if (localCertificateUsable(cert)) return { cert, key, certFile, keyFile, created: false };
+    if (localCertificateUsable(cert, { names })) return { cert, key, certFile, keyFile, created: false };
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const { cert, key } = createLocalCertificate();
+  const { cert, key } = createLocalCertificate({ names });
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await writeFile(keyFile, key, { mode: 0o600 });
   await writeFile(certFile, cert, { mode: 0o644 });

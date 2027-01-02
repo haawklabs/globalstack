@@ -2,6 +2,7 @@ import { validateBalancerRules, validateNameAndLocation } from './provider-valid
 import { validateHeaderValue } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { isIPv4 } from 'node:net';
+import { subnetsUsingNsg } from '../../core/src/group-inventory.mjs';
 import { loadBalancerEntry } from '../../core/src/resource-store.mjs';
 import { checkTags } from '../../core/src/stored-records.mjs';
 import { createHash } from 'node:crypto';
@@ -370,14 +371,14 @@ export function createNetworkSecurityPlane({ store }) {
   // Network security groups
 
   function subnetsUsing(id) {
-    const target = lower(id);
-    return [...store.resources.values()]
-      .filter(item => lower(item.type) === 'microsoft.network/virtualnetworks/subnets' && lower(item.properties?.networkSecurityGroup?.id) === target)
-      .map(item => upperNames(item.id)).sort();
+    return subnetsUsingNsg(store.resources, id).map(item => upperNames(item.id)).sort();
   }
 
+  const stampRule = (rule, resource, provisioningState) => ({ ...rule, etag: resource.etag,
+    properties: { ...rule.properties, provisioningState } });
+
   function groupView(resource, provisioningState = 'Succeeded') {
-    const stamp = rule => ({ ...rule, etag: resource.etag, properties: { ...rule.properties, provisioningState } });
+    const stamp = rule => stampRule(rule, resource, provisioningState);
     const subnets = subnetsUsing(resource.id);
     return clone({
       name: resource.name, id: resource.id, etag: resource.etag, type: nsgType, location: resource.location,
@@ -485,11 +486,12 @@ export function createNetworkSecurityPlane({ store }) {
   function networkSubnets() {
     const targets = new Map();
     for (const subnet of store.resources.ofType('Microsoft.Network/virtualNetworks/subnets')) {
-      const refs = [subnet.properties.routeTable, ...(subnet.properties.serviceEndpointPolicies ?? [])];
+      const { natGateway, routeTable, serviceEndpointPolicies = [] } = subnet.properties;
+      const refs = [natGateway, routeTable, ...(serviceEndpointPolicies ?? [])];
       for (const key of new Set(refs.map(ref => lower(ref?.id)))) {
         if (!key) continue;
         if (!targets.has(key)) targets.set(key, []);
-        targets.get(key).push(upperNames(subnet.id));
+        targets.get(key).push(lower(natGateway?.id) === key ? subnet.id : upperNames(subnet.id));
       }
     }
     return targets;
@@ -891,10 +893,9 @@ export function createNetworkSecurityPlane({ store }) {
     if (child !== 'securityrules' || parts.length > 4) return send(unsupported(providerRoute));
     if (method === 'GET') {
       if (!top) return send(resourceNotFound(nsgType, parts[1], group));
-      const rules = groupView(top).properties.securityRules;
-      if (parts.length === 3) return sendJson(res, 200, { value: rules });
-      const rule = rules.find(item => lower(item.name) === lower(parts[3]));
-      return rule ? sendJson(res, 200, rule, { etag: rule.etag }) : send(notFound(resourceId(providerRoute, providerRoute.typePath)));
+      if (parts.length === 3) return sendJson(res, 200, { value: groupView(top).properties.securityRules });
+      const rule = top.properties.securityRules.find(entry => lower(entry.name) === lower(parts[3]));
+      return rule ? sendJson(res, 200, stampRule(rule, top, 'Succeeded'), { etag: top.etag }) : send(notFound(resourceId(providerRoute, providerRoute.typePath)));
     }
     if (method === 'DELETE' && parts.length === 4 && top) {
       const rules = top.properties.securityRules.filter(rule => lower(rule.name) !== lower(parts[3]));

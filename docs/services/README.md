@@ -31,7 +31,7 @@ Cloud-validated would mean that the relevant behavior of the service has been ca
 | Storage accounts and Blob storage | `Microsoft.Storage` | Yes, port 10000. Shared Key, [public containers and SAS](../endpoints.md#public-containers-and-shared-access-signatures). |
 | Queue storage | `Microsoft.Storage` | Yes, port 10001 |
 | Table storage | `Microsoft.Storage` | Yes, port 10002 |
-| Azure Files | `Microsoft.Storage`, `Microsoft.NetApp` | Not yet verified |
+| Azure Files | `Microsoft.Storage`, `Microsoft.NetApp` | [FileREST for deployed shares](#azure-files) |
 
 Limits of block uploads to Blob storage. Blob contents are held in memory, so these are emulator limits and are lower than Azure's:
 
@@ -98,7 +98,7 @@ All registries of an emulator share a budget of 64 MiB and 4,096 entries, so use
 | Cosmos DB for NoSQL | `Microsoft.DocumentDB` | Needs a backend: PostgreSQL through `GLOBALSTACK_COSMOS_POSTGRES_URL`, then port 8081 |
 | Azure Database for PostgreSQL flexible server | `Microsoft.DBforPostgreSQL` | Needs a backend: a PostgreSQL server at `GLOBALSTACK_POSTGRES_ENDPOINT`. The Compose file includes one. |
 | Azure Database for MySQL flexible server | `Microsoft.DBforMySQL` | Needs a backend: a MySQL server at `GLOBALSTACK_MYSQL_ENDPOINT`. The Compose file includes one. |
-| Azure SQL Database | `Microsoft.Sql` | Not yet verified |
+| Azure SQL Database | `Microsoft.Sql` | Needs Docker workloads, the accepted SQL Server image terms and `GLOBALSTACK_SQL_PORT`. See [Connect to Azure SQL](../configuration.md#connect-to-azure-sql). |
 | Azure Cache for Redis | `Microsoft.Cache` | Not yet verified |
 | Synapse dedicated SQL pool | `Microsoft.Synapse` | Not yet verified |
 | Database Migration Service | `Microsoft.DataMigration` | No listener of its own. Runs against the PostgreSQL and MySQL backends. |
@@ -296,7 +296,20 @@ assert_called({"source": source, "target": f"{queue}/orders", "operation": "POST
 | Azure AI Search | `Microsoft.Search` | Yes, port 10006. Bounded query support; semantic ranking needs `GLOBALSTACK_LOCAL_MODELS_URL`. |
 | Azure OpenAI and AI Content Safety | `Microsoft.CognitiveServices` | Yes, port 10008. Needs a backend for generated text: a local model server, a proxy to real Azure OpenAI, or recorded responses. See [Configuration](../configuration.md#azure-openai). |
 | Azure Databricks | `Microsoft.Databricks` | Yes, port 10017. Job runs start a Spark container and need Docker workloads. |
-| Azure Digital Twins | `Microsoft.DigitalTwins` | Not yet verified |
+| Azure Digital Twins | `Microsoft.DigitalTwins` | [Models, twins, relationships and queries on port 4770](#digital-twins). |
+
+## Digital Twins
+
+Deploy a `Microsoft.DigitalTwins/digitalTwinsInstances` resource. Set `TWIN_HOST` to `properties.hostName` from its management response. Set `TOKEN` to your local access token. With role checks enabled, use a signed token for `https://digitaltwins.azure.net`. Assign the Data Reader role for reads or the Data Owner role for writes at the instance or a parent scope.
+
+```bash
+curl --fail-with-body -H "Host: $TWIN_HOST" -H "Authorization: Bearer $TOKEN" \
+  'http://127.0.0.1:4770/models?api-version=2023-10-31'
+```
+
+With the emulator HTTPS proxy configured, send requests to `https://$TWIN_HOST` through it. The instance must allow public network access.
+
+Create, list, read and delete models. Create or replace, read, patch and delete twins, with a limit of 32,768 UTF-8 bytes for PUT and PATCH bodies and for the twin after a patch. Create or replace, list, read and delete relationships. Model uploads require an ID and reject an ID already stored. Twin creation checks that a supplied model exists. The router does not compile DTDL or check twin properties against it. Queries support only `SELECT * FROM DIGITALTWINS` with optional surrounding whitespace and case differences. Event routes are outside this surface.
 
 ## Static Web Apps
 
@@ -410,3 +423,33 @@ A resource type that is not in the registry is rejected with `501 GlobalStackRes
 Setup steps for individual services are kept where they already exist:
 
 - Functions host binding, storage and Key Vault token trust, IoT Hub MQTT, API Management and Search limits: `packages/azure-data-plane/README.md`.
+
+## Azure Files
+
+Deploy a storage account and a file share through ARM. Use the account key and set
+`AZURE_STORAGE_CONNECTION_STRING` with an explicit `FileEndpoint` for FileREST.
+For an emulator on port 4770, replace the account and key in this example.
+
+```sh
+export AZURE_STORAGE_CONNECTION_STRING='DefaultEndpointsProtocol=http;AccountName=example;AccountKey=LOCAL_KEY;FileEndpoint=http://example.file.localhost:4770'
+az storage directory create --share-name content --name work
+az storage file upload --share-name content --path work/file.bin --source file.bin
+az storage file list --share-name content --path work
+az storage file download --share-name content --path work/file.bin --dest downloaded.bin
+az storage file delete --share-name content --path work/file.bin
+az storage directory delete --share-name content --name work
+```
+
+FileREST supports share properties, directory creation and properties, paged
+listing, and deletion of empty directories. It supports file creation,
+range writes and clears, whole and ranged reads, properties, and deletion.
+Names keep their original case. Lookup ignores case.
+
+Files can declare up to 4 TiB. Only written pages occupy storage. The emulator
+allows up to 256 MiB of allocated file pages and 50,000 files and directories
+across all accounts. Range writes are limited to 4 MiB and reads to 32 MiB per
+request. Use ranges for larger downloads. Shares follow emulator state saves
+and snapshots. ARM share quotas are reported as properties.
+
+FileREST accepts Shared Key and account SAS. There is no SMB or NFS server.
+Bearer tokens, service SAS, share snapshots, and quota enforcement are unavailable.

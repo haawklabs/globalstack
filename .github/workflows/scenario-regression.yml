@@ -108,6 +108,19 @@ jobs:
           if ! command -v nft; then sudo apt-get update && sudo apt-get install -y nftables; fi
           sudo mkdir -p /sys/fs/cgroup/globalstack
           sudo nft --file docs/security/workload-input.nft
+      - name: Verify Azure SQL through the emulator process
+        if: matrix.scenario == 'support-agent' && inputs.accept_microsoft_eula
+        env:
+          GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo
+          GLOBALSTACK_ACCEPT_MICROSOFT_EULA: 'Y'
+        run: |
+          set -o pipefail
+          node --test scripts/repository/integration/azure-sql-process.test.mjs | tee "$RUNNER_TEMP/sql-process.tap"
+          grep -Fx '# pass 1' "$RUNNER_TEMP/sql-process.tap"
+          driver=$(cd experiments/production-scenarios/support-agent-app && node -p "require.resolve('tedious')")
+          GLOBALSTACK_TEST_DOCKER=1 GLOBALSTACK_TEDIOUS="$driver" node --test \
+            packages/conformance/src/azure-sql-gateway.test.mjs packages/conformance/src/azure-sql-azure-services.test.mjs | tee "$RUNNER_TEMP/sql-gateway.tap"
+          test "$(grep -lFx '# skipped 0' "$RUNNER_TEMP"/sql-{process,gateway}.tap | wc -l)" -eq 2
       - name: Run the scenario against GlobalStack
         env:
           GLOBALSTACK_WORKLOAD_GATEWAY: verify-sudo

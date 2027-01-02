@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { GroupInventory, TypedInventory, storeOwnedResource } from './group-inventory.mjs';
 import { createHash } from 'node:crypto';
-import { systemClock, systemRandom } from './world-sources.mjs';
+import { fixedClock, systemClock, systemRandom } from './world-sources.mjs';
 import { capabilityForResourceType } from './azure-tier1-capabilities.mjs';
 import { canonicalProviderRoute, canonicalResourceId } from './resource-type-names.mjs';
 import { systemTopicSubscriptionDefaults } from './event-grid-storage-contract.mjs';
-import { RecordMeter, checkTags } from './stored-records.mjs';
+import { RecordMeter, StoreRefusal, checkTags, recordBytes } from './stored-records.mjs';
 import { linkedProperties, registryHost, withoutLinkedProperties } from './linked-properties.mjs';
 import { withoutTrailing } from './trim-run.mjs';
 import { keyHash, secretMatcher } from './local-keys.mjs';
@@ -405,7 +405,7 @@ function cosmosDocumentEndpoint(name) {
 }
 
 function digitalTwinsHostName(name, location = 'global') {
-  return `${name}.api.${location}.digitaltwins.azure.net`;
+  return `${name}.api.${String(location).toLowerCase().replace(/\s+/g, '')}.digitaltwins.azure.net`;
 }
 
 function searchServiceEndpoint(name) {
@@ -675,6 +675,7 @@ export function vaultRetentionDays(properties) {
 
 export class ResourceStore {
   #webGenerations = new Map();
+  #groupLifetimes = new WeakMap();
 
   nowIso() {
     return new Date(this.clock.now()).toISOString();
@@ -734,6 +735,40 @@ export class ResourceStore {
       this.pendingTableCors, this.managementLocks, this.resourceTimes]) this.records?.watch(map);
   }
 
+  forkForPreview(copyExtra) {
+    const fork = new ResourceStore({ subscriptionId: this.subscriptionId,
+      clock: fixedClock(this.clock.now()), issueIdentities: this.issueIdentities, maxRecordBytes: this.records?.maxBytes });
+    let count = 0, bytes = 0;
+    function copy(from, to) {
+      const entries = [];
+      for (const [key, value] of from) {
+        if (typeof value === 'function') {
+          throw new StoreRefusal(409, 'GlobalStackWhatIfNotImplemented', 'Wait for pending resource deletions to finish before previewing.');
+        }
+        if (++count > 16384 || (bytes += recordBytes(value) + key.length * 2) > 64 * 1024 * 1024) {
+          throw new StoreRefusal(413, 'GlobalStackWhatIfNotImplemented', 'Preview state exceeds 16,384 records or 64 MiB. Use a smaller local instance.');
+        }
+        if (value instanceof Map) {
+          const nested = new Map();
+          copy(value, nested);
+          to.set(key, nested);
+        } else entries.push([key, value]);
+      }
+      for (const [key, value] of structuredClone(entries)) to.set(key, value);
+    }
+    // References, policies and uniqueness checks can read outside the target group.
+    fork.unrefused(() => {
+      copy(this.#webGenerations, fork.#webGenerations);
+      for (const field of ['resourceGroups', 'resources', 'deployments', 'deploymentOperations', 'heldProvisioning', 'resourceTimes',
+        'storageDeletions', 'pendingTableCors', 'managementLocks', 'deletedVaults', 'deletedServices',
+        'registryWebhooks', 'registryWebhookEvents', 'daprSecrets', 'appSecrets']) copy(this[field], fork[field]);
+    });
+    if (this.records) fork.records.used = this.records.used;
+    copyExtra?.(fork, copy);
+    fork.settleHeldProvisioning();
+    return fork;
+  }
+
   /** Called after a stored record was changed in place, which the maps do not see. The grader adds to it to record the write. */
   touch(record) { this.records?.recount(record); }
 
@@ -771,6 +806,13 @@ export class ResourceStore {
     if (this.calls.length > 1000) this.calls.shift();
   }
 
+  groupLifetime(key) {
+    const group = this.resourceGroups.get(key);
+    if (!group) return undefined;
+    if (!this.#groupLifetimes.has(group)) this.#groupLifetimes.set(group, Symbol());
+    return this.#groupLifetimes.get(group);
+  }
+
   putResourceGroup(subscriptionId, name, body = {}) {
     if (body.tags) checkTags('Microsoft.Resources/resourceGroups', body.tags);
     const id = normalizeResourceGroupId(subscriptionId, name);
@@ -792,6 +834,8 @@ export class ResourceStore {
         cloudValidated: false,
       },
     };
+    const lifetime = existing && this.#groupLifetimes.get(existing);
+    if (lifetime) this.#groupLifetimes.set(resourceGroup, lifetime);
     this.resourceGroups.set(id.toLowerCase(), resourceGroup);
     return { resourceGroup: deepClone(resourceGroup), created: !existing };
   }

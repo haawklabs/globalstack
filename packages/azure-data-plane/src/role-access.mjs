@@ -18,6 +18,9 @@ const searchChange = name => one(search.action(name, { named: true }));
 
 /** Each operation lists alternative sets of permissions. Every permission in a set is required. */
 export const dataOperations = Object.freeze({
+  ...Object.fromEntries(['models', 'digitaltwins', 'digitaltwins/relationships'].flatMap(collection =>
+    ['read', 'write', 'delete'].map(verb => [`twins.${collection}.${verb}`, one(provider('Microsoft.DigitalTwins').data(`${collection}/${verb}`))]))),
+  'twins.query': one(provider('Microsoft.DigitalTwins').data('query/action')),
   'eventhub.send': one({ action: 'Microsoft.EventHub/namespaces/eventhubs/send/action', data: true }),
   'databricks.workspace.admit': one({ action: 'Microsoft.Databricks/workspaces/assignWorkspaceAdmin/action' }),
   // Hello precedes the RPC that identifies the caller's operation.

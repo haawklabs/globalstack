@@ -30,6 +30,7 @@ def free_ports(count, avoid=()):
 
 
 def listener_ports(*more, avoid=()):
-    """The environment that gives every listener a port of its own. A reset closes some of them and opens them again."""
+    """The environment that gives every listener a port of its own. A reset closes some of them and opens them again.
+    Azure SQL stays off: it needs Docker workloads."""
     names = sorted({*re.findall(r"GLOBALSTACK_\w+_PORT", (APP / "endpoints.mjs").read_text("utf-8")), *more})
-    return dict(zip(names, map(str, free_ports(len(names), avoid))))
+    return dict(zip(names, map(str, free_ports(len(names), avoid)))) | {"GLOBALSTACK_SQL_PORT": "off"}

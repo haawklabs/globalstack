@@ -117,6 +117,11 @@ export function templateLimitError(message) {
   return Object.assign(new Error(message), { code: 'InvalidTemplate', status: 400, templateLimit: true });
 }
 
+export const deploymentDepthLimitError = () =>
+  templateLimitError(`The nested deployment depth limit exceeded. Limit: '${templateLimits.deploymentDepth}'.`);
+export const resourceCountLimitError = () =>
+  templateLimitError(`The number of template resources limit exceeded. Limit: '${templateLimits.resources}'.`);
+
 /** Whether an error says that an evaluation passed a limit, which no caller may treat as an ordinary failure. */
 export const isTemplateLimit = error => error?.templateLimit === true;
 
@@ -321,7 +326,7 @@ export function cloned(value) {
  * A resource lookup for the evaluation of one resource body, which reads each resource once: the store copies it for
  * every reader. The copy is charged.
  */
-export function rememberingLookup(lookup) {
+export function rememberingLookup(lookup, project = readableResource) {
   const read = new Map();
   return id => {
     if (!read.has(id)) {
@@ -331,7 +336,7 @@ export function rememberingLookup(lookup) {
         step(size.values / 2);
         addWork(size);
       }
-      read.set(id, resource && readableResource(resource));
+      read.set(id, resource && project(resource));
     }
     step(4);
     return read.get(id);

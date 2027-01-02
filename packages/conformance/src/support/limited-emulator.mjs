@@ -12,9 +12,9 @@ export const group = `/subscriptions/${subscriptionId}/resourceGroups/shape`;
 export const provider = path => `${group}/providers/${path}`;
 
 /** One request; a connection that breaks gives status null. */
-export function send(port, method, path, { host, headers = {}, body } = {}) {
+export function send(port, method, path, { host, headers = {}, body, signal } = {}) {
   return new Promise(resolve => {
-    const req = http.request({ host: '127.0.0.1', port, method, path, agent: false,
+    const req = http.request({ host: '127.0.0.1', port, method, path, agent: false, signal,
       headers: { ...(host ? { host } : {}), ...headers, ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }) } }, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));

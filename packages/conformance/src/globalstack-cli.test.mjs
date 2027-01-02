@@ -108,6 +108,15 @@ test('a start failure names the variable and flag that move a busy port', () => 
   assert.equal(startFailureMessage(new Error('boom')), 'Unable to start GlobalStack: boom');
 });
 
+test('status lists the Azure SQL listener and its port variable', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: 'ok', endpoints: { sql: { port: 1433, scheme: 'tds' } },
+  }));
+  const result = await capture(['status', '--endpoint', 'http://emulator.test:4770']);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /^  Azure SQL\s+tds:\/\/127\.0\.0\.1:1433\s+GLOBALSTACK_SQL_PORT$/m);
+});
+
 test('status lists a listener that this version of the CLI does not know', async t => {
   const health = { status: 'ok', version: '9.9.9', endpoints: { arm: { port: 4770, scheme: 'http' }, blob: { port: 10000, scheme: 'http' }, futureService: { port: 6380, scheme: 'https' } } };
   const server = createServer((req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(health)));
