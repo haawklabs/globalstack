@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -17,18 +17,13 @@ import { safeRunFailure } from '../run-failure.mjs';
 import { describeDocumentFailure } from '../document-preflight.mjs';
 import { verifyDocumentInference } from '../document-inference.mjs';
 
-async function runConsentTest(directory, only, env = { PATH: '' }) {
-  const log = join(directory, 'output');
-  const output = await open(log, 'w', 0o600);
-  let child;
-  try {
-    child = spawnSync(process.execPath, [
-      new URL('./run.mjs', import.meta.url).pathname, `--only=${only}`, `--out=${directory}/scenario`,
-    ], { env, stdio: ['ignore', output.fd, output.fd], timeout: 5000 });
-  } finally { await output.close(); }
+function runConsentTest(directory, only, env = { PATH: '' }) {
+  const child = spawnSync(process.execPath, [
+    new URL('./run.mjs', import.meta.url).pathname, `--only=${only}`, `--out=${directory}/scenario`,
+  ], { env, encoding: 'utf8', timeout: 5000 });
   assert.ifError(child.error);
   assert.equal(child.status, 1);
-  return readFile(log, 'utf8');
+  return child.stdout + child.stderr;
 }
 
 test('full application reaches host preflight with and without consent', async t => {
@@ -37,7 +32,7 @@ test('full application reaches host preflight with and without consent', async t
   for (const consent of [undefined, 'N', 'Y']) {
     const env = { PATH: '' };
     if (consent !== undefined) env.GLOBALSTACK_ACCEPT_MICROSOFT_EULA = consent;
-    const text = await runConsentTest(directory, 'full-application', env);
+    const text = runConsentTest(directory, 'full-application', env);
     const report = JSON.parse(await readFile(join(directory, 'scenario/regression-report.json'), 'utf8'));
     assert.deepEqual(report.scenarios, {});
     assert.match(text, /WORKLOAD_DOCKER_UNAVAILABLE/);
@@ -64,7 +59,7 @@ test('support agent still refuses without consent, including in a combined selec
   const directory = await mkdtemp(join(tmpdir(), 'gs-support-consent-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   for (const only of ['support-agent', 'full-application,support-agent']) {
-    const text = await runConsentTest(directory, only);
+    const text = runConsentTest(directory, only);
     assert.ok(text.includes(microsoftEulas.sqlServer.url));
     assert.doesNotMatch(text, /left out|WORKLOAD_DOCKER_UNAVAILABLE/);
   }
