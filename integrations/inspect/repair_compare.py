@@ -34,7 +34,8 @@ def world(task):
 
 
 def server_command(config_fd, evidence_fd, calls):
-    return ["node", "--disable-wasm-trap-handler", "--max-old-space-size=256", str(HERE / "repair_mcp.mjs"),
+    # The server gets a minimal PATH, which may not hold Node.
+    return [shutil.which("node") or "node", "--disable-wasm-trap-handler", "--max-old-space-size=256", str(HERE / "repair_mcp.mjs"),
             str(config_fd), str(evidence_fd), str(calls)]
 
 

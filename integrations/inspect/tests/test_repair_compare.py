@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -402,6 +403,13 @@ assert expected == {name: list(resource.getrlimit(getattr(resource, name))) for 
                     self.assertEqual([entry["status"] for entry in compare.read_calls(calls) if "status" in entry],
                                      statuses)
                     self.assertEqual(grade(task, json.loads(evidence.read_text())), failures)
+
+    def test_server_uses_the_node_of_the_caller(self):
+        with tempfile.TemporaryDirectory() as name:
+            node = Path(name) / "node"
+            node.symlink_to(shutil.which("node"))
+            with patch.dict(os.environ, {"PATH": name}):
+                self.assertEqual(compare.server_command(3, 4, "calls")[0], str(node))
 
     def test_interrupted_study_continues(self):
         with tempfile.TemporaryDirectory(dir=".") as name:
